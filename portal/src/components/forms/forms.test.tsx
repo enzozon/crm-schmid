@@ -153,6 +153,9 @@ vi.mock("@/components/ui/input", () => ({
 vi.mock("@/components/ui/label", () => ({
   Label: ({ children, ...props }: Record<string, unknown>) => <label {...props}>{children as ReactNode}</label>,
 }));
+vi.mock("@/components/ui/textarea", () => ({
+  Textarea: (props: Record<string, unknown>) => <textarea {...props} />,
+}));
 vi.mock("@/components/fx/border-beam", async () => import("../fx/border-beam"));
 vi.mock("@/components/fx/usar-movimento", async () => import("../fx/usar-movimento"));
 vi.mock("@/data/partners", async () => import("../../data/partners"));
@@ -738,6 +741,392 @@ describe("CompletarForm — falha de rede/503 permite tentar de novo", () => {
     expect(tela.texto()).toContain(VOLTE_EM_INSTANTES);
     expect(tela.texto()).not.toContain("Este link não vale mais");
     expect(tela.buscarTodos((n) => n.type === "button")).toHaveLength(1);
+    tela.desmontar();
+  });
+
+  it("sem equipe (nulo ou ausente), o formulário atual fica idêntico", async () => {
+    for (const equipe of [undefined, null] as const) {
+      stubBrowser("#tok-sem-equipe");
+      vi.spyOn(publico, "lerCompletar").mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [{ tipo: "contrato_social", max: 1 }],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: [],
+        equipe,
+      });
+      vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+      const completarSpy = vi.spyOn(publico, "completar").mockResolvedValueOnce(undefined);
+
+      const tela = montar(<CompletarForm />);
+      await flush();
+
+      const texto = tela.texto();
+      expect(texto).toContain("Por aqui você adiciona seguradoras: os dados já enviados não aparecem nem mudam.");
+      expect(texto).toContain("Seguradoras a adicionar");
+      expect(texto).toContain("Excelsior");
+      expect(texto).toContain("Bradesco");
+      expect(texto).toContain("Consentimento (LGPD)");
+      expect(texto).toContain("Adicionar seguradoras");
+      expect(texto).not.toContain("Confira os dados que a Schmid preencheu");
+      expect(texto).not.toContain("Encontrou algum erro?");
+      expect(tela.buscarTodos((n) => n.type === "textarea")).toHaveLength(0);
+
+      const caixas = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox");
+      expect(caixas).toHaveLength(6); // 2 seguradoras + 4 itens do aceite
+      (caixas[0].props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+      await flush();
+      const comCiencia = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox");
+      expect(comCiencia).toHaveLength(7);
+
+      const form = tela.buscarTodos((n) => n.type === "form")[0];
+      await (form.props.onSubmit as (e: { preventDefault: () => void; currentTarget: { checkValidity: () => boolean } }) => Promise<void>)({
+        preventDefault: vi.fn(),
+        currentTarget: { checkValidity: () => true },
+      });
+      await flush();
+
+      expect(completarSpy).toHaveBeenCalledTimes(1);
+      expect(completarSpy.mock.calls[0][0]).toMatchObject({
+        token: "tok-sem-equipe",
+        seguradoras: ["excelsior"],
+      });
+      expect(completarSpy.mock.calls[0][0]).not.toHaveProperty("erro_apontado");
+      expect(tela.texto()).toContain("Recebemos sua solicitação para completar o cadastro.");
+      tela.desmontar();
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("CompletarForm — pedido criado pela equipe (spec 044)", () => {
+  function stubBrowserEquipe(hash = "#tok-equipe-ficticio") {
+    const loc = { hash, pathname: "/cadastro/completar", origin: "https://portal.exemplo" };
+    const replaceState = vi.fn((_s: unknown, _t: string, url: string) => {
+      loc.hash = "";
+      loc.pathname = url;
+    });
+    vi.stubGlobal("window", {
+      location: loc,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    });
+    vi.stubGlobal("history", { replaceState });
+    return { loc, replaceState };
+  }
+
+  const dadosMascarados = {
+    cnpj: "•••81",
+    razao_social: "C••• F••• L•••",
+    susep: "•••01",
+    cep: "29•••-••0",
+    logradouro: "R••• F•••",
+    bairro: "C•••",
+    cidade: "V•••",
+    uf: "ES",
+    contato_nome: "M••• F•••",
+    email: "c••••@exemplo.com",
+    telefone: "••••01",
+    whatsapp: null,
+  };
+
+  it("mostra primeiro os dados mascarados só leitura, seguradoras desmarcadas e aceite desmarcado", async () => {
+    stubBrowserEquipe();
+    vi.spyOn(publico, "lerCompletar").mockResolvedValueOnce({
+      expira_em: "2026-12-31",
+      documentos: [{ tipo: "cartao_cnpj", max: 1 }],
+      socios: 1,
+      faltam_dados: false,
+      socios_susep: [1],
+      perguntas: [],
+      equipe: {
+        dados: dadosMascarados,
+        seguradoras: ["bradesco"],
+      },
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    const texto = tela.texto();
+    const posDados = texto.indexOf("Confira os dados que a Schmid preencheu");
+    const posSeguradoras = texto.indexOf("Seguradoras para aceite");
+    const posAceite = texto.indexOf("Consentimento (LGPD)");
+    const posErro = texto.indexOf("Encontrou algum erro?");
+    expect(posDados).toBeGreaterThan(-1);
+    expect(posDados).toBeLessThan(posSeguradoras);
+    expect(posSeguradoras).toBeLessThan(posAceite);
+    expect(posAceite).toBeLessThan(posErro);
+
+    // Dados mascarados vêm como estão, sem inputs editáveis para eles
+    expect(texto).toContain("•••81");
+    expect(texto).toContain("C••• F••• L•••");
+    expect(texto).toContain("c••••@exemplo.com");
+    expect(texto).toContain("ES");
+    expect(texto).toContain("—");
+    for (const nome of ["cnpj", "razao_social", "email", "telefone"]) {
+      expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === nome)).toHaveLength(0);
+    }
+
+    // Só as seguradoras que aguardam aceite aparecem, todas desmarcadas
+    expect(texto).toContain("Bradesco");
+    expect(texto).not.toContain("Excelsior");
+    expect(texto).toContain("política de privacidade");
+    const caixas = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox");
+    expect(caixas).toHaveLength(5); // 1 seguradora + 4 itens do aceite
+    for (const c of caixas) expect(c.props.checked).toBe(false);
+
+    tela.desmontar();
+  });
+
+  it("exige marcar aceite quando escolhe seguradora e aceita parcialmente com volta ao link", async () => {
+    stubBrowserEquipe();
+    vi.spyOn(publico, "lerCompletar")
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: [],
+        equipe: { dados: dadosMascarados, seguradoras: ["excelsior", "bradesco"] },
+      })
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: [],
+        equipe: { dados: dadosMascarados, seguradoras: ["bradesco"] },
+      })
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: [],
+        equipe: { dados: dadosMascarados, seguradoras: [] },
+      });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+    const enviar = vi.spyOn(publico, "completar").mockResolvedValue(undefined);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    // Marca apenas Excelsior (1 de 2)
+    const caixaExcelsior = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox")[0];
+    (caixaExcelsior.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    await flush();
+
+    // Tentar enviar sem marcar consentimento bloqueia
+    const form = tela.buscarTodos((n) => n.type === "form")[0];
+    await (form.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: vi.fn() });
+    await flush();
+    expect(enviar).not.toHaveBeenCalled();
+    expect(tela.texto()).toContain("Marque todos os itens do consentimento.");
+
+    // Marca os 5 itens de aceite (4 padrão + Ciência da Excelsior)
+    const itensAceite = tela.buscarTodos(
+      (n) => n.type === "input" && n.props.type === "checkbox" && typeof n.props.name === "string",
+    );
+    expect(itensAceite).toHaveLength(5);
+    for (const item of itensAceite) {
+      expect(item.props.checked).toBe(false);
+      (item.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    }
+    await flush();
+
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({
+      preventDefault: vi.fn(),
+    });
+    await flush();
+
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(enviar.mock.calls[0][0]).toMatchObject({
+      token: "tok-equipe-ficticio",
+      seguradoras: ["excelsior"],
+      aceite: { seguradoras_ciencia: ["excelsior"] },
+    });
+    expect(tela.texto()).toContain("Recebemos seu aceite para o cadastro.");
+    expect(tela.texto()).toContain("Ainda há 1 seguradora aguardando aceite");
+
+    // Pode voltar e aceitar o restante enquanto o link valer
+    clicarBotao(tela, "Aceitar seguradoras");
+    await flush();
+    expect(tela.texto()).toContain("Bradesco");
+    expect(tela.texto()).not.toContain("Excelsior");
+
+    const caixaBradesco = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox")[0];
+    (caixaBradesco.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    await flush();
+    const aceiteRestante = tela.buscarTodos(
+      (n) => n.type === "input" && n.props.type === "checkbox" && typeof n.props.name === "string",
+    );
+    for (const item of aceiteRestante) {
+      expect(item.props.checked).toBe(false);
+      (item.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    }
+    await flush();
+
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({
+      preventDefault: vi.fn(),
+    });
+    await flush();
+    expect(enviar).toHaveBeenCalledTimes(2);
+    expect(enviar.mock.calls[1][0]).toMatchObject({
+      token: "tok-equipe-ficticio",
+      seguradoras: ["bradesco"],
+      aceite: { seguradoras_ciencia: ["bradesco"] },
+    });
+    expect(tela.texto()).not.toContain("Aceitar seguradoras");
+    tela.desmontar();
+  });
+
+  it("permite enviar erro_apontado sozinho (sem aceite) e valida limite de 1000 caracteres", async () => {
+    stubBrowserEquipe();
+    vi.spyOn(publico, "lerCompletar").mockResolvedValue({
+      expira_em: "2026-12-31",
+      documentos: [],
+      socios: 1,
+      faltam_dados: false,
+      socios_susep: [1],
+      perguntas: [],
+      equipe: { dados: dadosMascarados, seguradoras: ["excelsior"] },
+    });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+    const enviar = vi.spyOn(publico, "completar").mockResolvedValueOnce(undefined);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    const textarea = tela.buscarTodos((n) => n.type === "textarea" && n.props.name === "erro_apontado")[0];
+    expect(textarea.props.maxLength).toBe(1000);
+
+    // Acima de 1000 caracteres bloqueia
+    (textarea.props.onChange as (e: { target: { value: string } }) => void)({ target: { value: "a".repeat(1001) } });
+    await flush();
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({
+      preventDefault: vi.fn(),
+    });
+    await flush();
+    expect(enviar).not.toHaveBeenCalled();
+    expect(tela.texto()).toContain("no máximo 1000 caracteres");
+
+    // Texto válido enviado sozinho (sem seguradoras nem aceite)
+    (tela.buscarTodos((n) => n.type === "textarea")[0].props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: "  O telefone mudou  " },
+    });
+    await flush();
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({
+      preventDefault: vi.fn(),
+    });
+    await flush();
+
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(enviar.mock.calls[0][0]).toEqual({
+      token: "tok-equipe-ficticio",
+      erro_apontado: "O telefone mudou",
+    });
+    expect(tela.texto()).toContain("Recebemos o apontamento de erro");
+    tela.desmontar();
+  });
+
+  it("envia erro_apontado junto com o aceite e perguntas em aberto (INSS, outra corretora, PEP)", async () => {
+    stubBrowserEquipe();
+    vi.spyOn(publico, "lerCompletar")
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: ["retem_inss", "outra_corretora", "pep"],
+        equipe: { dados: dadosMascarados, seguradoras: ["excelsior"] },
+      })
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: ["retem_inss", "outra_corretora", "pep"],
+        equipe: { dados: dadosMascarados, seguradoras: [] },
+      })
+      .mockResolvedValueOnce({
+        expira_em: "2026-12-31",
+        documentos: [],
+        socios: 1,
+        faltam_dados: false,
+        socios_susep: [1],
+        perguntas: [],
+        equipe: { dados: dadosMascarados, seguradoras: [] },
+      });
+    vi.spyOn(publico, "requisitos").mockResolvedValueOnce(catalogoFicticio);
+    const enviarAceite = vi.spyOn(publico, "completar").mockResolvedValueOnce(undefined);
+    const enviarPerguntas = vi.spyOn(publico, "completarPerguntas").mockResolvedValueOnce(undefined);
+
+    const tela = montar(<CompletarForm />);
+    await flush();
+
+    // Perguntas em aberto (INSS, outra corretora e PEP) renderizadas com os componentes atuais
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "retem_inss")).toHaveLength(2);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "outra_corretora")).toHaveLength(2);
+    expect(tela.buscarTodos((n) => n.type === "input" && n.props.name === "pep")).toHaveLength(2);
+
+    // Aceita Excelsior + aponta erro no mesmo envio
+    const caixa = tela.buscarTodos((n) => n.type === "input" && n.props.type === "checkbox")[0];
+    (caixa.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    await flush();
+    for (const item of tela.buscarTodos(
+      (n) => n.type === "input" && n.props.type === "checkbox" && typeof n.props.name === "string",
+    )) {
+      (item.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } });
+    }
+    const textarea = tela.buscarTodos((n) => n.type === "textarea" && n.props.name === "erro_apontado")[0];
+    (textarea.props.onChange as (e: { target: { value: string } }) => void)({
+      target: { value: "Complemento do endereço mudou" },
+    });
+    await flush();
+
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({
+      preventDefault: vi.fn(),
+    });
+    await flush();
+
+    expect(enviarAceite).toHaveBeenCalledTimes(1);
+    expect(enviarAceite.mock.calls[0][0]).toMatchObject({
+      token: "tok-equipe-ficticio",
+      seguradoras: ["excelsior"],
+      erro_apontado: "Complemento do endereço mudou",
+    });
+    expect(tela.texto()).toContain("Recebemos seu aceite e o apontamento de erro.");
+
+    // Responde às perguntas em aberto na tela pós-aceite
+    for (const nome of ["retem_inss", "outra_corretora", "pep"]) {
+      const nao = tela.buscarTodos((n) => n.type === "input" && n.props.name === nome && n.props.value === "nao")[0];
+      (nao.props.onChange as () => void)();
+    }
+    await flush();
+    await (tela.buscarTodos((n) => n.type === "form")[0].props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({
+      preventDefault: vi.fn(),
+    });
+    await flush();
+
+    expect(enviarPerguntas).toHaveBeenCalledTimes(1);
+    expect(enviarPerguntas.mock.calls[0][0]).toEqual({
+      token: "tok-equipe-ficticio",
+      retem_inss: false,
+      retem_inss_seguradora: null,
+      retem_inss_cnpj: null,
+      outra_corretora: false,
+      outras_corretoras_cnpj: [],
+      pep: false,
+    });
     tela.desmontar();
   });
 });

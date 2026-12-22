@@ -134,6 +134,7 @@ interface Opcoes {
   tiposDocumento?: () => Response;
   anexarDocumento?: (url: string, init?: RequestInit) => Response | Promise<Response>;
   extracoes?: () => Response;
+  divergencias?: () => Response;
   revisar?: () => Response;
   previa?: () => Response;
   robo?: () => Response;
@@ -159,6 +160,7 @@ function mockApi({
   tiposDocumento,
   anexarDocumento,
   extracoes,
+  divergencias,
   revisar,
   previa,
   robo,
@@ -271,6 +273,9 @@ function mockApi({
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
       return extracoes ? extracoes() : json([]);
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
+      return divergencias ? divergencias() : json([]);
     }
     if (url.includes('/cadastros/extracoes/') && method === 'POST') {
       return revisar ? revisar() : json({}, 500);
@@ -420,7 +425,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   it('lista tipo, tamanho e data dos documentos', async () => {
     await abrirPedido({ papel: 'gestor' });
     const documentos = within(screen.getByRole('region', { name: 'Documentos' }));
-    expect(documentos.getByText('contrato_social')).toBeInTheDocument();
+    expect(documentos.getByText('Contrato social')).toBeInTheDocument();
     expect(documentos.getByText(/200 KB · 01\/12\/2026/)).toBeInTheDocument();
     expect(documentos.getByRole('button', { name: 'Baixar' })).toBeEnabled();
   });
@@ -471,7 +476,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
 
   it('oferece só as transições válidas para o par em análise', async () => {
     await abrirPedido({ papel: 'gestor' });
-    expect(screen.getByText('contrato_social')).toBeInTheDocument();
+    expect(screen.getByText('Contrato social')).toBeInTheDocument();
 
     fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
     const dialogo = await screen.findByRole('dialog');

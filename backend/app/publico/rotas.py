@@ -40,6 +40,7 @@ from app.publico.pedido import (
     PedidoCriado,
     PedidoEntrada,
     campo_complemento,
+    campo_inss_e_outra,
     campo_invalido,
     campo_perguntas,
     campo_regime_tributario,
@@ -297,31 +298,56 @@ def ler_completar(request: Request, db: SessaoPublico, entrada: CompletarLer) ->
         perguntas = db.execute(
             text("SELECT publico_completar_perguntas_faltando(:h)"), {"h": token_hash}
         ).scalar_one()
+        equipe = db.execute(
+            text("SELECT publico_completar_equipe(:h)"), {"h": token_hash}
+        ).scalar_one()
+    # o que a equipe já anexou não é pedido de novo (a cota do banco conta os dois)
+    anexados = equipe["documentos"] if equipe else {}
+    documentos = [
+        d | {"max": d["max"] - anexados.get(d["tipo"], 0)}
+        for d in linha.documentos
+        if d["tipo"] not in DOCUMENTOS_REMOVIDOS
+    ]
     return CompletarValido(
         expira_em=linha.expira_em.date().isoformat(),
-        documentos=[d for d in linha.documentos if d["tipo"] not in DOCUMENTOS_REMOVIDOS],
+        documentos=[d for d in documentos if d["max"] > 0],
         socios=socios.socios,
         faltam_dados=socios.faltam_dados,
         socios_susep=socios.socios_susep,
         perguntas=perguntas,
+        equipe=equipe,
     )
 
 
 @router.post("/completar", status_code=204, responses={403: {}, 413: {}, 422: {}})
 def completar(request: Request, db: SessaoPublico, entrada: CompletarEntrada) -> None:
     """Só adiciona seguradoras ao pedido do token, com aceite próprio (regras 5 e 14).
-    A resposta não diz se algum par foi criado."""
+    A resposta não diz se algum par foi criado. Pedido da equipe (spec 044): aceita só as
+    seguradoras que aguardam aceite, e a corretora pode apontar erro em texto livre."""
     ip = ip_publico(request)
     exigir(LIMITES["completar_ip"], ip)
     validar_turnstile(request, "completar", ip)
     exigir(LIMITES["completar_global"], "*")
-    _conferir_aceite(entrada.aceite, _requisitos(db))
-    dados = entrada.model_dump(exclude={"token"})
+    aceita = entrada.erro_apontado is None or bool(entrada.seguradoras) or entrada.aceite
+    if aceita and not entrada.seguradoras:
+        raise HTTPException(422, detail={"campo": "seguradoras"})
+    if aceita and entrada.aceite is None:
+        raise HTTPException(422, detail={"campo": "aceite"})
+    if entrada.aceite is not None:
+        _conferir_aceite(entrada.aceite, _requisitos(db))
+    dados = entrada.model_dump(include={"seguradoras", "aceite"})
+    token_hash = hash_token(entrada.token)
     with erros_publico():
-        db.execute(
-            text("SELECT publico_completar_pedido(:h, CAST(:d AS jsonb))"),
-            {"h": hash_token(entrada.token), "d": json.dumps(dados)},
-        )
+        if aceita:
+            db.execute(
+                text("SELECT publico_completar_pedido(:h, CAST(:d AS jsonb))"),
+                {"h": token_hash, "d": json.dumps(dados)},
+            )
+        if entrada.erro_apontado is not None:
+            db.execute(
+                text("SELECT publico_completar_apontar(:h, :t)"),
+                {"h": token_hash, "t": entrada.erro_apontado},
+            )
         db.commit()  # confirma a gravação antes de responder 204
 
 
@@ -354,9 +380,11 @@ def completar_perguntas(request: Request, db: SessaoPublico, entrada: CompletarP
     exigir(LIMITES["completar_ip"], ip)
     validar_turnstile(request, "completar", ip)
     exigir(LIMITES["completar_global"], "*")
-    if campo := campo_regime_tributario(
-        entrada.simples, entrada.regime_tributario
-    ) or campo_perguntas(entrada):
+    if campo := (
+        campo_regime_tributario(entrada.simples, entrada.regime_tributario)
+        or campo_perguntas(entrada)
+        or campo_inss_e_outra(entrada)
+    ):
         raise HTTPException(422, detail={"campo": campo})
     dados = entrada.model_dump(mode="json", exclude={"token", "simples"})
     with erros_publico():

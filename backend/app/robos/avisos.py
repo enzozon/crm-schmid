@@ -34,6 +34,7 @@ NOMES = {
     "zurich": "Zurich",
     "metlife": "MetLife",
     "youse": "Youse",
+    "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
 }
 MOTIVOS = {
     "falha_final": "falhou",
@@ -48,6 +49,7 @@ MOTIVOS = {
     "voltou": "a coleta voltou a funcionar",
     # spec 028, regra 12: sondagem do pré-credenciamento (só o título do catálogo, nunca o CNPJ)
     "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
+    "aceite_atrasado": "pedido criado pela equipe há 30 dias sem o aceite da corretora",
     "cadastro_livre": "o Bradesco não mostra mais um cadastro em andamento",
 }
 
@@ -102,6 +104,15 @@ RECENTES = text("""
        AND max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
            < (SELECT max(c.concluido_em) FROM coletas_bradesco c
                WHERE c.tenant_id = a.tenant_id AND c.situacao = 'concluida')
+    UNION ALL
+    -- spec 044: um aviso por pedido, no dia em que ele completa 30 dias sem aceite
+    SELECT p.tenant_id, 'cadastro', 'aceite_atrasado', 'aceite_atrasado', p.id::text
+      FROM pedidos_cadastro p
+     WHERE p.origem = 'equipe' AND p.criado_em <= now() - interval '30 days'
+       AND NOT EXISTS (SELECT 1 FROM robo_avisos a
+                        WHERE a.tenant_id = p.tenant_id AND a.robo = 'cadastro'
+                          AND a.chave = p.id::text)
+       AND cardinality(cadastro_aguardam_aceite(p.tenant_id, p.id)) > 0
 """)
 
 REGISTRAR = text("""
