@@ -2,6 +2,7 @@ import type { StatusPar } from '../../pages/cadastros/api';
 import { useAuth } from '../../auth/AuthContext';
 import { Link, useRouter } from '../../router';
 import { IconBarChart, IconDashboard, IconList, IconShield, IconTag } from '../Icons';
+import { SubnavLinks } from '../SubnavLinks';
 
 export const STATUS_ORDEM: readonly StatusPar[] = [
   'pendente',
@@ -108,7 +109,7 @@ export function CadastrosSubnav() {
 
   return (
     <div className="producao-subnav">
-      <nav className="producao-subnav-links" aria-label="Navegação de Cadastros">
+      <SubnavLinks ariaLabel="Navegação de Cadastros">
         <Link
           to="/cadastros"
           className="producao-subnav-link"
@@ -153,7 +154,7 @@ export function CadastrosSubnav() {
           {IconTag}
           <span>Configuração</span>
         </Link>
-      </nav>
+      </SubnavLinks>
     </div>
   );
 }

@@ -1878,6 +1878,41 @@ dialog.crm-dialog:not([open]) {
   margin-bottom: 18px;
 }
 
+.producao-subnav-scroll {
+  position: relative;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.producao-subnav-scroll::before,
+.producao-subnav-scroll::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 3px;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.producao-subnav-scroll::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg-canvas) 20%, transparent);
+}
+
+.producao-subnav-scroll::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg-canvas) 20%, transparent);
+}
+
+.producao-subnav-scroll[data-scroll-esq="true"]::before,
+.producao-subnav-scroll[data-scroll-dir="true"]::after {
+  opacity: 1;
+}
+
 .producao-subnav-links {
   display: flex;
   align-items: center;
@@ -1886,6 +1921,7 @@ dialog.crm-dialog:not([open]) {
   /* o sublinhado dourado (::after, bottom -3px) fica dentro do padding: sem barra de rolagem vertical */
   overflow-y: hidden;
   padding-bottom: 3px;
+  scroll-padding-inline: 28px;
   max-width: 100%;
 }
 
