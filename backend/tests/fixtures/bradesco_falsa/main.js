@@ -187,6 +187,17 @@
             [...new Set(lista.map((x) => x.enderecoUf))].map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
           return;
         }
+        // #440: a UF aparece, a lista chega depois e o redesenho a apaga (só no 1º clique)
+        if (estado.cfg.lista_depois_do_clique) {
+          estado.cfg.lista_depois_do_clique = false;
+          segmento = null;
+          const vazio = '<option value="0">Selecione o Estado</option>';
+          $('#estado').innerHTML = vazio +
+            [...new Set(lista.map((x) => x.enderecoUf))].map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
+          $('#estado').disabled = false;
+          getJson(dados('listaSucursais.json') + '&atraso=1').then(() => { $('#estado').innerHTML = vazio; });
+          return;
+        }
         if (estado.cfg.segmento_sem_lista) return;
         const ufs = [...new Set(doSegmento().map((s) => s.enderecoUf))];
         $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
@@ -195,6 +206,7 @@
       });
     });
     $('#estado').addEventListener('change', () => {
+      if (!segmento) return;
       const cidades = [...new Set(doSegmento().filter((s) => s.enderecoUf === uf()).map((s) => s.enderecoCidade))];
       $('#cidade').innerHTML = '<option value="0">Selecione a Cidade</option>' +
         cidades.map((c) => `<option value="${c}"> ${c} </option>`).join('');
