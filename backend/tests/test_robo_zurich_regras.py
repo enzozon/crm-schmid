@@ -125,6 +125,8 @@ def test_pendencia_certa_termina_antes_da_ia_com_a_lista_completa() -> None:
     pedido = pedido_ficticio()
     for campo in (
         "producao_zurich",
+        "linha_negocio_zurich",
+        "pep",
         "ranking_seguradoras",
         "patrimonio_liquido",
     ):
@@ -170,6 +172,8 @@ def test_respostas_novas_do_formulario_sao_lidas_do_pedido() -> None:
     assert crm.preparar() == [] and crm.previa is not None
     previa = {c["campo"]: c["valor"] for c in crm.previa}
     assert (previa["producao_zurich"], previa["dispensa_judicial"]) == ("100", "Não")
+    # #368: natureza fixa 10.01 e PEP da resposta do pedido
+    assert (previa["codigo_natureza_servico"], previa["pep"]) == ("10.01", "Não")
 
     pedido["pedido"]["ranking_seguradoras"] = []  # respondeu que ainda não tem
     assert CRMFicticio(pedido, leitura_ficticia()).preparar() == []

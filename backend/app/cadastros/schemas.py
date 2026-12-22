@@ -224,6 +224,9 @@ class Pedido(BaseModel):
     relacao_youse_nome: str | None = None
     relacao_youse_area: str | None = None
     producao_zurich: Decimal | None = None
+    linha_negocio_zurich: str | None = None
+    pep: bool | None = None
+    regime_tributario: str | None = None
     ranking_seguradoras: list[ItemRanking] | None = None
     patrimonio_liquido: Decimal | None = None
     pares: list[ParDetalhado]
@@ -408,7 +411,7 @@ class ExecucaoRobo(BaseModel):
     campos: list[CampoComErro] = Field(default_factory=list)
     prints: list[str] | None = Field(
         default=None,
-        description="Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão"
+        description="Etapas fotografadas (spec 024) da prévia ou da revisão"
         " manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em"
         " GET /robos/execucoes/{id}/prints/{n}",
     )

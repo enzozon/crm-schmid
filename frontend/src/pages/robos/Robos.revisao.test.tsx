@@ -333,7 +333,7 @@ describe('Detalhes (revisão)', () => {
     expect(within(card).queryByText(/Versão/)).toBeNull();
   });
 
-  it('administrativo vê "Prints só para o gestor"', async () => {
+  it('administrativo vê os prints da rodada', async () => {
     api.rodadas.excelsior = [
       {
         id: 'r-1',
@@ -346,12 +346,12 @@ describe('Detalhes (revisão)', () => {
         motivo: null,
         motivo_info: null,
         detalhe: {},
-        prints: 0,
+        prints: 1,
       },
     ];
     api.montar('administrativo', '/robos/excelsior');
-    expect(await screen.findByText('Prints só para o gestor')).toBeInTheDocument();
-    expect(screen.queryByText('Sem print nesta rodada.')).toBeNull();
+    expect(await screen.findByRole('list', { name: 'Prints da rodada' })).toBeInTheDocument();
+    expect(api.total('/robos/excelsior/rodadas/r-1/prints/1')).toBe(1);
   });
 });
 

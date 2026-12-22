@@ -7,8 +7,8 @@ from sqlalchemy import text
 
 from alembic import op, util
 
-revision = "0067"
-down_revision = "0065"
+revision = "0068"
+down_revision = "0067"
 branch_labels = None
 depends_on = None
 m62 = util.load_python_file(str(Path(__file__).parent), "0062_robo_zurich.py")
@@ -357,7 +357,7 @@ def _travar_edicao(descer: bool = False) -> None:
     if descer:
         de, para = para, de
     if corpo.count(de) != 1:
-        raise RuntimeError("cadastro_travar_pedido mudou; revisar a migração 0067")
+        raise RuntimeError("cadastro_travar_pedido mudou; revisar a migração 0068")
     op.execute(corpo.replace(de, para))
 
 

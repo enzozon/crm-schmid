@@ -34,7 +34,6 @@ from app.robos.previa import (
     pode_requisitar,
     previa_para,
     previa_sha256,
-    raiz_prints,
     rastreador,
     validar_url,
 )
@@ -1214,7 +1213,7 @@ def com_prints(disparado: str, owner_engine: Engine) -> uuid.UUID:
     return uuid.UUID(str(execucao(owner_engine)["id"]))
 
 
-def test_prints_so_para_o_gestor_do_tenant(
+def test_prints_para_os_internos_do_tenant(
     com_prints: uuid.UUID, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
     assert execucao(owner_engine)["prints"] == ["documento", "final"]
@@ -1225,10 +1224,22 @@ def test_prints_so_para_o_gestor_do_tenant(
     assert resposta.content == PNG_MAGICO + b"final-ficticia"
     assert resposta.headers["content-type"] == "image/png"
     assert resposta.headers["cache-control"] == "no-store"
-    # administrativo vê a prévia mascarada: os prints (sem máscara) ficam só com o gestor
-    assert _ler(equipe["administrativo"], disparado)["prints"] is None
-    adm = interno(equipe["administrativo"])
-    assert adm.get(f"/robos/execucoes/{com_prints}/prints/1").status_code == 403
+    # #370: administrativo e comercial também veem; cada abertura fica registrada
+    assert _ler(equipe["administrativo"], disparado)["prints"] == ["documento", "final"]
+    for papel in ("administrativo", "comercial"):
+        resposta = interno(equipe[papel]).get(f"/robos/execucoes/{com_prints}/prints/1")
+        assert resposta.status_code == 200
+    with owner_engine.connect() as conn:
+        lidos = conn.execute(
+            text(
+                "SELECT usuario_id, par_id::text, seguradora, print_de, print_n"
+                " FROM auditoria_cadastro WHERE acao = 'ver_print_previa' ORDER BY id"
+            )
+        ).all()
+    assert [tuple(r) for r in lidos] == [
+        (equipe[papel].id, disparado, "excelsior", com_prints, n)
+        for papel, n in (("gestor", 2), ("administrativo", 1), ("comercial", 1))
+    ]
     outro = interno(equipe["gestor_t2"])
     assert outro.get(f"/robos/execucoes/{com_prints}/prints/1").status_code == 404
     assert gestor.get(f"/robos/execucoes/{uuid.uuid4()}/prints/1").status_code == 404
@@ -1265,6 +1276,20 @@ def test_bloqueado_mantem_os_prints_parciais(disparado: str, owner_engine: Engin
     assert (pasta_prints(linha["id"]) / "1.png").read_bytes() == PNG_MAGICO
 
 
+def test_prints_da_previa_vao_ao_historico(com_prints: uuid.UUID, owner_engine: Engine) -> None:
+    with owner_engine.connect() as conn:
+        rodada = conn.execute(
+            text(
+                "SELECT id, prints FROM robo_rodadas WHERE robo = 'excelsior'"
+                " ORDER BY terminada_em DESC, id DESC LIMIT 1"
+            )
+        ).one()
+    assert rodada.prints[:2] == ["1.png", "2.png"]
+    pasta = pasta_rodada("excelsior", rodada.id)
+    assert (pasta / "1.png").read_bytes() == PNG_MAGICO + b"etapa-1-ficticia"
+    assert (pasta / "2.png").read_bytes() == PNG_MAGICO + b"final-ficticia"
+
+
 def test_lease_perdida_durante_foto_da_parada(
     disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1285,7 +1310,7 @@ def test_lease_perdida_durante_foto_da_parada(
 
 
 @pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro", "ja_cadastrado"])
-def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
+def test_falha_guarda_os_prints_por_24h_para_os_internos(
     disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
 ) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1297,12 +1322,12 @@ def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
     linha = execucao(owner_engine)
     assert linha["prints"] == ["documento", "falha"] and linha["expira_em"] is None
     assert _ler(equipe["gestor"], disparado)["prints"] == ["documento", "falha"]
-    assert _ler(equipe["administrativo"], disparado)["prints"] is None
+    assert _ler(equipe["administrativo"], disparado)["prints"] == ["documento", "falha"]
     gestor = interno(equipe["gestor"])
     url = f"/robos/execucoes/{linha['id']}/prints/2"
     resposta = gestor.get(url)
     assert resposta.status_code == 200 and resposta.content == PNG_MAGICO + b"falha-ficticia"
-    assert interno(equipe["administrativo"]).get(url).status_code == 403
+    assert interno(equipe["comercial"]).get(url).status_code == 200
     assert interno(equipe["gestor_t2"]).get(url).status_code == 404
     _owner(owner_engine, "UPDATE robo_execucoes SET concluido_em = now() - interval '25 hours'")
     assert gestor.get(url).status_code == 404
@@ -1418,13 +1443,16 @@ def _historico(owner_engine: Engine) -> list[tuple[str, list[str]]]:
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
-def test_historico_da_previa_guarda_so_o_print_mascarado(
+def test_historico_da_previa_guarda_as_etapas_e_a_tela_final(
     disparado: str, falsa: Falsa, owner_engine: Engine
 ) -> None:
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
-    assert _historico(owner_engine) == [("prévia: 1 par, previa_pronta", ["1.png"])]
+    assert _historico(owner_engine) == [
+        ("prévia: 1 par, previa_pronta", [f"{n}.png" for n in range(1, 6)])
+    ]
     with owner_engine.connect() as conn:
         rodada = conn.execute(text("SELECT id FROM robo_rodadas")).scalar_one()
-    guardado = (pasta_rodada("excelsior", rodada) / "1.png").read_bytes()
-    originais = list(raiz_prints().glob("*/*.png"))
-    assert originais and guardado not in [p.read_bytes() for p in originais]
+    pasta, previa = pasta_rodada("excelsior", rodada), pasta_prints(execucao(owner_engine)["id"])
+    for n in range(1, 5):
+        assert (pasta / f"{n}.png").read_bytes() == (previa / f"{n}.png").read_bytes()
+    assert (pasta / "5.png").read_bytes().startswith(PNG_MAGICO)

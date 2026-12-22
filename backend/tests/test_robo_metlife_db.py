@@ -201,7 +201,7 @@ def test_acoes_locais_cancelamento_expiracao_e_bloqueio_portal(
 def test_migracao_metlife_sobe_desce_sobe(owner_engine: Engine, limpa_auth: None) -> None:
     from tests.test_cadastro_db import _alembic
 
-    descida = _alembic("downgrade", "0065")
+    descida = _alembic("downgrade", "0067")
     assert descida.returncode == 0, descida.stderr
     subida = _alembic("upgrade", "head")
     assert subida.returncode == 0, subida.stderr
@@ -566,7 +566,7 @@ def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
             )
 
     com_metlife = corpo()
-    assert _alembic("downgrade", "0065").returncode == 0
+    assert _alembic("downgrade", "0067").returncode == 0
     original = corpo()
     outro = original.replace("'youse')", "'youse', 'ficticia')")
     assert outro != original and "metlife" not in original
@@ -576,7 +576,7 @@ def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
         subida = _alembic("upgrade", "head")
         assert subida.returncode == 0, subida.stderr
         assert "'ficticia'" in corpo() and "'metlife'" in corpo()
-        descida = _alembic("downgrade", "0065")
+        descida = _alembic("downgrade", "0067")
         assert descida.returncode == 0, descida.stderr
         assert corpo() == outro
     finally:

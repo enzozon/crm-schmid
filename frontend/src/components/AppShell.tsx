@@ -390,7 +390,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
               </div>
             ) : null}
 
-            {isGestor || canViewApis ? (
+            {hasCarteira || canViewApis ? (
               <div>
                 <div className="nav-group-label">Administração</div>
                 <ul className="nav-list">
@@ -431,7 +431,7 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
                       </li>
                     </>
                   ) : null}
-                  {canViewApis ? (
+                  {hasCarteira ? (
                     <li>
                       <Link
                         to="/robos"

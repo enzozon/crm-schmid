@@ -44,6 +44,33 @@ describe('PerguntasDialog (spec 039)', () => {
     expect(corpos).toEqual([{ producao_zurich: 0, ranking_seguradoras: [] }]);
   });
 
+  it('envia a principal linha de negócio na Zurich', async () => {
+    const corpos = mockApi();
+    const onClose = abrir();
+    digitar('Principal linha de negócio na Zurich', 'Transporte (Marine)');
+    salvar();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(corpos).toEqual([{ linha_negocio_zurich: 'Transporte (Marine)' }]);
+  });
+
+  it('envia a resposta de PEP', async () => {
+    const corpos = mockApi();
+    const onClose = abrir();
+    digitar('Você ou algum sócio se enquadra como PEP (pessoa politicamente exposta)?', 'nao');
+    salvar();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(corpos).toEqual([{ pep: false }]);
+  });
+
+  it('envia o regime tributário', async () => {
+    const corpos = mockApi();
+    const onClose = abrir();
+    digitar('Regime tributário', 'Lucro Presumido');
+    salvar();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(corpos).toEqual([{ regime_tributario: 'Lucro Presumido' }]);
+  });
+
   it('detalha o relacionamento e o ranking, com vírgula no percentual', async () => {
     const corpos = mockApi();
     const onClose = abrir();

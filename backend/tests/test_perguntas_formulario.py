@@ -35,6 +35,9 @@ RANKING = [
 ]
 ZURICH: dict[str, Any] = {
     "producao_zurich": 0.0,
+    "linha_negocio_zurich": "Garantia (Surety)",
+    "pep": False,
+    "regime_tributario": "Lucro Presumido",
     "ranking_seguradoras": RANKING,
     "patrimonio_liquido": 1234.56,
 }
@@ -42,6 +45,9 @@ RESPOSTAS = RELACAO | ZURICH
 ABERTAS = [
     "relacao_youse",
     "producao_zurich",
+    "linha_negocio_zurich",
+    "pep",
+    "regime_tributario",
     "ranking_seguradoras",
     "patrimonio_liquido",
 ]
@@ -54,7 +60,8 @@ def executar(owner_engine: Engine, sql: str, **params: Any) -> Any:
 
 
 def criar(portal: TestClient, **mudar: Any) -> str:
-    resposta = portal.post("/publico/pedidos", json=pedido(**mudar))
+    dados = {"simples": None, "aliquota_iss": None} | mudar
+    resposta = portal.post("/publico/pedidos", json=pedido(**dados))
     assert resposta.status_code == 201, resposta.text
     return str(resposta.json()["token"])
 
@@ -80,7 +87,8 @@ def url_do_pedido(owner_engine: Engine) -> str:
     ("enviado", "esperado"),
     [
         (RESPOSTAS, RESPOSTAS),
-        ({}, dict.fromkeys(RESPOSTAS)),  # portal antigo: sem resposta não vira "não"
+        # portal antigo: sem resposta não vira "não"
+        ({}, dict.fromkeys(RESPOSTAS)),
         (
             RELACAO | {"relacao_youse": False, "ranking_seguradoras": []},
             dict.fromkeys(RESPOSTAS) | {"relacao_youse": False, "ranking_seguradoras": []},
@@ -108,6 +116,9 @@ INVALIDAS: list[tuple[dict[str, Any], str]] = [
     (RELACAO | {"relacao_youse_area": ""}, "relacao_youse_area"),
     ({"producao_zurich": -1}, "producao_zurich"),
     ({"patrimonio_liquido": -0.01}, "patrimonio_liquido"),
+    ({"linha_negocio_zurich": "Seguro Inventado"}, "linha_negocio_zurich"),
+    ({"pep": "talvez"}, "pep"),
+    ({"regime_tributario": "MEI"}, "regime_tributario"),
     (_ranking(("A", 60), ("B", 39.99)), "ranking_seguradoras"),
     (_ranking(("Ágil  Fictícia", 50), ("agil ficticia ", 50)), "ranking_seguradoras.1.seguradora"),
     (_ranking(("A", 100), ("B", 0)), "ranking_seguradoras.1.percentual"),
@@ -158,7 +169,7 @@ def test_link_responde_so_o_que_esta_em_aberto(
     antes = socios.scalar_one()
 
     parcial = portal.post(PERGUNTAS_URL, json={"token": token} | RELACAO)
-    assert parcial.json() == {"detail": {"campo": "ranking_seguradoras"}}
+    assert parcial.json() == {"detail": {"campo": "linha_negocio_zurich"}}
     assert gravado(owner_engine)["relacao_youse"] is None  # tudo ou nada
 
     # a produção já respondida (500) não é trocada pelo link
@@ -198,6 +209,9 @@ def test_link_de_pedido_sem_socios_nao_troca_resposta_dada(
         "relacao_youse": False,
         # a ainda em aberto o link responde
         "patrimonio_liquido": ZURICH["patrimonio_liquido"],
+        "linha_negocio_zurich": ZURICH["linha_negocio_zurich"],
+        "pep": ZURICH["pep"],
+        "regime_tributario": ZURICH["regime_tributario"],
     }
 
 
@@ -375,3 +389,72 @@ def test_perguntas_token_turnstile_e_limite(
     ]
     assert 429 in status
     assert gravado(owner_engine) == dict.fromkeys(RESPOSTAS)
+
+
+def test_regime_tributario_e_simples_andam_juntos(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    """#368: Simples Nacional liga `simples`, os outros desligam; simples sozinho vale Simples."""
+    criar(portal, regime_tributario="Lucro Real")
+    sql = "SELECT simples, regime_tributario FROM pedidos_cadastro"
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(False, "Lucro Real")]
+    executar(owner_engine, "UPDATE pedidos_cadastro SET regime_tributario = 'Simples Nacional'")
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(True, "Simples Nacional")]
+    executar(owner_engine, "UPDATE pedidos_cadastro SET simples = false")
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(False, None)]
+    executar(owner_engine, "UPDATE pedidos_cadastro SET simples = true")
+    assert [tuple(r) for r in executar(owner_engine, sql)] == [(True, "Simples Nacional")]
+
+
+@pytest.mark.parametrize(("simples", "regime"), [(True, "Lucro Real"), (False, "Simples Nacional")])
+def test_criacao_recusa_regime_incompativel(
+    portal: TestClient, tenant: uuid.UUID, simples: bool, regime: str
+) -> None:
+    resposta = portal.post(
+        "/publico/pedidos",
+        json=pedido(simples=simples, regime_tributario=regime, aliquota_iss=None),
+    )
+    assert (resposta.status_code, resposta.json()) == (
+        422,
+        {"detail": {"campo": "regime_tributario"}},
+    )
+
+
+@pytest.mark.parametrize("rota", [PERGUNTAS_URL, "/publico/completar/dados"])
+def test_complemento_recusa_regime_incompativel(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, rota: str
+) -> None:
+    token = criar(portal, socios=None, retem_inss=None, outra_corretora=None)
+    corpo = {"token": token, "simples": True} | RESPOSTAS
+    if rota.endswith("/dados"):
+        corpo |= COMPLEMENTO
+    resposta = portal.post(rota, json=corpo)
+    assert (resposta.status_code, resposta.json()) == (
+        422,
+        {"detail": {"campo": "regime_tributario"}},
+    )
+    assert gravado(owner_engine)["regime_tributario"] is None
+
+
+def test_criacao_com_simples_infere_regime_e_troca_para_lucro_limpa_iss(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    criar(portal, simples=True, aliquota_iss=2)
+    sql = "SELECT simples, regime_tributario, aliquota_iss FROM pedidos_cadastro"
+    assert executar(owner_engine, sql).one() == (True, "Simples Nacional", 2)
+    executar(owner_engine, "UPDATE pedidos_cadastro SET regime_tributario = 'Lucro Presumido'")
+    assert executar(owner_engine, sql).one() == (False, "Lucro Presumido", None)
+
+
+def test_revogar_token_preserva_iss_legado(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine
+) -> None:
+    criar(portal)
+    # Simula o estado legado anterior ao gatilho.
+    with owner_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE pedidos_cadastro DISABLE TRIGGER pedidos_cadastro_regime"))
+        conn.execute(text("UPDATE pedidos_cadastro SET aliquota_iss = 2"))
+        conn.execute(text("ALTER TABLE pedidos_cadastro ENABLE TRIGGER pedidos_cadastro_regime"))
+    executar(owner_engine, "UPDATE pedidos_cadastro SET token_revogado_em = now()")
+    linha = executar(owner_engine, "SELECT simples, aliquota_iss FROM pedidos_cadastro")
+    assert linha.one() == (None, 2)
