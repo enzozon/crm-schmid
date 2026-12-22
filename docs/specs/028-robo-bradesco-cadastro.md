@@ -216,11 +216,12 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
     - a reconciliação continua humana (`cadastro_reconciliar_envio`, observação obrigatória): o
       protocolo não vem na sondagem.
 12. **Acompanhamento do status sem captcha (recomendação de `bradesco-status.md`):**
-    - **sondagem pelo passo 2:** para cada par `bradesco` em `enviado`, 1 vez por dia útil a
+    - **sondagem pelo passo 2:** para cada par `bradesco` em `enviado` ou `em_analise`, 1 vez por dia útil a
       partir de `valores_fixos.sondagem_hora` (padrão 10:00), com 120 s entre pares e no máximo
       `sondagem_max_dia` (padrão 30). O robô faz só os passos 1 a 3 da regra 7 e para na
       mensagem: não escolhe sucursal nem abre o formulário. Mesma trava de rede do preparar;
-    - grava `pedido_seguradoras.sondagem_em` e `sondagem_resultado`:
+    - grava `pedido_seguradoras.sondagem_em` e `sondagem_resultado`; o aviso no celular só sai
+      quando o resultado muda:
       - `em_andamento` → nada muda (em análise; inclui "pendente de ajustes", que a sondagem não
         distingue);
       - `ja_cadastrado` → **fase assistida** (`valores_fixos.sondagem_conclui_sozinha = false`,
