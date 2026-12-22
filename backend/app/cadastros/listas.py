@@ -428,12 +428,12 @@ def _ativar_aba(host: str) -> None:
         return
 
 
-def _ler(
+def _ler[T](
     pagina: Page,
-    leitor: Callable[[Page], Coleta],
+    leitor: Callable[[Page], T],
     reservar_login: Callable[[], None] | None,
     tela_login: str | None = None,
-) -> Coleta:
+) -> T:
     if reservar_login is None:
         return leitor(pagina)
     for ultima in (False, True):
@@ -463,6 +463,16 @@ def _ler(
 
 def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None) -> Coleta:
     """login: com a sessão caída, tenta uma vez o login pelo preenchimento do Chrome."""
+    return ler_na_aba(seguradora, LEITORES[seguradora], reservar_login=reservar_login)
+
+
+def ler_na_aba[T](
+    seguradora: str,
+    leitor: Callable[[Page], T],
+    *,
+    reservar_login: Callable[[], None] | None = None,
+) -> T:
+    """Roda o leitor na aba já aberta da seguradora; o chamador detém a trava do Chrome."""
     host = _HOSTS[seguradora]
     _ativar_aba(host)
     with sync_playwright() as pw:
@@ -480,7 +490,7 @@ def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None
                         pagina.wait_for_function("document.readyState !== 'loading'")
                         return _ler(
                             pagina,
-                            LEITORES[seguradora],
+                            leitor,
                             reservar_login,
                             _TELA_LOGIN.get(seguradora),
                         )
