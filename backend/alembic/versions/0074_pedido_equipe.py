@@ -25,8 +25,8 @@ from sqlalchemy import Connection, text
 
 from alembic import op, util
 
-revision = "0073"
-down_revision = "0070"
+revision = "0074"
+down_revision = "0073"
 branch_labels = None
 depends_on = None
 
@@ -294,7 +294,7 @@ DO_PUBLICO = ("publico_completar_equipe(bytea)", "publico_completar_apontar(byte
 # o inventário do crm_publico passa a listar as duas funções do link (a lista da 0063 + elas)
 _0063 = util.load_python_file(str(Path(__file__).parent), "0063_perguntas_formulario.py")
 _ITEM = "'public.publico_completar_perguntas(bytea, jsonb)'::regprocedure::text"
-assert _0063.INVENTARIO.count(_ITEM) == 1, "inventário da 0063 mudou: ajuste a 0073"
+assert _0063.INVENTARIO.count(_ITEM) == 1, "inventário da 0063 mudou: ajuste a 0074"
 INVENTARIO = _0063.INVENTARIO.replace(
     _ITEM, _ITEM + "".join(f", 'public.{f}'::regprocedure::text" for f in DO_PUBLICO)
 )
@@ -750,7 +750,7 @@ def _aplicar(conn: Connection, *, descer: bool) -> None:
         for antes, depois in reversed(trocas) if descer else trocas:
             de, para = (depois, antes) if descer else (antes, depois)
             if corpo.count(de) != 1:
-                raise RuntimeError(f"{funcao} mudou; revisar a migração 0073")
+                raise RuntimeError(f"{funcao} mudou; revisar a migração 0074")
             corpo = corpo.replace(de, para)
         conn.exec_driver_sql(corpo.replace("%", "%%"))
 
@@ -765,7 +765,7 @@ def _restricoes(conn: Connection, *, descer: bool) -> None:
         )
         de, para = (depois, antes) if descer else (antes, depois)
         if corpo.count(de) != 1:
-            raise RuntimeError(f"{nome} mudou; revisar a migração 0073")
+            raise RuntimeError(f"{nome} mudou; revisar a migração 0074")
         op.execute(
             f"ALTER TABLE {tabela} DROP CONSTRAINT {nome},"
             f" ADD CONSTRAINT {nome} {corpo.replace(de, para)}"
@@ -794,13 +794,13 @@ def downgrade() -> None:
         ("pedido_divergencias_conferidas", "true", "há divergência conferida"),
     ):
         if conn.scalar(text(f"SELECT EXISTS (SELECT 1 FROM {tabela} WHERE {onde})")):
-            raise RuntimeError(f"Downgrade da 0073 recusado: {motivo} e a descida apagaria dados")
+            raise RuntimeError(f"Downgrade da 0074 recusado: {motivo} e a descida apagaria dados")
     if (
         conn.scalar(text(f"SELECT EXISTS (SELECT 1 FROM auditoria_cadastro WHERE {ACOES_NOVAS})"))
         and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1"
     ):
         raise RuntimeError(
-            "Downgrade da 0073 recusado: apagaria a trilha das ações da spec 044 "
+            "Downgrade da 0074 recusado: apagaria a trilha das ações da spec 044 "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     _aplicar(conn, descer=True)

@@ -106,12 +106,12 @@ RECENTES = text("""
                WHERE c.tenant_id = a.tenant_id AND c.situacao = 'concluida')
     UNION ALL
     -- spec 044: um aviso por pedido, no dia em que ele completa 30 dias sem aceite
-    SELECT p.tenant_id, 'cadastro', 'aceite_atrasado', 'aceite_atrasado'
+    SELECT p.tenant_id, 'cadastro', 'aceite_atrasado', 'aceite_atrasado', p.id::text
       FROM pedidos_cadastro p
      WHERE p.origem = 'equipe' AND p.criado_em <= now() - interval '30 days'
-       AND p.criado_em + interval '30 days' > coalesce(
-           (SELECT max(a.enviado_em) FROM robo_avisos a
-             WHERE a.tenant_id = p.tenant_id AND a.robo = 'cadastro'), '-infinity')
+       AND NOT EXISTS (SELECT 1 FROM robo_avisos a
+                        WHERE a.tenant_id = p.tenant_id AND a.robo = 'cadastro'
+                          AND a.chave = p.id::text)
        AND cardinality(cadastro_aguardam_aceite(p.tenant_id, p.id)) > 0
 """)
 

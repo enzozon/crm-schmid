@@ -1171,7 +1171,7 @@ def test_downgrade_da_cadeia(
         )
 
     def recusa(motivo: str) -> None:
-        r = _alembic("downgrade", "0070")
+        r = _alembic("downgrade", "0073")
         assert r.returncode != 0 and motivo in r.stdout + r.stderr
 
     head = corpo()
@@ -1186,12 +1186,12 @@ def test_downgrade_da_cadeia(
     sql(owner_engine, "DELETE FROM pedido_divergencias_conferidas")
     # a trilha só sai com a confirmação
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS")
-    recusa("0073 recusado")
+    recusa("0074 recusado")
     trilha = "SELECT acao FROM auditoria_cadastro ORDER BY acao"
     assert sql(owner_engine, trilha) == [("conferir_divergencia",), ("criar_pedido_equipe",)]
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        desce = _alembic("downgrade", "0070")
+        desce = _alembic("downgrade", "0073")
         assert desce.returncode == 0, desce.stderr
         assert sql(owner_engine, trilha) == []
         assert sql(owner_engine, "SELECT to_regclass('pedido_divergencias_conferidas')") == [

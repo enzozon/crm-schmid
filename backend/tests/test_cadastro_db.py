@@ -38,7 +38,7 @@ NOVAS = (
     "eventos_portal",
     "auditoria_cadastro",
     "pedido_socios",  # 0053 (spec 026)
-    "pedido_divergencias_conferidas",  # 0073 (spec 044)
+    "pedido_divergencias_conferidas",  # 0074 (spec 044)
 )
 # D4: o que o crm_app lê sob RLS (o resto só por função ou só o crm_owner)
 LEITURA_TODOS = (
@@ -108,7 +108,7 @@ FUNCOES = (
     "cadastro_preparar_anexo(uuid, text, uuid, bigint)",
     "cadastro_anexar_documento(uuid, text, text, text, bigint, bytea, uuid)",
     "cadastro_pedido_gerar_link(uuid, bytea)",  # 0061 (spec 035)
-    "cadastro_criar_pedido_equipe(jsonb)",  # 0073 (spec 044)
+    "cadastro_criar_pedido_equipe(jsonb)",  # 0074 (spec 044)
     "cadastro_registrar_leitura(uuid, bytea, text, text[])",
     "cadastro_remover_documento(uuid, uuid)",
     "cadastro_conferir_divergencia(uuid, text, bytea)",
@@ -612,9 +612,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0073)."""
-    caminho = BACKEND / "alembic" / "versions" / "0073_pedido_equipe.py"
-    spec = importlib.util.spec_from_file_location("migracao_0073", caminho)
+    """A última migração que redefine o inventário do crm_publico (0074)."""
+    caminho = BACKEND / "alembic" / "versions" / "0074_pedido_equipe.py"
+    spec = importlib.util.spec_from_file_location("migracao_0074", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -774,10 +774,10 @@ def test_crm_publico_executa_so_as_publico(owner_engine: Engine, cad: Cad) -> No
         publico = list(conn.execute(text(sql), {"r": "crm_publico"}).scalars())
         app = set(conn.execute(text(sql), {"r": "crm_app"}).scalars())
     esperadas = [
-        "publico_completar_apontar",  # 0073 (spec 044)
+        "publico_completar_apontar",  # 0074 (spec 044)
         "publico_completar_dados",  # 0053 (spec 026)
         "publico_completar_documentos",  # 0022 (spec 017g)
-        "publico_completar_equipe",  # 0073 (spec 044)
+        "publico_completar_equipe",  # 0074 (spec 044)
         "publico_completar_ler",  # 0021 (spec 017f)
         "publico_completar_pedido",
         "publico_completar_perguntas",  # 0063 (spec 039)
