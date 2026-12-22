@@ -62,9 +62,11 @@ export function estilo(): StyleSpecification {
   };
 }
 
-export function aplicarTema(map: MapaGL) {
-  const p = getChartPalette();
-  const claro = document.documentElement.dataset.theme === 'light';
+export function aplicarTema(map: MapaGL, apresentando = false) {
+  const p = apresentando
+    ? { elevated: '#172b40', border: '#365470', gold: '#ffcd66', base: '#66778a', auto: '#338ced' }
+    : getChartPalette();
+  const claro = !apresentando && document.documentElement.dataset.theme === 'light';
   map.setPaintProperty('mar', 'background-color', claro ? '#dcebf2' : '#141e2b');
   map.setPaintProperty('terra', 'fill-color', p.elevated);
   map.setPaintProperty('limites', 'line-color', p.border);

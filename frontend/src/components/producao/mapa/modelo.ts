@@ -1,4 +1,5 @@
 import type { RegioesProducao } from '../../../api/producao';
+import { PERIODO_LABEL, PRODUTO_LABEL } from '../../../utils/producaoFormat';
 
 export type Divisao = RegioesProducao['divisao'];
 export type Regiao = RegioesProducao['regioes'][number];
@@ -52,4 +53,13 @@ export function pontos<T extends Pick<Corretor, 'nome' | 'lat' | 'lng' | 'codigo
     ] as [number, number],
     destaque: !!termo && itens.some((c) => normalizar(c.nome).includes(termo)),
   }));
+}
+
+export function contexto({ referencia, periodo, produto, escopo }: RegioesProducao) {
+  return [
+    referencia?.split('-').reverse().join('/'),
+    PERIODO_LABEL[periodo],
+    produto ? PRODUTO_LABEL[produto] : 'Todos os produtos',
+    escopo === 'carteira' ? 'Carteira' : 'Grupo',
+  ].join(' · ');
 }

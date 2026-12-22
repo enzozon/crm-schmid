@@ -1,3 +1,5 @@
+import { Apresentacao } from './Apresentacao';
+import { ExportarPng } from './ExportarPng';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Map as MapaGL, Marker, setWorkerUrl } from 'maplibre-gl';
@@ -137,31 +139,25 @@ function Dica({ regiao: r }: { regiao: Regiao }) {
   );
 }
 
-function MapaRegioes({
-  dados,
-  interacao,
-  busca,
-  fixa,
-  fixar,
-  dividir,
-  falhou,
-}: Props & { falhou: () => void }) {
+function useMapa(
+  { divisao, regioes }: RegioesProducao,
+  ativa: string | null,
+  falhou: () => void,
+  clicarRegiao: (codigo: string) => void,
+  diario?: Pick<Props, 'fixa' | 'dividir'> & { destacar: Interacao['destacar'] },
+) {
+  const apresentando = !diario;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapaGL>();
   const [zoom, setZoom] = useState(0);
-  const [mostrarPontos, setMostrarPontos] = useState(true);
-  const { divisao, regioes } = dados;
-  const { aberta, selecionar, destaque, destacar } = interacao;
-  const ativa = destaque ?? aberta;
-  const regiao = regioes.find((r) => r.codigo === ativa) ?? regioes[0];
-  const focada = regioes.find((r) => r.codigo === aberta);
   const aoMudarZoom = useEffectEvent((m: MapaGL) => {
     const z = m.getZoom();
     setZoom(z);
-    if (!fixa) dividir(divisaoPorZoom(z - estado(m.getContainer()).zoom, divisao));
+    if (diario && !diario.fixa)
+      diario.dividir(divisaoPorZoom(z - estado(m.getContainer()).zoom, divisao));
   });
-  const sobre = useEffectEvent((codigo: string | null) => destacar(codigo));
-  const clicar = useEffectEvent((codigo: string) => selecionar(codigo));
+  const sobre = useEffectEvent((codigo: string | null) => diario?.destacar(codigo));
+  const clicar = useEffectEvent((codigo: string) => clicarRegiao(codigo));
   const erro = useEffectEvent(falhou);
 
   useEffect(() => {
@@ -175,6 +171,7 @@ function MapaRegioes({
         minZoom: 5,
         maxZoom: 15,
         maxPitch: 55,
+        keyboard: !apresentando,
         cooperativeGestures: true,
         attributionControl: false,
         renderWorldCopies: false,
@@ -193,13 +190,18 @@ function MapaRegioes({
     }
     const canvas = m.getCanvas();
     canvas.setAttribute('aria-label', 'Mapa 3D da produção por região do Espírito Santo');
-    canvas.setAttribute('aria-describedby', 'mapa-descricao');
+    if (apresentando) canvas.tabIndex = -1;
+    else canvas.setAttribute('aria-describedby', 'mapa-descricao');
     m.on('error', () => erro());
     m.on('webglcontextlost', () => erro());
     const tema = new MutationObserver(() => aplicarTema(m));
     m.on('load', () => {
-      aplicarTema(m);
-      tema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      aplicarTema(m, apresentando);
+      if (!apresentando)
+        tema.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        });
       setZoom(m.getZoom());
       setMap(m);
     });
@@ -214,12 +216,13 @@ function MapaRegioes({
     resize.observe(elemento);
     m.on('zoomend', () => aoMudarZoom(m));
     const layers = ['intermediaria', 'micro'];
-    m.on('mousemove', (e) => {
-      if (e.originalEvent.target !== canvas) return;
-      const codigo = m.queryRenderedFeatures(e.point, { layers })[0]?.properties.codigo;
-      canvas.style.cursor = codigo ? 'pointer' : '';
-      sobre(codigo ?? null);
-    });
+    if (!apresentando)
+      m.on('mousemove', (e) => {
+        if (e.originalEvent.target !== canvas) return;
+        const codigo = m.queryRenderedFeatures(e.point, { layers })[0]?.properties.codigo;
+        canvas.style.cursor = codigo ? 'pointer' : '';
+        sobre(codigo ?? null);
+      });
     m.on('mouseout', () => sobre(null));
     m.on('click', (e) => {
       if (e.originalEvent.target !== canvas) return;
@@ -234,7 +237,7 @@ function MapaRegioes({
       tema.disconnect();
       m.remove();
     };
-  }, []);
+  }, [apresentando]);
 
   useEffect(() => {
     if (map) return atualizarAlturas(map, divisao, regioes);
@@ -247,6 +250,76 @@ function MapaRegioes({
     }
   }, [map, divisao, regioes, ativa]);
 
+  return { container, map, zoom };
+}
+
+function MapaTour({
+  dados,
+  codigo,
+  escolher,
+}: {
+  dados: RegioesProducao;
+  codigo: string | null;
+  escolher: (codigo: string) => void;
+}) {
+  const [erro, setErro] = useState(false);
+  const { map, container } = useMapa(dados, codigo, () => setErro(true), escolher);
+  const { divisao, regioes } = dados;
+  useEffect(() => {
+    if (!map) return;
+    const inicio = estado(map.getContainer());
+    const camera = codigo
+      ? { ...inicio, center: centros[codigo], zoom: inicio.zoom + (divisao === 'micro' ? 1.65 : 1) }
+      : inicio;
+    if (reduzirMovimento()) map.jumpTo(camera);
+    else map.flyTo({ ...camera, duration: 1100 });
+    return () => {
+      map.stop();
+    };
+  }, [map, codigo, divisao]);
+
+  return (
+    <>
+      <div ref={container} className="mapa-canvas" />
+      {erro && <p role="status">Mapa indisponível. Consulte o ranking.</p>}
+      {map &&
+        regioes.map(
+          (r, i) =>
+            centros[r.codigo] && (
+              <Marcador key={r.codigo} map={map} centro={centros[r.codigo]!}>
+                <span className="tour-indice" data-ativo={r.codigo === codigo} aria-hidden="true">
+                  {i + 1}
+                </span>
+              </Marcador>
+            ),
+        )}
+      <div className="tour-legenda">
+        Realizado · R$ 0 <i /> {formatarCurto(Math.max(0, ...regioes.map((r) => r.realizado)))}
+      </div>
+    </>
+  );
+}
+
+function MapaRegioes({
+  dados,
+  interacao,
+  busca,
+  fixa,
+  fixar,
+  dividir,
+  falhou,
+}: Props & { falhou: () => void }) {
+  const [mostrarPontos, setMostrarPontos] = useState(true);
+  const { divisao, regioes } = dados;
+  const { aberta, selecionar, destaque, destacar } = interacao;
+  const ativa = destaque ?? aberta;
+  const regiao = regioes.find((r) => r.codigo === ativa) ?? regioes[0];
+  const focada = regioes.find((r) => r.codigo === aberta);
+  const { container, map, zoom } = useMapa(dados, ativa, falhou, selecionar, {
+    fixa,
+    dividir,
+    destacar,
+  });
   useEffect(() => {
     if (!map || !aberta) return;
     const base = estado(map.getContainer()).zoom;
@@ -296,6 +369,13 @@ function MapaRegioes({
         <button className="btn btn-secondary btn-sm" type="button" onClick={voltar}>
           Estado inteiro
         </button>
+        <ExportarPng map={map} dados={dados} pontos={mostrarPontos} />
+        <Apresentacao
+          dados={dados}
+          mapa={(codigo, escolher) => (
+            <MapaTour dados={dados} codigo={codigo} escolher={escolher} />
+          )}
+        />
       </div>
       <div className="mapa-painel">
         <div className="mapa-vista">

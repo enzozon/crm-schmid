@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { Apresentacao } from '../../components/producao/mapa/Apresentacao';
+import { nomePng } from '../../components/producao/mapa/png';
 import type { RegioesProducao } from '../../api/producao';
 import { COMERCIAL_ME, GESTOR_ME, REFERENCIAS_ATIVAS } from '../../test/fixtures/producaoFixtures';
 
@@ -301,5 +303,118 @@ describe('Produção por região', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Baixar planilha' }));
     expect(await screen.findByRole('button', { name: 'Baixar planilha' })).toBeEnabled();
     expect(nomeArquivo).toBe('producao-regioes-2026-11-25-mes.xlsx');
+  });
+});
+
+describe('Apresentação da produção', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function apresentar(reduzir = false) {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({
+      matches: reduzir,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const regiao = dados.regioes[0]!;
+    const regioes = [
+      { ...regiao, nome: 'Caparaó', codigo: 'caparao', realizado: 100 },
+      { ...regiao, nome: 'Nordeste', codigo: 'nordeste', realizado: 0 },
+      { ...regiao, top: [...corretores, { ...corretor, id: 'c4', nome: 'Quarta' }] },
+    ];
+    const tela = render(
+      <Apresentacao dados={{ ...dados, regioes }} mapa={() => <span>Mapa simulado</span>} />,
+    );
+    const abrir = screen.getByText('Apresentar');
+    fireEvent.click(abrir);
+    const dialogo = screen.getByRole('dialog', { name: /Produção Bradesco/ });
+    const atual = () => dialogo.querySelector('[aria-live="polite"]')!.textContent;
+    return { ...tela, abrir, dialogo, atual };
+  }
+
+  it('percorre estado e regiões com produção, em ordem, e termina no estado', () => {
+    const { atual } = apresentar();
+    const avancar = () => act(() => vi.advanceTimersByTime(8000));
+    fireEvent.click(screen.getByText('Iniciar'));
+    expect(atual()).toContain('Espírito Santo');
+    avancar();
+    expect(atual()).toContain('Metropolitana');
+    expect(screen.getByText(/2 de 3/)).toBeVisible();
+    expect(screen.getByText(/parcial/)).toBeVisible();
+    expect(screen.getByText('Gama Fictícia')).toBeVisible();
+    expect(screen.queryByText('Quarta')).toBeNull();
+    avancar();
+    expect(atual()).toContain('Caparaó');
+    avancar();
+    expect(atual()).toContain('Espírito Santo');
+    expect(screen.getByText('Iniciar')).toBeEnabled();
+  });
+
+  it('pausa ao clicar no mapa ou ocultar a aba e limpa o temporizador', () => {
+    const { unmount, dialogo, atual } = apresentar();
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: ' ' });
+    fireEvent.click(screen.getByText('Mapa simulado'));
+    expect(screen.getByText('Iniciar')).toBeEnabled();
+    fireEvent.click(screen.getByText('Iniciar'));
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('Iniciar')).toBeEnabled();
+    act(() => vi.advanceTimersByTime(16000));
+    expect(atual()).toContain('Espírito Santo');
+    vi.restoreAllMocks();
+    fireEvent.click(screen.getByText('Iniciar'));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('mantém a troca manual com movimento reduzido e devolve o foco', () => {
+    const { abrir, dialogo, atual } = apresentar(true);
+    expect(screen.getByText('Iniciar')).toBeDisabled();
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: 'ArrowRight' });
+    expect(atual()).toContain('Metropolitana');
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: ' ' });
+    act(() => vi.advanceTimersByTime(10000));
+    expect(atual()).toContain('Metropolitana');
+    fireEvent.click(screen.getByText('Anterior'));
+    expect(atual()).toContain('Espírito Santo');
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(abrir).toHaveFocus();
+  });
+
+  it('mantém Tab no diálogo e espera a saída da tela cheia antes de restaurar o foco', async () => {
+    const { abrir, dialogo } = apresentar();
+    const sair = within(dialogo).getByText('Sair');
+    fireEvent.keyDown(sair, { key: 'Tab', shiftKey: true });
+    const ultimo = within(dialogo).getByText('Próxima');
+    expect(ultimo).toHaveFocus();
+    fireEvent.keyDown(ultimo, { key: 'Tab' });
+    expect(sair).toHaveFocus();
+    let concluir!: () => void;
+    const fim = new Promise<void>((resolve) => {
+      concluir = resolve;
+    });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      value: dialogo.firstElementChild,
+    });
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: () => fim });
+    try {
+      fireEvent.click(sair);
+      expect(abrir).not.toHaveFocus();
+      await act(async () => concluir());
+      expect(abrir).toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document, 'exitFullscreen');
+    }
+  });
+
+  it('nomeia o PNG só pela referência e período', () => {
+    expect(nomePng(dados)).toBe('producao-regioes-2026-11-25-mes.png');
   });
 });
