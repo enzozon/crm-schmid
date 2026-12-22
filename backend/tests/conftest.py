@@ -281,6 +281,7 @@ def publico_engine() -> Iterator[Engine]:
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "justos_renda_importacoes, "
     "ponto_eventos, ponto_fechamentos, ponto_saldo_ancora, ponto_jornadas_referencia, "
     "ponto_jornadas, "
     "metas_financeiras, metas_desafio_historico, metas_atividades, metas_desafios, "
