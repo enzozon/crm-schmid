@@ -189,7 +189,7 @@ function Indicadores({ dados, periodo, soParados, alternarParados }: {
           <span className="acomp-kpi-value">{corretoras_sem_producao.total}</span>
           <span className="acomp-kpi-unit">corretoras</span>
         </div>
-        <p className="acomp-kpi-sub">Com cadastro concluído e 0 apólices em {corretoras_sem_producao.dias_limite}d</p>
+        <p className="acomp-kpi-sub">Cadastro concluído no Bradesco e 0 apólices em {corretoras_sem_producao.dias_limite}d</p>
       </article>
       <article className="acomp-kpi">
         <div className="acomp-kpi-head">
@@ -451,7 +451,7 @@ function Matriz({ visao }: { visao: Visao }) {
                       <span className="acomp-mono">{formatarCnpj(linha.cnpj)}</span>
                       {linha.comercial && <span>· {linha.comercial}</span>}
                       {linha.sem_producao && (
-                        <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
+                        <span className="acomp-selo-sem-producao" title="Sem produção no Bradesco há 30 dias">0 prod.</span>
                       )}
                     </span>
                   </th>
@@ -513,7 +513,7 @@ function ListaMovel({ visao }: { visao: Visao }) {
                 <span className="acomp-mono">{formatarCnpj(linha.cnpj)}</span>
                 {linha.comercial && <span>· {linha.comercial}</span>}
                 {linha.sem_producao && (
-                  <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
+                  <span className="acomp-selo-sem-producao" title="Sem produção no Bradesco há 30 dias">0 prod.</span>
                 )}
               </div>
             </div>

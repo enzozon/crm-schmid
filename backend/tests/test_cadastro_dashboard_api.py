@@ -103,10 +103,10 @@ def painel(cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, 
                    now() - make_interval(days => v.idade)
               FROM pedidos_cadastro p
               JOIN (VALUES
-                 ('ABCDEF0001', 'axa', 'concluido', 0),
+                 ('ABCDEF0001', 'bradesco', 'concluido', 0),
                  ('ABCDEF0001', 'excelsior', 'recusado', 0),
                  ('ABCDEF0001', 'pottencial', 'pendente', 31),
-                 ('ABCDEF0002', 'axa', 'concluido', 0)
+                 ('ABCDEF0002', 'bradesco', 'concluido', 0)
               ) v(protocolo, seg, status, idade) USING (protocolo)
             RETURNING id
         """,
@@ -168,11 +168,11 @@ def test_dashboard_confere_sql(
             "origem": "todos",
             "dias_parado": 30,
         }
-        portal = cliente.get(URL, params={"origem": "portal", "seguradora": "axa"}).json()
+        portal = cliente.get(URL, params={"origem": "portal", "seguradora": "bradesco"}).json()
         assert portal["funil_portal"] == dados["funil_portal"]
         assert portal["pedidos"]["total"] == 1
         assert portal["por_status_seguradora"] == [
-            {"seguradora": "axa", "status": "concluido", "total": 1}
+            {"seguradora": "bradesco", "status": "concluido", "total": 1}
         ]
 
         # A fonte só possui competência mensal. Venda publicada retira a corretora do cartão.
@@ -285,6 +285,24 @@ def test_dashboard_confere_sql(
                 }
             ],
         }
+
+
+def test_sem_producao_ignora_quem_so_tem_outra_seguradora(
+    painel: UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE pedido_seguradoras SET seguradora = 'axa'
+             WHERE seguradora = 'bradesco' AND tenant_id = :t
+        """),
+            {"t": equipe["gestor"].tenant},
+        )
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        assert cliente.get(URL).json()["corretoras_sem_producao"]["total"] == 0
+        itens = cliente.get("/cadastros/acompanhamento", params={"q": "duplicada"}).json()["itens"]
+        assert itens[0]["sem_producao"] is False
 
 
 def test_dashboard_recortes(painel: UUID, app_engine: Engine, equipe: dict[str, Pessoa]) -> None:
@@ -481,7 +499,7 @@ def test_dashboard_importado_parados_e_pares_no_periodo(
             INSERT INTO pedido_seguradoras (
                 tenant_id, pedido_id, seguradora, cnpj, status, criado_em
             ) VALUES
-              (:t, :p, 'axa', '11222333000181', 'solicitado', now()),
+              (:t, :p, 'bradesco', '11222333000181', 'solicitado', now()),
               (:t, :p, 'excelsior', '11222333000181', 'solicitado', now())
             RETURNING id, seguradora
         """,
@@ -507,13 +525,13 @@ def test_dashboard_importado_parados_e_pares_no_periodo(
         # Parados conta desde a data do pedido (45d atrás), ignorando criado_em da importação.
         assert atual["parados"]["total"] == 2
         assert {i["seguradora"]: i["mais_antigo_em"] for i in atual["parados"]["itens"]} == {
-            "axa": p_id["criado_em"].isoformat().replace("+00:00", "Z"),
+            "bradesco": p_id["criado_em"].isoformat().replace("+00:00", "Z"),
             "excelsior": p_id["criado_em"].isoformat().replace("+00:00", "Z"),
         }
         # Matriz com dias_parado=30 coincide com Parados do dashboard.
         acomp = cliente.get("/cadastros/acompanhamento", params={"dias_parado": 30}).json()
         assert acomp["total"] == 1
-        assert acomp["itens"][0]["pares"]["axa"]["dias_no_status"] >= 44
+        assert acomp["itens"][0]["pares"]["bradesco"]["dias_no_status"] >= 44
 
         # Período que inclui a data do pedido traz o pedido e os 2 pares.
         amplo = cliente.get(
@@ -525,7 +543,7 @@ def test_dashboard_importado_parados_e_pares_no_periodo(
         # Aviso (de = para) não tira de Parados; primeira mudança no CRM zera o contador.
         assert (
             cliente.post(
-                f"/cadastros/pares/{por_seg['axa']}/aviso",
+                f"/cadastros/pares/{por_seg['bradesco']}/aviso",
                 json={"em": f"{ate.isoformat()}T12:00:00-03:00"},
             ).status_code
             == 200
@@ -533,7 +551,7 @@ def test_dashboard_importado_parados_e_pares_no_periodo(
         assert cliente.get(URL).json()["parados"]["total"] == 2
         assert (
             cliente.post(
-                f"/cadastros/pares/{por_seg['axa']}/status", json={"para": "em_analise"}
+                f"/cadastros/pares/{por_seg['bradesco']}/status", json={"para": "em_analise"}
             ).status_code
             == 200
         )
