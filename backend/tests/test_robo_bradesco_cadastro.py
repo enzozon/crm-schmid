@@ -130,6 +130,7 @@ class Falsa(ThreadingHTTPServer):
     doc: str  # LIVRE | ANDAMENTO | CADASTRADO
     doc_status: int
     receita: str  # ok | falha
+    receita_cpf: str  # ok | nao_localizado (CPF do sócio)
     susep_erro: str | None  # invalida | indisponivel
     susep_atraso: float  # só na consulta do formulário
     ceps: dict[str, tuple[str, str] | None]
@@ -214,6 +215,9 @@ class Manipulador(BaseHTTPRequestHandler):
         if op == "auth-fed":
             self._json({"token": "ficticio"})
         elif op == "consulta-rbrf":
+            if len(str(corpo.get("documento") or "")) == 11 and servidor.receita_cpf != "ok":
+                self._json({"codigo": "RBRF0001", "mensagem": "CPF/CNPJ NAO LOCALIZADO NA SRF"})
+                return
             self._json({"erro": "falha"} if servidor.receita == "falha" else {"situacao": "ATIVA"})
         elif op == "consulta-susep":
             documento = str(corpo.get("documento") or "")
@@ -250,6 +254,7 @@ def falsa() -> Iterator[Falsa]:
     servidor = Falsa(("127.0.0.1", 0), Manipulador)
     servidor.chamadas, servidor.uploads, servidor.envios = [], [], []
     servidor.doc, servidor.doc_status, servidor.receita = "LIVRE", 200, "ok"
+    servidor.receita_cpf = "ok"
     servidor.susep_erro, servidor.susep_atraso, servidor.ceps, servidor.cfg = None, 0.0, {}, {}
     servidor.upload_falha, servidor.resposta_pj, servidor.bundle_sem = False, "ok", None
     servidor.sucursais = list(SUCURSAIS)
@@ -1267,7 +1272,8 @@ def test_preparar_feliz_preenche_tudo_e_nao_anexa_nem_envia(
     assert falsa.uploads == [] and falsa.envios == []
     assert falsa.chamadas.count("consulta-doc") == 2
     adm = previa_de(equipe["administrativo"], disparado)
-    assert adm["prints"] is None and "socio1@exemplo.com" not in json.dumps(adm["previa"])
+    assert adm["prints"] == exe["prints"]  # #370: internos veem os prints
+    assert "socio1@exemplo.com" not in json.dumps(adm["previa"])
 
 
 @pytest.mark.navegador
@@ -1339,6 +1345,16 @@ def test_segmento_clicado_antes_da_lista_tenta_de_novo(
 
 
 @pytest.mark.navegador
+def test_cpf_do_socio_nao_localizado_para_com_motivo(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.receita_cpf = "nao_localizado"  # #382: a Receita não acha o CPF e o site trava o sócio
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "socio_cpf_nao_localizado" and exe["previa"] is None
+
+
+@pytest.mark.navegador
 def test_segmento_sem_lista_para_depois_de_3_tentativas(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
@@ -1402,7 +1418,8 @@ def test_desfechos_do_passo_2(
         rodada = _owner(
             owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
         ).one()
-        assert rodada.prints == ["1.png"]
+        # os prints da execução mais a tela final (#370)
+        assert rodada.prints == ["1.png", "2.png"]
         assert (historico.pasta_rodada(robo.ROBO, rodada.id) / "1.png").is_file()
     assert "save-file" not in falsa.chamadas
 
@@ -1603,11 +1620,12 @@ def test_canario_confere_pagina_jsons_e_bundle(
 
 
 @pytest.mark.navegador
-def test_historico_de_previa_e_envio_guarda_so_o_print_mascarado(
+def test_historico_guarda_os_prints_da_previa_e_a_tela_final(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
 ) -> None:
     assert preparar(owner_engine, falsa) == "previa_pronta"
-    originais = [p.read_bytes() for p in raiz_prints().glob("*/*.png")]
+    pasta_previa = raiz_prints() / str(execucao(owner_engine, "preparar")["id"])
+    originais = [(pasta_previa / f"{n}.png").read_bytes() for n in range(1, 8)]
     aprovar(owner_engine, equipe["gestor"], disparado)
     assert enviar(owner_engine, falsa) == "enviado"
     with owner_engine.connect() as conn:
@@ -1617,8 +1635,7 @@ def test_historico_de_previa_e_envio_guarda_so_o_print_mascarado(
                 " ORDER BY terminada_em"
             )
         ).all()
-    assert [r.prints for r in linhas] == [["1.png"], ["1.png"]]
+    assert [len(r.prints) for r in linhas] == [8, 1]  # 7 da prévia + tela final; envio
     assert {r.tenant_id for r in linhas} == {equipe["gestor"].tenant}
-    for r in linhas:
-        guardado = (historico.pasta_rodada(robo.ROBO, r.id) / "1.png").read_bytes()
-        assert originais and guardado not in originais
+    pasta = historico.pasta_rodada(robo.ROBO, linhas[0].id)
+    assert [(pasta / f"{n}.png").read_bytes() for n in range(1, 8)] == originais

@@ -15,7 +15,7 @@ from app.cli import main as cli
 from app.logs import mascarar
 from app.producao.indicadores import dias_uteis
 from tests.conftest import novo_cliente
-from tests.producao.test_importadores import NOME, pdf, xls, xlsx
+from tests.producao.test_importadores import NOME, bi_nove_colunas, pdf, xls, xlsx
 from tests.test_producao_db import DOC_X, MARCADOR, Pessoa
 from tests.test_producao_db import corretores as corretores
 from tests.test_producao_db import equipe as equipe
@@ -222,6 +222,16 @@ def test_pel_precedencia_filtros_e_base_ausente(
         assert cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"}).status_code == 409
         assert cliente.get(f"{BASE}/comparativo").status_code == 409
         assert cliente.get(f"{BASE}/comparativo.csv").status_code == 409
+
+
+def test_visao_geral_filtrada_usa_segmento_derivado_do_bi(equipe: dict[str, Pessoa]) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        previa = carregar(cliente, "bi_2026-12-02.xlsx", bi_nove_colunas(segmentos_do_grupo=False))
+        assert confirmar(cliente, previa) == 200
+        resposta = cliente.get(f"{BASE}/visao-geral", params={"periodo": "mes", "produto": "auto"})
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.json()["kpis"]["realizado"] == {"valor": 140.25, "fonte": "bi_xlsx"}
 
 
 def test_comparativo_proporcional_com_base_parcial(
@@ -682,7 +692,15 @@ def test_ano_cheio_aceita_bi_com_corte_a_partir_de_30_12(
         assert dados["base_fonte"] == "ano_cheio"
         assert dados["base_referencia"] == corte
         assert f"BI até {corte[-2:]}/12/2025" in dados["nota_metodo"]
-        assert dados["kpis"]["realizado_base"] == pytest.approx(9e6)
+        kpis = dados["kpis"]
+        assert kpis["realizado_atual"] == pytest.approx(11_719_951)
+        assert kpis["realizado_atual_fonte"] == "grupo"
+        assert kpis["realizado_base"] == pytest.approx(10_874_885)
+        assert kpis["variacao_fonte"] == "grupo"
+        assert kpis["variacao_pct"] == pytest.approx(100 * (11_719_951 - 10_874_885) / 10_874_885)
+        assert kpis["comparaveis_atual"] == pytest.approx(11_619_951)
+        assert kpis["comparaveis_base"] == pytest.approx(9e6)
+        assert kpis["comparaveis_variacao_pct"] == pytest.approx(100 * (11_619_951 - 9e6) / 9e6)
 
 
 def test_ano_cheio_mapa_31_12_prevalece_sobre_bi(
@@ -702,7 +720,29 @@ def test_ano_cheio_mapa_31_12_prevalece_sobre_bi(
         assert dados["base_fonte"] == "ano_cheio"
         assert dados["base_referencia"] is None
         assert dados["nota_metodo"] == "Base do Mapa de 31/12 do ano anterior"
-        assert dados["kpis"]["realizado_base"] == pytest.approx(95e5)
+        kpis = dados["kpis"]
+        assert kpis["realizado_base"] == pytest.approx(11e6)
+        assert kpis["variacao_fonte"] == "grupo"
+        assert kpis["comparaveis_base"] == pytest.approx(95e5)
+
+
+def test_ano_cheio_sem_total_grupo_usa_mesmas_corretoras(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2025-12-30", {}, [(ANTIGA, 9e6)])
+    snapshot_bi(app_engine, gestor, "2026-11-24", {"ano": (11_719_951, None)}, ATUAIS)
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        dados = cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"}).json()
+        kpis = dados["kpis"]
+        assert kpis["realizado_atual_fonte"] == "corretoras"
+        assert kpis["realizado_atual"] == pytest.approx(11_619_951)
+        assert kpis["realizado_base"] == pytest.approx(9e6)
+        assert kpis["variacao_fonte"] == "comparaveis"
+        esperado = 100 * (11_619_951 - 9e6) / 9e6
+        assert kpis["variacao_pct"] == pytest.approx(esperado)
+        assert kpis["comparaveis_variacao_pct"] == pytest.approx(esperado)
 
 
 def test_coletas_permissoes_ultima_e_conflito(equipe: dict[str, Pessoa]) -> None:

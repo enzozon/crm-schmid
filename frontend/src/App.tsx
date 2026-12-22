@@ -1,45 +1,111 @@
-import { CadastrosAcompanhamentoPage } from './pages/cadastros/CadastrosAcompanhamentoPage';
-import { CadastrosFunilPage } from './pages/cadastros/CadastrosFunilPage';
-import { CadastrosRoboPage } from './pages/cadastros/CadastrosRoboPage';
-import { ContaPage } from './pages/ContaPage';
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
-import { AlertasLimiaresPage } from './pages/alertas/AlertasLimiaresPage';
-import { AlertasPage } from './pages/alertas/AlertasPage';
-import { ApisPage } from './pages/ApisPage';
-import { AuditoriaPage } from './pages/AuditoriaPage';
-import { BaseCorretorCadastroPage } from './pages/baseCorretores/BaseCorretorCadastroPage';
-import { BaseCorretoresPage } from './pages/baseCorretores/BaseCorretoresPage';
-import { BaseCorretoresRevisaoPage } from './pages/baseCorretores/BaseCorretoresRevisaoPage';
-import { CadastroPedidoPage } from './pages/cadastros/CadastroPedidoPage';
-import { CadastrosConfigPage } from './pages/cadastros/CadastrosConfigPage';
-import { CadastrosPedidosPage } from './pages/cadastros/CadastrosPedidosPage';
-import { CarteiraPage } from './pages/CarteiraPage';
-import { CorretorPage } from './pages/CorretorPage';
-import { HomePage } from './pages/HomePage';
-import { InvitePage } from './pages/InvitePage';
-import { LoginPage } from './pages/LoginPage';
-import { PainelPage } from './pages/PainelPage';
-import { ImportarVendasPage } from './pages/metas/ImportarVendasPage';
-import { MetasConfigPage } from './pages/metas/MetasConfigPage';
-import { MetasPage } from './pages/metas/MetasPage';
-import { PontoPage } from './pages/ponto/PontoPage';
-import { PortalApp } from './pages/portal/PortalApp';
-import { ProducaoComparativoPage } from './pages/producao/ProducaoComparativoPage';
-import { ProducaoCorretorasPage } from './pages/producao/ProducaoCorretorasPage';
-import { ProducaoRegioesPage } from './pages/producao/ProducaoRegioesPage';
-import { ProducaoFichaPage } from './pages/producao/ProducaoFichaPage';
-import { ProducaoHistoricoPage } from './pages/producao/ProducaoHistoricoPage';
-import { ProducaoImportarPage } from './pages/producao/ProducaoImportarPage';
-import { ProducaoNaoVinculadosPage } from './pages/producao/ProducaoNaoVinculadosPage';
-import { ProducaoRamosInternosPage } from './pages/producao/ProducaoRamosInternosPage';
-import { ProducaoVisaoGeralPage } from './pages/producao/ProducaoVisaoGeralPage';
-import { UsersPage } from './pages/UsersPage';
-import { EstudioPage } from './pages/robos/EstudioPage';
-import { PipelinePage } from './pages/robos/PipelinePage';
-import { RoboDetalhePage } from './pages/robos/RoboDetalhePage';
-import { RobosPage } from './pages/robos/RobosPage';
 import { RouterProvider, useRouter } from './router';
+import { ChunkErrorBoundary, lazyPage } from './utils/lazyPage';
+
+const AlertasLimiaresPage = lazyPage(() =>
+  import('./pages/alertas/AlertasLimiaresPage').then((m) => m.AlertasLimiaresPage),
+);
+const AlertasPage = lazyPage(() =>
+  import('./pages/alertas/AlertasPage').then((m) => m.AlertasPage),
+);
+const ApisPage = lazyPage(() => import('./pages/ApisPage').then((m) => m.ApisPage));
+const AuditoriaPage = lazyPage(() =>
+  import('./pages/AuditoriaPage').then((m) => m.AuditoriaPage),
+);
+const BaseCorretorCadastroPage = lazyPage(() =>
+  import('./pages/baseCorretores/BaseCorretorCadastroPage').then(
+    (m) => m.BaseCorretorCadastroPage,
+  ),
+);
+const BaseCorretoresPage = lazyPage(() =>
+  import('./pages/baseCorretores/BaseCorretoresPage').then((m) => m.BaseCorretoresPage),
+);
+const BaseCorretoresRevisaoPage = lazyPage(() =>
+  import('./pages/baseCorretores/BaseCorretoresRevisaoPage').then(
+    (m) => m.BaseCorretoresRevisaoPage,
+  ),
+);
+const CadastroPedidoPage = lazyPage(() =>
+  import('./pages/cadastros/CadastroPedidoPage').then((m) => m.CadastroPedidoPage),
+);
+const CadastrosAcompanhamentoPage = lazyPage(() =>
+  import('./pages/cadastros/CadastrosAcompanhamentoPage').then(
+    (m) => m.CadastrosAcompanhamentoPage,
+  ),
+);
+const CadastrosConfigPage = lazyPage(() =>
+  import('./pages/cadastros/CadastrosConfigPage').then((m) => m.CadastrosConfigPage),
+);
+const CadastrosFunilPage = lazyPage(() =>
+  import('./pages/cadastros/CadastrosFunilPage').then((m) => m.CadastrosFunilPage),
+);
+const CadastrosPedidosPage = lazyPage(() =>
+  import('./pages/cadastros/CadastrosPedidosPage').then((m) => m.CadastrosPedidosPage),
+);
+const CadastrosRoboPage = lazyPage(() =>
+  import('./pages/cadastros/CadastrosRoboPage').then((m) => m.CadastrosRoboPage),
+);
+const CarteiraPage = lazyPage(() => import('./pages/CarteiraPage').then((m) => m.CarteiraPage));
+const ContaPage = lazyPage(() => import('./pages/ContaPage').then((m) => m.ContaPage));
+const CorretorPage = lazyPage(() => import('./pages/CorretorPage').then((m) => m.CorretorPage));
+const EstudioPage = lazyPage(() =>
+  import('./pages/robos/EstudioPage').then((m) => m.EstudioPage),
+);
+const HomePage = lazyPage(() => import('./pages/HomePage').then((m) => m.HomePage));
+const ImportarVendasPage = lazyPage(() =>
+  import('./pages/metas/ImportarVendasPage').then((m) => m.ImportarVendasPage),
+);
+const InvitePage = lazyPage(() => import('./pages/InvitePage').then((m) => m.InvitePage));
+const LoginPage = lazyPage(() => import('./pages/LoginPage').then((m) => m.LoginPage));
+const MetasConfigPage = lazyPage(() =>
+  import('./pages/metas/MetasConfigPage').then((m) => m.MetasConfigPage),
+);
+const MetasPage = lazyPage(() => import('./pages/metas/MetasPage').then((m) => m.MetasPage));
+const PainelPage = lazyPage(() => import('./pages/PainelPage').then((m) => m.PainelPage));
+const PipelinePage = lazyPage(() =>
+  import('./pages/robos/PipelinePage').then((m) => m.PipelinePage),
+);
+const PontoPage = lazyPage(() => import('./pages/ponto/PontoPage').then((m) => m.PontoPage));
+const PortalApp = lazyPage(() =>
+  import('./pages/portal/PortalApp').then((m) => m.PortalApp),
+);
+const ProducaoComparativoPage = lazyPage(() =>
+  import('./pages/producao/ProducaoComparativoPage').then((m) => m.ProducaoComparativoPage),
+);
+const ProducaoCorretorasPage = lazyPage(() =>
+  import('./pages/producao/ProducaoCorretorasPage').then((m) => m.ProducaoCorretorasPage),
+);
+const ProducaoFichaPage = lazyPage(() =>
+  import('./pages/producao/ProducaoFichaPage').then((m) => m.ProducaoFichaPage),
+);
+const ProducaoHistoricoPage = lazyPage(() =>
+  import('./pages/producao/ProducaoHistoricoPage').then((m) => m.ProducaoHistoricoPage),
+);
+const ProducaoImportarPage = lazyPage(() =>
+  import('./pages/producao/ProducaoImportarPage').then((m) => m.ProducaoImportarPage),
+);
+const ProducaoNaoVinculadosPage = lazyPage(() =>
+  import('./pages/producao/ProducaoNaoVinculadosPage').then(
+    (m) => m.ProducaoNaoVinculadosPage,
+  ),
+);
+const ProducaoRamosInternosPage = lazyPage(() =>
+  import('./pages/producao/ProducaoRamosInternosPage').then(
+    (m) => m.ProducaoRamosInternosPage,
+  ),
+);
+const ProducaoRegioesPage = lazyPage(() =>
+  import('./pages/producao/ProducaoRegioesPage').then((m) => m.ProducaoRegioesPage),
+);
+const ProducaoVisaoGeralPage = lazyPage(() =>
+  import('./pages/producao/ProducaoVisaoGeralPage').then((m) => m.ProducaoVisaoGeralPage),
+);
+const RoboDetalhePage = lazyPage(() =>
+  import('./pages/robos/RoboDetalhePage').then((m) => m.RoboDetalhePage),
+);
+const RobosPage = lazyPage(() => import('./pages/robos/RobosPage').then((m) => m.RobosPage));
+const UsersPage = lazyPage(() => import('./pages/UsersPage').then((m) => m.UsersPage));
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
 const BASE_CORRETOR_EDITAR_RE = /^\/base-corretores\/([^/]+)\/editar\/?$/;
@@ -294,11 +360,28 @@ function AppRoutes() {
   return <HomePage />;
 }
 
+function AppContent() {
+  const { location } = useRouter();
+  return (
+    <ChunkErrorBoundary resetKey={location.pathname}>
+      <Suspense
+        fallback={
+          <main className="session-loading" role="status" aria-live="polite">
+            Carregando…
+          </main>
+        }
+      >
+        <AppRoutes />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
+}
+
 export function App() {
   return (
     <RouterProvider>
       <AuthProvider>
-        <AppRoutes />
+        <AppContent />
       </AuthProvider>
     </RouterProvider>
   );

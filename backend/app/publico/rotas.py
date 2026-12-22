@@ -42,6 +42,7 @@ from app.publico.pedido import (
     campo_complemento,
     campo_invalido,
     campo_perguntas,
+    campo_regime_tributario,
     hash_token,
     novo_token,
     uniao,
@@ -332,9 +333,11 @@ def completar_dados(request: Request, db: SessaoPublico, entrada: CompletarDados
     exigir(LIMITES["completar_ip"], ip)
     validar_turnstile(request, "completar", ip)
     exigir(LIMITES["completar_global"], "*")
-    if campo := campo_complemento(entrada):
+    if campo := campo_regime_tributario(
+        entrada.simples, entrada.regime_tributario
+    ) or campo_complemento(entrada):
         raise HTTPException(422, detail={"campo": campo})
-    dados = entrada.model_dump(mode="json", exclude={"token"})
+    dados = entrada.model_dump(mode="json", exclude={"token", "simples"})
     with erros_publico():
         db.execute(
             text("SELECT publico_completar_dados(:h, CAST(:d AS jsonb))"),
@@ -351,9 +354,11 @@ def completar_perguntas(request: Request, db: SessaoPublico, entrada: CompletarP
     exigir(LIMITES["completar_ip"], ip)
     validar_turnstile(request, "completar", ip)
     exigir(LIMITES["completar_global"], "*")
-    if campo := campo_perguntas(entrada):
+    if campo := campo_regime_tributario(
+        entrada.simples, entrada.regime_tributario
+    ) or campo_perguntas(entrada):
         raise HTTPException(422, detail={"campo": campo})
-    dados = entrada.model_dump(mode="json", exclude={"token"})
+    dados = entrada.model_dump(mode="json", exclude={"token", "simples"})
     with erros_publico():
         db.execute(
             text("SELECT publico_completar_perguntas(:h, CAST(:d AS jsonb))"),

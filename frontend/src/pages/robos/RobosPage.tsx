@@ -1,9 +1,9 @@
-import { podeGerirCarteira } from '../../api/types';
+import { isPapelInterno, podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link } from '../../router';
-import { ROTINAS, SEGURADORAS, type Cartao, type LeituraRobo, type NomeRobo } from './api';
+import { ROBOS, ROTINAS, SEGURADORAS, type Cartao, type LeituraRobo, type NomeRobo } from './api';
 import { CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { situacaoDe } from './disparo';
@@ -196,8 +196,27 @@ function RobosConteudo() {
 export function RobosPage() {
   useDocumentTitle('Robôs');
   const { user } = useAuth();
-  if (!podeGerirCarteira(user?.papel)) return <AcessoRestrito />;
-  return <RobosConteudo />;
+  if (!isPapelInterno(user?.papel)) return <AcessoRestrito />;
+  return podeGerirCarteira(user?.papel) ? <RobosConteudo /> : <ListaHistoricos />;
+}
+
+/** Comercial (#370): entrada para o histórico com prints de cada robô. */
+function ListaHistoricos() {
+  return (
+    <AppShell sectionTitle="Robôs">
+      <section className="surface-card">
+        <h1 className="page-title">Robôs</h1>
+        <p className="surface-card-desc">Escolha um robô para ver as últimas rodadas e os prints.</p>
+        <ul>
+          {ROBOS.map((robo) => (
+            <li key={robo}>
+              <Link to={`/robos/${robo}`}>{NOME[robo]}</Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </AppShell>
+  );
 }
 
 export function AcessoRestrito() {

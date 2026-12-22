@@ -46,8 +46,10 @@ def ultimo_historico(db: Session, id: UUID) -> s.Historico:
 INICIO_STATUS = """coalesce((
     SELECT max(h.criado_em)
     FROM pedido_historico h
-    WHERE (h.tenant_id, h.par_id) = (s.tenant_id, s.id) AND h.de IS DISTINCT FROM h.para
-), s.criado_em)"""
+    WHERE (h.tenant_id, h.par_id) = (s.tenant_id, s.id)
+      AND h.de IS DISTINCT FROM h.para
+      AND (p.origem <> 'importado' OR h.origem <> 'importacao')
+), CASE WHEN p.origem = 'importado' THEN p.criado_em ELSE s.criado_em END)"""
 
 
 def filtros_pares(filtros: s.FiltrosPares) -> tuple[str, dict[str, Any]]:
@@ -127,6 +129,7 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
             text(f"""
         WITH visiveis AS (
             SELECT p.id, p.tenant_id, p.cnpj, p.razao_social, p.protocolo, p.corretor_id,
+                   p.origem, p.criado_em,
                    u.id AS comercial_id, u.nome AS comercial
             FROM pedidos_cadastro p
             LEFT JOIN corretores c ON (c.tenant_id, c.id) = (p.tenant_id, p.corretor_id)
@@ -197,7 +200,9 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
                    data_fundacao, capital_social, nome_fantasia, retem_inss,
                    retem_inss_seguradora, retem_inss_cnpj, outra_corretora, outras_corretoras_cnpj,
                    relacao_youse, relacao_youse_tipo, relacao_youse_nome, relacao_youse_area,
-                   producao_zurich, ranking_seguradoras, patrimonio_liquido
+                   producao_zurich, linha_negocio_zurich, pep, regime_tributario,
+                   ranking_seguradoras,
+                   patrimonio_liquido
             FROM pedidos_cadastro WHERE id = :id
         """),
             {"id": id},

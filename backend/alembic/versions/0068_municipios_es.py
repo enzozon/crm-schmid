@@ -6,8 +6,8 @@ Leis ES 9.768/2011 e 11.174/2020, Portaria SESA 211-R/2021 §12 (link na spec 04
 
 from alembic import op
 
-revision = "0067"
-down_revision = "0065"
+revision = "0068"
+down_revision = "0067"
 
 
 def upgrade() -> None:

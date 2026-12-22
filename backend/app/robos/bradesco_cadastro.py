@@ -69,6 +69,7 @@ from app.robos.previa import (
     PRODUTOS_BRADESCO,
     UrlRecusada,
     _do_dominio,
+    caminhos_prints,
     limpar_prints,
     pode_requisitar,
     previa_sha256,
@@ -1161,8 +1162,9 @@ def clicar_avancar(page: Page, rede: Rede) -> None:
     avancar(page, rede, "#/lista-sucursal", botao)
 
 
-OPCAO_JS = """([s, t]) => [...(document.querySelector(s)?.options || [])]
-    .some(o => o.text.trim() === t)"""
+# o select pode trazer a lista velha ainda desabilitado enquanto recarrega (#373)
+OPCAO_JS = """([s, t]) => !document.querySelector(s)?.disabled
+    && [...(document.querySelector(s)?.options || [])].some(o => o.text.trim() === t)"""
 
 
 OPCOES_JS = (
@@ -1417,6 +1419,22 @@ SOCIO_PRONTO_JS = """([tipo, antes]) => {
 }"""
 
 
+def _e_receita(resposta: Any) -> bool:
+    return resposta.request.method == "POST" and "consulta-rbrf" in urlparse(resposta.url).path
+
+
+def _receita_nao_localizou(resposta: Any) -> bool:
+    """A Receita responde 200:
+    {"codigo": "RBRF…", "mensagem": "CPF/CNPJ NAO LOCALIZADO NA SRF"}
+    quando não acha o documento."""
+    try:
+        corpo = resposta.json()
+    except (PlaywrightError, ValueError):
+        return False
+    mensagem = _chave(str(corpo.get("mensagem") or "")) if isinstance(corpo, dict) else ""
+    return "nao localizado" in mensagem
+
+
 def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa:
     """Passo 8 (um sócio): abre o painel, preenche e devolve o que a página mostra."""
     page.locator(ABRIR_PAINEL).filter(has_text="Inclua um Sócio").click()
@@ -1424,7 +1442,14 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
     _radio(page, f"{PAINEL} mat-radio-group#tipoPessoa", "f")
     _radio(page, f"{PAINEL} mat-radio-group#tipoSocio", s["tipo"])
     antes = _contagem(page, {"susep inválida": "susep_invalida"})[0]
-    _digitar(page, "#cpfCnpjS", s["cpf"], tab=True)
+    try:
+        with page.expect_response(_e_receita, timeout=ESPERA_SOCIO_MS) as receita:
+            _digitar(page, "#cpfCnpjS", s["cpf"], tab=True)
+        if _receita_nao_localizou(receita.value):
+            # o site não mostra nada e deixa o sócio travado: pararia em timeout (#382)
+            raise Motivo("socio_cpf_nao_localizado", [f"socio_{n}.cpf"])
+    except PlaywrightTimeout:
+        pass  # sem consulta à Receita: o desfecho vem da página, abaixo
     desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"], antes])
     if desfecho != "ok":
         raise base.Parada("revisao_manual", desfecho)
@@ -1672,6 +1697,7 @@ def preparar_um(
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)

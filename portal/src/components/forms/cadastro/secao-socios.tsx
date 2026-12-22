@@ -4,11 +4,14 @@ import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   campoSocio,
   MAX_RANKING,
   MAX_SOCIOS,
   OPCIONAIS_SOCIO,
+  LINHAS_NEGOCIO_ZURICH,
+  REGIMES_TRIBUTARIOS,
   PERGUNTAS_039,
   reais,
   socioVazio,
@@ -255,6 +258,52 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
             <TextField name="patrimonio_liquido" label="Patrimônio líquido da corretora (R$)" hint="O valor do último balanço, não o capital social." required inputMode="decimal" value={perguntas.patrimonio_liquido} onChange={e => mudar({ patrimonio_liquido: e.target.value })} />
           )}
         </div>
+      )}
+      {so.includes("linha_negocio_zurich") && (
+        <div className="min-w-0 space-y-2">
+          <Label htmlFor="linha_negocio_zurich">Principal linha de negócio na Zurich</Label>
+          <select
+            id="linha_negocio_zurich"
+            name="linha_negocio_zurich"
+            required
+            value={perguntas.linha_negocio_zurich}
+            onChange={e => mudar({ linha_negocio_zurich: e.target.value })}
+            aria-invalid={errorsVisiveis.linha_negocio_zurich ? true : undefined}
+            aria-describedby={describedBy(errorsVisiveis.linha_negocio_zurich && "linha_negocio_zurich-erro")}
+            className="h-12 w-full rounded-xs border border-field bg-fundo px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none"
+          >
+            <option value="">Selecione uma opção</option>
+            {LINHAS_NEGOCIO_ZURICH.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <FieldError name="linha_negocio_zurich" />
+        </div>
+      )}
+      {so.includes("regime_tributario") && (
+        <div className="min-w-0 space-y-2">
+          <Label htmlFor="regime_tributario">Regime tributário</Label>
+          <select
+            id="regime_tributario"
+            name="regime_tributario"
+            required
+            value={perguntas.regime_tributario}
+            onChange={e => mudar({ regime_tributario: e.target.value })}
+            aria-invalid={errorsVisiveis.regime_tributario ? true : undefined}
+            aria-describedby={describedBy(errorsVisiveis.regime_tributario && "regime_tributario-erro")}
+            className="h-12 w-full rounded-xs border border-field bg-fundo px-4 text-base text-ink focus-visible:border-ink focus-visible:shadow-[0_0_0_3px_rgba(252,196,0,.45)] focus-visible:outline-none"
+          >
+            <option value="">Selecione uma opção</option>
+            {REGIMES_TRIBUTARIOS.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+          <FieldError name="regime_tributario" />
+        </div>
+      )}
+      {so.includes("pep") && (
+        <SimNao
+          nome="pep"
+          legenda="Você ou algum sócio se enquadra como PEP (pessoa politicamente exposta)?"
+          valor={perguntas.pep}
+          aoMudar={v => mudar({ pep: v })}
+        />
       )}
       {so.includes("ranking_seguradoras") && (
         <ErrorsContext.Provider value={errorsVisiveis}>
