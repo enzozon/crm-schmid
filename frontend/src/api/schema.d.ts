@@ -839,6 +839,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/mapfre/coletas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Importar */
+        post: operations["importar_producao_mapfre_coletas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/mapfre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar */
+        get: operations["consultar_producao_mapfre_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -4126,6 +4160,58 @@ export interface components {
             falha?: string | null;
             pendencias?: components["schemas"]["PendenciasJustos"] | null;
         };
+        /** ColetaMapfre */
+        ColetaMapfre: {
+            /**
+             * Versao
+             * @constant
+             */
+            versao: 1;
+            /**
+             * Escopo
+             * @constant
+             */
+            escopo: "todos";
+            /**
+             * Execucao Id
+             * Format: uuid
+             */
+            execucao_id: string;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "completa" | "parcial";
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Propostas Portal */
+            propostas_portal: number;
+            /** Linhas Verificadas */
+            linhas_verificadas: number;
+            /** Fora Periodo */
+            fora_periodo: number;
+            /** Apolices Distintas */
+            apolices_distintas: number;
+            /** Premio Liquido Centavos */
+            premio_liquido_centavos: number;
+            /** Dias */
+            dias: {
+                [key: string]: components["schemas"]["DiaMapfre"];
+            };
+        };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {
             /**
@@ -5603,6 +5689,13 @@ export interface components {
             adjustment_cents: number;
             /** Documents */
             documents: number;
+        };
+        /** DiaMapfre */
+        DiaMapfre: {
+            /** Emissoes */
+            emissoes: number;
+            /** Premio Liquido Centavos */
+            premio_liquido_centavos: number;
         };
         /** DiaSemBatida */
         DiaSemBatida: {
@@ -8453,6 +8546,16 @@ export interface components {
             /** Competencias Fora */
             competencias_fora: string[];
             pacote: components["schemas"]["PacoteLido"];
+        };
+        /** PosicaoMapfre */
+        PosicaoMapfre: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            oficial: components["schemas"]["ColetaMapfre"] | null;
+            ultima_tentativa: components["schemas"]["ColetaMapfre"] | null;
         };
         /** Presenca */
         Presenca: {
@@ -12950,6 +13053,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    importar_producao_mapfre_coletas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColetaMapfre"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaMapfre"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    consultar_producao_mapfre_get: {
+        parameters: {
+            query: {
+                competencia: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosicaoMapfre"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

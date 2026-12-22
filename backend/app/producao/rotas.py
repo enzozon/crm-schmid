@@ -17,6 +17,7 @@ from app.producao import schemas as s
 from app.producao.coletas import router as coletas_router
 from app.producao.importacoes import erros_producao
 from app.producao.importacoes import router as importacoes_router
+from app.producao.mapfre import router as mapfre_router
 from app.producao.regioes.calculo import FiltrosRegioes, calcular_regioes
 from app.producao.regioes.planilha import planilha_regioes
 
@@ -30,6 +31,7 @@ router = APIRouter(
 )
 router.include_router(importacoes_router)
 router.include_router(coletas_router)
+router.include_router(mapfre_router)
 
 
 class Filtros(BaseModel):

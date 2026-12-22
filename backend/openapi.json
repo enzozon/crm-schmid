@@ -2902,6 +2902,100 @@
         }
       }
     },
+    "/producao/mapfre/coletas": {
+      "post": {
+        "tags": [
+          "producao",
+          "producao-mapfre"
+        ],
+        "summary": "Importar",
+        "operationId": "importar_producao_mapfre_coletas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColetaMapfre"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaMapfre"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/producao/mapfre": {
+      "get": {
+        "tags": [
+          "producao",
+          "producao-mapfre"
+        ],
+        "summary": "Consultar",
+        "operationId": "consultar_producao_mapfre_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosicaoMapfre"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -14616,6 +14710,107 @@
         "type": "object",
         "title": "ColetaJustos"
       },
+      "ColetaMapfre": {
+        "properties": {
+          "versao": {
+            "type": "integer",
+            "const": 1,
+            "title": "Versao"
+          },
+          "escopo": {
+            "type": "string",
+            "const": "todos",
+            "title": "Escopo"
+          },
+          "execucao_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Execucao Id"
+          },
+          "coletado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletado Em"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "completa",
+              "parcial"
+            ],
+            "title": "Estado"
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "propostas_portal": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Propostas Portal"
+          },
+          "linhas_verificadas": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Linhas Verificadas"
+          },
+          "fora_periodo": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Fora Periodo"
+          },
+          "apolices_distintas": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Apolices Distintas"
+          },
+          "premio_liquido_centavos": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Premio Liquido Centavos"
+          },
+          "dias": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiaMapfre"
+            },
+            "propertyNames": {
+              "format": "date"
+            },
+            "type": "object",
+            "maxProperties": 31,
+            "title": "Dias"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "versao",
+          "escopo",
+          "execucao_id",
+          "coletado_em",
+          "estado",
+          "inicio",
+          "fim",
+          "propostas_portal",
+          "linhas_verificadas",
+          "fora_periodo",
+          "apolices_distintas",
+          "premio_liquido_centavos",
+          "dias"
+        ],
+        "title": "ColetaMapfre"
+      },
       "ComercialAcompanhamento": {
         "properties": {
           "id": {
@@ -19634,6 +19829,29 @@
           "documents"
         ],
         "title": "DiaJustos"
+      },
+      "DiaMapfre": {
+        "properties": {
+          "emissoes": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Emissoes"
+          },
+          "premio_liquido_centavos": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Premio Liquido Centavos"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "emissoes",
+          "premio_liquido_centavos"
+        ],
+        "title": "DiaMapfre"
       },
       "DiaSemBatida": {
         "properties": {
@@ -28751,6 +28969,43 @@
           "pacote"
         ],
         "title": "PosicaoJustos"
+      },
+      "PosicaoMapfre": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "oficial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColetaMapfre"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ultima_tentativa": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColetaMapfre"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "competencia",
+          "oficial",
+          "ultima_tentativa"
+        ],
+        "title": "PosicaoMapfre"
       },
       "Presenca": {
         "properties": {
