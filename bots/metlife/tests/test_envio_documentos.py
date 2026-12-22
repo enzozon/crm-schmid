@@ -228,7 +228,8 @@ def test_consulta_preserva_status_e_historico_sem_concluir(pronto, portal_docs):
     assert estado["uploads"] == 0
 
 
-def test_producao_fechada_por_padrao():
+def test_producao_fechada_por_padrao(monkeypatch):
+    monkeypatch.setattr("metlife_bot.portal_documental.PORTAL_REAL_HOMOLOGADO", True)
     with pytest.raises(ValueError, match="real_desligado"):
         PortalDocumental("https://docs.safee.com.br/WebForms/MetLife/Corretores/")
 
@@ -315,6 +316,7 @@ def test_identidade_nao_pode_mudar_depois_da_selecao(pronto, portal_docs):
 
 
 def test_consulta_real_exige_interruptor_proprio(monkeypatch):
+    monkeypatch.setattr("metlife_bot.portal_documental.PORTAL_REAL_HOMOLOGADO", True)
     portal = PortalDocumental(
         "https://docs.safee.com.br/WebForms/MetLife/Corretores/", envio_real_ativo=True
     )

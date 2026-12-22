@@ -54,6 +54,8 @@ Copiar registro-homologacao.template.json para uma pasta privada e registrar com
 | Consulta | IdCorretor corresponde ao mesmo protocolo; fases/cores/observação arquivadas privadamente |
 | Repetição | Geração/upload confirmados não são reenviados; não usar repetição para descobrir o que ocorreu num resultado incerto |
 
+Enquanto `PORTAL_REAL_HOMOLOGADO` for `False` em `src/metlife_bot/portal.py`, a URL real é recusada com `homologacao_pendente` antes de abrir o navegador, mesmo com as flags abaixo; só uma PR posterior à homologação muda a constante.
+
 Flags reais devem ser usadas apenas pelo operador no caso autorizado. Geração exige --envio-real-ativo, --confirmar-geracao, hash aprovado e o perfil operacional documentado. Upload exige --envio-real-ativo, --confirmar-envio-documentos e hash do lote. Acompanhamento usa seu próprio --consulta-real-ativa. O diagnóstico não configura nenhuma dessas flags.
 
 ## 4. Conferir os contratos do portal

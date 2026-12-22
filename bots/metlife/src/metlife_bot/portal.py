@@ -8,6 +8,9 @@ from metlife_bot.modelos import SnapshotMetlife
 from metlife_bot.previa import Previa, preparar
 from metlife_bot.seletores import CAMPOS_PJ, CONTROLADORES
 
+# Só muda por PR, depois da homologação: nenhum JSON, flag ou variável libera a URL real.
+PORTAL_REAL_HOMOLOGADO = False
+
 
 class PortalMetlife:
     def __init__(self, url: str):

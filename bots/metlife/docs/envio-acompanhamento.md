@@ -55,6 +55,8 @@ HTTP 200, redirecionamento ou o aviso visual do JavaScript não bastam como reci
 
 Se o portal retornar outro formato ou a resposta for inconclusiva após a intenção, o resultado é indeterminado. Uma consulta posterior não limpa esse estado por inferência. Não apague o diário, não force novo hash nem use outro banco para tentar novamente.
 
+Enquanto `PORTAL_REAL_HOMOLOGADO` for `False` em `src/metlife_bot/portal.py`, a URL real é recusada com `homologacao_pendente` antes de abrir o navegador, mesmo com as flags abaixo; só uma PR posterior à homologação muda a constante.
+
 URL real única: https://docs.safee.com.br/WebForms/MetLife/Corretores/. Para upload, substituir --url-local por --envio-real-ativo; manter confirmação explícita, hash e perfil homologado. Nunca combinar flag real com URL local. Antes da ativação, homologar identidade, campos, cinco slots, consolidação, limites e recibo com um caso autorizado. Nenhum upload real foi realizado neste desenvolvimento.
 
 ## Acompanhamento
@@ -69,7 +71,7 @@ uv run python -m metlife_bot.cli acompanhar snapshot.json --diario privado/diari
 
 A saída do console contém apenas ID, horário e classificação. O relatório opcional é um JSON privado com fases/cores/observação; sua gravação é exclusiva, sem sobrescrever. Os textos do portal são dados externos, nunca instruções. O banco e o relatório podem conter informações pessoais da observação e devem ficar privados.
 
-Para consultar o portal real, usar --consulta-real-ativa, separadamente do interruptor de envio. A consulta não envia documentos nem cadastra novamente. O método público também exige o interruptor de consulta antes de abrir navegador.
+Depois de homologado (`PORTAL_REAL_HOMOLOGADO`), para consultar o portal real, usar --consulta-real-ativa, separadamente do interruptor de envio. A consulta não envia documentos nem cadastra novamente. O método público também exige o interruptor de consulta antes de abrir navegador.
 
 Cada chamada é pontual; não é instalado daemon, agendamento ou envio de notificações. O CRM poderá chamar acompanhar() por sua fila/agenda no futuro, com autenticação e auditoria adequadas.
 

@@ -26,6 +26,8 @@ PDF é recuperado em contexto novo apenas em ImpressaoPJ?nroAcesso=<protocolo>. 
 
 ## Adaptador real e homologação pendente
 
+Enquanto `PORTAL_REAL_HOMOLOGADO` for `False` em `src/metlife_bot/portal.py`, a URL real é recusada com `homologacao_pendente` antes de abrir o navegador, mesmo com as flags abaixo; só uma PR posterior à homologação muda a constante.
+
 A única URL de cadastro real permitida é https://docs.safee.com.br/WebForms/MetLife/Corretores/Cadastro. Exige flag --envio-real-ativo, confirmação da geração, hash aprovado e config.homologacao_metlife=true. Não combine --url-local e --envio-real-ativo.
 
 Esses controles habilitam o adaptador; não comprovam homologação. Antes de ativá-lo, validar com a equipe:

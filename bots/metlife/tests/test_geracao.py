@@ -130,7 +130,8 @@ def test_resposta_inconclusiva_nunca_repete(dados, portal_geracao, tmp_path):
     assert estado["posts"] == 1
 
 
-def test_producao_desligada_por_padrao():
+def test_producao_desligada_por_padrao(monkeypatch):
+    monkeypatch.setattr("metlife_bot.geracao.PORTAL_REAL_HOMOLOGADO", True)
     with pytest.raises(ValueError, match="envio_real_desligado"):
         PortalGeracao("https://docs.safee.com.br/WebForms/MetLife/Corretores/Cadastro")
 

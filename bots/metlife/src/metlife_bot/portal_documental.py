@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
-from metlife_bot.portal import PortalMetlife
+from metlife_bot.portal import PORTAL_REAL_HOMOLOGADO, PortalMetlife
 
 URL_REAL = "https://docs.safee.com.br/WebForms/MetLife/Corretores/"
 PROTOCOLO = re.compile(r"[0-9]{4}\.[0-9]{2}\.[0-9]{8}")
@@ -106,6 +106,8 @@ def conferir_multipart(request, lote, identidade):
 class PortalDocumental:
     def __init__(self, url: str, *, envio_real_ativo=False, consulta_real_ativa=False):
         self.real = url == URL_REAL
+        if self.real and not PORTAL_REAL_HOMOLOGADO:
+            raise ValueError("homologacao_pendente")
         if self.real and not (envio_real_ativo or consulta_real_ativa):
             raise ValueError("real_desligado")
         if not self.real:
