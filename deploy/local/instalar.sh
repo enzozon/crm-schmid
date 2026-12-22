@@ -20,7 +20,7 @@ postgres_no_ar
 mkdir -p "$RAIZ" "$RELEASES" "$BACKUPS" "$DEPLOY" "$UNITS"
 chmod 0700 "$RAIZ" "$RELEASES" "$BACKUPS" "$DEPLOY"
 
-install -m 0700 "$AQUI"/{comum,atualizar,carregar_dados,backup,restaurar,instalar,bradesco}.sh "$DEPLOY/"
+install -m 0700 "$AQUI"/{comum,atualizar,carregar_dados,backup,restaurar,testar-restauracao,instalar,bradesco}.sh "$DEPLOY/"
 install -m 0600 "$AQUI"/bradesco_coletar.py "$DEPLOY/"
 mkdir -p "$HOME/.local/bin"
 ln -sf "$DEPLOY/bradesco.sh" "$HOME/.local/bin/crm-bradesco-atualizar"
@@ -38,6 +38,7 @@ mise_bin=$(command -v "${MISE:-mise}")
 caddy=$("$mise_bin" -C "$DEPLOY" which caddy)
 cloudflared=$("$mise_bin" -C "$DEPLOY" which cloudflared)
 for unit in crm-postgres.service crm-api.service crm-caddy.service crm-cloudflared.service crm-backup.service crm-backup.timer \
+  crm-teste-restauracao.service crm-teste-restauracao.timer \
   crm-bradesco.service crm-bradesco.timer crm-bradesco-pedidos.service crm-bradesco-pedidos.timer \
   crm-bradesco-sessao.service crm-bradesco-sessao.timer crm-robo-mapfre.service; do
   sed -e "s|@RAIZ@|$RAIZ|g" -e "s|@MISE@|$mise_bin|g" -e "s|@CADDY@|$caddy|g" \
