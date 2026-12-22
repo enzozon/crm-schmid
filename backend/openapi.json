@@ -12688,6 +12688,7 @@
               "pendente",
               "rodando",
               "concluida",
+              "parcial",
               "precisa_login",
               "erro"
             ],
@@ -12769,7 +12770,8 @@
                     "bi_xlsx",
                     "premio_aceito_xls",
                     "api_bradesco",
-                    "mapa"
+                    "mapa",
+                    "pa"
                   ]
                 },
                 "type": "object"
@@ -25951,6 +25953,17 @@
               }
             ],
             "title": "Pendencias"
+          },
+          "filtros_bi_alterados": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filtros Bi Alterados"
           }
         },
         "additionalProperties": false,

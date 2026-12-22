@@ -295,7 +295,7 @@ def _cdp_no_ar() -> bool:
 
 
 async def logado(pg: Page) -> bool:
-    if "/arealogada/" not in pg.url:
+    if "/arealogada/" not in pg.url or "alterarvinculo" in pg.url.lower():
         return False
     texto = await _texto(pg)
     return (
@@ -333,6 +333,10 @@ async def entrar(pg: Page) -> None:
     await aceitar_cookies(pg)  # o banner pode surgir depois do domcontentloaded
     if await logado(pg):
         return
+    if "/arealogada/" in pg.url and "alterarvinculo" in pg.url.lower():
+        await escolher_vinculo(pg)
+        if await logado(pg):
+            return
     if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
         raise PrecisaLogin("desconhecido")
     texto = (await _texto(pg)).lower()
@@ -813,9 +817,21 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
             async def pa(pg: Page) -> list[dict[str, str]]:
                 return await premio_aceito(pg, competencias)
 
-            arquivos += await com_tentativas(
-                lambda: _na_aba(p, pa, final=True), "pa", tentativas
-            )
+            try:
+                premios = await com_tentativas(
+                    lambda: _na_aba(p, pa, final=True), "pa", tentativas
+                )
+                arquivos.extend(premios)
+                if not premios:
+                    aviso["pa"] = "sem_dados"
+            except PrecisaLogin:
+                raise
+            except Exception as erro:
+                if not arquivos:
+                    raise
+                aviso = {"pa": "erro", "erro": str(erro)[:300], "passo": "pa"}
+                if PAGINA is not None:
+                    aviso["pagina"] = str(PAGINA)
     return {"situacao": "ok", "arquivos": arquivos, "erro": None, **aviso}
 
 

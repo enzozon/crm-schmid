@@ -39,7 +39,8 @@ caddy=$("$mise_bin" -C "$DEPLOY" which caddy)
 cloudflared=$("$mise_bin" -C "$DEPLOY" which cloudflared)
 for unit in crm-postgres.service crm-api.service crm-caddy.service crm-cloudflared.service crm-backup.service crm-backup.timer \
   crm-bradesco.service crm-bradesco.timer crm-bradesco-pedidos.service crm-bradesco-pedidos.timer \
-  crm-bradesco-sessao.service crm-bradesco-sessao.timer crm-robo-mapfre.service; do
+  crm-bradesco-sessao.service crm-bradesco-sessao.timer crm-robo-mapfre.service \
+  crm-robo-avisos.service crm-robo-avisos.timer; do
   sed -e "s|@RAIZ@|$RAIZ|g" -e "s|@MISE@|$mise_bin|g" -e "s|@CADDY@|$caddy|g" \
     -e "s|@CLOUDFLARED@|$cloudflared|g" -e "s|@PGDATA@|$PGDATA_LOCAL|g" \
     "$AQUI/$unit" > "$UNITS/$unit.novo"
@@ -62,7 +63,7 @@ done
 
 if systemctl --user daemon-reload 2> /dev/null; then
   systemctl --user enable crm-postgres.service crm-api.service crm-caddy.service crm-backup.timer \
-    crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer
+    crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-robo-avisos.timer
   info "units habilitadas; o crm-cloudflared é habilitado depois do túnel criado (README-local.md)"
 else
   info "systemd de usuário indisponível nesta sessão: rode 'systemctl --user daemon-reload' depois"

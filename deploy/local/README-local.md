@@ -89,6 +89,10 @@ O `instalar.sh` é idempotente. Ele faz o seguinte:
   e `crm-backup.timer`;
 - cria o banco `crm_producao` vazio, só se ele ainda não existir.
 
+Os avisos dos robôs saem do `crm-robo-avisos.timer` (a cada 2 min), não mais do worker da
+Excelsior. Ele lê `~/.config/secrets/crm-robo.env`. No primeiro deploy, rode o `instalar.sh` e depois
+`systemctl --user start crm-robo-avisos.timer`; sem isso nenhum aviso de robô é enviado.
+
 Com a produção no ar, não use `pg-stop`: a `crm-postgres` sobe o mesmo cluster do `pg-start`.
 
 ## 5. Cloudflare: DNS, túnel e Access

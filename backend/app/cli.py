@@ -651,7 +651,7 @@ def _importacao_identica(
         return _sem_novidade(lote.fonte, ref)
     ativa = db.execute(
         text("""
-            SELECT fonte, referencia, resumo,
+            SELECT id, fonte, referencia, resumo,
                    (SELECT count(DISTINCT linha_origem) FROM producao_corretor
                      WHERE tenant_id = :t AND importacao_id = i.id AND corretor_id IS NULL)
                  + (SELECT count(*) FROM premio_aceito_parcelas
@@ -662,7 +662,7 @@ def _importacao_identica(
                AND (arquivo_sha256 = :sha
                     OR (fonte::text = :fonte AND referencia = :ref
                         AND resumo ->> 'conteudo_sha256' = :conteudo))
-             ORDER BY referencia DESC, id LIMIT 1
+             ORDER BY referencia DESC, id
         """),
         {
             "t": tenant,
@@ -671,34 +671,56 @@ def _importacao_identica(
             "ref": ref,
             "conteudo": impressao_conteudo(lote) if lote else None,
         },
-    ).one_or_none()
-    if ativa is None:
-        return None
-    return _sem_novidade(
-        ativa.fonte,
-        ativa.referencia,
-        corretoras=ativa.resumo.get("corretoras", 0),
-        linhas=ativa.resumo.get("linhas", 0),
-        parcelas=ativa.resumo.get("parcelas", 0),
-        pendencias=ativa.pendencias,
     )
+    filtros = lote.filtros_bi if lote else None
+    for linha in ativa:
+        anteriores = linha.resumo.get("filtros_bi")
+        if _filtros_sem_datas(anteriores) != _filtros_sem_datas(filtros):
+            continue
+        return _sem_novidade(
+            linha.fonte,
+            linha.referencia,
+            corretoras=linha.resumo.get("corretoras", 0),
+            linhas=linha.resumo.get("linhas", 0),
+            parcelas=linha.resumo.get("parcelas", 0),
+            pendencias=linha.pendencias,
+        )
+    return None
+
+
+_DATA_FILTRO = re.compile(r"\b(?:\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})\b")
+_FILTRO_ALTERADO = "Os filtros do Power BI mudaram."
+
+
+def _filtros_sem_datas(filtros: str | None) -> str:
+    return " ".join(_DATA_FILTRO.sub("", filtros or "").split())
 
 
 def _publicavel_automaticamente(db: Session, tenant: UUID, previa: PreviaImportacao) -> bool:
-    if not previa.estrutura_completa or previa.referencia is None:
-        return False
-    ultima, confere = db.execute(
+    ultima, anterior, atual, confere = db.execute(
         text("""
-            SELECT
-                (SELECT max(referencia) FROM importacoes_producao
-                  WHERE tenant_id = :t AND seguradora = 'bradesco'
-                    AND fonte = :fonte AND situacao = 'ativo'),
-                producao_total_confere(resumo -> 'total_confere')
-              FROM importacoes_producao WHERE tenant_id = :t AND id = :id
+            SELECT anterior.referencia, anterior.resumo ->> 'filtros_bi',
+                   i.resumo ->> 'filtros_bi', producao_total_confere(i.resumo -> 'total_confere')
+              FROM importacoes_producao i
+              LEFT JOIN LATERAL (
+                SELECT referencia, resumo FROM importacoes_producao
+                 WHERE tenant_id = i.tenant_id AND seguradora = 'bradesco'
+                   AND fonte = i.fonte AND situacao = 'ativo'
+                 ORDER BY referencia DESC, id DESC LIMIT 1
+              ) anterior ON true
+             WHERE i.tenant_id = :t AND i.id = :id
         """),
-        {"t": tenant, "id": previa.id, "fonte": previa.fonte},
+        {"t": tenant, "id": previa.id},
     ).one()
-    return bool(confere and (ultima is None or previa.referencia >= ultima))
+    if anterior and _filtros_sem_datas(anterior) != _filtros_sem_datas(atual):
+        previa.avisos.append(_FILTRO_ALTERADO)
+        return False
+    return bool(
+        previa.estrutura_completa
+        and previa.referencia is not None
+        and confere
+        and (ultima is None or previa.referencia >= ultima)
+    )
 
 
 def alertas_gerar(tenant: UUID, competencia: date | None) -> int:
@@ -805,6 +827,7 @@ def importar_producao(
                     "situacao": "publicada" if publicada else "previa",
                     **previa.contagens.model_dump(),
                     "pendencias": len(previa.nao_vinculados),
+                    **({"filtros_bi_alterados": True} if _FILTRO_ALTERADO in previa.avisos else {}),
                 }
             )
         )
@@ -1392,7 +1415,7 @@ def main(argv: list[str] | None = None) -> int:
     finalizar.add_argument("--tenant", required=True, type=UUID)
     finalizar.add_argument("--id", required=True, type=UUID)
     finalizar.add_argument(
-        "--situacao", required=True, choices=("concluida", "precisa_login", "erro")
+        "--situacao", required=True, choices=("concluida", "parcial", "precisa_login", "erro")
     )
     finalizar.add_argument(
         "--codigo", choices=[c for c, v in CATALOGO.items() if v.robo == "bradesco"]

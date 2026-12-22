@@ -31,17 +31,6 @@ router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}}
 Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
 Origem = Literal["canario", "execucao", "pedido", "coleta"]
 Estado = Literal["no_ar", "parado", "sem_dados", "com_erro"]
-LIMITES: dict[Robo, timedelta] = {
-    "excelsior": timedelta(minutes=5),
-    "mapfre": timedelta(minutes=5),
-    "suhai": timedelta(minutes=5),
-    "bradesco_cadastro": timedelta(minutes=5),
-    "zurich": timedelta(minutes=5),
-    "youse": timedelta(minutes=5),
-    "bradesco": timedelta(hours=26),
-    "canario": timedelta(hours=26),
-    "backup": timedelta(hours=26),
-}
 
 
 class UltimoErro(BaseModel):
@@ -206,7 +195,8 @@ def taxas(db: Session, dias: int) -> dict[str, float]:
 def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
     db.execute(text("SELECT robo_expirar()"))
     agora = db.execute(text("SELECT now()")).scalar_one()
-    batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
+    batidas = {(r.robo, r.etapa): r for r in db.execute(text("SELECT * FROM robos_saude()"))}
+    sessao = batidas.get(("bradesco", "sessao"))
     ultimas = {
         r.robo: r
         for r in db.execute(
@@ -274,10 +264,10 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     cartoes = []
-    for robo, limite in LIMITES.items():
+    for robo, limite in batimento.LIMITES.items():
         seguradora = SEGURADORAS.get(robo)
         config = configs.get(seguradora or "")
-        b = batidas.get(robo)
+        b = batidas.get((robo, "ciclo"))
         rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
         estado: Estado = "sem_dados"
@@ -293,6 +283,13 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 estado = "com_erro"
             else:
                 estado = "no_ar"
+        if robo == "bradesco" and sessao and sessao.resultado == "login":
+            desde = sessao.resultado_desde or sessao.ultimo_em
+            if agora - desde >= timedelta(minutes=15):
+                estado = "com_erro"
+                falhas[robo] = UltimoErro(
+                    codigo="sessao_login", em=desde, resolvida=False, campos=[]
+                )
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
@@ -566,7 +563,7 @@ def motivos(_usuario: Leitor) -> dict[str, MotivoInfo]:
 
 
 def _robo(robo: str) -> Robo:
-    if robo not in LIMITES:
+    if robo not in batimento.LIMITES:
         raise HTTPException(404, "Robô desconhecido")
     return robo
 

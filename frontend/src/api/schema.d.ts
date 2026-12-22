@@ -3500,7 +3500,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "concluida" | "precisa_login" | "erro";
+            situacao: "pendente" | "rodando" | "concluida" | "parcial" | "precisa_login" | "erro";
             /** Pedido Por Nome */
             pedido_por_nome: string | null;
             /** Criado Em */
@@ -7482,6 +7482,8 @@ export interface components {
             parcelas?: number | null;
             /** Pendencias */
             pendencias?: number | null;
+            /** Filtros Bi Alterados */
+            filtros_bi_alterados?: boolean | null;
         };
         /** RitmoLinha */
         RitmoLinha: {

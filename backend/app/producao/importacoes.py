@@ -204,6 +204,8 @@ def gravar_previa(
                 confere if isinstance(confere, str) else [c.model_dump() for c in confere]
             ),
         }
+        if lote.filtros_bi is not None:
+            resumo["filtros_bi"] = lote.filtros_bi
         if automatico:
             resumo["automatico"] = True  # Coleta agendada: o histórico não a atribui ao gestor.
         imp = linhas(

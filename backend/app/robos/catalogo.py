@@ -349,6 +349,13 @@ CATALOGO = {
         "O worker não iniciou o canário em 15 minutos.",
         "Confira o serviço Excelsior e faça um novo pedido.",
     ),
+    "sessao_login": _item(
+        "bradesco",
+        "bloqueio",
+        "Precisa de login",
+        "A sessão da coleta está sem login há mais de 15 minutos.",
+        "Abra o Chrome da coleta e entre no portal Bradesco.",
+    ),
     "login": _item(
         "bradesco",
         "bloqueio",

@@ -1260,7 +1260,7 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
-    from app.robos import avisos, canario, finalizar
+    from app.robos import canario, finalizar
     from app.robos.batimento import bater
 
     url = os.environ.get("EXCELSIOR_URL", "")
@@ -1279,7 +1279,6 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             if time.monotonic() - ultima_batida >= 60:
                 bater(engine, "excelsior", "ok")
-                avisos.verificar(engine)
                 limpar_prints()  # prévia vale 24 h; os prints dela também
                 ultima_batida = time.monotonic()
             canario_processado = canario.consumir_pedido(engine, verificar)
