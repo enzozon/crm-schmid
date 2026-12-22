@@ -1677,6 +1677,13 @@ describe('Cadastros — acompanhamento', () => {
 
     fireEvent.click(within(lista).getByRole('button', { name: 'Filtrar na matriz' }));
     expect(fetch.mock.calls.some(([u]) => new URL(String(u), 'http://localhost').searchParams.get('ja_cadastrado') === 'true')).toBe(true);
+    const consultas = () => fetch.mock.calls.map(([u]) => new URL(String(u), 'http://localhost'))
+      .filter((u) => u.pathname.endsWith('/cadastros/acompanhamento'));
+    expect(consultas().at(-1)!.searchParams.has('desde')).toBe(false);
+    expect(consultas().at(-1)!.searchParams.has('ate')).toBe(false);
+    fireEvent.click(within(lista).getByRole('button', { name: 'Mostrando só já cadastrados' }));
+    await waitFor(() => expect(consultas().at(-1)!.searchParams.has('ja_cadastrado')).toBe(false));
+    expect(consultas().at(-1)!.searchParams.has('desde')).toBe(true);
 
     fireEvent.click(within(lista).getByRole('button', { name: 'Decidir' }));
     expect(await screen.findByRole('dialog', { name: 'Excelsior' })).toBeInTheDocument();

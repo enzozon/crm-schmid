@@ -719,7 +719,10 @@ export function CadastrosAcompanhamentoPage() {
           <ListaJaCadastrados
             itens={jaCadastrados}
             filtrado={Boolean(filtros.ja_cadastrado)}
-            alternarFiltro={() => filtrar({ ja_cadastrado: filtros.ja_cadastrado ? undefined : true })}
+            alternarFiltro={() => filtrar(filtros.ja_cadastrado
+              ? { ja_cadastrado: undefined, ...ultimosDias(PERIODO_PADRAO) }
+              // par antigo não pode sumir atrás do período padrão
+              : { ja_cadastrado: true, desde: undefined, ate: undefined })}
             decidir={(item) =>
               setSelecao({
                 linha: {
