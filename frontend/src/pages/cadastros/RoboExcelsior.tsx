@@ -207,41 +207,40 @@ export function useRobosPedido(
     return () => controller.abort();
   }, [ativo, pedidoId, versao, ler]);
 
-  const emAndamento =
-    resumo?.pares.some(
-      (p) =>
-        p.previa?.situacao === 'pendente' ||
-        p.previa?.situacao === 'rodando' ||
-        p.finalizacao?.situacao === 'pendente' ||
-        p.finalizacao?.situacao === 'rodando',
-    ) ?? false;
+  // ids dos pares com robô trabalhando; texto para o efeito só rodar quando o conjunto muda
+  const paresAtivos = (resumo?.pares ?? [])
+    .filter((p) =>
+      [p.previa?.situacao, p.finalizacao?.situacao].some((x) => x === 'pendente' || x === 'rodando'),
+    )
+    .map((p) => p.par_id)
+    .join(' ');
+  const emAndamento = paresAtivos !== '';
 
   useEffect(() => {
     if (!ativo || !pedidoId || !emAndamento) return;
     const controller = new AbortController();
     let atraso = POLL_INICIAL_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lendo = false; // uma leitura por vez: voltar à aba no meio dela não abre outro ciclo
+    const lerEAgendar = (proximo: () => number) => {
+      lendo = true;
+      void ler(controller.signal).then(() => {
+        lendo = false;
+        if (controller.signal.aborted) return;
+        atraso = proximo();
+        agendar();
+      });
+    };
     const agendar = () => {
       timer = setTimeout(() => {
-        if (document.hidden) {
-          agendar();
-          return;
-        }
-        void ler(controller.signal).then(() => {
-          if (controller.signal.aborted) return;
-          atraso = Math.min(atraso * 2, POLL_MAXIMO_MS);
-          agendar();
-        });
+        if (document.hidden) agendar();
+        else lerEAgendar(() => Math.min(atraso * 2, POLL_MAXIMO_MS));
       }, atraso);
     };
     const aoMudarVisibilidade = () => {
-      if (document.hidden) return;
+      if (document.hidden || lendo) return;
       if (timer !== undefined) clearTimeout(timer);
-      void ler(controller.signal).then(() => {
-        if (controller.signal.aborted) return;
-        atraso = POLL_INICIAL_MS;
-        agendar();
-      });
+      lerEAgendar(() => POLL_INICIAL_MS);
     };
     document.addEventListener('visibilitychange', aoMudarVisibilidade);
     agendar();
@@ -252,11 +251,15 @@ export function useRobosPedido(
     };
   }, [ativo, pedidoId, emAndamento, ler]);
 
-  const estavaEmAndamento = useRef(false);
+  // cada robô que termina recarrega o pedido, mesmo com outro ainda trabalhando
+  const ativosAntes = useRef('');
   useEffect(() => {
-    if (estavaEmAndamento.current && !emAndamento) onTerminar?.();
-    estavaEmAndamento.current = emAndamento;
-  }, [emAndamento, onTerminar]);
+    const agora = paresAtivos.split(' ');
+    if (ativosAntes.current && ativosAntes.current.split(' ').some((id) => !agora.includes(id))) {
+      onTerminar?.();
+    }
+    ativosAntes.current = paresAtivos;
+  }, [paresAtivos, onTerminar]);
 
   return {
     resumo,

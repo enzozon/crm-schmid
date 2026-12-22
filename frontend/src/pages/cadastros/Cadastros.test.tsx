@@ -1268,6 +1268,64 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('recarrega o pedido quando um robô termina com outro ainda rodando, com um só ciclo de leitura', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const pares2 = (['excelsior', 'suhai'] as const).map((s, idx) =>
+        par(`00000000-0000-4000-8000-00000000002${idx}`, s, 'pronto_para_envio'),
+      );
+      let terminou = false;
+      let segurar: Promise<void> | null = null;
+      const spy = await abrirPedido({
+        papel: 'gestor',
+        detalhe: () => json({ ...pedido('gestor'), pares: pares2 }),
+        robos: () => {
+          const corpo = {
+            pares: pares2.map((p, idx) => ({
+              par_id: p.id,
+              seguradora: p.seguradora,
+              previa:
+                idx === 0 && terminou
+                  ? { situacao: 'previa_pronta', motivo: null, execucao_id: EXECUCAO.id, valida: true }
+                  : { situacao: 'rodando', motivo: null, execucao_id: null, valida: null },
+              finalizacao: null,
+            })),
+            canarios: {},
+          };
+          const espera = segurar;
+          return (espera ? espera.then(() => json(corpo)) : json(corpo)) as Response;
+        },
+        previa: () => json(EXECUCAO),
+      });
+      expect(await screen.findAllByText('Preenchendo')).toHaveLength(2);
+      const chamadas = (sufixo: string) =>
+        spy.mock.calls.filter(([url]) => String(url).endsWith(sufixo)).length;
+      const resumo = `/cadastros/pedidos/${PEDIDO_ID}/robos`;
+      const detalhes = chamadas(`/cadastros/pedidos/${PEDIDO_ID}`);
+
+      // leitura em andamento: voltar à aba não abre outra
+      let liberar = () => {};
+      segurar = new Promise<void>((ok) => {
+        liberar = ok;
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const emVoo = chamadas(resumo);
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(chamadas(resumo)).toBe(emVoo);
+
+      terminou = true;
+      segurar = null;
+      liberar();
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+      expect(screen.getByText('Preenchendo')).toBeInTheDocument();
+      expect(chamadas(`/cadastros/pedidos/${PEDIDO_ID}`)).toBe(detalhes + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 const FINALIZACAO = {
