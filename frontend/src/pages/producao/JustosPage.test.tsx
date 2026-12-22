@@ -61,13 +61,15 @@ describe('página da Justos', () => {
 
   function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
     manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false,
-    coleta = DESLIGADA, coletaFalha = false, vigente = homologada } = {}) {
+    coleta = DESLIGADA, coletaFalha = false, vigente = homologada, oficial = [{
+      importacao_id: 'antiga', publicado_em: '2026-01-31T12:00:00Z', corte: '2026-01-31', aberta: false,
+      mes: { ...MES, premium_cents: 77700 },
+    }] as Consulta['oficial'] } = {}) {
     let leituras = 0;
     envios.length = 0;
     let consulta: Consulta = {
       comissao_visivel: editor, vigente,
-      oficial: [{ importacao_id: 'antiga', publicado_em: '2026-01-31T12:00:00Z', corte: '2026-01-31', aberta: false,
-        mes: { ...MES, premium_cents: 77700 } }],
+      oficial,
     };
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -265,12 +267,13 @@ describe('página da Justos', () => {
     expect(await screen.findByRole('region', { name: 'Coleta automática Justos' })).toHaveTextContent(motivo);
   });
 
-  it('com tudo publicado e a automática suspensa, ainda dá para publicar e reativar', async () => {
+  it.each([true, false])('com tudo publicado, só oferece reativar se há competência aberta (aberta=%s)', async (aberta) => {
     const publicada: Posicao = { ...publicadaEm(homologada), origem: 'portal', usuario_id: 'owner' };
-    abrir(true, { coleta: LIGADA, vigente: publicada });
+    abrir(true, { coleta: LIGADA, vigente: publicada, oficial: [{ importacao_id: publicada.id,
+      aberta, publicado_em: publicada.importado_em, corte: '2026-02-01', mes: { ...MES, month: '2026-02-01' } }] });
     await escolher();
-    expect(await screen.findByText(/ativa a atualização automática das próximas coletas/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Publicar nas Metas' })).toBeEnabled();
+    await screen.findByRole('region', { name: 'Posição oficial Justos' });
+    expect(!!screen.queryByRole('button', { name: 'Publicar nas Metas' })).toBe(aberta);
   });
 
   it('despublicar avisa que suspende a atualização automática', async () => {

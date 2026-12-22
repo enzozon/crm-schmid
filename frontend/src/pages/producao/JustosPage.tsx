@@ -310,7 +310,8 @@ export function JustosPage() {
     id, meses: listaMeses(abertas.filter((o) => o.importacao_id === id).map((o) => o.mes.month)),
   }));
   const ativaAutomatica = vigente?.origem === 'portal' && !!coleta?.ligada && !coleta.publicar_automatico
-    && coleta.titular_id === vigente.usuario_id;
+    && coleta.titular_id === vigente.usuario_id
+    && (vigente.competencias_pendentes.length > 0 || abertas.some((o) => o.importacao_id === vigente.id));
   const inativo = titulares.some((t) => t.id === owner && !t.ativo);
   return <AppShell sectionTitle="Produção" wide>
     <div className="page-header"><h1>Renda Justos</h1><p>Emissões e movimentação com posição mensal e anual.</p></div>
