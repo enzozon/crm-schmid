@@ -72,6 +72,19 @@ describe('Disparo (revisão)', () => {
     expect(within(card).getByText('Este robô está com o disparo pausado.')).toBeInTheDocument();
   });
 
+  it('lote mostra o que falta no pedido recusado por falta_dado', async () => {
+    mudar('suhai', { etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 } });
+    api.filas.suhai = [pedido(1)];
+    api.disparar = () =>
+      json({ disparados: 0, ignorados: [{ par_id: pedido(1).par_id, motivo: 'falta_dado', faltas: [{ rotulo: 'Telefone' }] }] }, 202);
+    api.montar('gestor');
+    const card = await encontrarCartao('Suhai');
+    fireEvent.click(within(card).getByRole('button', { name: 'Disparar Suhai' }));
+    const janela = await screen.findByRole('dialog', { name: 'Disparar Suhai' });
+    fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
+    expect(await within(janela).findByText('falta: Telefone')).toBeInTheDocument();
+  });
+
   it('com todos os prontos na fila, o motivo do botão diz isso; 2º clique de um duplo no fundo não fecha a janela', async () => {
     mudar('suhai', { etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 } });
     api.filas.suhai = [pedido(1)];

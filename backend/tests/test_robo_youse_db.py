@@ -101,6 +101,16 @@ def test_pedido_antigo_sem_declaracao_fica_em_falta_dado_ate_a_equipe_confirmar(
     assert na_fila(equipe["gestor"], "suhai")[0]["etapa"] == "pronto"
 
     cliente = interno(equipe["gestor"])
+    lote = cliente.post("/robos/youse/disparar", json={"par_ids": [item["par_id"]]})
+    assert lote.status_code == 202, lote.text
+    assert lote.json()["disparados"] == 0
+    (ignorado,) = lote.json()["ignorados"]
+    assert (ignorado["par_id"], ignorado["motivo"]) == (item["par_id"], "falta_dado")
+    assert ("sem_relacionamento", "pedido.relacao_youse") in {
+        (f["codigo"], f["onde"]) for f in ignorado["faltas"]
+    }
+    assert executar(owner_engine, "SELECT count(*) FROM robo_execucoes").scalar_one() == 0
+
     pedido_id = item["pedido_id"]
     assert cliente.get(f"/cadastros/pedidos/{pedido_id}").json()["relacao_youse"] is None
     corpo = {**COMPLEMENTO, **RELACAO}
@@ -138,7 +148,14 @@ def test_outro_tenant_nao_ve_nem_edita_nem_dispara(
 def test_servico_parado_recusa_o_preparo(
     portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
+    from app.robos.youse import DOCUMENTOS
+    from tests.test_robo_youse import EXTRA, documento, mudar_pedido
+
     par = criar_par(portal, owner_engine, tenant, **NAO)["youse"]
+    mudar_pedido(owner_engine, **EXTRA)
+    executar(owner_engine, "UPDATE pedido_dados_bancarios SET agencia_digito = '9'")
+    for tipo in DOCUMENTOS:
+        documento(owner_engine, tipo, b"%PDF-1.4 ficticio\n%%EOF")
     cliente = interno(equipe["gestor"])
     recusa = cliente.post(f"/cadastros/pares/{par}/robo")
     assert (recusa.status_code, recusa.json()["detail"]) == (409, "robo_parado")

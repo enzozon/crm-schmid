@@ -800,6 +800,16 @@ def test_robos_seguem_a_trava(
     x = fila()["excelsior"]
     assert (x.etapa, x.situacao, x.motivo) == ("falta_dado", "bloqueado", "divergencia_bloqueia")
     assert "divergencia" in x.faltas
+    par = str(x.par_id)
+    lote = adm.post("/robos/excelsior/disparar", json={"par_ids": [par]})
+    assert lote.status_code == 202, lote.text
+    assert lote.json()["disparados"] == 0
+    (ignorado,) = lote.json()["ignorados"]
+    assert (ignorado["par_id"], ignorado["motivo"]) == (par, "falta_dado")
+    assert ("divergencia_bloqueia", "pedido") in {
+        (f["codigo"], f["onde"]) for f in ignorado["faltas"]
+    }
+    assert sql(owner_engine, "SELECT count(*) FROM robo_execucoes") == [(0,)]
 
 
 def test_documento_de_outro_pedido_ou_tipo(
