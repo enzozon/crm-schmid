@@ -3,6 +3,7 @@
 from calendar import isleap, monthrange
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from functools import cache, partial
 from typing import Any
 from uuid import UUID
 
@@ -48,13 +49,28 @@ def visao(
     busca: str | None,
     escopo: s.EscopoProducao,
 ) -> s.VisaoGeralProducao:
-    ref, comp, _, _ = q.contexto(db, ref, comp)
+    lido = q.contexto(db, ref, comp)
+    ref, comp = lido[:2]
     vistos = q.nomes(db, ref)
     filtro = vistos.filtro(busca)
-    tabela = q.tabela(db, ref, comp, periodo, produto, busca, "total:desc", vistos=vistos)
+    pel_de = cache(partial(q.pel, db))  # só nesta requisição
+    todos_premios = q.pa(db)
+    tabela = q.tabela(
+        db,
+        ref,
+        comp,
+        periodo,
+        produto,
+        busca,
+        "total:desc",
+        vistos=vistos,
+        lido=lido,
+        ler_pel=pel_de,
+        premios_lidos=todos_premios,
+    )
     itens = tabela.itens
     # os totais somam todas as linhas do recorte, não só as de quem aparece (spec 042, regra 3)
-    rows = [r for r in q.pel(db, ref, periodo) if not filtro or filtro(r)]
+    rows = [r for r in pel_de(ref, periodo) if not filtro or filtro(r)]
     principais = [r for grupo in q.agrupar(rows).values() for r in q.principais(grupo, produto)]
     pel = [i for i in itens if i.total is not None]
     positivos = [i for i in pel if (i.total or 0) > 0]
@@ -104,7 +120,7 @@ def visao(
     if soma_mix:
         for m in mix:
             m.pct = 100 * m.valor / soma_mix
-    premios = [r for r in q.filtrar_pa(q.pa(db), produto) if not filtro or filtro(r)]
+    premios = [r for r in q.filtrar_pa(todos_premios, produto) if not filtro or filtro(r)]
     anterior = mes_anterior(comp) if comp and comp.year > 1 else None
     pa_atual = [r for r in premios if r["competencia"] == comp]
     pa_anterior = [r for r in premios if r["competencia"] == anterior]
@@ -290,13 +306,26 @@ def ficha(
     comp: date | None,
 ) -> s.FichaCorretoraProducao:
     c = q.corretor(db, id)
-    tabela = q.tabela(db, ref, comp, periodo, None, None, "total:desc", so_quem_produziu=False)
+    pel_de = cache(partial(q.pel, db))  # só nesta requisição
+    todos_premios = q.pa(db)
+    tabela = q.tabela(
+        db,
+        ref,
+        comp,
+        periodo,
+        None,
+        None,
+        "total:desc",
+        so_quem_produziu=False,
+        ler_pel=pel_de,
+        premios_lidos=todos_premios,
+    )
     ref, comp = tabela.referencia, tabela.competencia_pa
     ranking = [i.corretor_id for i in tabela.itens if i.total is not None]
-    mes = [r for r in q.pel(db, ref, "mes") if r["corretor_id"] == id]
-    ano = [r for r in q.pel(db, ref, "ano") if r["corretor_id"] == id]
+    mes = [r for r in pel_de(ref, "mes") if r["corretor_id"] == id]
+    ano = [r for r in pel_de(ref, "ano") if r["corretor_id"] == id]
     total_mes, total_ano = q.principais(mes, None), q.principais(ano, None)
-    premios = [r for r in q.pa(db) if r["corretor_id"] == id]
+    premios = [r for r in todos_premios if r["corretor_id"] == id]
     atual = [r for r in premios if r["competencia"] == comp]
     acumulado = [
         r
@@ -534,6 +563,27 @@ def comparativo(
         anterior = max(cortes, default=None)
         fator = ref.timetuple().tm_yday / (366 if isleap(ref.year) else 365)
 
+    # cada leitura uma vez por requisição
+    pel_de = cache(partial(q.pel, db))
+    pel_bi_de = cache(partial(q.pel_bi, db))
+
+    @cache
+    def grupo_lido(
+        dia: date | None,
+        periodo: s.PeriodoProducao,
+        p: s.ProdutoProducao | None,
+        somente_bi: bool,
+    ) -> q.Row | None:
+        return q.grupo(db, dia, periodo, p, somente_bi)
+
+    def grupo(
+        dia: date | None,
+        periodo: s.PeriodoProducao,
+        p: s.ProdutoProducao | None,
+        somente_bi: bool = False,
+    ) -> q.Row | None:
+        return grupo_lido(dia, periodo, p, somente_bi)
+
     def ancora(campo: str, crescimento: str) -> BaseUltimaOficial | None:
         """Último BI do ano antes de R com realizado e % válidos (grupo ou alguma corretora).
         Só BI: o Mapa, mesmo na mesma data, nunca é âncora; BI inválido não esconde anterior."""
@@ -542,8 +592,8 @@ def comparativo(
         for r in refs.bi:
             if r.referencia.year != ref.year or r.referencia >= ref:
                 continue
-            g = q.grupo(db, r.referencia, "ano", None, somente_bi=True)
-            linhas_a = [*([g] if g else []), *q.pel_bi(db, r.referencia, "ano")]
+            g = grupo(r.referencia, "ano", None, somente_bi=True)
+            linhas_a = [*([g] if g else []), *pel_bi_de(r.referencia, "ano")]
             if any(base_oficial(x[campo], x[crescimento]) is not None for x in linhas_a):
                 return BaseUltimaOficial(r.referencia, ref, cheio)
         return None
@@ -558,18 +608,18 @@ def comparativo(
     def filtrar(rows: list[q.Row]) -> list[q.Row]:
         return [r for r in rows if filtro(r)] if filtro else rows
 
-    atual_ref = q.pel(db, ref, "ano")
-    completo_ref = q.pel(db, cheio, "ano")
-    ant_ref = q.pel(db, anterior, "ano") if modo == "proporcional" else completo_ref
+    atual_ref = pel_de(ref, "ano")
+    completo_ref = pel_de(cheio, "ano")
+    ant_ref = pel_de(anterior, "ano") if modo == "proporcional" else completo_ref
     atual, ant, completo = map(filtrar, (atual_ref, ant_ref, completo_ref))
-    mensal = filtrar(q.pel(db, ref, "mes"))
+    mensal = filtrar(pel_de(ref, "mes"))
     na_ultima = {
-        a.ultima: q.agrupar(filtrar(q.pel_bi(db, a.ultima, "ano")))
+        a.ultima: q.agrupar(filtrar(pel_bi_de(a.ultima, "ano")))
         for a in ancoras.values()
         if a is not None
     }
     fech_ano = q.agrupar(completo) if na_ultima else {}
-    fech_mes = q.agrupar(filtrar(q.pel(db, cheio, "mes"))) if na_ultima else {}
+    fech_mes = q.agrupar(filtrar(pel_de(cheio, "mes"))) if na_ultima else {}
 
     def estimar(
         k: tuple[Any, ...], p: s.ProdutoProducao | None, campo: str, crescimento: str
@@ -589,11 +639,11 @@ def comparativo(
         p: s.ProdutoProducao | None, campo: str = "realizado", crescimento: str = "pct_cresc_real"
     ) -> tuple[float | None, bool]:
         """(base, estimada) do total publicado do grupo: ano cheio, % oficial ou issue #93."""
-        g = q.grupo(db, ref, "ano", p) or {}
+        g = grupo(ref, "ano", p) or {}
         if g.get(campo) is None:
             return None, False
         if modo == "ano_cheio":
-            g_c = q.grupo(db, cheio, "ano", p) if cheio is not None else None
+            g_c = grupo(cheio, "ano", p) if cheio is not None else None
             if g_c and g_c.get(campo) is not None:
                 return float(g_c[campo]), False
             return None, False
@@ -605,7 +655,7 @@ def comparativo(
         def linhas_grupo(
             dia: date | None, periodo: s.PeriodoProducao, somente_bi: bool = False
         ) -> list[q.Row]:
-            return [g] if (g := q.grupo(db, dia, periodo, p, somente_bi)) else []
+            return [g] if (g := grupo(dia, periodo, p, somente_bi)) else []
 
         base = a.base(
             linhas_grupo(a.ultima, "ano", somente_bi=True),
@@ -661,8 +711,8 @@ def comparativo(
     comparaveis = [linha for linha in linhas if linha.valor_base is not None]
     # spec 007: cartão com o total publicado do grupo e a % de crescimento oficial
     usa_grupo = escopo == "grupo" and not filtro
-    grupo_ano = q.grupo(db, ref, "ano", produto) if usa_grupo else None
-    grupo_mes = q.grupo(db, ref, "mes", produto) if usa_grupo else None
+    grupo_ano = grupo(ref, "ano", produto) if usa_grupo else None
+    grupo_mes = grupo(ref, "mes", produto) if usa_grupo else None
     g_ano, g_mes = grupo_ano or {}, grupo_mes or {}
     base_grupo, grupo_estimado = base_do_grupo(produto) if usa_grupo else (None, False)
     somente_total_grupo = not linhas and g_ano.get("realizado") is not None
@@ -719,7 +769,7 @@ def comparativo(
     )
     # "% do ano cheio" no mesmo conjunto do cartão: com o total do grupo, só o fechamento do grupo
     if cartao_grupo:
-        g_cheio = q.grupo(db, cheio, "ano", produto) if cheio is not None else None
+        g_cheio = grupo(cheio, "ano", produto) if cheio is not None else None
         valor_cheio = (
             float(g_cheio["realizado"])
             if g_cheio and g_cheio.get("realizado") is not None
@@ -768,7 +818,7 @@ def comparativo(
     )
     base_grupo_mes = base_oficial(g_mes.get("realizado"), g_mes.get("pct_cresc_real"))
     g_mesmo_mes = (
-        (q.grupo(db, mesmo_mes, "mes", produto) or {})
+        (grupo(mesmo_mes, "mes", produto) or {})
         if mesmo_mes is not None and g_mes.get("realizado") is not None and base_grupo_mes is None
         else {}
     )
@@ -777,7 +827,7 @@ def comparativo(
     if base_grupo_mes is not None:
         variacao_mes = variacao(float(g_mes["realizado"]), base_grupo_mes)
     elif total_mes is not None:
-        grupos_mes_anterior = q.agrupar(filtrar(q.pel(db, mes_ref, "mes")))
+        grupos_mes_anterior = q.agrupar(filtrar(pel_de(mes_ref, "mes")))
         for chave in dict.fromkeys([*mes_atual, *grupos_mes_anterior]):
             rs = mes_atual.get(chave, [])
             bs = q.principais(grupos_mes_anterior.get(chave, []), produto)
@@ -812,7 +862,7 @@ def comparativo(
         # recorte comparável só quando o produto do grupo não tem base
         base_prod = base_do_grupo(p)[0] if usa_grupo else None
         if base_prod is not None:
-            valor_prod = float((q.grupo(db, ref, "ano", p) or {})["realizado"])
+            valor_prod = float((grupo(ref, "ano", p) or {})["realizado"])
             por_produto.append(
                 s.ComparativoProdutoItem(
                     produto=p,

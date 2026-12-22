@@ -1,15 +1,19 @@
-"""Auditoria de performance P5: a consulta nova devolve o mesmo que a antiga, para todo papel."""
+"""Auditoria de performance P5 e P6: menos consultas, com a mesma resposta byte a byte."""
 
 from datetime import date
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Engine, text
+import pytest
+from sqlalchemy import Engine, event, text
 from sqlalchemy.orm import Session
 
 import tests.test_producao_db as db
+from app.db import get_engine
 from app.producao import consultas as q
-from tests.test_producao_api import snapshot_bi
+from app.producao import indicadores
+from tests.conftest import novo_cliente
+from tests.test_producao_api import entrar, snapshot_bi
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import corretores as corretores
 from tests.test_producao_db import equipe as equipe
@@ -78,3 +82,71 @@ def test_pel_igual_a_view_para_cada_papel(
                     assert [list(r.items()) for r in nova] == [list(r.items()) for r in antiga]
             visiveis = q.pel(sessao, date.fromisoformat(REFS[-1]), "ano")
             assert bool(visiveis) is (quem != "gestor_t2")
+
+
+def rotas(corretor: UUID) -> list[str]:
+    base = "/producao"
+    filtros = ("", "?produto=auto", "?busca=ficticia+alfa", "?periodo=ano")
+    modos = ("", "?modo=ano_cheio", "?busca=ficticia", "?produto=auto")
+    ordens = ("", "?ordem=nome:asc", "?ordem=pct_obj:asc&periodo=ano", "?busca=sem")
+    return [
+        *(f"{base}/visao-geral{f}" for f in filtros),
+        *(f"{base}/comparativo{m}" for m in modos),
+        f"{base}/comparativo.csv",
+        *(f"{base}/corretoras{o}" for o in ordens),
+        f"{base}/corretoras.csv",
+        f"{base}/corretoras/{corretor}",
+    ]
+
+
+def pedir(pessoa: Pessoa, urls: list[str]) -> tuple[list[tuple[int, bytes]], list[list[str]]]:
+    """Respostas e, por requisição, as consultas de produção feitas."""
+    feitas: list[str] = []
+
+    def anotar(_c: Any, _cur: Any, sql: str, params: Any, *_: Any) -> None:
+        if any(t in sql for t in ("producao", "premio_aceito")):
+            feitas.append(f"{sql} {params}")
+
+    respostas, consultas = [], []
+    event.listen(get_engine(), "before_cursor_execute", anotar)
+    try:
+        with novo_cliente() as cliente:
+            entrar(cliente, pessoa)
+            for url in urls:
+                feitas.clear()
+                r = cliente.get(url)
+                respostas.append((r.status_code, r.content))
+                consultas.append(list(feitas))
+    finally:
+        event.remove(get_engine(), "before_cursor_execute", anotar)
+    return respostas, consultas
+
+
+@pytest.mark.parametrize("com_producao", [True, False])
+def test_resposta_igual_e_sem_consulta_repetida(
+    app_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    com_producao: bool,
+) -> None:
+    if com_producao:
+        cenario(app_engine, owner_engine, equipe, corretores)
+    urls = rotas(corretores["x"])
+    antes_total = depois_total = 0
+    for quem in ("gestor", "comercial"):
+        with monkeypatch.context() as antigo:
+            antigo.setattr(q, "pel", pel_pela_view)
+            antigo.setattr(indicadores, "cache", lambda f: f)  # relê a cada uso, como antes
+            antes, consultas_antes = pedir(equipe[quem], urls)
+        depois, consultas = pedir(equipe[quem], urls)
+        assert depois == antes
+        for url, feitas in zip(urls, consultas, strict=True):
+            assert len(feitas) == len(set(feitas)), url
+        antes_total += sum(map(len, consultas_antes))
+        depois_total += sum(map(len, consultas))
+        if com_producao:
+            assert [r[0] for r in depois] == [200] * len(urls)
+    print(f"consultas de produção: {antes_total} -> {depois_total}")
+    assert depois_total < antes_total if com_producao else depois_total <= antes_total

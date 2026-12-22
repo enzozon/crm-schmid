@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -379,14 +380,18 @@ def tabela(
     *,
     so_quem_produziu: bool = True,
     vistos: Nomes | None = None,
+    lido: tuple[date | None, date | None, bool, bool] | None = None,
+    ler_pel: Callable[[date | None, s.PeriodoProducao], list[Row]] | None = None,
+    premios_lidos: list[Row] | None = None,
 ) -> s.ListaCorretorasProducao:
     """Por padrão só quem produziu no ano da referência (spec 042, regra 3)."""
-    ref, comp, tem_pel, tem_pa = contexto(db, ref, comp)
+    ref, comp, tem_pel, tem_pa = lido or contexto(db, ref, comp)
+    ler_pel = ler_pel or partial(pel, db)
     vistos = vistos or nomes(db, ref)
     filtro = vistos.filtro(busca)
-    pels = {p: agrupar(pel(db, ref, p)) for p in ("mes", "ano")}
+    pels = {p: agrupar(ler_pel(ref, p)) for p in ("mes", "ano")}
     periodo_rows, anuais = pels[periodo], pels["ano"]
-    premios = agrupar(pa(db))
+    premios = agrupar(pa(db) if premios_lidos is None else premios_lidos)
     base = ref or comp
     itens: list[s.LinhaCorretora] = []
     for chave in dict.fromkeys([*periodo_rows, *anuais, *premios]):
