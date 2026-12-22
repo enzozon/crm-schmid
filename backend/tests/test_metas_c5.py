@@ -529,3 +529,392 @@ def test_downgrade_recusa_com_pendencia_resolvida(
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
+
+
+def _publicar_bi_sem_segmentos(
+    owner_engine: Engine,
+    time: Time,
+    referencia: date,
+    total_mes: Decimal,
+    corretoras: list[tuple[str, Decimal, Decimal, Decimal, int]],
+    *,
+    total_ano: Decimal | None = None,
+    com_total_corretor: bool = True,
+    segmentos_grupo_existentes: dict[str, Decimal] | None = None,
+) -> uuid.UUID:
+    """Publica BI fictício com total do grupo e linhas em producao_corretor."""
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE importacoes_producao SET situacao='substituido'
+                WHERE tenant_id=:t AND fonte='bi_xlsx' AND referencia=:r AND situacao='ativo'"""),
+            {"t": time.tenant, "r": referencia},
+        )
+        ident: uuid.UUID = conn.execute(
+            text("""INSERT INTO importacoes_producao
+                (tenant_id, fonte, referencia, situacao, importado_por, confirmado_em)
+                VALUES (:t, 'bi_xlsx', :r, 'ativo', :u, clock_timestamp()) RETURNING id"""),
+            {"t": time.tenant, "r": referencia, "u": time.ids["gestor"]},
+        ).scalar_one()
+        conn.execute(
+            text("""INSERT INTO producao_grupo
+                (tenant_id, importacao_id, produto, periodo, realizado)
+                VALUES (:t, :i, 'total', 'mes', :v)"""),
+            {"t": time.tenant, "i": ident, "v": total_mes},
+        )
+        if total_ano is not None:
+            conn.execute(
+                text("""INSERT INTO producao_grupo
+                    (tenant_id, importacao_id, produto, periodo, realizado)
+                    VALUES (:t, :i, 'total', 'ano', :v)"""),
+                {"t": time.tenant, "i": ident, "v": total_ano},
+            )
+        for produto, valor in (segmentos_grupo_existentes or {}).items():
+            conn.execute(
+                text("""INSERT INTO producao_grupo
+                    (tenant_id, importacao_id, produto, periodo, realizado)
+                    VALUES (:t, :i, CAST(:p AS produto_producao), 'mes', :v)"""),
+                {"t": time.tenant, "i": ident, "p": produto, "v": valor},
+            )
+        linha = 2
+        for nome, auto, res, demais, itens in corretoras:
+            linha_corretor = linha
+            pares: list[tuple[str, Decimal]] = [
+                ("auto", auto),
+                ("residencial", res),
+                ("demais_re", demais),
+            ]
+            if com_total_corretor:
+                pares.insert(0, ("total", auto + res + demais))
+            for produto, valor in pares:
+                conn.execute(
+                    text("""INSERT INTO producao_corretor
+                        (tenant_id, importacao_id, linha_origem, linha_origem_corretor,
+                         nome_origem, produto, periodo, realizado, itens)
+                        VALUES (:t, :i, :lo, :lc, :n, CAST(:p AS produto_producao),
+                                'mes', :v, :it)"""),
+                    {
+                        "t": time.tenant,
+                        "i": ident,
+                        "lo": linha,
+                        "lc": linha_corretor,
+                        "n": nome,
+                        "p": produto,
+                        "v": valor,
+                        "it": itens,
+                    },
+                )
+                if total_ano is not None:
+                    conn.execute(
+                        text("""INSERT INTO producao_corretor
+                            (tenant_id, importacao_id, linha_origem, linha_origem_corretor,
+                             nome_origem, produto, periodo, realizado, itens)
+                            VALUES (:t, :i, :lo, :lc, :n, CAST(:p AS produto_producao),
+                                    'ano', :v, :it)"""),
+                        {
+                            "t": time.tenant,
+                            "i": ident,
+                            "lo": linha,
+                            "lc": linha_corretor,
+                            "n": nome,
+                            "p": produto,
+                            "v": valor * 10,
+                            "it": itens * 10,
+                        },
+                    )
+                linha += 1
+    return ident
+
+
+def test_completar_segmentos_completa_sincroniza_e_idempotente(
+    automatico: Time, owner_engine: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    t = automatico
+    corretoras = [
+        ("Corretora Ficticia Alfa", Decimal("60.50"), Decimal("30.00"), Decimal("10.00"), 2),
+        ("Corretora Ficticia Beta", Decimal("39.50"), Decimal("20.00"), Decimal("15.00"), 3),
+    ]
+    imp = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        HOJE,
+        Decimal("175.00"),
+        corretoras,
+        total_ano=Decimal("1750.00"),
+    )
+    assert sinc(owner_engine, t, imp, str(HOJE)) == "pendente"
+    assert leitura(owner_engine, imp) == ("pendente", "segmentos_incompletos")
+    assert acumulados(owner_engine, t) == {}
+
+    capsys.readouterr()
+    assert cli.main(["producao-completar-segmentos", "--tenant", str(t.tenant)]) == 0
+    saida = capsys.readouterr()
+    assert saida.err == ""
+    assert "Corretora Ficticia" not in saida.out
+    assert str(HOJE) in saida.out
+
+    grupo = {
+        (r.periodo, r.produto): (r.realizado, r.itens)
+        for r in sql(
+            owner_engine,
+            "SELECT periodo::text, produto::text, realizado, itens"
+            " FROM producao_grupo WHERE importacao_id = :i",
+            i=imp,
+        )
+    }
+    assert grupo == {
+        ("mes", "total"): (Decimal("175.00"), None),
+        ("mes", "auto"): (Decimal("100.00"), 5),
+        ("mes", "residencial"): (Decimal("50.00"), 5),
+        ("mes", "demais_re"): (Decimal("25.00"), 5),
+        ("ano", "total"): (Decimal("1750.00"), None),
+        ("ano", "auto"): (Decimal("1000.00"), 50),
+        ("ano", "residencial"): (Decimal("500.00"), 50),
+        ("ano", "demais_re"): (Decimal("250.00"), 50),
+    }
+    assert leitura(owner_engine, imp) == ("aplicada", None)
+    assert acumulados(owner_engine, t) == {
+        str(HOJE): {"auto": 10000, "residencial": 5000, "demais re": 2500}
+    }
+
+    # Segunda execução é idempotente: não muda nada no banco nem no acumulado.
+    relatorio = json.loads(saida.out)
+    assert relatorio["completadas"] == 1
+    assert relatorio["segmentos_gravados"] == 6
+    assert relatorio["sincronizacao"]["resultados"] == {"aplicada": 1}
+
+    assert cli.main(["producao-completar-segmentos", "--tenant", str(t.tenant)]) == 0
+    segunda = json.loads(capsys.readouterr().out)
+    assert segunda["analisadas"] == 0
+    assert segunda["completadas"] == 0
+    assert segunda["segmentos_gravados"] == 0
+    assert segunda["sincronizacao"]["pendentes_encontradas"] == 0
+    contagem = sql(owner_engine, "SELECT 1 FROM producao_grupo WHERE importacao_id = :i", i=imp)
+    assert len(contagem) == 8
+    assert acumulados(owner_engine, t) == {
+        str(HOJE): {"auto": 10000, "residencial": 5000, "demais re": 2500}
+    }
+
+
+def test_completar_segmentos_retoma_leitura_que_falhou(
+    automatico: Time,
+    owner_engine: Engine,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = automatico
+    corretoras = [
+        ("Corretora Ficticia Alfa", Decimal("60.00"), Decimal("30.00"), Decimal("10.00"), 2)
+    ]
+    imp = _publicar_bi_sem_segmentos(owner_engine, t, HOJE, Decimal("100.00"), corretoras)
+    assert sinc(owner_engine, t, imp, str(HOJE)) == "pendente"
+    comando = ["producao-completar-segmentos", "--tenant", str(t.tenant)]
+    with monkeypatch.context() as m:
+        m.setattr("app.metas.coleta.sincronizar", lambda *_: "falha")
+        assert cli.main(comando) == 1
+    sql(
+        owner_engine,
+        "UPDATE metas_leituras_coleta SET motivo = 'falha'"
+        " WHERE importacao_producao_id = :i RETURNING 1",
+        i=imp,
+    )
+    assert cli.main(comando) == 0
+    assert leitura(owner_engine, imp) == ("aplicada", None)
+
+
+def test_completar_segmentos_dry_run_nao_grava_e_pula_divergente(
+    automatico: Time, owner_engine: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    t = automatico
+    ontem = HOJE - timedelta(days=1)
+    # Importação 1 (ontem): soma dos segmentos (175.00) bate com total (175.00).
+    imp_ok = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        ontem,
+        Decimal("175.00"),
+        [("Corretora Ficticia Gama", Decimal("100"), Decimal("50"), Decimal("25"), 1)],
+        com_total_corretor=False,
+    )
+    assert sinc(owner_engine, t, imp_ok, str(HOJE)) == "pendente"
+    assert leitura(owner_engine, imp_ok) == ("pendente", "segmentos_incompletos")
+
+    # Importação 2 (hoje): soma dos segmentos (175.00) diverge do total (180.00 > tolerância 1.00).
+    imp_div = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        HOJE,
+        Decimal("180.00"),
+        [("Corretora Ficticia Delta", Decimal("100"), Decimal("50"), Decimal("25"), 1)],
+    )
+    assert sinc(owner_engine, t, imp_div, str(HOJE)) == "pendente"
+    assert leitura(owner_engine, imp_div) == ("pendente", "segmentos_incompletos")
+
+    capsys.readouterr()
+    assert cli.main(["producao-completar-segmentos", "--tenant", str(t.tenant), "--dry-run"]) == 0
+    ensaio = json.loads(capsys.readouterr().out)
+    assert ensaio["dry_run"] is True
+    assert ensaio["analisadas"] == 2
+    assert ensaio["completadas"] == 1
+    assert ensaio["puladas"] == 1
+    assert "Corretora Ficticia" not in json.dumps(ensaio)
+    # Dry-run não grava segmentos nem sincroniza.
+    assert sql(owner_engine, "SELECT count(*) c FROM producao_grupo")[0].c == 2
+    assert leitura(owner_engine, imp_ok) == ("pendente", "segmentos_incompletos")
+    assert leitura(owner_engine, imp_div) == ("pendente", "segmentos_incompletos")
+    assert acumulados(owner_engine, t) == {}
+
+    # Execução real grava só a que bate; a divergente é pulada com motivo.
+    assert cli.main(["producao-completar-segmentos", "--tenant", str(t.tenant)]) == 0
+    real = json.loads(capsys.readouterr().out)
+    assert real["dry_run"] is False
+    assert real["completadas"] == 1
+    assert real["puladas"] == 1
+    pulada = next(item for item in real["importacoes"] if item["situacao"] == "pulada")
+    assert pulada["referencia"] == str(HOJE)
+    assert "diverg" in pulada["motivo"]
+
+    assert (
+        sql(owner_engine, "SELECT count(*) c FROM producao_grupo WHERE importacao_id=:i", i=imp_ok)[
+            0
+        ].c
+        == 4
+    )
+    assert (
+        sql(
+            owner_engine, "SELECT count(*) c FROM producao_grupo WHERE importacao_id=:i", i=imp_div
+        )[0].c
+        == 1
+    )
+    assert leitura(owner_engine, imp_ok) == ("aplicada", None)
+    assert leitura(owner_engine, imp_div) == ("pendente", "segmentos_incompletos")
+    assert acumulados(owner_engine, t) == {
+        str(ontem): {"auto": 10000, "residencial": 5000, "demais re": 2500}
+    }
+
+
+def test_completar_segmentos_mantem_importacao_que_ja_tem_segmentos_intacta(
+    automatico: Time, time_b: Time, owner_engine: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    t = automatico
+    ontem = HOJE - timedelta(days=1)
+    # Importação já tem segmentos gravados no grupo (ex: auto=999 oficial diferente do corretor).
+    imp_completa = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        ontem,
+        Decimal("1074.00"),
+        [("Corretora Ficticia Epsilon", Decimal("100"), Decimal("50"), Decimal("25"), 1)],
+        segmentos_grupo_existentes={
+            "auto": Decimal("999.00"),
+            "residencial": Decimal("50.00"),
+            "demais_re": Decimal("25.00"),
+        },
+    )
+    # Outra importação com só um segmento parcial no grupo também não deve ser alterada.
+    imp_parcial = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        HOJE,
+        Decimal("175.00"),
+        [("Corretora Ficticia Zeta", Decimal("100"), Decimal("50"), Decimal("25"), 1)],
+        segmentos_grupo_existentes={"auto": Decimal("100.00")},
+    )
+    # Tenant B tem importação só com total, mas --tenant A não deve mexer no tenant B.
+    imp_b = _publicar_bi_sem_segmentos(
+        owner_engine,
+        time_b,
+        HOJE,
+        Decimal("175.00"),
+        [("Corretora Ficticia B", Decimal("100"), Decimal("50"), Decimal("25"), 1)],
+    )
+
+    capsys.readouterr()
+    assert cli.main(["producao-completar-segmentos", "--tenant", str(t.tenant)]) == 0
+    saida = json.loads(capsys.readouterr().out)
+    assert saida["analisadas"] == 0
+    assert saida["completadas"] == 0
+    assert [
+        (r.produto, r.realizado)
+        for r in sql(
+            owner_engine,
+            "SELECT produto::text, realizado FROM producao_grupo"
+            " WHERE importacao_id = :i ORDER BY produto::text",
+            i=imp_completa,
+        )
+    ] == [
+        ("auto", Decimal("999.00")),
+        ("demais_re", Decimal("25.00")),
+        ("residencial", Decimal("50.00")),
+        ("total", Decimal("1074.00")),
+    ]
+    assert (
+        sql(
+            owner_engine,
+            "SELECT count(*) c FROM producao_grupo WHERE importacao_id = :i",
+            i=imp_parcial,
+        )[0].c
+        == 2
+    )
+    contagem_b = sql(
+        owner_engine, "SELECT count(*) c FROM producao_grupo WHERE importacao_id = :i", i=imp_b
+    )
+    assert contagem_b[0].c == 1
+
+    # Sem --tenant processa o tenant B pendente.
+    assert cli.main(["producao-completar-segmentos"]) == 0
+    saida_geral = json.loads(capsys.readouterr().out)
+    assert saida_geral["analisadas"] == 1
+    assert saida_geral["completadas"] == 1
+    contagem_b2 = sql(
+        owner_engine, "SELECT count(*) c FROM producao_grupo WHERE importacao_id = :i", i=imp_b
+    )
+    assert contagem_b2[0].c == 4
+
+
+def test_completar_segmentos_respeita_tolerancia_do_importador(
+    automatico: Time, owner_engine: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    t = automatico
+    ontem = HOJE - timedelta(days=1)
+    # Total 2000.00 -> tolerância 0.1% = 2.00: soma 2001.50 cabe na tolerância; 2002.01 não.
+    imp_dentro = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        ontem,
+        Decimal("2000.00"),
+        [("Corretora Ficticia Tol A", Decimal("1001.50"), Decimal("500"), Decimal("500"), 1)],
+    )
+    imp_fora = _publicar_bi_sem_segmentos(
+        owner_engine,
+        t,
+        HOJE,
+        Decimal("2000.00"),
+        [("Corretora Ficticia Tol B", Decimal("1002.01"), Decimal("500"), Decimal("500"), 1)],
+    )
+    assert sinc(owner_engine, t, imp_dentro, str(HOJE)) == "pendente"
+    assert sinc(owner_engine, t, imp_fora, str(HOJE)) == "pendente"
+
+    capsys.readouterr()
+    assert cli.main(["producao-completar-segmentos", "--tenant", str(t.tenant)]) == 0
+    saida = json.loads(capsys.readouterr().out)
+    assert saida["completadas"] == 1
+    assert saida["puladas"] == 1
+    assert (
+        sql(
+            owner_engine,
+            "SELECT count(*) c FROM producao_grupo WHERE importacao_id = :i",
+            i=imp_dentro,
+        )[0].c
+        == 4
+    )
+    # Metas continua exigindo centavos exatos na sincronização (total_divergente).
+    assert leitura(owner_engine, imp_dentro) == ("pendente", "total_divergente")
+    assert (
+        sql(
+            owner_engine,
+            "SELECT count(*) c FROM producao_grupo WHERE importacao_id = :i",
+            i=imp_fora,
+        )[0].c
+        == 1
+    )
+    assert leitura(owner_engine, imp_fora) == ("pendente", "segmentos_incompletos")
