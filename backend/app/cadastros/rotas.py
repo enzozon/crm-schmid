@@ -451,7 +451,7 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
     """Confere e põe o par na fila do worker."""
     with erros_cadastro():
         try:
-            conferencia = conferir_par(db, id)
+            conferencia = conferir_par(db, id, travar=True)
             if not conferencia.pronto:
                 faltas = conferencia.faltas
                 for recusa_atual in ("robo_indisponivel", "status_invalido", "sem_aceite"):

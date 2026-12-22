@@ -57,7 +57,8 @@ disponível, o campo ou tipo de documento, como `pedido.cep` ou
 `documentos.contrato_social`. O disparo individual devolve 409 com
 `detail: falta_dado` e `faltas` quando o preparo requer correção. A falha interna
 de conferência devolve `conferencia_indisponivel` no individual e no item ignorado
-do lote.
+do lote. Na Youse, a retomada de uma execução que só precisa anexar documentos
+usa a prévia já aprovada e mantém as verificações de bloqueio do par.
 
 ## Telas
 - **Pedido:** "Falta para a <seguradora>" com cada item e o link para o campo ou documento. O botão de preparar fica desativado e diz o motivo.

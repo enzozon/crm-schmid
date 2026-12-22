@@ -11,7 +11,7 @@ down_revision = "0084"
 branch_labels = None
 depends_on = None
 
-_ASSINATURA = "public.cadastro_ler_conferencia_robo(uuid, uuid)"
+_ASSINATURA = "public.cadastro_ler_conferencia_robo(uuid, uuid, boolean)"
 _ANTES = "'vincular_corretor'::text"
 _DEPOIS = _ANTES + ", 'conferir_disparo'::text"
 
@@ -37,7 +37,9 @@ def _acoes(antes: str, depois: str) -> None:
 def upgrade() -> None:
     _acoes(_ANTES, _DEPOIS)
     op.execute("""
-        CREATE FUNCTION public.cadastro_ler_conferencia_robo(p_tenant uuid, p_par uuid)
+        CREATE FUNCTION public.cadastro_ler_conferencia_robo(
+            p_tenant uuid, p_par uuid, p_travar boolean DEFAULT false
+        )
         RETURNS jsonb
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
         DECLARE
@@ -54,8 +56,19 @@ def upgrade() -> None:
                OR (public.app_current_papel() IN ('gestor','administrativo')) IS NOT TRUE THEN
                 RAISE EXCEPTION 'sem_permissao' USING ERRCODE = '42501';
             END IF;
+            -- O disparo e a reconciliação usam a mesma trava do par.
+            IF p_travar THEN
+                PERFORM 1 FROM public.pedido_seguradoras
+                 WHERE tenant_id = p_tenant AND id = p_par FOR UPDATE;
+            END IF;
             SELECT s.pedido_id, s.seguradora, jsonb_build_object(
                        'status', s.status,
+                       'retomar_anexos', s.seguradora = 'youse' AND EXISTS (
+                           SELECT FROM public.robo_execucoes e
+                            WHERE e.tenant_id = p_tenant AND e.par_id = p_par
+                              AND e.situacao = 'faltam_documentos' AND e.reconciliada_em IS NULL
+                              AND e.provedor_rascunho_id IS NOT NULL
+                       ),
                        'ja_cadastrado', EXISTS (
                            SELECT FROM public.cadastro_pares_ja_cadastrado() j
                             WHERE j.par_id = p_par

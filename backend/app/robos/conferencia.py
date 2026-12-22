@@ -176,6 +176,7 @@ def conferir_snapshot(
     trava: str | None = None,
     *,
     ja_cadastrado: bool = False,
+    retomar_anexos: bool = False,
 ) -> Conferencia:
     erros: list[excelsior.Parada] = []
     if seguradora in _CONFERIR_ANTES:
@@ -213,7 +214,8 @@ def conferir_snapshot(
         _documentos_associados(snap, docs, seguradora, erros)
     if seguradora == "mapfre":
         _validar_mapfre(snap, docs, erros)
-    if seguradora == "youse":
+    # A retomada usa os anexos da prévia aprovada e só complementa o cadastro existente.
+    if seguradora == "youse" and not retomar_anexos:
         youse.montar_valores(snap, erros=erros)
         _documentos(
             (
@@ -256,13 +258,15 @@ def conferir_snapshot(
     return Conferencia(pronto=not faltas, faltas=list(faltas.values()))
 
 
-def conferir_par(db: Session, par: UUID, seguradora: str | None = None) -> Conferencia:
+def conferir_par(
+    db: Session, par: UUID, seguradora: str | None = None, *, travar: bool = False
+) -> Conferencia:
     robo = "bradesco_cadastro" if seguradora == "bradesco" else seguradora or "desconhecido"
     try:
         with db.begin_nested():
             retrato = db.execute(
-                text("SELECT cadastro_ler_conferencia_robo(app_current_tenant(), :par)"),
-                {"par": par},
+                text("SELECT cadastro_ler_conferencia_robo(app_current_tenant(), :par, :travar)"),
+                {"par": par, "travar": travar},
             ).scalar_one()
         snap = retrato["dados"]
         atual = snap["par"]["seguradora"]
@@ -275,6 +279,7 @@ def conferir_par(db: Session, par: UUID, seguradora: str | None = None) -> Confe
             retrato["status"],
             retrato["trava"],
             ja_cadastrado=retrato["ja_cadastrado"],
+            retomar_anexos=retrato["retomar_anexos"],
         )
     except Exception as erro:
         if isinstance(erro, DBAPIError) and getattr(erro.orig, "sqlstate", None) in (
