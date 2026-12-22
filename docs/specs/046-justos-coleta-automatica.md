@@ -1,6 +1,6 @@
 # Spec 046 — Coleta automática da renda Justos
 
-- **Status:** rascunho, espera o ok do dono
+- **Status:** aprovada pelo dono em 22/12/2026
 - **Issue:** #434 (complementa a [spec 045](045-renda-justos.md))
 - **Tamanho (/maestro):** crítica (dinheiro)
 - **Autor / data:** Claude — 2026-12-22
