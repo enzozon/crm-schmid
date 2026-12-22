@@ -878,6 +878,14 @@ def test_campo_novo_sem_valor_fixo_vai_para_revisao(
     assert robo.processar_um(owner_engine, falso) == "revisao_manual"
     linha = execucao(owner_engine)
     assert linha["motivo"] == codigo and linha["previa"] is None
+    if codigo in {
+        "especialidades_ausente",
+        "outras_seguradoras_ausente",
+        "seguradoras_site_ausente",
+    }:
+        assert [c["campo"] for c in linha["diagnostico"]["campos"]] == [
+            codigo.removesuffix("_ausente")
+        ]
 
 
 def test_sem_telefone_nem_whatsapp_vai_para_revisao(
@@ -1456,3 +1464,16 @@ def test_historico_da_previa_guarda_as_etapas_e_a_tela_final(
     for n in range(1, 5):
         assert (pasta / f"{n}.png").read_bytes() == (previa / f"{n}.png").read_bytes()
     assert (pasta / "5.png").read_bytes().startswith(PNG_MAGICO)
+
+
+def test_erro_inesperado_conclui_preparo(
+    disparado: str, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    def quebra(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise RuntimeError("mensagem fictícia reservada")
+
+    assert robo.processar_um(owner_engine, quebra) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert (linha["motivo"], linha["trava_dono"]) == ("tela", None)
+    assert "RuntimeError" in caplog.text
+    assert "mensagem fictícia reservada" not in caplog.text

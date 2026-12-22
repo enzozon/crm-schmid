@@ -57,9 +57,10 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
+from app.robos.batimento import registrar_batimento
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
@@ -881,8 +882,9 @@ def _renovador(engine: Engine, execucao_id: uuid.UUID, dono: uuid.UUID, segundos
                 ),
                 {"s": segundos, "id": execucao_id, "dono": dono},
             ).first()
-        if ok is None:
-            raise base.Parada("abortada", "lease_perdida")
+            if ok is None:
+                raise base.Parada("abortada", "lease_perdida")
+            registrar_batimento(s, ROBO, "ok")
 
     return f
 
@@ -2344,6 +2346,7 @@ def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) 
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

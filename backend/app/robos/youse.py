@@ -59,9 +59,9 @@ from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
 from app.cadastros.vistoria import _PORTAL, sem_login
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import limpar_anexos, pasta_anexos
 from app.robos.previa import (
@@ -1453,6 +1453,7 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

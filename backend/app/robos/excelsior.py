@@ -56,7 +56,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
-from app.robos import historico
+from app.robos import configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
@@ -345,17 +345,20 @@ def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes,
     return linha.snap, bytes(linha.hash), linha.status
 
 
-def canario_falhou(engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior") -> bool:
+def canario_falhou(
+    engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior", *, so_fixtures: bool = False
+) -> bool:
     """Regra 13 (F4b): canário do tenant em falha recusa o preparar; nunca rodou não bloqueia."""
     with Session(engine) as s:
         return bool(
             s.execute(
                 text(
-                    "SELECT coalesce((SELECT situacao = 'falha' FROM robo_canario_execucoes"
+                    "SELECT coalesce((SELECT CASE WHEN :so_fixtures THEN NOT fixtures_ok"
+                    " ELSE situacao = 'falha' END FROM robo_canario_execucoes"
                     " WHERE tenant_id = :t AND seguradora = :s"
                     " ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
                 ),
-                {"t": tenant, "s": seguradora},
+                {"t": tenant, "s": seguradora, "so_fixtures": so_fixtures},
             ).scalar_one()
         )
 
@@ -1189,7 +1192,6 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     if execucao is None:
         return None
     inicio = datetime.now(UTC)
-    snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     campos_erro: list[CampoComErro] = []
     marca = _EXECUCAO.set(execucao.id)
@@ -1200,6 +1202,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     tempos: list[dict[str, Any]] = []
     marca_tempos = _TEMPOS.set(tempos)
     try:
+        snap, dados_sha256, status = snapshot(engine, execucao)
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
         conferir_antes(snap, status)
@@ -1211,6 +1214,9 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     except PlaywrightError as erro:
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
+    except Exception as erro:  # noqa: BLE001 — a execução de preparo precisa ser concluída
+        log.warning("robô %s: falha no preparo (%s)", execucao.id, type(erro).__name__)
+        situacao, motivo, previa = "revisao_manual", "tela", None
     finally:
         _EXECUCAO.reset(marca)
         _FALHAS.reset(marca_falhas)
@@ -1253,6 +1259,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)
@@ -1278,14 +1285,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ultima_batida = float("-inf")
         while True:
-            if time.monotonic() - ultima_batida >= 60:
-                bater(engine, "excelsior", "ok")
-                avisos.verificar(engine)
-                limpar_prints()  # prévia vale 24 h; os prints dela também
-                ultima_batida = time.monotonic()
-            canario_processado = canario.consumir_pedido(engine, verificar)
-            preparado = processar_um(engine, preencher)
-            finalizado = finalizar.processar_um(engine, finalizador)
+            try:
+                if time.monotonic() - ultima_batida >= 60:
+                    bater(engine, "excelsior", "ok")
+                    avisos.verificar(engine)
+                    limpar_prints()  # prévia vale 24 h; os prints dela também
+                    ultima_batida = time.monotonic()
+                canario_processado = canario.consumir_pedido(engine, verificar)
+                preparado = processar_um(engine, preencher)
+                finalizado = finalizar.processar_um(engine, finalizador)
+            except Exception as erro:  # noqa: BLE001 — recupera na próxima volta
+                log.warning("robô excelsior: volta do laço falhou (%s)", type(erro).__name__)
+                if args.uma_vez:
+                    return 1
+                time.sleep(args.intervalo)
+                continue
             if canario_processado or preparado is not None or finalizado is not None:
                 continue
             if args.uma_vez:
