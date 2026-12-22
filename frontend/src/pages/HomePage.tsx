@@ -3,7 +3,9 @@ import { getHealth } from '../api/client';
 import { PAPEL_LABEL } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
+import { IconAlert } from '../components/Icons';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useInativacoesPendentes } from '../hooks/useInativacoesPendentes';
 import { Link } from '../router';
 
 type ApiStatus = 'loading' | 'ok' | 'error';
@@ -25,6 +27,7 @@ export function HomePage() {
 
   const { user } = useAuth();
   const [apiStatus, setApiStatus] = useState<ApiStatus>('loading');
+  const inativacoesPendentes = useInativacoesPendentes();
 
   useEffect(() => {
     let active = true;
@@ -69,6 +72,24 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {inativacoesPendentes > 0 ? (
+        <div
+          className="alert alert-warn"
+          role="status"
+          style={{ marginBottom: '18px', alignItems: 'center' }}
+        >
+          {IconAlert}
+          <span style={{ flex: 1, minWidth: 0 }}>
+            {inativacoesPendentes}{' '}
+            {inativacoesPendentes === 1 ? 'corretora' : 'corretoras'} com situação irregular na
+            Receita para conferir
+          </span>
+          <Link to="/base-corretores/inativacoes" className="btn btn-secondary btn-sm">
+            Conferir
+          </Link>
+        </div>
+      ) : null}
 
       <div className="home-cards">
         <section className="surface-card" aria-labelledby="atalho-carteira-titulo">
