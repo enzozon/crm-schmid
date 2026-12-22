@@ -21,7 +21,16 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
 from app.corretores.schemas import mascarar_documento
 from app.producao import schemas as s
-from app.producao.consultas import contexto, linhas, pa, pel, principais
+from app.producao.consultas import (
+    SEM_VINCULO,
+    contexto,
+    importacoes_da_chave,
+    linhas,
+    nomes,
+    pa,
+    pel,
+    principais,
+)
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
 
 AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
@@ -195,6 +204,8 @@ def gravar_previa(
                 confere if isinstance(confere, str) else [c.model_dump() for c in confere]
             ),
         }
+        if lote.filtros_bi is not None:
+            resumo["filtros_bi"] = lote.filtros_bi
         if automatico:
             resumo["automatico"] = True  # Coleta agendada: o histórico não a atribui ao gestor.
         imp = linhas(
@@ -405,7 +416,14 @@ def vinculos(db: DbDep, _usuario: AdmDep) -> list[s.VinculoProducao]:
 
 
 @router.put("/vinculos", responses={403: {}, 404: {}, 409: {}, 422: {}})
-def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.SalvarVinculoResponse:
+def vincular(dados: s.SalvarVinculoRequest, db: DbDep, usuario: AdmDep) -> s.SalvarVinculoResponse:
+    alvos = importacoes_da_chave(db, dados.chave_origem, dados.corretor_id)
+    if usuario.papel == "gestor":
+        total = sum(a["livres"] + a["outros"] for a in alvos)
+        if any(a["outros"] for a in alvos) and dados.confirmar_linhas != total:
+            raise HTTPException(409, f"confirmar_transferencia:{total}")
+    else:  # tirar linha de outro corretor é só do gestor
+        alvos = [a for a in alvos if not a["outros"]]
     with erros_producao():
         n = db.execute(
             text(
@@ -415,7 +433,7 @@ def vincular(dados: s.SalvarVinculoRequest, db: DbDep, _usuario: AdmDep) -> s.Sa
             {
                 "chave": dados.chave_origem,
                 "corretor": dados.corretor_id,
-                "importacoes": dados.importacoes,
+                "importacoes": [a["importacao_id"] for a in alvos],
                 "confirmar": dados.confirmar_linhas,
             },
         ).scalar_one()
@@ -449,30 +467,34 @@ def nao_vinculados(
     _usuario: AdmDep,
     referencia: date | None = None,
     competencia_pa: date | None = None,
+    busca: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[s.NaoVinculadoItem]:
     ref, comp, _, _ = contexto(db, referencia, competencia_pa)
+    filtro = nomes(db, ref).filtro(busca) if busca else None
     return [
         s.NaoVinculadoItem(
             chave_origem=r["chave_origem"],
             nome_origem=r["nome_origem"],
+            nome_bradesco=None,  # sem cadastro: o nome de origem já é o do Bradesco
             linha_origem=r["linha_origem"],
             documento=None,
             realizado_ano=r["realizado"],
             premio_pa=None,
         )
         for r in principais(pel(db, ref, "ano"), None)
-        if r["corretor_id"] is None
+        if r["corretor_id"] is None and (not filtro or filtro(r))
     ] + [
         s.NaoVinculadoItem(
             chave_origem=f"pa:{r['linha']}",
-            nome_origem="Corretora não vinculada",
+            nome_origem=SEM_VINCULO,
+            nome_bradesco=None,
             linha_origem=r["linha"],
             documento=mascarar_documento(r["documento_corretor"]),
             realizado_ano=None,
             premio_pa=r["premio"],
         )
         for r in pa(db)
-        if r["corretor_id"] is None and r["competencia"] == comp
+        if r["corretor_id"] is None and r["competencia"] == comp and (not filtro or filtro(r))
     ]
 
 

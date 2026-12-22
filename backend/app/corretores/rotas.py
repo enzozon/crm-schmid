@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
 from app.base_corretores.importador import _hash
 from app.corretores import schemas as s
+from app.producao.consultas import nomes
 
 PAPEIS_INTERNOS = ("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(exige_papel(*PAPEIS_INTERNOS))]
@@ -83,8 +84,9 @@ def listar(
     filtros = ["true"]
     params: dict[str, Any] = {"lim": por_pagina, "off": (pagina - 1) * por_pagina}
     if busca and busca.strip():
-        params["b"] = busca.strip().lower()
-        termo = "position(:b IN lower(c.nome)) > 0"
+        achados = nomes(db).achar(busca)
+        params["ids"] = list(achados[0]) if achados else []
+        termo = "c.id = ANY(CAST(:ids AS uuid[]))"
         digitos = s.so_digitos(busca)
         if digitos:
             params["d"] = digitos

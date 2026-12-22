@@ -24,6 +24,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.deps import DbDep, erros_de_negocio, exige_papel
+from app.base_corretores.dias_uteis import feriados_nacionais
 
 router = APIRouter(
     prefix="/ponto",
@@ -103,7 +104,7 @@ class Presenca(BaseModel):
 
 class Dia(BaseModel):
     data: date
-    util: bool
+    util: bool  # seg-sex, exceto feriado nacional
     vigente: bool
     segundos: int
 
@@ -119,10 +120,18 @@ class Semana(BaseModel):
     dias: list[Dia]
 
 
+class DiaSemBatida(BaseModel):
+    data: date
+    decisao: Literal["abonado", "falta"] | None  # None: a justificar, fora do saldo
+    motivo: str | None
+
+
 class Banco(BaseModel):
     membro_id: uuid.UUID
     saldo_atual: int
     semanas: list[Semana]
+    a_justificar: int
+    sem_batida: list[DiaSemBatida]  # até ontem, desde o início do ponto (não só o período)
 
 
 class Participante(BaseModel):
@@ -132,6 +141,16 @@ class Participante(BaseModel):
     active_until: date | None
     ativo: bool
     pendentes: int
+    a_justificar: int
+
+
+class JornadaLonga(BaseModel):
+    id: uuid.UUID
+    membro_id: uuid.UUID
+    nome: str
+    data_trabalho: date
+    entrada_em: datetime
+    saida_em: datetime
 
 
 class Evento(BaseModel):
@@ -184,6 +203,14 @@ class Correcao(BaseModel):
     almoco_volta_em: AwareDatetime | None = None
     saida_em: AwareDatetime
     justificativa: Justificativa
+
+
+class DecisaoDia(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    membro_id: uuid.UUID
+    data: date
+    decisao: Literal["abonado", "falta"]
+    motivo: Justificativa
 
 
 class PedidoFechamento(BaseModel):
@@ -505,6 +532,36 @@ def corrigir(dados: Correcao, db: DbDep) -> Jornada:
         )
 
 
+@router.post("/dias-sem-batida", responses={404: {}, 422: {}})
+def decidir_dia(dados: DecisaoDia, db: DbDep) -> DiaSemBatida:
+    """Editor decide o dia útil sem batida: abonado não gera hora devida; falta desconta 8h24.
+    Cada decisão é uma linha nova; vale a última."""
+    tenant, eu, editor, hoje = _identidade(db)
+    if not editor:
+        raise HTTPException(403, detail="Só o editor decide dia sem batida")
+    membro = _membro(db, eu, editor, dados.membro_id)
+    with _erros_ponto():
+        db.execute(text("SELECT ponto_lock(:t, :u)"), {"t": tenant, "u": membro})
+        dias = {d.data: d for d in _sem_batida(db, tenant, membro, hoje - timedelta(days=1))}
+        atual = dias.get(dados.data)
+        if atual is None:
+            raise HTTPException(422, detail="A data não é um dia útil sem batida")
+        novo = DiaSemBatida(data=dados.data, decisao=dados.decisao, motivo=dados.motivo)
+        if novo == atual:
+            return atual
+        db.execute(
+            text(
+                "INSERT INTO ponto_dias_decisoes (tenant_id, usuario_id, data, decisao, motivo,"
+                " decidido_por) VALUES (:t, :m, :d, :decisao, :motivo, :u)"
+            ),
+            {"t": tenant, "m": membro, "u": eu, "d": dados.data, "decisao": dados.decisao,
+             "motivo": dados.motivo},
+        )  # fmt: skip
+        if "falta" in (atual.decisao, novo.decisao) and atual.decisao != novo.decisao:
+            _reabrir(db, membro, {dados.data})  # só a falta muda as horas devidas
+    return novo
+
+
 # --- leitura ---
 
 
@@ -587,11 +644,27 @@ def _vigencias(db: Session, tenant: uuid.UUID, membro: uuid.UUID) -> list[tuple[
     ]
 
 
+def _sem_batida(db: Session, tenant: uuid.UUID, membro: uuid.UUID, ate: date) -> list[DiaSemBatida]:
+    return [
+        DiaSemBatida.model_validate(dict(d))
+        for d in db.execute(
+            text("SELECT * FROM ponto_dias_sem_batida(:t, :m, :ate)"),
+            {"t": tenant, "m": membro, "ate": ate},
+        ).mappings()
+    ]
+
+
+def _dia_util(dia: date) -> bool:
+    return dia.weekday() < 5 and dia not in feriados_nacionais(dia.year)
+
+
 def _dia_vigente(vigencias: list[tuple[date, date]], dia: date) -> bool:
     return any(de <= dia <= ate for de, ate in vigencias)
 
 
-def _banco(db: Session, tenant: uuid.UUID, membro: uuid.UUID, de: date, ate: date) -> Banco:
+def _banco(
+    db: Session, tenant: uuid.UUID, membro: uuid.UUID, de: date, ate: date, hoje: date
+) -> Banco:
     semanas = _semanas(db, tenant, membro, ate)
     vigencias = _vigencias(db, tenant, membro)
     por_dia: dict[date, int] = {
@@ -622,7 +695,7 @@ def _banco(db: Session, tenant: uuid.UUID, membro: uuid.UUID, de: date, ate: dat
                 dias=[
                     Dia(
                         data=d,
-                        util=d.weekday() < 5,
+                        util=_dia_util(d),
                         vigente=_dia_vigente(vigencias, d),
                         segundos=por_dia.get(d, 0),
                     )
@@ -632,7 +705,14 @@ def _banco(db: Session, tenant: uuid.UUID, membro: uuid.UUID, de: date, ate: dat
             )
         )
     saldo = semanas[-1]["saldo_final"] if semanas else 0
-    return Banco(membro_id=membro, saldo_atual=saldo, semanas=saida)
+    sem_batida = _sem_batida(db, tenant, membro, min(ate, hoje - timedelta(days=1)))
+    return Banco(
+        membro_id=membro,
+        saldo_atual=saldo,
+        semanas=saida,
+        a_justificar=sum(d.decisao is None for d in sem_batida),
+        sem_batida=sem_batida,
+    )
 
 
 @router.get("/banco", responses={404: {}, 422: {}})
@@ -645,7 +725,7 @@ def banco(
     tenant, eu, editor, hoje = _identidade(db)
     membro = _membro(db, eu, editor, membro_id)
     de, ate = _periodo(de, ate, hoje)
-    return _banco(db, tenant, membro, de, ate)
+    return _banco(db, tenant, membro, de, ate, hoje)
 
 
 @router.get("/participantes")
@@ -676,6 +756,7 @@ def participantes(db: DbDep) -> list[Participante]:
             ),
             {"m": linha.id},
         ).scalar_one()
+        sem_batida = _sem_batida(db, tenant, linha.id, hoje - timedelta(days=1))
         ultima = vigencias[-1] if vigencias else None
         saida.append(
             Participante(
@@ -685,9 +766,27 @@ def participantes(db: DbDep) -> list[Participante]:
                 active_until=None if ultima is None or ultima[1] == date.max else ultima[1],
                 ativo=_dia_vigente(vigencias, hoje),
                 pendentes=pendentes,
+                a_justificar=sum(d.decisao is None for d in sem_batida),
             )
         )
     return saida
+
+
+@router.get("/jornadas-longas")
+def jornadas_longas(db: DbDep) -> list[JornadaLonga]:
+    """Aviso ao editor: jornadas fechadas com mais de 16 h (só lista; nada é alterado)."""
+    _tenant, _eu, editor, _hoje = _identidade(db)
+    if not editor:
+        raise HTTPException(403, detail="Só o editor vê as jornadas longas da equipe")
+    linhas = db.execute(
+        text(
+            "SELECT j.id, j.usuario_id AS membro_id, u.nome, j.data_trabalho, j.entrada_em,"
+            " j.saida_em FROM ponto_jornadas j JOIN usuarios u ON u.id = j.usuario_id"
+            " WHERE j.saida_em - j.entrada_em > interval '16 hours' AND j.anonimizado_em IS NULL"
+            " ORDER BY j.data_trabalho DESC, u.nome, j.id"
+        )
+    ).mappings()
+    return [JornadaLonga.model_validate(dict(j)) for j in linhas]
 
 
 @router.get("/eventos", responses={404: {}})
@@ -964,7 +1063,7 @@ def enviar_fechamento(dados: PedidoFechamento, db: DbDep) -> Fechamento:
         uteis = sum(
             1
             for k in range(fim.day)
-            if (d := inicio + timedelta(days=k)).weekday() < 5 and _dia_vigente(vigencias, d)
+            if _dia_util(d := inicio + timedelta(days=k)) and _dia_vigente(vigencias, d)
         )
         if uteis == 0 and not registros:
             raise HTTPException(422, detail="Sem dia útil vigente nem batida no mês")

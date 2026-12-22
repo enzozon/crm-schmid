@@ -4,7 +4,8 @@ Para cada execução 'finalizar' (criada por "Confirmar envio" do gestor):
 1. recuperador: lease vencida com intenção gravada vira envio_indeterminado (nunca reenvia);
    sem intenção, 'abortada' e o par fica em pronto_para_envio;
 2. reivindica a pendente (uma tentativa só: finalizar nunca é refeita sozinha);
-3. recheca no banco, ANTES de abrir o navegador: status, envio real, canário, prazo e hash;
+3. recheca no banco, ANTES de abrir o navegador: status, envio real, canário, prazo, hash e
+   pausa (pausado: volta à fila com a mesma confirmação, nunca vira falha);
 4. refaz as 3 etapas (rotina da F4a, que confere o modo "cadastro novo");
 5. barreira: recalcula o hash com a prévia lida da página e grava a intenção de clique em
    COMMIT próprio (robo_registrar_intencao_clique); recusa = não clica;
@@ -23,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, sync_playwright
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -32,7 +33,7 @@ from app.robos import excelsior as base
 from app.robos import historico
 from app.robos.campos import diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha
-from app.robos.previa import pode_requisitar, previa_sha256, validar_url
+from app.robos.previa import previa_sha256, validar_url
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,9 @@ PROTOCOLO_MS = 30_000
 # D-F4b-4 (provisória): o site ainda não foi visto depois do clique; a regex vem de
 # valores_fixos.protocolo_regex e o grupo 1 é o protocolo
 PROTOCOLO_PADRAO = r"[Pp]rotocolo:?\s*([A-Za-z0-9./-]{4,60})"
+
+# "pendente": o robô foi pausado antes do clique e a execução voltou à fila
+SEM_FALHA = ("enviado", "lease_perdida", "pendente")
 
 
 class Indeterminado(Exception):
@@ -86,6 +90,7 @@ _REIVINDICAR = """
                    JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
                   WHERE e.etapa = 'finalizar' AND e.situacao = 'pendente'
                     AND s.seguradora = :seguradora
+                    AND NOT robo_em_pausa(s.tenant_id, s.seguradora)
                   ORDER BY e.criado_em, e.id
                   LIMIT 1
                     FOR UPDATE OF e SKIP LOCKED)
@@ -165,6 +170,26 @@ def abortar(
     return linha is not None
 
 
+def devolver_a_fila(engine: Engine, execucao: Finalizacao, dono: uuid.UUID) -> bool:
+    """Robô pausado antes do clique: a confirmação volta a esperar. False = lease perdida.
+
+    Só a Youse passa com a intenção já gravada: o cadastro existe lá e falta anexar.
+    """
+    with Session(engine) as s, s.begin():
+        linha = s.execute(
+            text(
+                "UPDATE robo_execucoes SET situacao = 'pendente', motivo = NULL,"
+                " trava_dono = NULL, trava_ate = NULL, iniciado_em = NULL,"
+                " tentativas = greatest(tentativas - 1, 0)"
+                " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
+                " AND (intencao_clique_em IS NULL OR provedor_rascunho_id IS NOT NULL)"
+                " RETURNING 1"
+            ),
+            {"id": execucao.id, "dono": dono},
+        ).first()
+    return linha is not None
+
+
 def _codigo(erro: DBAPIError) -> str:
     diag = getattr(erro.orig, "diag", None)
     codigo = getattr(diag, "message_primary", None)
@@ -222,10 +247,14 @@ def ler_protocolo(page: Page, padrao: str, timeout_ms: int | None = None) -> str
 
 
 def finalizar_pagina(
-    page: Page, snap: dict[str, Any], barreira: Barreira, passos: list[str] | None = None
+    page: Page,
+    snap: dict[str, Any],
+    barreira: Barreira,
+    passos: list[str] | None = None,
+    recarregar: base.Recarregar | None = None,
 ) -> str:
     passos = passos if passos is not None else []
-    previa = base.preencher_pagina(page, snap, passos)  # confere o modo "cadastro novo" no fim
+    previa = base.preencher_pagina(page, snap, passos, recarregar=recarregar)
     passos.append("barreira")
     barreira(previa)
     passos.append("finalizar")
@@ -242,30 +271,27 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
             try:
-                contexto = navegador.new_context()  # sem sessão salva
+                contexto = navegador.new_context(service_workers="block")
                 contexto.set_default_timeout(base.TIMEOUT_MS)
-
-                def guarda(route: Route) -> None:
-                    if pode_requisitar(route.request.url, app_env):
-                        route.continue_()
-                    else:
-                        route.abort()
-
-                contexto.route("**/*", guarda)
+                base.instalar_guarda(contexto, url, app_env)
                 page = contexto.new_page()
                 passos = ["abrir"]
                 try:
-                    resposta = page.goto(url)
-                    if resposta and resposta.status >= 500:  # o goto não lança erro em 5xx
-                        raise base.Parada("abortada", "site_fora")
-                    return finalizar_pagina(page, snap, barreira, passos)
+                    base.abrir_pagina(page, url, situacao="abortada")
+                    return finalizar_pagina(
+                        page,
+                        snap,
+                        barreira,
+                        passos,
+                        lambda timeout: base.recarregar_etapa1(page, url, timeout),
+                    )
                 except (base.Parada, Indeterminado, PlaywrightError) as erro:
                     motivo = getattr(erro, "motivo", None) or (
                         base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else None
                     )
                     base.guardar_retrato(page, snap, passos[-1], motivo, erro)
                     raise
-                finally:  # print mascarado do fim do envio para o histórico (spec 031)
+                finally:  # print do fim do envio para o histórico (spec 031)
                     historico.fotografar_final(page)
             finally:
                 navegador.close()
@@ -290,7 +316,7 @@ def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = 
     finally:
         base._FALHAS.reset(marca)
     registrar_rodada_envio(engine, execucao, "excelsior", inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in SEM_FALHA:
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao
 
@@ -343,6 +369,12 @@ def _fim_antes(
     robo: str = "excelsior",
     parada: base.Parada | None = None,
 ) -> str:
+    if motivo == "robo_pausado":
+        if not devolver_a_fila(engine, execucao, dono):
+            log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
+            return "lease_perdida"
+        log.info("robô %s: pausado, de volta à fila sem clicar", execucao.id)
+        return "pendente"
     diagnostico = diagnostico_campos(robo, motivo, parada.campos_com_erro(robo)) if parada else None
     if not abortar(engine, execucao, dono, situacao, motivo, diagnostico=diagnostico):
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -364,9 +396,11 @@ def registrar_rodada_envio(
     inicio: datetime,
     situacao: str,
 ) -> None:
+    if situacao == "pendente":
+        return  # robô pausado: nada aconteceu, a execução voltou à fila
     motivo = None
     campos = []
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in SEM_FALHA:
         try:
             with Session(engine) as db:
                 linha = db.execute(

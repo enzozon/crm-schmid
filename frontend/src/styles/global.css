@@ -425,6 +425,18 @@ textarea:disabled {
   color: var(--text-secondary);
 }
 
+.badge-info {
+  background: rgba(51, 140, 237, 0.14);
+  border-color: rgba(51, 140, 237, 0.38);
+  color: #9dc8f7;
+}
+
+:root[data-theme="light"] .badge-info {
+  background: rgba(37, 125, 224, 0.12);
+  border-color: rgba(37, 125, 224, 0.36);
+  color: #15539e;
+}
+
 /* ==========================================================================
    Telas públicas de autenticação (/entrar e /convite)
    ========================================================================== */
@@ -1442,6 +1454,30 @@ dialog.crm-dialog:not([open]) {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.data-table td.corretor-col {
+  min-width: 230px;
+  max-width: 320px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.corretora-nome {
+  display: inline;
+  overflow-wrap: break-word;
+}
+
+.corretora-nome-bradesco {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.detail-title-row .page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .responsavel-cell {
@@ -1770,6 +1806,14 @@ dialog.crm-dialog:not([open]) {
   color: var(--text-secondary);
 }
 
+.chunk-error-box {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  text-align: center;
+  max-width: 420px;
+}
+
 /* Mobile drawer */
 .mobile-backdrop {
   display: none;
@@ -1972,9 +2016,9 @@ dialog.crm-dialog:not([open]) {
 
 .prod-search-input {
   width: auto;
-  flex: 1 1 200px;
-  min-width: 180px;
-  max-width: 300px;
+  flex: 1 1 240px;
+  min-width: 220px;
+  max-width: 340px;
   min-height: 36px;
   padding: 6px 11px;
 }
@@ -2477,6 +2521,17 @@ dialog.crm-dialog:not([open]) {
 
   .vinculo-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .data-table td.corretor-col {
+    min-width: 190px;
+    max-width: 230px;
+  }
+
+  .prod-search-input {
+    min-width: 0;
+    max-width: 100%;
+    flex-basis: 100%;
   }
 }
 
@@ -5393,5 +5448,59 @@ dialog.crm-dialog:not([open]) {
   }
   .ritmo-num dd {
     font-size: 16px;
+  }
+}
+
+.regioes-ranking th[scope='row'] {
+  padding: 11px 14px;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.regioes-ranking td.regioes-corretor {
+  padding-left: 42px;
+}
+
+@media (max-width: 800px) {
+  .regioes-ranking,
+  .regioes-ranking tbody,
+  .regioes-ranking tr {
+    display: block;
+    min-width: 0;
+  }
+
+  .regioes-ranking thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .regioes-ranking tbody tr {
+    padding-block: 8px;
+  }
+
+  .regioes-ranking th[scope='row'],
+  .regioes-ranking td {
+    display: block;
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .regioes-ranking td.num-col {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 10px;
+  }
+
+  .regioes-ranking td.num-col::before {
+    content: attr(data-rotulo);
+    text-align: left;
+    color: var(--text-secondary);
+  }
+
+  .regioes-ranking .kpi-sub {
+    grid-column: 1 / -1;
   }
 }

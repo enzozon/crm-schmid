@@ -26,8 +26,8 @@ from sqlalchemy import Connection, text
 
 from alembic import op
 
-revision = "0071"
-down_revision = "0066"
+revision = "0075"
+down_revision = "0074"
 branch_labels = None
 depends_on = None
 
@@ -319,7 +319,7 @@ def _aplicar(conn: Connection, *, descer: bool) -> None:
         for antes, depois in reversed(trocas) if descer else trocas:
             de, para = (depois, antes) if descer else (antes, depois)
             if corpo.count(de) != 1:
-                raise RuntimeError(f"{funcao} mudou; revisar a migração 0071")
+                raise RuntimeError(f"{funcao} mudou; revisar a migração 0075")
             corpo = corpo.replace(de, para)
         op.execute(corpo)
 
@@ -337,7 +337,7 @@ def _trocar_check(conn: Connection, tabela: str, de: str, para: str) -> None:
     nome = f"{tabela}_robo_check"
     atual = _restricao(conn, nome)
     if atual.count(de) != 1:
-        raise RuntimeError(f"{nome} mudou; revisar a migração 0071")
+        raise RuntimeError(f"{nome} mudou; revisar a migração 0075")
     op.execute(
         f"ALTER TABLE {tabela} DROP CONSTRAINT {nome}, ADD CONSTRAINT {nome} "
         + atual.replace(de, para)
@@ -363,7 +363,7 @@ def _recriar_enum(conn: Connection, tipo: str, remover: tuple[str, ...], colunas
         for v in conn.execute(text(f"SELECT unnest(enum_range(NULL::{tipo}))::text")).scalars()
         if v not in remover
     ]
-    op.execute(f"ALTER TYPE {tipo} RENAME TO {tipo}_0071")
+    op.execute(f"ALTER TYPE {tipo} RENAME TO {tipo}_0075")
     op.execute(f"CREATE TYPE {tipo} AS ENUM (" + ", ".join(f"'{v}'" for v in valores) + ")")
     for item in colunas.split(","):
         alvo, _, padrao = item.partition(":")
@@ -375,7 +375,7 @@ def _recriar_enum(conn: Connection, tipo: str, remover: tuple[str, ...], colunas
         )
         if padrao:
             op.execute(f"ALTER TABLE {tabela} ALTER COLUMN {coluna} SET DEFAULT '{padrao}'")
-    op.execute(f"DROP TYPE {tipo}_0071")
+    op.execute(f"DROP TYPE {tipo}_0075")
 
 
 def downgrade() -> None:

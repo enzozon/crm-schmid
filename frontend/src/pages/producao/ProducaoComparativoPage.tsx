@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import type { ECElementEvent, EChartsCoreOption } from 'echarts/core';
+import { format, type ECElementEvent, type EChartsCoreOption } from 'echarts/core';
 import { ApiError } from '../../api/client';
 import {
   downloadComparativoCsv,
@@ -16,6 +16,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconDownload } from '../../components/Icons';
 import { EChart } from '../../components/producao/EChart';
+import { NomeCorretora } from '../../components/producao/NomeCorretora';
 import {
   ProducaoErro,
   ProducaoSkeleton,
@@ -364,7 +365,7 @@ export function ProducaoComparativoPage() {
           const first = arr[0] as { dataIndex?: number } | undefined;
           const row = first?.dataIndex !== undefined ? altasQuedas[first.dataIndex] : undefined;
           if (!row) return '';
-          return `<b>${row.nome}</b><br>Atual: ${formatarMoeda(row.valor_atual)}<br>Base: ${formatarMoeda(row.valor_base)}${row.base_estimada ? ' (estimada)' : ''}<br>Diferença: <b>${formatarMoeda(row.diferenca)}</b>`;
+          return `<b>${format.encodeHTML(row.nome)}</b><br>Atual: ${formatarMoeda(row.valor_atual)}<br>Base: ${formatarMoeda(row.valor_base)}${row.base_estimada ? ' (estimada)' : ''}<br>Diferença: <b>${formatarMoeda(row.diferenca)}</b>`;
         },
       },
       xAxis: {
@@ -603,7 +604,7 @@ export function ProducaoComparativoPage() {
               id={buscaInputId}
               type="search"
               className="input prod-search-input"
-              placeholder="Buscar corretora"
+              placeholder="Nome, fantasia ou nome no Bradesco"
               aria-label="Buscar corretora"
               value={buscaInput}
               onChange={(e) => setBuscaInput(e.target.value)}
@@ -693,14 +694,33 @@ export function ProducaoComparativoPage() {
                     {dados.kpis.variacao_pct >= 0 ? '▲' : '▼'}{' '}
                     {formatarPctPontos(dados.kpis.variacao_pct, 1, true)} contra{' '}
                     {modo === 'ano_cheio' ? 'o ano todo' : 'o mesmo período'}
-                    {dados.kpis.variacao_fonte === 'comparaveis'
-                      ? ` (só corretoras comparáveis: ${formatarInteiro(dados.kpis.comparaveis_qtd)})`
-                      : ''}
+                    {dados.kpis.variacao_fonte === 'grupo'
+                      ? ' (total do grupo)'
+                      : dados.kpis.variacao_fonte === 'comparaveis'
+                        ? ` (mesmas corretoras · só corretoras comparáveis: ${formatarInteiro(dados.kpis.comparaveis_qtd)})`
+                        : ''}
                   </span>
                 ) : (
                   'Sem variação calculada'
                 )}
               </div>
+              {dados.kpis.variacao_fonte === 'grupo' &&
+              dados.kpis.comparaveis_variacao_pct !== null ? (
+                <div
+                  className="kpi-sub"
+                  title={`${formatarMoeda(dados.kpis.comparaveis_atual)} contra ${formatarMoeda(dados.kpis.comparaveis_base)}`}
+                >
+                  Mesmas corretoras ({formatarInteiro(dados.kpis.comparaveis_qtd)}):{' '}
+                  <span
+                    className={
+                      dados.kpis.comparaveis_variacao_pct >= 0 ? 'val-up' : 'val-down'
+                    }
+                  >
+                    {dados.kpis.comparaveis_variacao_pct >= 0 ? '▲' : '▼'}{' '}
+                    {formatarPctPontos(dados.kpis.comparaveis_variacao_pct, 1, true)}
+                  </span>
+                </div>
+              ) : null}
               {dados.kpis.variacao_estimada ? (
                 <div className="kpi-sub">
                   <span className="badge badge-warn">Estimativa</span> {rotuloBase(dados)}
@@ -968,17 +988,23 @@ export function ProducaoComparativoPage() {
                           }
                         }}
                       >
-                        <td>
+                        <td className="corretor-col">
                           {linha.corretor_id ? (
                             <Link
                               to={`/producao/corretoras/${encodeURIComponent(linha.corretor_id)}`}
                               className="corretor-link"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {linha.nome}
+                              <NomeCorretora
+                                nome={linha.nome}
+                                nomeBradesco={linha.nome_bradesco}
+                              />
                             </Link>
                           ) : (
-                            <span>{linha.nome}</span>
+                            <NomeCorretora
+                              nome={linha.nome}
+                              nomeBradesco={linha.nome_bradesco}
+                            />
                           )}
                         </td>
                         {dados.permite_ano_cheio ? (

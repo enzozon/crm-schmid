@@ -5,6 +5,7 @@ After=crm-postgres.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=45min
 Environment=MISE=@MISE@
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
 ExecStart=@RAIZ@/deploy/bradesco.sh pedidos

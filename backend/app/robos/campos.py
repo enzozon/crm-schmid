@@ -100,14 +100,14 @@ CAMPOS_POR_MOTIVO = {
     "conheceu_detalhe_ausente": ("conheceu_detalhe",),
     "contato_tipo_ausente": ("contato_tipo",),
     "digito_conta_x": ("digito",),
-    "especialidades_ausentes": ("especialidades",),
+    "especialidades_ausente": ("especialidades",),
     "filial_nao_suportada": ("cnpj",),
     "numero_nao_numerico": ("numero",),
     "outras_corretoras_demais": ("outras_corretoras_cnpj",),
-    "outras_seguradoras_ausentes": ("outras_seguradoras",),
+    "outras_seguradoras_ausente": ("outras_seguradoras",),
     "rede_social_ausente": ("sem_rede_social",),
     "seguradora_site": ("seguradoras_site",),
-    "seguradoras_site_ausentes": ("seguradoras_site",),
+    "seguradoras_site_ausente": ("seguradoras_site",),
     "simples_ausente": ("simples",),
     "susep_divergente": ("susep",),
     "telefone_ausente": ("telefone", "whatsapp"),
@@ -133,7 +133,7 @@ REGRAS_FORMATO = {
 
 REGRAS = {
     "campo_ausente": "O campo é obrigatório.",
-    "seguradoras_site_ausentes": "Informe as seguradoras na configuração da Excelsior.",
+    "seguradoras_site_ausente": "Informe as seguradoras na configuração da Excelsior.",
     "faltam_dados_socios": "O campo é obrigatório.",
     "ficha_campo_ausente": "A ficha exige uma informação preenchida em uma única linha.",
     "financeiro_invalido": "Informe um valor monetário válido.",
@@ -198,9 +198,9 @@ def descrever(
             "conheceu_detalhe_ausente",
             "rede_social_ausente",
             "seguradora_site",
-            "seguradoras_site_ausentes",
-            "outras_seguradoras_ausentes",
-            "especialidades_ausentes",
+            "seguradoras_site_ausente",
+            "outras_seguradoras_ausente",
+            "especialidades_ausente",
         }:
             acao = "Peça ao gestor para corrigir os valores fixos da Excelsior nas configurações."
         elif motivo == "documento_divergente":

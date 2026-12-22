@@ -3,12 +3,27 @@
 import os
 import re
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
+
+from app.robos.catalogo import Robo
+
+LIMITES: dict[Robo, timedelta] = {
+    "excelsior": timedelta(minutes=5),
+    "mapfre": timedelta(minutes=5),
+    "suhai": timedelta(minutes=5),
+    "bradesco_cadastro": timedelta(minutes=5),
+    "zurich": timedelta(minutes=5),
+    "metlife": timedelta(minutes=5),
+    "youse": timedelta(minutes=5),
+    "bradesco": timedelta(hours=26),
+    "canario": timedelta(hours=26),
+    "backup": timedelta(hours=26),
+}
 
 
 def versao_do_release(arquivo: Path) -> str | None:
@@ -57,13 +72,23 @@ def bater(
     etapa: str = "ciclo",
 ) -> None:
     with Session(engine) as db, db.begin():
-        db.execute(
-            text("SELECT robo_bater(:robo,:resultado,:proxima,:etapa,:versao)"),
-            {
-                "robo": robo,
-                "resultado": resultado,
-                "proxima": proxima,
-                "etapa": etapa,
-                "versao": VERSAO,
-            },
-        )
+        registrar_batimento(db, robo, resultado, proxima, etapa)
+
+
+def registrar_batimento(
+    db: Session,
+    robo: str,
+    resultado: str,
+    proxima: datetime | None = None,
+    etapa: str = "ciclo",
+) -> None:
+    db.execute(
+        text("SELECT robo_bater(:robo,:resultado,:proxima,:etapa,:versao)"),
+        {
+            "robo": robo,
+            "resultado": resultado,
+            "proxima": proxima,
+            "etapa": etapa,
+            "versao": VERSAO,
+        },
+    )

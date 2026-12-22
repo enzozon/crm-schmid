@@ -173,6 +173,38 @@ def test_fluxo_feliz_finaliza_com_protocolo(
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
+@pytest.mark.parametrize("falha", ["consulta_abortada", "etapa1_travada"])
+def test_finalizar_recupera_etapa1_e_clica_uma_vez(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    falha: str,
+) -> None:
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    ligar(owner_engine)
+    assert (
+        confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado)).status_code
+        == 202
+    )
+    falsa.chamadas.clear()
+    if falha == "consulta_abortada":
+        falsa.consultas_abortadas = 1
+    else:
+        monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+        falsa.travas = 1
+
+    site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert finalizar.processar_um(owner_engine, site) is None
+    assert falsa.chamadas.count("existe-cnpj") == 2
+    assert falsa.chamadas.count("submit") == 1
+    assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
 @pytest.mark.parametrize("cenario", ["timeout", "erro"])
 def test_sem_protocolo_vira_indeterminado_e_nao_reenvia(
     disparado: str,
@@ -866,3 +898,122 @@ def test_pausa_recusa_confirmacao(
     assert not _owner(
         owner_engine, "SELECT count(*) FROM robo_execucoes WHERE etapa='finalizar'"
     ).scalar_one()
+
+
+def test_canario_agendado_retenta_ate_quatro_vezes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    engine = Mock()
+    rodar = Mock(return_value={uuid.uuid4(): "falha"})
+    dormir = Mock()
+    monkeypatch.setattr(
+        canario,
+        "get_settings",
+        lambda: SimpleNamespace(
+            migration_database_url="postgresql://crm_owner@localhost/teste", app_env="test"
+        ),
+    )
+    monkeypatch.setattr(canario, "verificar_no_navegador", Mock())
+    monkeypatch.setattr(canario, "dia_util", lambda _: True)
+    monkeypatch.setattr(canario, "create_engine", Mock(return_value=engine))
+    monkeypatch.setattr(canario, "rodar_todos", rodar)
+    monkeypatch.setattr(canario, "registrar", Mock())
+    monkeypatch.setattr(canario, "bater", Mock())
+    monkeypatch.setattr(canario, "proxima_do_timer", Mock(return_value=None))
+    import time
+
+    monkeypatch.setattr(time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(time, "sleep", dormir)
+
+    assert canario.main() == 1
+    assert rodar.call_count == 4
+    assert [c.args for c in dormir.call_args_list] == [(900,), (900,), (900,)]
+
+
+def _pausa(pessoa: Pessoa, motivo: str | None) -> None:
+    r = interno(pessoa).put("/robos/excelsior/pausa", json={"motivo": motivo})
+    assert r.status_code == 204, r.text
+
+
+def test_pausa_segura_preparo_pendente(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    _pausa(equipe["gestor"], "teste")
+    assert robo.reivindicar(owner_engine, uuid.uuid4()) is None
+    sql = "SELECT situacao, tentativas FROM robo_execucoes"
+    assert tuple(_owner(owner_engine, sql).one()) == ("pendente", 0)
+    _pausa(equipe["gestor"], None)
+    assert robo.reivindicar(owner_engine, uuid.uuid4()) is not None
+
+
+def test_pausa_segura_envio_confirmado_e_despausar_envia(
+    confirmada: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    site = Site(owner_engine)
+    aprovada = exec_final(owner_engine)
+    _pausa(equipe["gestor"], "teste")
+    assert finalizar.processar_um(owner_engine, site) is None
+    assert exec_final(owner_engine) == aprovada and site.cliques == 0
+    _pausa(equipe["gestor"], None)
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert site.cliques == 1
+
+
+@pytest.mark.parametrize("momento", ["antes_de_abrir", "na_barreira"])
+def test_pausa_no_meio_devolve_a_fila_com_a_confirmacao(
+    confirmada: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    momento: str,
+) -> None:
+    site = Site(owner_engine)
+    aprovada = exec_final(owner_engine)
+    gestor = equipe["gestor"]
+    if momento == "na_barreira":
+        site.antes_da_barreira = lambda: _pausa(gestor, "teste")
+    else:
+        reivindicar = finalizar.reivindicar
+
+        def pausar_depois(*args: Any, **kwargs: Any) -> Any:
+            item = reivindicar(*args, **kwargs)
+            _pausa(gestor, "teste")
+            return item
+
+        monkeypatch.setattr(finalizar, "reivindicar", pausar_depois)
+    assert finalizar.processar_um(owner_engine, site) == "pendente"
+    assert site.cliques == 0
+    assert exec_final(owner_engine) == aprovada  # mesma confirmação, sem motivo nem tentativa
+    assert not _owner(
+        owner_engine, "SELECT count(*) FROM robo_rodadas WHERE resultado = 'erro'"
+    ).scalar_one()
+    monkeypatch.undo()
+    site.antes_da_barreira = lambda: None
+    assert finalizar.processar_um(owner_engine, site) is None
+    _pausa(gestor, None)
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert site.cliques == 1
+
+
+def test_confirmacao_vencida_na_pausa_nao_envia(
+    confirmada: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = Site(owner_engine)
+    _pausa(equipe["gestor"], "teste")
+    _owner(owner_engine, "ALTER TABLE robo_execucoes DISABLE TRIGGER robo_previa_imutavel")
+    try:
+        _owner(
+            owner_engine,
+            "UPDATE robo_execucoes SET expira_em = now() - interval '1 minute'"
+            " WHERE etapa = 'preparar'",
+        )
+    finally:
+        _owner(owner_engine, "ALTER TABLE robo_execucoes ENABLE TRIGGER robo_previa_imutavel")
+    assert finalizar.processar_um(owner_engine, site) is None
+    _pausa(equipe["gestor"], None)
+    assert finalizar.processar_um(owner_engine, site) == "abortada"
+    assert exec_final(owner_engine)["motivo"] == "previa_expirada" and site.cliques == 0

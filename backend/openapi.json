@@ -1965,6 +1965,116 @@
         }
       }
     },
+    "/base-corretores/inativacoes": {
+      "get": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Inativacoes",
+        "operationId": "inativacoes_base_corretores_inativacoes_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pendente",
+                "aprovada",
+                "rejeitada"
+              ],
+              "type": "string",
+              "default": "pendente",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SolicitacaoInativacao"
+                  },
+                  "title": "Response Inativacoes Base Corretores Inativacoes Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/base-corretores/inativacoes/{solicitacao_id}/decisao": {
+      "post": {
+        "tags": [
+          "base-corretores"
+        ],
+        "summary": "Decidir Inativacao",
+        "description": "Aprovar leva o corretor para a etapa inativo; a decis\u00e3o \u00e9 final.",
+        "operationId": "decidir_inativacao_base_corretores_inativacoes__solicitacao_id__decisao_post",
+        "parameters": [
+          {
+            "name": "solicitacao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Solicitacao Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InativacaoDecisao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/base-corretores/{corretor_id}": {
       "get": {
         "tags": [
@@ -2582,6 +2692,23 @@
                 }
               ],
               "title": "Competencia Pa"
+            }
+          },
+          {
+            "name": "busca",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Busca"
             }
           }
         ],
@@ -3656,6 +3783,246 @@
         }
       }
     },
+    "/producao/regioes": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Regioes",
+        "operationId": "regioes_producao_regioes_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "responsavel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Responsavel Id"
+            }
+          },
+          {
+            "name": "divisao",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "micro",
+                "intermediaria"
+              ],
+              "type": "string",
+              "default": "micro",
+              "title": "Divisao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegioesProducao"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/regioes.xlsx": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Regioes Xlsx",
+        "operationId": "regioes_xlsx_producao_regioes_xlsx_get",
+        "parameters": [
+          {
+            "name": "referencia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Referencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          },
+          {
+            "name": "produto",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "auto",
+                    "residencial",
+                    "demais_re"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Produto"
+            }
+          },
+          {
+            "name": "responsavel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Responsavel Id"
+            }
+          },
+          {
+            "name": "divisao",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "micro",
+                "intermediaria"
+              ],
+              "type": "string",
+              "default": "micro",
+              "title": "Divisao"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/alertas": {
       "get": {
         "tags": [
@@ -4142,6 +4509,7 @@
                     "suhai",
                     "bradesco_cadastro",
                     "zurich",
+                    "metlife",
                     "youse"
                   ],
                   "type": "string"
@@ -4530,7 +4898,7 @@
           "robos"
         ],
         "summary": "Print Da Previa",
-        "description": "Spec 024: o n-\u00e9simo print (1 = primeira etapa) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo\n\u00e9 a tela da falha); s\u00f3 o gestor, no tenant dele, por 24 h.",
+        "description": "Spec 024: o n-\u00e9simo print (1 = primeira etapa) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo\n\u00e9 a tela da falha); pap\u00e9is internos do tenant, por 24 h, com registro de quem abriu (#370).",
         "operationId": "print_da_previa_robos_execucoes__id__prints__n__get",
         "parameters": [
           {
@@ -4646,13 +5014,41 @@
         }
       }
     },
+    "/robos/visao": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Visao",
+        "description": "P3 (#390): cart\u00f5es, filas e rodadas numa chamada com as mesmas permiss\u00f5es por papel.",
+        "operationId": "visao_robos_visao_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisaoRobos"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/robos/{robo}/rodadas": {
       "get": {
         "tags": [
           "robos"
         ],
         "summary": "Rodadas",
-        "description": "Spec 031: as 3 \u00faltimas rodadas, a mais nova primeiro; o administrativo n\u00e3o v\u00ea prints.",
+        "description": "Spec 031: as 3 \u00faltimas rodadas, a mais nova primeiro.",
         "operationId": "rodadas_robos__robo__rodadas_get",
         "parameters": [
           {
@@ -4708,7 +5104,7 @@
           "robos"
         ],
         "summary": "Print Da Rodada",
-        "description": "Spec 031: o n-\u00e9simo print da rodada; s\u00f3 o gestor, no tenant dele.",
+        "description": "Spec 031: o n-\u00e9simo print da rodada; pap\u00e9is internos do tenant, com registro (#370).",
         "operationId": "print_da_rodada_robos__robo__rodadas__id__prints__n__get",
         "parameters": [
           {
@@ -4736,7 +5132,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "maximum": 5,
+              "maximum": 21,
               "minimum": 1,
               "title": "N"
             }
@@ -4757,6 +5153,306 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/estado": {
+      "get": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Estado",
+        "operationId": "estado_cadastros_pares__par_id__metlife_estado_get",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Estado Cadastros Pares  Par Id  Metlife Estado Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/dados": {
+      "get": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Ler Dados",
+        "operationId": "ler_dados_cadastros_pares__par_id__metlife_dados_get",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Ler Dados Cadastros Pares  Par Id  Metlife Dados Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Salvar Dados",
+        "operationId": "salvar_dados_cadastros_pares__par_id__metlife_dados_put",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalvarComplemento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Salvar Dados Cadastros Pares  Par Id  Metlife Dados Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/acoes": {
+      "post": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Pedir Acao",
+        "operationId": "pedir_acao_cadastros_pares__par_id__metlife_acoes_post",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoAcao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "title": "Response Pedir Acao Cadastros Pares  Par Id  Metlife Acoes Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/cancelar": {
+      "post": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Cancelar",
+        "operationId": "cancelar_cadastros_pares__par_id__metlife_acoes__acao_id__cancelar_post",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          },
+          {
+            "name": "acao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Acao Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/arquivo": {
+      "get": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Arquivo",
+        "operationId": "arquivo_cadastros_pares__par_id__metlife_acoes__acao_id__arquivo_get",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          },
+          {
+            "name": "acao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Acao Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -6319,6 +7015,9 @@
             },
             "description": "Conflict"
           },
+          "503": {
+            "description": "Service Unavailable"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -6796,6 +7495,9 @@
             },
             "description": "Conflict"
           },
+          "503": {
+            "description": "Service Unavailable"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -6815,7 +7517,7 @@
           "cadastros"
         ],
         "summary": "Previa Robo",
-        "description": "Leitura auditada; o administrativo v\u00ea dados banc\u00e1rios e contato mascarados.",
+        "description": "Leitura auditada; o administrativo v\u00ea os campos banc\u00e1rios e de contato mascarados na lista\n(os prints v\u00e3o sem m\u00e1scara, #370).",
         "operationId": "previa_robo_cadastros_pares__id__previa_get",
         "parameters": [
           {
@@ -7185,6 +7887,59 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/robos": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Robos Do Pedido",
+        "description": "P8 (#390): resumo da situa\u00e7\u00e3o dos rob\u00f4s do pedido sem abrir a pr\u00e9via nem auditar.",
+        "operationId": "robos_do_pedido_cadastros_pedidos__id__robos_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumoRobosPedido"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           },
           "422": {
             "description": "Validation Error",
@@ -7945,6 +8700,399 @@
         }
       }
     },
+    "/cadastros/corretores/{id}/novo-pedido": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Novo Pedido",
+        "description": "Ficha, seguradoras com a situa\u00e7\u00e3o do corretor e o pedido em aberto do CNPJ, se houver.",
+        "operationId": "novo_pedido_cadastros_corretores__id__novo_pedido_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovoPedido"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Criar Pedido Equipe",
+        "description": "Nasce sem aceite: s\u00f3 a corretora aceita, pelo link (`POST /cadastros/pedidos/{id}/link`).",
+        "operationId": "criar_pedido_equipe_cadastros_pedidos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriarPedidoEquipe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoEquipeCriado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/ler-documento/{documento}": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Ler Documento Pedido",
+        "description": "Leitura local do PDF, sem IA. Foto ou digitaliza\u00e7\u00e3o: 422 `sem_texto`; cifrado, corrompido\nou acima do limite: 422 `documento_ilegivel`.",
+        "operationId": "ler_documento_pedido_cadastros_pedidos__id__ler_documento__documento__post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "documento",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Documento"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentoLido"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/documentos/{documento}": {
+      "delete": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Remover Documento",
+        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado; 409 `robo_em_execucao` com o rob\u00f4 rodando.",
+        "operationId": "remover_documento_cadastros_pedidos__id__documentos__documento__delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "documento",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Documento"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/divergencias": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Listar Divergencias",
+        "description": "Compara documentos leg\u00edveis, ficha, pedido e os dados da Receita j\u00e1 gravados na ficha.",
+        "operationId": "listar_divergencias_cadastros_pedidos__id__divergencias_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Divergencia"
+                  },
+                  "title": "Response Listar Divergencias Cadastros Pedidos  Id  Divergencias Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/divergencias/{campo}/conferir": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Conferir Divergencia",
+        "description": "Vale para os valores vistos agora: se um deles mudar, a diverg\u00eancia reabre.",
+        "operationId": "conferir_divergencia_cadastros_pedidos__id__divergencias__campo__conferir_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "campo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "title": "Campo"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/metlife/conferencia": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Conferencia Metlife",
+        "description": "Leitura sob a sess\u00e3o/RLS existente; n\u00e3o abre navegador nem altera o pedido.",
+        "operationId": "conferencia_metlife_cadastros_pedidos__id__metlife_conferencia_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConferenciaMetlife"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metas/configuracao": {
       "get": {
         "tags": [
@@ -8217,6 +9365,50 @@
         }
       }
     },
+    "/ponto/dias-sem-batida": {
+      "post": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Decidir Dia",
+        "description": "Editor decide o dia \u00fatil sem batida: abonado n\u00e3o gera hora devida; falta desconta 8h24.\nCada decis\u00e3o \u00e9 uma linha nova; vale a \u00faltima.",
+        "operationId": "decidir_dia_ponto_dias_sem_batida_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisaoDia"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaSemBatida"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/ponto/presenca": {
       "get": {
         "tags": [
@@ -8408,6 +9600,38 @@
                   },
                   "type": "array",
                   "title": "Response Participantes Ponto Participantes Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/ponto/jornadas-longas": {
+      "get": {
+        "tags": [
+          "ponto"
+        ],
+        "summary": "Jornadas Longas",
+        "description": "Aviso ao editor: jornadas fechadas com mais de 16 h (s\u00f3 lista; nada \u00e9 alterado).",
+        "operationId": "jornadas_longas_ponto_jornadas_longas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JornadaLonga"
+                  },
+                  "type": "array",
+                  "title": "Response Jornadas Longas Ponto Jornadas Longas Get"
                 }
               }
             }
@@ -10076,7 +11300,7 @@
           "publico"
         ],
         "summary": "Completar",
-        "description": "S\u00f3 adiciona seguradoras ao pedido do token, com aceite pr\u00f3prio (regras 5 e 14).\nA resposta n\u00e3o diz se algum par foi criado.",
+        "description": "S\u00f3 adiciona seguradoras ao pedido do token, com aceite pr\u00f3prio (regras 5 e 14).\nA resposta n\u00e3o diz se algum par foi criado. Pedido da equipe (spec 044): aceita s\u00f3 as\nseguradoras que aguardam aceite, e a corretora pode apontar erro em texto livre.",
         "operationId": "completar_publico_completar_post",
         "requestBody": {
           "content": {
@@ -11379,6 +12603,7 @@
             "type": "string",
             "enum": [
               "homologacao_zurich_pendente",
+              "homologacao_metlife_pendente",
               "homologacao_youse_pendente"
             ],
             "title": "Detail"
@@ -11734,13 +12959,26 @@
             },
             "type": "array",
             "title": "Semanas"
+          },
+          "a_justificar": {
+            "type": "integer",
+            "title": "A Justificar"
+          },
+          "sem_batida": {
+            "items": {
+              "$ref": "#/components/schemas/DiaSemBatida"
+            },
+            "type": "array",
+            "title": "Sem Batida"
           }
         },
         "type": "object",
         "required": [
           "membro_id",
           "saldo_atual",
-          "semanas"
+          "semanas",
+          "a_justificar",
+          "sem_batida"
         ],
         "title": "Banco"
       },
@@ -11929,6 +13167,43 @@
           "trecho"
         ],
         "title": "CampoIA"
+      },
+      "CampoLido": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "enum": [
+              "razao_social",
+              "cnpj",
+              "susep",
+              "cep",
+              "cidade",
+              "uf",
+              "situacao"
+            ],
+            "title": "Campo"
+          },
+          "valor": {
+            "type": "string",
+            "title": "Valor"
+          },
+          "trecho": {
+            "type": "string",
+            "title": "Trecho"
+          },
+          "pagina": {
+            "type": "integer",
+            "title": "Pagina"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "valor",
+          "trecho",
+          "pagina"
+        ],
+        "title": "CampoLido"
       },
       "CampoPrevia": {
         "properties": {
@@ -12162,6 +13437,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -12243,6 +13519,26 @@
                 "type": "null"
               }
             ]
+          },
+          "canario_falhas": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "excelsior",
+                "canario",
+                "bradesco",
+                "backup",
+                "mapfre",
+                "suhai",
+                "bradesco_cadastro",
+                "zurich",
+                "metlife",
+                "youse"
+              ]
+            },
+            "type": "array",
+            "title": "Canario Falhas",
+            "default": []
           },
           "etapas": {
             "anyOf": [
@@ -12673,6 +13969,24 @@
         ],
         "title": "CnpjSaida"
       },
+      "CoberturaCrescimento": {
+        "properties": {
+          "com_base": {
+            "type": "integer",
+            "title": "Com Base"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "com_base",
+          "total"
+        ],
+        "title": "CoberturaCrescimento"
+      },
       "CodigosOut": {
         "properties": {
           "codigos_recuperacao": {
@@ -12702,6 +14016,7 @@
               "pendente",
               "rodando",
               "concluida",
+              "parcial",
               "precisa_login",
               "erro"
             ],
@@ -12783,7 +14098,8 @@
                     "bi_xlsx",
                     "premio_aceito_xls",
                     "api_bradesco",
-                    "mapa"
+                    "mapa",
+                    "pa"
                   ]
                 },
                 "type": "object"
@@ -13465,6 +14781,47 @@
         ],
         "title": "CompetenciaPortal"
       },
+      "Complemento": {
+        "properties": {
+          "dados_pj": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object",
+            "maxProperties": 60,
+            "title": "Dados Pj"
+          },
+          "controladores": {
+            "items": {
+              "$ref": "#/components/schemas/Controlador"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Controladores"
+          },
+          "optou_contribuicao_sindical": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optou Contribuicao Sindical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Complemento"
+      },
       "CompletarDados": {
         "properties": {
           "relacao_youse": {
@@ -13702,21 +15059,62 @@
             },
             "type": "array",
             "maxItems": 30,
-            "minItems": 1,
-            "title": "Seguradoras"
+            "title": "Seguradoras",
+            "default": []
           },
           "aceite": {
-            "$ref": "#/components/schemas/Aceite-Input"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Aceite-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "erro_apontado": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erro Apontado"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "token",
-          "seguradoras",
-          "aceite"
+          "token"
         ],
-        "title": "CompletarEntrada"
+        "title": "CompletarEntrada",
+        "description": "Spec 044: `erro_apontado` vale sozinho ou junto do aceite, s\u00f3 em pedido da equipe."
+      },
+      "CompletarEquipe": {
+        "properties": {
+          "dados": {
+            "$ref": "#/components/schemas/DadosMascarados"
+          },
+          "seguradoras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dados",
+          "seguradoras"
+        ],
+        "title": "CompletarEquipe",
+        "description": "Pedido criado pela equipe: dados mascarados e seguradoras que aguardam o aceite."
       },
       "CompletarLer": {
         "properties": {
@@ -13883,6 +15281,62 @@
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Token"
           },
+          "retem_inss": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retem Inss"
+          },
+          "retem_inss_seguradora": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retem Inss Seguradora"
+          },
+          "retem_inss_cnpj": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{14}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retem Inss Cnpj"
+          },
+          "outra_corretora": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outra Corretora"
+          },
+          "outras_corretoras_cnpj": {
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{14}$"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Outras Corretoras Cnpj",
+            "default": []
+          },
           "simples": {
             "anyOf": [
               {
@@ -13936,6 +15390,16 @@
             },
             "type": "array",
             "title": "Perguntas"
+          },
+          "equipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompletarEquipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -13949,6 +15413,55 @@
         ],
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
+      },
+      "ConferenciaMetlife": {
+        "properties": {
+          "homologacao": {
+            "type": "string",
+            "const": "pendente",
+            "title": "Homologacao",
+            "default": "pendente"
+          },
+          "envio_real_habilitado": {
+            "type": "boolean",
+            "const": false,
+            "title": "Envio Real Habilitado",
+            "default": false
+          },
+          "versao_fonte": {
+            "type": "string",
+            "title": "Versao Fonte"
+          },
+          "campos_mapeados": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Campos Mapeados"
+          },
+          "pendencias": {
+            "items": {
+              "$ref": "#/components/schemas/Pendencia"
+            },
+            "type": "array",
+            "title": "Pendencias"
+          },
+          "bloqueios": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bloqueios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "versao_fonte",
+          "campos_mapeados",
+          "pendencias",
+          "bloqueios"
+        ],
+        "title": "ConferenciaMetlife"
       },
       "Config": {
         "properties": {
@@ -14854,6 +16367,53 @@
           "whatsapp"
         ],
         "title": "ContatoRascunho"
+      },
+      "Controlador": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Nome"
+          },
+          "cpf": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Cpf"
+          },
+          "qualificacao": {
+            "type": "string",
+            "enum": [
+              "Controlador",
+              "Administrador",
+              "Procurador"
+            ],
+            "title": "Qualificacao"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "esclarecimento": {
+            "type": "string",
+            "title": "Esclarecimento",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "nome",
+          "cpf",
+          "qualificacao"
+        ],
+        "title": "Controlador"
       },
       "ConviteCorretorIn": {
         "properties": {
@@ -15956,6 +17516,198 @@
         ],
         "title": "CorretorPortal"
       },
+      "CorretorRegiao": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "municipio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipio"
+          },
+          "codigo_ibge": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Ibge"
+          },
+          "microrregiao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Microrregiao"
+          },
+          "intermediaria": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intermediaria"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          },
+          "responsavel_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel Id"
+          },
+          "responsavel_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel Nome"
+          },
+          "cor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cor"
+          },
+          "realizado": {
+            "type": "number",
+            "title": "Realizado"
+          },
+          "objetivo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objetivo"
+          },
+          "pct_real_obj": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj"
+          },
+          "cresc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cresc"
+          },
+          "alerta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queda",
+                  "sem_producao"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alerta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "municipio",
+          "codigo_ibge",
+          "microrregiao",
+          "intermediaria",
+          "lat",
+          "lng",
+          "responsavel_id",
+          "responsavel_nome",
+          "cor",
+          "realizado",
+          "objetivo",
+          "pct_real_obj",
+          "cresc",
+          "alerta"
+        ],
+        "title": "CorretorRegiao"
+      },
       "CorretorResumo": {
         "properties": {
           "id": {
@@ -16202,6 +17954,51 @@
           "produtos"
         ],
         "title": "Corte"
+      },
+      "CriarPedidoEquipe": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "seguradoras": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Seguradoras",
+            "default": []
+          },
+          "enviadas": {
+            "items": {
+              "$ref": "#/components/schemas/EnviadaPorFora"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Enviadas",
+            "default": []
+          },
+          "confirmar": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Confirmar",
+            "description": "Seguradoras j\u00e1 cadastradas que a equipe confirmou incluir",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "corretor_id"
+        ],
+        "title": "CriarPedidoEquipe"
       },
       "CustoIa": {
         "properties": {
@@ -16485,6 +18282,144 @@
         ],
         "title": "DadosBancariosIn"
       },
+      "DadosMascarados": {
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "susep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep"
+          },
+          "cep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cep"
+          },
+          "logradouro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logradouro"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "cidade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cidade"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "contato_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contato Nome"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cnpj",
+          "razao_social",
+          "susep",
+          "cep",
+          "logradouro",
+          "bairro",
+          "cidade",
+          "uf",
+          "contato_nome",
+          "email",
+          "telefone",
+          "whatsapp"
+        ],
+        "title": "DadosMascarados"
+      },
       "DashboardCadastro": {
         "properties": {
           "filtros": {
@@ -16602,6 +18537,43 @@
           "criado_em"
         ],
         "title": "DataPrograma"
+      },
+      "DecisaoDia": {
+        "properties": {
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "abonado",
+              "falta"
+            ],
+            "title": "Decisao"
+          },
+          "motivo": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Motivo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "membro_id",
+          "data",
+          "decisao",
+          "motivo"
+        ],
+        "title": "DecisaoDia"
       },
       "DecisaoEntrada": {
         "properties": {
@@ -16801,6 +18773,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -16863,6 +18836,29 @@
               }
             ],
             "title": "Corretora"
+          },
+          "seguradora": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "excelsior",
+                  "canario",
+                  "bradesco",
+                  "backup",
+                  "mapfre",
+                  "suhai",
+                  "bradesco_cadastro",
+                  "zurich",
+                  "metlife",
+                  "youse"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora"
           },
           "o_que_aconteceu": {
             "type": "string",
@@ -16970,6 +18966,48 @@
         ],
         "title": "Dia"
       },
+      "DiaSemBatida": {
+        "properties": {
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "decisao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "abonado",
+                  "falta"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "decisao",
+          "motivo"
+        ],
+        "title": "DiaSemBatida"
+      },
       "Diagnostico": {
         "properties": {
           "causa": {
@@ -17035,6 +19073,67 @@
           "ignorados"
         ],
         "title": "Disparo"
+      },
+      "Divergencia": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "enum": [
+              "razao_social",
+              "cnpj",
+              "susep",
+              "cep",
+              "cidade",
+              "uf",
+              "situacao"
+            ],
+            "title": "Campo"
+          },
+          "valores": {
+            "items": {
+              "$ref": "#/components/schemas/ValorFonte"
+            },
+            "type": "array",
+            "title": "Valores"
+          },
+          "bloqueia": {
+            "type": "boolean",
+            "title": "Bloqueia",
+            "description": "Impede o preparo. CNPJ e situa\u00e7\u00e3o de pedido `equipe` nunca s\u00e3o confer\u00edveis"
+          },
+          "conferida_por": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conferida Por"
+          },
+          "conferida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conferida Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campo",
+          "valores",
+          "bloqueia",
+          "conferida_por",
+          "conferida_em"
+        ],
+        "title": "Divergencia"
       },
       "DivergenciaIA": {
         "properties": {
@@ -17166,6 +19265,23 @@
           "max"
         ],
         "title": "DocumentoExigido"
+      },
+      "DocumentoLido": {
+        "properties": {
+          "campos": {
+            "items": {
+              "$ref": "#/components/schemas/CampoLido"
+            },
+            "type": "array",
+            "title": "Campos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campos"
+        ],
+        "title": "DocumentoLido",
+        "description": "Proposta: nada \u00e9 gravado no pedido; a equipe confere campo a campo e edita."
       },
       "DocumentoRecebido": {
         "properties": {
@@ -17892,6 +20008,35 @@
         ],
         "title": "Endereco"
       },
+      "EnviadaPorFora": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,40}$",
+            "title": "Seguradora"
+          },
+          "protocolo": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$",
+            "title": "Protocolo"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "seguradora",
+          "protocolo",
+          "data"
+        ],
+        "title": "EnviadaPorFora"
+      },
       "EnvioConfirmado": {
         "properties": {
           "execucao_id": {
@@ -17919,7 +20064,8 @@
               "execucao_em_andamento",
               "transicao_invalida",
               "robo_pausado",
-              "homologacao_zurich_pendente"
+              "homologacao_zurich_pendente",
+              "homologacao_metlife_pendente"
             ],
             "title": "Detail"
           }
@@ -18187,6 +20333,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -18249,6 +20396,29 @@
               }
             ],
             "title": "Corretora"
+          },
+          "seguradora": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "excelsior",
+                  "canario",
+                  "bradesco",
+                  "backup",
+                  "mapfre",
+                  "suhai",
+                  "bradesco_cadastro",
+                  "zurich",
+                  "metlife",
+                  "youse"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora"
           },
           "o_que_aconteceu": {
             "type": "string",
@@ -18808,7 +20978,7 @@
               }
             ],
             "title": "Prints",
-            "description": "Etapas fotografadas (spec 024), s\u00f3 para o gestor, da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo, 'falha', \u00e9 a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
+            "description": "Etapas fotografadas (spec 024) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo, 'falha', \u00e9 a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
           },
           "diagnostico": {
             "anyOf": [
@@ -18948,6 +21118,34 @@
         ],
         "title": "ExtracaoIA",
         "description": "Spec 017h: confer\u00eancia por IA; nunca preenche nada sem revis\u00e3o humana."
+      },
+      "FaixasRegioes": {
+        "properties": {
+          "fora_es": {
+            "$ref": "#/components/schemas/ForaES"
+          },
+          "sem_localizacao": {
+            "$ref": "#/components/schemas/SemLocalizacao"
+          },
+          "diferenca_nao_discriminada": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca Nao Discriminada"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fora_es",
+          "sem_localizacao",
+          "diferenca_nao_discriminada"
+        ],
+        "title": "FaixasRegioes"
       },
       "Fechamento": {
         "properties": {
@@ -19355,6 +21553,217 @@
         ],
         "title": "FichaCorretoraProducao"
       },
+      "FichaNovoPedido": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "nome_fantasia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Fantasia"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "susep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Susep"
+          },
+          "cep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cep"
+          },
+          "logradouro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logradouro"
+          },
+          "numero": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero"
+          },
+          "complemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complemento"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "cidade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cidade"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "telefone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telefone"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp"
+          },
+          "responsavel_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Responsavel Id"
+          },
+          "responsavel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsavel"
+          },
+          "situacao_receita": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao Receita"
+          },
+          "receita_consultada_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receita Consultada Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "razao_social",
+          "nome_fantasia",
+          "cnpj",
+          "susep",
+          "cep",
+          "logradouro",
+          "numero",
+          "complemento",
+          "bairro",
+          "cidade",
+          "uf",
+          "email",
+          "telefone",
+          "whatsapp",
+          "responsavel_id",
+          "responsavel",
+          "situacao_receita",
+          "receita_consultada_em"
+        ],
+        "title": "FichaNovoPedido"
+      },
       "FichaProdutoLinha": {
         "properties": {
           "fonte_mes": {
@@ -19508,6 +21917,7 @@
             "enum": [
               "portal",
               "importado",
+              "equipe",
               "todos"
             ],
             "title": "Origem"
@@ -19660,6 +22070,24 @@
         ],
         "title": "Finalizacao",
         "description": "\u00daltima execu\u00e7\u00e3o 'finalizar' do par (sem dados do pedido)."
+      },
+      "ForaES": {
+        "properties": {
+          "realizado": {
+            "type": "number",
+            "title": "Realizado"
+          },
+          "n_corretores": {
+            "type": "integer",
+            "title": "N Corretores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "realizado",
+          "n_corretores"
+        ],
+        "title": "ForaES"
       },
       "FunilDia": {
         "properties": {
@@ -20259,6 +22687,37 @@
         },
         "type": "object",
         "title": "ImportacaoResumo"
+      },
+      "InativacaoDecisao": {
+        "properties": {
+          "decisao": {
+            "type": "string",
+            "enum": [
+              "aprovada",
+              "rejeitada"
+            ],
+            "title": "Decisao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decisao"
+        ],
+        "title": "InativacaoDecisao"
       },
       "InsightProducao": {
         "properties": {
@@ -20902,6 +23361,49 @@
         ],
         "title": "Jornada"
       },
+      "JornadaLonga": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "membro_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membro Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "data_trabalho": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Trabalho"
+          },
+          "entrada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Entrada Em"
+          },
+          "saida_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Saida Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "membro_id",
+          "nome",
+          "data_trabalho",
+          "entrada_em",
+          "saida_em"
+        ],
+        "title": "JornadaLonga"
+      },
       "KpiProdutoPortal": {
         "properties": {
           "produto": {
@@ -20962,6 +23464,77 @@
           "itens"
         ],
         "title": "KpiProdutoPortal"
+      },
+      "KpisRegioes": {
+        "properties": {
+          "total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValorComFonte"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variacao_mes_anterior": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Mes Anterior"
+          },
+          "corretores_ativos": {
+            "type": "integer",
+            "title": "Corretores Ativos"
+          },
+          "regiao_lider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regiao Lider"
+          },
+          "cresc_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cresc Total"
+          },
+          "cobertura_cresc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoberturaCrescimento"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "variacao_mes_anterior",
+          "corretores_ativos",
+          "regiao_lider",
+          "cresc_total",
+          "cobertura_cresc"
+        ],
+        "title": "KpisRegioes"
       },
       "Lead": {
         "properties": {
@@ -21548,6 +24121,17 @@
             "type": "string",
             "title": "Nome"
           },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
+          },
           "vinculado": {
             "type": "boolean",
             "title": "Vinculado"
@@ -21643,6 +24227,7 @@
           "corretor_id",
           "chave_origem",
           "nome",
+          "nome_bradesco",
           "vinculado",
           "valor_anterior_cheio",
           "valor_base",
@@ -21677,6 +24262,17 @@
           "nome": {
             "type": "string",
             "title": "Nome"
+          },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
           },
           "documento_mascarado": {
             "anyOf": [
@@ -21802,6 +24398,17 @@
             ],
             "title": "Premio Aceito"
           },
+          "premio_aceito_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Ano"
+          },
           "sparkline": {
             "items": {
               "type": "number"
@@ -21815,6 +24422,7 @@
               "normal",
               "negativa",
               "fora_pel",
+              "sem_mes",
               "nao_vinculada"
             ],
             "title": "Status"
@@ -21838,6 +24446,7 @@
           "corretor_id",
           "chave_origem",
           "nome",
+          "nome_bradesco",
           "documento_mascarado",
           "vinculado",
           "tem_pel",
@@ -21850,6 +24459,7 @@
           "pct_obj_grupo_bi",
           "fonte_pel",
           "premio_aceito",
+          "premio_aceito_ano",
           "sparkline",
           "status",
           "fontes"
@@ -22401,6 +25011,17 @@
             "type": "string",
             "title": "Nome Origem"
           },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
+          },
           "documento": {
             "anyOf": [
               {
@@ -22440,6 +25061,7 @@
           "chave_origem",
           "linha_origem",
           "nome_origem",
+          "nome_bradesco",
           "documento",
           "realizado_ano",
           "premio_pa"
@@ -22507,6 +25129,37 @@
         ],
         "title": "NovaVersao"
       },
+      "NovoPedido": {
+        "properties": {
+          "ficha": {
+            "$ref": "#/components/schemas/FichaNovoPedido"
+          },
+          "seguradoras": {
+            "items": {
+              "$ref": "#/components/schemas/SeguradoraNovoPedido"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          },
+          "pedido_aberto": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PedidoAberto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "ficha",
+          "seguradoras",
+          "pedido_aberto"
+        ],
+        "title": "NovoPedido"
+      },
       "Orientacao": {
         "properties": {
           "robo": {
@@ -22520,6 +25173,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -23061,6 +25715,34 @@
             ],
             "title": "Motivo Recusa Texto"
           },
+          "trava": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sem_aceite",
+                  "enviado_por_fora",
+                  "divergencia_bloqueia"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trava"
+          },
+          "enviado_por_fora_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enviado Por Fora Em"
+          },
           "historico": {
             "items": {
               "$ref": "#/components/schemas/Historico"
@@ -23310,6 +25992,35 @@
         ],
         "title": "ParcelaPortal"
       },
+      "ParcelaResponsavel": {
+        "properties": {
+          "responsavel_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Responsavel Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "cor": {
+            "type": "string",
+            "title": "Cor"
+          },
+          "realizado": {
+            "type": "number",
+            "title": "Realizado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "responsavel_id",
+          "nome",
+          "cor",
+          "realizado"
+        ],
+        "title": "ParcelaResponsavel"
+      },
       "ParetoDados": {
         "properties": {
           "n80": {
@@ -23414,6 +26125,10 @@
           "pendentes": {
             "type": "integer",
             "title": "Pendentes"
+          },
+          "a_justificar": {
+            "type": "integer",
+            "title": "A Justificar"
           }
         },
         "type": "object",
@@ -23423,7 +26138,8 @@
           "active_from",
           "active_until",
           "ativo",
-          "pendentes"
+          "pendentes",
+          "a_justificar"
         ],
         "title": "Participante"
       },
@@ -23662,7 +26378,8 @@
             "type": "string",
             "enum": [
               "portal",
-              "importado"
+              "importado",
+              "equipe"
             ],
             "title": "Origem"
           },
@@ -24023,6 +26740,123 @@
           "documentos"
         ],
         "title": "Pedido"
+      },
+      "PedidoAberto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "importado",
+              "equipe"
+            ],
+            "title": "Origem"
+          },
+          "criado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Criado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "protocolo",
+          "origem",
+          "criado_em"
+        ],
+        "title": "PedidoAberto"
+      },
+      "PedidoAcao": {
+        "properties": {
+          "acao": {
+            "type": "string",
+            "enum": [
+              "validar_documentos",
+              "confirmar_assinaturas",
+              "revogar_assinatura",
+              "rascunho_provisionamento",
+              "gerar",
+              "enviar_documentos",
+              "acompanhar"
+            ],
+            "title": "Acao"
+          },
+          "versao_fonte": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Versao Fonte"
+          },
+          "documentos": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "formulario_assinado",
+                "comprovante_endereco",
+                "comprovante_bancario",
+                "contrato_social",
+                "ultima_alteracao",
+                "declaracao_sindical",
+                "declaracao_sindicato",
+                "comprovante_sindical"
+              ]
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 30,
+            "title": "Documentos"
+          },
+          "signatarios": {
+            "items": {
+              "type": "integer",
+              "maximum": 4.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Signatarios"
+          },
+          "confirmar_conferencia": {
+            "type": "boolean",
+            "title": "Confirmar Conferencia",
+            "default": false
+          },
+          "registro_assinatura": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registro Assinatura"
+          },
+          "titularidade_bancaria_conferida": {
+            "type": "boolean",
+            "title": "Titularidade Bancaria Conferida",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "acao",
+          "versao_fonte"
+        ],
+        "title": "PedidoAcao"
       },
       "PedidoCriado": {
         "properties": {
@@ -24544,6 +27378,25 @@
         ],
         "title": "PedidoEntrada"
       },
+      "PedidoEquipeCriado": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "protocolo"
+        ],
+        "title": "PedidoEquipeCriado"
+      },
       "PedidoFechamento": {
         "properties": {
           "membro_id": {
@@ -24564,6 +27417,25 @@
           "competencia"
         ],
         "title": "PedidoFechamento"
+      },
+      "Pendencia": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "campo",
+          "codigo"
+        ],
+        "title": "Pendencia"
       },
       "PendenciaDocumento": {
         "properties": {
@@ -25065,6 +27937,28 @@
               }
             ],
             "title": "Fonte"
+          },
+          "nome_bradesco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome Bradesco"
+          },
+          "premio_aceito_ano": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Aceito Ano"
           }
         },
         "type": "object",
@@ -25078,7 +27972,9 @@
           "demais_re",
           "total",
           "itens",
-          "fonte"
+          "fonte",
+          "nome_bradesco",
+          "premio_aceito_ano"
         ],
         "title": "RankingCorretoraItem"
       },
@@ -25544,6 +28440,192 @@
         ],
         "title": "ReferenciasProducao"
       },
+      "RegiaoProducao": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "realizado": {
+            "type": "number",
+            "title": "Realizado"
+          },
+          "objetivo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objetivo"
+          },
+          "pct_real_obj": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj"
+          },
+          "objetivo_cobertura": {
+            "type": "number",
+            "title": "Objetivo Cobertura"
+          },
+          "cresc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cresc"
+          },
+          "cobertura_cresc": {
+            "$ref": "#/components/schemas/CoberturaCrescimento"
+          },
+          "n_corretores": {
+            "type": "integer",
+            "title": "N Corretores"
+          },
+          "por_responsavel": {
+            "items": {
+              "$ref": "#/components/schemas/ParcelaResponsavel"
+            },
+            "type": "array",
+            "title": "Por Responsavel"
+          },
+          "top": {
+            "items": {
+              "$ref": "#/components/schemas/CorretorRegiao"
+            },
+            "type": "array",
+            "title": "Top"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "nome",
+          "realizado",
+          "objetivo",
+          "pct_real_obj",
+          "objetivo_cobertura",
+          "cresc",
+          "cobertura_cresc",
+          "n_corretores",
+          "por_responsavel",
+          "top"
+        ],
+        "title": "RegiaoProducao"
+      },
+      "RegioesProducao": {
+        "properties": {
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "periodo": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "ano"
+            ],
+            "title": "Periodo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "residencial",
+                  "demais_re"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Produto"
+          },
+          "divisao": {
+            "type": "string",
+            "enum": [
+              "micro",
+              "intermediaria"
+            ],
+            "title": "Divisao"
+          },
+          "escopo": {
+            "type": "string",
+            "enum": [
+              "grupo",
+              "carteira"
+            ],
+            "title": "Escopo"
+          },
+          "kpis": {
+            "$ref": "#/components/schemas/KpisRegioes"
+          },
+          "regioes": {
+            "items": {
+              "$ref": "#/components/schemas/RegiaoProducao"
+            },
+            "type": "array",
+            "title": "Regioes"
+          },
+          "corretores": {
+            "items": {
+              "$ref": "#/components/schemas/CorretorRegiao"
+            },
+            "type": "array",
+            "title": "Corretores"
+          },
+          "responsaveis": {
+            "items": {
+              "$ref": "#/components/schemas/ResponsavelRegiao"
+            },
+            "type": "array",
+            "title": "Responsaveis"
+          },
+          "faixas": {
+            "$ref": "#/components/schemas/FaixasRegioes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referencia",
+          "periodo",
+          "produto",
+          "divisao",
+          "escopo",
+          "kpis",
+          "regioes",
+          "corretores",
+          "responsaveis",
+          "faixas"
+        ],
+        "title": "RegioesProducao"
+      },
       "RegistrarAviso": {
         "properties": {
           "em": {
@@ -25762,6 +28844,40 @@
         ],
         "title": "ResponsavelOut"
       },
+      "ResponsavelRegiao": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "cor": {
+            "type": "string",
+            "title": "Cor"
+          },
+          "realizado": {
+            "type": "number",
+            "title": "Realizado"
+          },
+          "n_corretores": {
+            "type": "integer",
+            "title": "N Corretores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "cor",
+          "realizado",
+          "n_corretores"
+        ],
+        "title": "ResponsavelRegiao"
+      },
       "ResultadoCalculo": {
         "properties": {
           "gerados": {
@@ -25976,6 +29092,17 @@
               }
             ],
             "title": "Pendencias"
+          },
+          "filtros_bi_alterados": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filtros Bi Alterados"
           }
         },
         "additionalProperties": false,
@@ -25984,6 +29111,127 @@
           "situacao"
         ],
         "title": "ResumoFonteColeta"
+      },
+      "ResumoParRobo": {
+        "properties": {
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "previa": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumoPreviaRobo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finalizacao": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Finalizacao"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_id",
+          "seguradora"
+        ],
+        "title": "ResumoParRobo"
+      },
+      "ResumoPreviaRobo": {
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "rodando",
+              "previa_pronta",
+              "ja_cadastrado",
+              "revisao_manual",
+              "bloqueado",
+              "erro",
+              "cancelada"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "execucao_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execucao Id"
+          },
+          "valida": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valida"
+          }
+        },
+        "type": "object",
+        "required": [
+          "situacao"
+        ],
+        "title": "ResumoPreviaRobo",
+        "description": "Resumo da \u00faltima prepara\u00e7\u00e3o do par sem abrir a pr\u00e9via nem gravar auditoria (P8, #390)."
+      },
+      "ResumoRobosPedido": {
+        "properties": {
+          "pares": {
+            "items": {
+              "$ref": "#/components/schemas/ResumoParRobo"
+            },
+            "type": "array",
+            "title": "Pares"
+          },
+          "canarios": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Canario"
+            },
+            "type": "object",
+            "title": "Canarios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pares",
+          "canarios"
+        ],
+        "title": "ResumoRobosPedido"
       },
       "RitmoLinha": {
         "properties": {
@@ -26213,6 +29461,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -26304,6 +29553,25 @@
         ],
         "title": "Rodada"
       },
+      "SalvarComplemento": {
+        "properties": {
+          "versao": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Versao"
+          },
+          "dados": {
+            "$ref": "#/components/schemas/Complemento"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "versao",
+          "dados"
+        ],
+        "title": "SalvarComplemento"
+      },
       "SalvarConfig": {
         "properties": {
           "valores_fixos": {
@@ -26342,7 +29610,8 @@
               "format": "uuid"
             },
             "type": "array",
-            "title": "Importacoes"
+            "title": "Importacoes",
+            "default": []
           },
           "confirmar_linhas": {
             "anyOf": [
@@ -26360,8 +29629,7 @@
         "type": "object",
         "required": [
           "chave_origem",
-          "corretor_id",
-          "importacoes"
+          "corretor_id"
         ],
         "title": "SalvarVinculoRequest"
       },
@@ -26429,6 +29697,49 @@
           "nome"
         ],
         "title": "SeguradoraMetas"
+      },
+      "SeguradoraNovoPedido": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "situacao": {
+            "type": "string",
+            "title": "Situacao",
+            "description": "Situa\u00e7\u00e3o do corretor na seguradora (v\u00ednculo da ficha)"
+          },
+          "situacao_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao Em"
+          },
+          "marcada": {
+            "type": "boolean",
+            "title": "Marcada",
+            "description": "false = j\u00e1 cadastrado ou em processo: exige `confirmar`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "nome",
+          "situacao",
+          "situacao_em",
+          "marcada"
+        ],
+        "title": "SeguradoraNovoPedido"
       },
       "SeguradoraReferencias": {
         "properties": {
@@ -26524,6 +29835,37 @@
         ],
         "title": "SeletorProposto",
         "description": "Sugest\u00e3o da IA para o gestor conferir; nunca aplicada pelo rob\u00f4 (spec 022, regra 5)."
+      },
+      "SemLocalizacao": {
+        "properties": {
+          "nao_vinculado": {
+            "type": "number",
+            "title": "Nao Vinculado"
+          },
+          "sem_municipio": {
+            "type": "number",
+            "title": "Sem Municipio"
+          },
+          "n_corretores": {
+            "type": "integer",
+            "title": "N Corretores"
+          },
+          "cidades_nao_reconhecidas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cidades Nao Reconhecidas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nao_vinculado",
+          "sem_municipio",
+          "n_corretores",
+          "cidades_nao_reconhecidas"
+        ],
+        "title": "SemLocalizacao"
       },
       "Semana": {
         "properties": {
@@ -27262,6 +30604,114 @@
         "title": "SocioResumo",
         "description": "Spec 026: o que o crm_app l\u00ea da tabela (sem CPF, RG, nascimento, contatos e endere\u00e7o)."
       },
+      "SolicitacaoInativacao": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "corretor_nome": {
+            "type": "string",
+            "title": "Corretor Nome"
+          },
+          "etapa": {
+            "type": "string",
+            "title": "Etapa"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          },
+          "seguradoras": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          },
+          "data_pedido": {
+            "type": "string",
+            "format": "date",
+            "title": "Data Pedido"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "aprovada",
+              "rejeitada"
+            ],
+            "title": "Status"
+          },
+          "criado_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criado Por Nome"
+          },
+          "decidido_por_nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decidido Por Nome"
+          },
+          "decidido_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decidido Em"
+          },
+          "motivo_decisao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Decisao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "corretor_id",
+          "corretor_nome",
+          "etapa",
+          "motivo",
+          "seguradoras",
+          "data_pedido",
+          "status",
+          "criado_por_nome",
+          "decidido_por_nome",
+          "decidido_em",
+          "motivo_decisao"
+        ],
+        "title": "SolicitacaoInativacao"
+      },
       "StatusAlterado": {
         "properties": {
           "par": {
@@ -27680,7 +31130,12 @@
         "properties": {
           "codigo": {
             "type": "string",
-            "const": "transicao_invalida",
+            "enum": [
+              "transicao_invalida",
+              "sem_aceite",
+              "enviado_por_fora",
+              "divergencia_bloqueia"
+            ],
             "title": "Codigo",
             "default": "transicao_invalida"
           }
@@ -28055,6 +31510,75 @@
           "fonte"
         ],
         "title": "ValorComFonte"
+      },
+      "ValorFonte": {
+        "properties": {
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "documento",
+              "ficha",
+              "pedido",
+              "receita"
+            ],
+            "title": "Fonte"
+          },
+          "valor": {
+            "type": "string",
+            "title": "Valor"
+          },
+          "documento_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento Id"
+          },
+          "documento_tipo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento Tipo"
+          },
+          "trecho": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trecho"
+          },
+          "pagina": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pagina"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fonte",
+          "valor"
+        ],
+        "title": "ValorFonte"
       },
       "VerificarIn": {
         "properties": {
@@ -28714,6 +32238,85 @@
           "alertas"
         ],
         "title": "VisaoGeralProducao"
+      },
+      "VisaoRobos": {
+        "properties": {
+          "cartoes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Cartao"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cartoes"
+          },
+          "filas": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemFila"
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "excelsior",
+                    "canario",
+                    "bradesco",
+                    "backup",
+                    "mapfre",
+                    "suhai",
+                    "bradesco_cadastro",
+                    "zurich",
+                    "metlife",
+                    "youse"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filas"
+          },
+          "rodadas": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Rodada"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "enum": [
+                "excelsior",
+                "canario",
+                "bradesco",
+                "backup",
+                "mapfre",
+                "suhai",
+                "bradesco_cadastro",
+                "zurich",
+                "metlife",
+                "youse"
+              ]
+            },
+            "type": "object",
+            "title": "Rodadas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rodadas"
+        ],
+        "title": "VisaoRobos",
+        "description": "P3 (#390): estado, filas e rodadas numa chamada; comercial recebe s\u00f3 rodadas."
       }
     }
   }

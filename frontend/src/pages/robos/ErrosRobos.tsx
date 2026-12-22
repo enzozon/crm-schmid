@@ -365,7 +365,11 @@ export function FalhasRobo30Dias({
           ) : null}
           {filtradas.map((falha) => {
             const guia = orientacaoDoCodigo(falha.codigo, falha.robo, catalogo, falha.titulo);
-            const partesPedido = [falha.corretora, falha.protocolo].filter(Boolean);
+            const partesPedido = [
+              falha.seguradora ? NOME[falha.seguradora] : null,
+              falha.corretora,
+              falha.protocolo,
+            ].filter(Boolean);
             const rotuloPedido = partesPedido.join(' · ');
 
             return (

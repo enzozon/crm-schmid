@@ -1,8 +1,8 @@
 """Spec 017i (F4a): robô Excelsior até a prévia.
 
 Só a página FALSA local (tests/fixtures/excelsior_falsa), servida aqui em 127.0.0.1. Nunca o
-site real. Só dados fictícios. Os testes com navegador levam o marcador `navegador`: sem
-Chromium, pulam com aviso no CI e falham fora dele (rode `uv run playwright install chromium`).
+site real. Só dados fictícios. Os testes marcados com `navegador` exigem Chromium
+(rode `uv run playwright install chromium`).
 """
 
 import json
@@ -10,7 +10,6 @@ import os
 import threading
 import time
 import uuid
-import warnings
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -34,7 +33,6 @@ from app.robos.previa import (
     pode_requisitar,
     previa_para,
     previa_sha256,
-    raiz_prints,
     rastreador,
     validar_url,
 )
@@ -81,6 +79,7 @@ class Falsa(ThreadingHTTPServer):
     chamadas: list[str]
     # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
     cenario: str
+    consultas_abortadas: int
     # SUSEP recusa o documento: o site não abre sessão nem vai para a etapa 2
     susep_invalida: bool
     # layout de 10/12: o site para na etapa 1 e só abre a 2 no "Próximo"
@@ -108,27 +107,51 @@ class Manipulador(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.server.cenario == "site_fora":
             self.send_error(503)
+        elif self.path == "/index.html":
+            html = (FALSA / "index.html").read_text()
+            # Sondas da Falsa para contar cliques e simular falha de transporte.
+            for sonda in ("quebrada", "proximo-manual"):
+                html = html.replace(f'api("{sonda}")', f'fetch("api/{sonda}")')
+            if self.server.cenario == "formulario_inesperado":
+                html += """<script>
+                  fetch('/api/formulario-novo', {method: 'POST', body: new FormData()})
+                    .catch(() => {});
+                </script>"""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(html.encode())
+        elif self.path in {"/api/quebrada", "/api/proximo-manual"}:
+            rota = self.path.rsplit("/", 1)[-1]
+            self.server.chamadas.append(rota)
+            if rota == "proximo-manual":
+                self.send_response(204)
+                self.end_headers()
+            elif self.server.quebrada_503:
+                self.send_error(503)
+            else:
+                self.close_connection = True
         else:
             super().do_GET()
 
     def do_POST(self) -> None:
-        tamanho = int(self.headers.get("Content-Length") or 0)
-        corpo = json.loads(self.rfile.read(tamanho) or b"{}")
         rota, _, consulta = self.path.rsplit("/", 1)[-1].partition("?")
         self.server.chamadas.append(rota)
+        if rota == "formulario-novo":
+            self.send_error(400)
+            return
+        tamanho = int(self.headers.get("Content-Length") or 0)
+        corpo = json.loads(self.rfile.read(tamanho) or b"{}")
         cnpj = corpo.get("cnpj", "")
-        if rota == "existe-cnpj" and self.server.cenario == "consulta_cai":
-            self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
-            return
-        if rota == "existe-cnpj" and self.server.cenario == "consulta_503":
-            self.send_error(503)
-            return
-        if rota == "quebrada":
-            if self.server.quebrada_503:
-                self.send_error(503)
-            else:
+        if rota == "existe-cnpj":
+            if self.server.cenario == "consulta_cai" or self.server.consultas_abortadas > 0:
+                if self.server.consultas_abortadas > 0:
+                    self.server.consultas_abortadas -= 1
                 self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
-            return
+                return
+            if self.server.cenario == "consulta_503":
+                self.send_error(503)
+                return
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
             resposta = {"exists": cnpj in self.server.cadastrados}
@@ -178,6 +201,7 @@ def falsa() -> Iterator[Falsa]:
     servidor.atraso_cartao = servidor.atraso_susep = servidor.avanca_sozinho = 0.0
     servidor.susep_numero = "FICT-0001"
     servidor.cenario = "sucesso"
+    servidor.consultas_abortadas = 0
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
     servidor.travas, servidor.cadastra_na_trava, servidor.atraso_susep1 = 0, False, 0.0
@@ -200,14 +224,8 @@ def sem_espera(monkeypatch: pytest.MonkeyPatch) -> Path:
 def chromium() -> None:
     from playwright.sync_api import sync_playwright
 
-    try:
-        with sync_playwright() as pw:
-            pw.chromium.launch(headless=True).close()
-    except Exception as erro:
-        if os.environ.get("CI"):
-            warnings.warn(f"Chromium indisponível no CI: robô pulado ({erro})", stacklevel=2)
-            pytest.skip("Chromium indisponível no CI")
-        raise
+    with sync_playwright() as pw:
+        pw.chromium.launch(headless=True).close()
 
 
 def url_da(falsa: Falsa) -> str:
@@ -723,7 +741,6 @@ def test_etapa1_5xx_da_pagina_recarregada_e_site_fora(
 def test_sem_recarregar_o_vigia_nao_reabre_a_pagina(
     falsa: Falsa, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # finalizar chama preencher_pagina sem recarregar: espera o teto, como antes
     from playwright.sync_api import sync_playwright
 
     monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
@@ -811,6 +828,20 @@ def test_erro_de_rede_na_consulta_do_documento_e_site_fora(
     assert execucao(owner_engine)["motivo"] == "site_fora"  # não modo_incerto
 
 
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_preparo_barra_post_desconhecido_sem_repetir(
+    disparado: str, falsa: Falsa, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    falsa.cenario = "formulario_inesperado"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "tela"
+    assert caplog.text.count("preparo barrou requisição de formulário inesperada") == 1
+    assert len(linha["tempos"]) == 1
+    assert "formulario-novo" not in falsa.chamadas and "submit" not in falsa.chamadas
+
+
 # mensagens no formato do Playwright, só para o classificador (nenhuma sai da API)
 ERROS_DE_PAGINA = {
     "seletor": PlaywrightTimeout(
@@ -879,6 +910,14 @@ def test_campo_novo_sem_valor_fixo_vai_para_revisao(
     assert robo.processar_um(owner_engine, falso) == "revisao_manual"
     linha = execucao(owner_engine)
     assert linha["motivo"] == codigo and linha["previa"] is None
+    if codigo in {
+        "especialidades_ausente",
+        "outras_seguradoras_ausente",
+        "seguradoras_site_ausente",
+    }:
+        assert [c["campo"] for c in linha["diagnostico"]["campos"]] == [
+            codigo.removesuffix("_ausente")
+        ]
 
 
 def test_sem_telefone_nem_whatsapp_vai_para_revisao(
@@ -1214,7 +1253,7 @@ def com_prints(disparado: str, owner_engine: Engine) -> uuid.UUID:
     return uuid.UUID(str(execucao(owner_engine)["id"]))
 
 
-def test_prints_so_para_o_gestor_do_tenant(
+def test_prints_para_os_internos_do_tenant(
     com_prints: uuid.UUID, disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
     assert execucao(owner_engine)["prints"] == ["documento", "final"]
@@ -1225,10 +1264,22 @@ def test_prints_so_para_o_gestor_do_tenant(
     assert resposta.content == PNG_MAGICO + b"final-ficticia"
     assert resposta.headers["content-type"] == "image/png"
     assert resposta.headers["cache-control"] == "no-store"
-    # administrativo vê a prévia mascarada: os prints (sem máscara) ficam só com o gestor
-    assert _ler(equipe["administrativo"], disparado)["prints"] is None
-    adm = interno(equipe["administrativo"])
-    assert adm.get(f"/robos/execucoes/{com_prints}/prints/1").status_code == 403
+    # #370: administrativo e comercial também veem; cada abertura fica registrada
+    assert _ler(equipe["administrativo"], disparado)["prints"] == ["documento", "final"]
+    for papel in ("administrativo", "comercial"):
+        resposta = interno(equipe[papel]).get(f"/robos/execucoes/{com_prints}/prints/1")
+        assert resposta.status_code == 200
+    with owner_engine.connect() as conn:
+        lidos = conn.execute(
+            text(
+                "SELECT usuario_id, par_id::text, seguradora, print_de, print_n"
+                " FROM auditoria_cadastro WHERE acao = 'ver_print_previa' ORDER BY id"
+            )
+        ).all()
+    assert [tuple(r) for r in lidos] == [
+        (equipe[papel].id, disparado, "excelsior", com_prints, n)
+        for papel, n in (("gestor", 2), ("administrativo", 1), ("comercial", 1))
+    ]
     outro = interno(equipe["gestor_t2"])
     assert outro.get(f"/robos/execucoes/{com_prints}/prints/1").status_code == 404
     assert gestor.get(f"/robos/execucoes/{uuid.uuid4()}/prints/1").status_code == 404
@@ -1265,6 +1316,20 @@ def test_bloqueado_mantem_os_prints_parciais(disparado: str, owner_engine: Engin
     assert (pasta_prints(linha["id"]) / "1.png").read_bytes() == PNG_MAGICO
 
 
+def test_prints_da_previa_vao_ao_historico(com_prints: uuid.UUID, owner_engine: Engine) -> None:
+    with owner_engine.connect() as conn:
+        rodada = conn.execute(
+            text(
+                "SELECT id, prints FROM robo_rodadas WHERE robo = 'excelsior'"
+                " ORDER BY terminada_em DESC, id DESC LIMIT 1"
+            )
+        ).one()
+    assert rodada.prints[:2] == ["1.png", "2.png"]
+    pasta = pasta_rodada("excelsior", rodada.id)
+    assert (pasta / "1.png").read_bytes() == PNG_MAGICO + b"etapa-1-ficticia"
+    assert (pasta / "2.png").read_bytes() == PNG_MAGICO + b"final-ficticia"
+
+
 def test_lease_perdida_durante_foto_da_parada(
     disparado: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1285,7 +1350,7 @@ def test_lease_perdida_durante_foto_da_parada(
 
 
 @pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro", "ja_cadastrado"])
-def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
+def test_falha_guarda_os_prints_por_24h_para_os_internos(
     disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
 ) -> None:
     def para_no_meio(snap: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1297,12 +1362,12 @@ def test_falha_guarda_os_prints_por_24h_so_para_o_gestor(
     linha = execucao(owner_engine)
     assert linha["prints"] == ["documento", "falha"] and linha["expira_em"] is None
     assert _ler(equipe["gestor"], disparado)["prints"] == ["documento", "falha"]
-    assert _ler(equipe["administrativo"], disparado)["prints"] is None
+    assert _ler(equipe["administrativo"], disparado)["prints"] == ["documento", "falha"]
     gestor = interno(equipe["gestor"])
     url = f"/robos/execucoes/{linha['id']}/prints/2"
     resposta = gestor.get(url)
     assert resposta.status_code == 200 and resposta.content == PNG_MAGICO + b"falha-ficticia"
-    assert interno(equipe["administrativo"]).get(url).status_code == 403
+    assert interno(equipe["comercial"]).get(url).status_code == 200
     assert interno(equipe["gestor_t2"]).get(url).status_code == 404
     _owner(owner_engine, "UPDATE robo_execucoes SET concluido_em = now() - interval '25 hours'")
     assert gestor.get(url).status_code == 404
@@ -1362,13 +1427,16 @@ class RotaFalsa:
         self.falhas, self.abortada, self.entregue = falhas, False, False
         self.timeouts: list[float] = []
 
-    def fetch(self, timeout: float) -> str:
+    def fetch(self, timeout: float, max_redirects: int) -> "RotaFalsa":
+        assert max_redirects == 0
         self.timeouts.append(timeout)
         if len(self.timeouts) <= self.falhas:
             raise PlaywrightError("net::ERR_NETWORK_CHANGED")
-        return "resposta"
+        return self
 
-    def fulfill(self, response: str) -> None:
+    status = 200
+
+    def fulfill(self, response: "RotaFalsa") -> None:
         self.entregue = True
 
     def abort(self) -> None:
@@ -1418,13 +1486,29 @@ def _historico(owner_engine: Engine) -> list[tuple[str, list[str]]]:
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
-def test_historico_da_previa_guarda_so_o_print_mascarado(
+def test_historico_da_previa_guarda_as_etapas_e_a_tela_final(
     disparado: str, falsa: Falsa, owner_engine: Engine
 ) -> None:
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
-    assert _historico(owner_engine) == [("prévia: 1 par, previa_pronta", ["1.png"])]
+    assert _historico(owner_engine) == [
+        ("prévia: 1 par, previa_pronta", [f"{n}.png" for n in range(1, 6)])
+    ]
     with owner_engine.connect() as conn:
         rodada = conn.execute(text("SELECT id FROM robo_rodadas")).scalar_one()
-    guardado = (pasta_rodada("excelsior", rodada) / "1.png").read_bytes()
-    originais = list(raiz_prints().glob("*/*.png"))
-    assert originais and guardado not in [p.read_bytes() for p in originais]
+    pasta, previa = pasta_rodada("excelsior", rodada), pasta_prints(execucao(owner_engine)["id"])
+    for n in range(1, 5):
+        assert (pasta / f"{n}.png").read_bytes() == (previa / f"{n}.png").read_bytes()
+    assert (pasta / "5.png").read_bytes().startswith(PNG_MAGICO)
+
+
+def test_erro_inesperado_conclui_preparo(
+    disparado: str, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    def quebra(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise RuntimeError("mensagem fictícia reservada")
+
+    assert robo.processar_um(owner_engine, quebra) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert (linha["motivo"], linha["trava_dono"]) == ("tela", None)
+    assert "RuntimeError" in caplog.text
+    assert "mensagem fictícia reservada" not in caplog.text

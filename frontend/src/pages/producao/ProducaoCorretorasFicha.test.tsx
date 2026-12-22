@@ -65,7 +65,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     render(<App />);
 
     expect(
-      await screen.findByText('Alpha Corretora Fictícia Ltda', {}, { timeout: 3000 }),
+      await screen.findByText('Alpha Corretora Fictícia Ltda'),
     ).toBeInTheDocument();
     const linhaAlpha = screen.getByText('Alpha Corretora Fictícia Ltda').closest('tr');
     expect(linhaAlpha).not.toBeNull();
@@ -139,7 +139,7 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda' }, { timeout: 3000 }),
+      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir na Carteira' })).toHaveAttribute(
       'href',
@@ -178,5 +178,105 @@ describe('ProducaoCorretorasPage e ProducaoFichaPage', () => {
     expect(ultima.url).not.toContain('busca=');
     expect(ultima.body).toContain('SEGURADO-MARCADOR-TESTE');
     expect(await screen.findByText(/\(filtrado\)/i)).toBeInTheDocument();
+  });
+
+  it('abre em Ano com periodo na URL, exibe nome no Bradesco, Prêmio aceito no ano e selos distintos', async () => {
+    window.history.replaceState(null, '', '/producao/corretoras');
+    const urls: URL[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      urls.push(url);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.pathname.endsWith('/producao/corretoras')) {
+        return jsonResponse({
+          ...CORRETORAS_PRODUCAO_FIXTURE,
+          itens: [
+            {
+              ...CORRETORAS_PRODUCAO_FIXTURE.itens[0]!,
+              nome: 'Patria Corretora Fictícia',
+              nome_bradesco: 'VIXLOG COR',
+              premio_aceito_ano: 987000,
+              status: 'sem_mes',
+            },
+            {
+              ...CORRETORAS_PRODUCAO_FIXTURE.itens[1]!,
+              premio_aceito_ano: null,
+              status: 'fora_pel',
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByText('Patria Corretora Fictícia (Bradesco: VIXLOG COR)', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(window.location.search).toBe('?periodo=ano');
+    expect(screen.getByRole('button', { name: 'Acumulado do ano' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByPlaceholderText('Nome, fantasia ou nome no Bradesco')).toBeInTheDocument();
+
+    // Coluna Prêmio aceito no ano (valor e traço) + ordenação
+    expect(screen.getByRole('button', { name: /Prêmio aceito no ano/i })).toBeInTheDocument();
+    expect(screen.getByText('R$ 987.000')).toBeInTheDocument();
+    const linhaBeta = screen.getByText('Beta Seguros Fictícia').closest('tr')!;
+    expect(within(linhaBeta).getByText('Fora do Mapa/BI')).toBeInTheDocument();
+
+    // Selo Sem produção no mês distinto de Fora do Mapa/BI
+    const seloSemMes = screen.getByText('Sem produção no mês');
+    const seloFora = screen.getByText('Fora do Mapa/BI');
+    expect(seloSemMes.className).not.toBe(seloFora.className);
+
+    fireEvent.click(screen.getByRole('button', { name: /Prêmio aceito no ano/i }));
+    await waitFor(() => {
+      expect(
+        urls.some(
+          (u) =>
+            u.pathname.endsWith('/producao/corretoras') &&
+            u.searchParams.get('ordem') === 'premio_aceito_ano:desc' &&
+            u.searchParams.get('periodo') === 'ano',
+        ),
+      ).toBe(true);
+    });
+
+    // Troca para Mês e volta pelo navegador
+    fireEvent.click(screen.getByRole('button', { name: 'Mês' }));
+    await waitFor(() => {
+      expect(window.location.search).toBe('?periodo=mes');
+    });
+    window.history.replaceState(null, '', '/producao/corretoras?periodo=ano');
+    fireEvent(window, new PopStateEvent('popstate'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Acumulado do ano' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
+  });
+
+  it('Ficha respeita nome_bradesco se a API devolver', async () => {
+    window.history.replaceState(null, '', '/producao/corretoras/corr-alpha');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/producao/evolucao')) return jsonResponse(EVOLUCAO_FIXTURE);
+      if (url.includes('/parcelas/consulta')) return jsonResponse(PARCELAS_FIXTURE);
+      if (url.includes('/producao/corretoras/corr-alpha')) {
+        return jsonResponse({ ...FICHA_CORRETORA_FIXTURE, nome_bradesco: 'VIXLOG COR' });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: 'Alpha Corretora Fictícia Ltda (Bradesco: VIXLOG COR)' }),
+    ).toBeInTheDocument();
   });
 });

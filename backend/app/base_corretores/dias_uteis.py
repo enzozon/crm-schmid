@@ -31,11 +31,17 @@ def _pascoa(ano: int) -> date:
     return date(ano, mes, (h + ell - 7 * m + 114) % 31 + 1)
 
 
-def feriados(ano: int) -> set[date]:
+def feriados_nacionais(ano: int) -> set[date]:
     p = _pascoa(ano)
-    # Carnaval seg/ter, Sexta Santa, Corpus Christi e N. Sra. da Penha (Vitória: Páscoa + 8)
-    moveis = {p - timedelta(n) for n in (48, 47, 2)} | {p + timedelta(n) for n in (60, 8)}
-    return {date(ano, m, d) for m, d in _NACIONAIS_FIXOS | FERIADOS_ES | FERIADOS_VITORIA} | moveis
+    # Carnaval seg/ter, Sexta Santa e Corpus Christi
+    moveis = {p - timedelta(n) for n in (48, 47, 2)} | {p + timedelta(60)}
+    return {date(ano, m, d) for m, d in _NACIONAIS_FIXOS} | moveis
+
+
+def feriados(ano: int) -> set[date]:
+    # N. Sra. da Penha (Vitória): Páscoa + 8
+    locais = {date(ano, m, d) for m, d in FERIADOS_ES | FERIADOS_VITORIA}
+    return feriados_nacionais(ano) | locais | {_pascoa(ano) + timedelta(8)}
 
 
 def proxima_visita(ultima: date | None, dias: int | None) -> date | None:

@@ -27,7 +27,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from io import BytesIO
 from pathlib import Path
@@ -39,13 +39,13 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos import mapfre_email as me
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
-from app.robos.previa import caminho_print, previa_sha256, raiz_estado
+from app.robos.previa import caminho_print, caminhos_prints, previa_sha256, raiz_estado
 from app.robos.transporte import Transporte, TransporteErro, transporte_do_ambiente
 from app.settings import get_settings
 
@@ -288,7 +288,7 @@ def preparar_um(
     prints: list[str] = []
     campos_erro: list[CampoComErro] = []
     try:
-        if base.canario_falhou(engine, execucao.tenant_id, SEGURADORA):
+        if base.canario_falhou(engine, execucao.tenant_id, SEGURADORA, so_fixtures=True):
             raise base.Parada("bloqueado", "canario_falhou")
         conferir_antes(snap, status)
         passos.append("documentos")
@@ -332,6 +332,7 @@ def preparar_um(
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô mapfre %s: lease perdida, resultado descartado", execucao.id)
@@ -380,7 +381,7 @@ def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = N
     inicio = datetime.now(UTC)
     situacao = _enviar(engine, transporte, dono, execucao)
     fin.registrar_rodada_envio(engine, execucao, SEGURADORA, inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in fin.SEM_FALHA:
         motivo = _motivo(engine, execucao.id)
         gravar_diagnostico(engine, execucao.id, motivo)
     return situacao
@@ -510,13 +511,14 @@ def reconciliar(engine: Engine, transporte: Transporte, agora: datetime | None =
 
 
 def limpar_rascunhos(engine: Engine, transporte: Transporte) -> int:
-    """Rascunhos de envios que pararam antes da intenção (worker caído): nada saiu."""
+    """Rascunhos de envios parados antes da intenção (worker caído ou pausa): nada saiu."""
     with Session(engine) as s:
         sobras = s.execute(
             text(
                 "SELECT id, provedor_rascunho_id FROM robo_execucoes"
                 " WHERE etapa = 'finalizar' AND provedor_rascunho_id IS NOT NULL"
-                " AND intencao_clique_em IS NULL AND situacao IN ('abortada', 'cancelada')"
+                " AND intencao_clique_em IS NULL"
+                " AND situacao IN ('abortada', 'cancelada', 'pendente')"
             )
         ).all()
     for linha in sobras:
@@ -578,7 +580,7 @@ def pdf_ficticio() -> bytes:
 
 def verificar_canario(
     engine: Engine, transporte: Transporte, fotografar: Fotografar = fotografar_html
-) -> int:
+) -> tuple[int, bool]:
     """Autentica na caixa (sem enviar) e monta o e-mail e a ficha fictícios; grava por tenant."""
     erro: str | None = None
     try:
@@ -589,7 +591,7 @@ def verificar_canario(
             # envio real ainda não homologado: sem canário, a aprovação fica bloqueada (nunca
             # rodou = não saudável), mas o preparo segue para o envio manual usar a prévia
             log.info("robô mapfre: canário pulado (transporte desligado)")
-            return 0
+            return 0, True
         etapa1, erro = False, falha.motivo
     try:
         pdf = pdf_ficticio()
@@ -610,8 +612,16 @@ def verificar_canario(
             .all()
         )
         for tenant in tenants:
+            # Falha só da caixa impede aprovar o envio, mas preserva a fila de preparo.
+            sql = (
+                "INSERT INTO robo_canario_execucoes"
+                " (tenant_id, seguradora, situacao, etapa1_ok, fixtures_ok, erro_resumo)"
+                " VALUES (:t, :s, :sit, :e1, :fx, left(:erro, 200))"
+                if fixtures and not etapa1
+                else "SELECT robo_registrar_canario(:t, :s, :sit, :e1, :fx, '{}', :erro)"
+            )
             s.execute(
-                text("SELECT robo_registrar_canario(:t, :s, :sit, :e1, :fx, '{}', :erro)"),
+                text(sql),
                 {
                     "t": tenant,
                     "s": SEGURADORA,
@@ -622,10 +632,11 @@ def verificar_canario(
                 },
             )
     log.info("robô mapfre: canário %s%s", situacao, f" ({erro})" if erro else "")
-    return len(tenants)
+    return len(tenants), not tenants or situacao == "ok"
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)
@@ -635,11 +646,14 @@ def main(argv: list[str] | None = None) -> int:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.batimento import bater
+    from app.robos.canario import dia_util
+    from app.robos.suhai import AgendaCanario
 
     transporte = transporte_do_ambiente(settings.app_env)
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        ultima_batida = ultimo_canario = float("-inf")
+        ultima_batida = float("-inf")
+        agenda = AgendaCanario()
         while True:
             try:
                 if time.monotonic() - ultima_batida >= 60:
@@ -648,9 +662,9 @@ def main(argv: list[str] | None = None) -> int:
                     limpar_rascunhos(engine, transporte)
                     reconciliar(engine, transporte)
                     ultima_batida = time.monotonic()
-                if time.monotonic() - ultimo_canario >= 24 * 3600:
-                    verificar_canario(engine, transporte)
-                    ultimo_canario = time.monotonic()
+                if agenda.devido(time.monotonic()) and dia_util(date.today()):
+                    _, ok = verificar_canario(engine, transporte)
+                    agenda.registrar(ok, time.monotonic(), date.today())
                 preparado = preparar_um(engine)
                 enviado = enviar_um(engine, transporte)
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: o worker espera e tenta de novo

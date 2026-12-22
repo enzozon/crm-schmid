@@ -171,7 +171,14 @@ async function preencherDadosBancarios(page: Page) {
 async function configurarRotasSimuladas(
   page: Page,
   portalOrigin: string,
-  opcoes: { primeiroPedido422Campo?: string } = {},
+  opcoes: {
+    primeiroPedido422Campo?: string;
+    equipe?: {
+      dados: Record<string, string | null>;
+      seguradoras: string[];
+      perguntas?: string[];
+    };
+  } = {},
 ) {
   const chamadasApi: RequisicaoRegistrada[] = [];
   const chamadasTurnstile: string[] = [];
@@ -179,6 +186,8 @@ async function configurarRotasSimuladas(
   let completouSeguradoras = false;
   let falhouPrimeiroPedido = false;
   let proximoDocId = 1;
+  let seguradorasEquipe = opcoes.equipe ? [...opcoes.equipe.seguradoras] : [];
+  let perguntasEquipe = opcoes.equipe?.perguntas ? [...opcoes.equipe.perguntas] : [];
 
   const corsHeaders = {
     "access-control-allow-origin": portalOrigin,
@@ -376,6 +385,26 @@ async function configurarRotasSimuladas(
       }
 
       if (url === `${API_BASE}/publico/completar/ler` && req.method() === "POST") {
+        if (opcoes.equipe) {
+          await route.fulfill({
+            status: 200,
+            headers: corsHeaders,
+            contentType: "application/json; charset=utf-8",
+            body: JSON.stringify({
+              expira_em: "2027-01-07",
+              documentos: [],
+              socios: 1,
+              faltam_dados: false,
+              socios_susep: [1],
+              perguntas: perguntasEquipe,
+              equipe: {
+                dados: opcoes.equipe.dados,
+                seguradoras: seguradorasEquipe,
+              },
+            }),
+          });
+          return;
+        }
         const documentos = completouSeguradoras
           ? [
               { tipo: "contrato_social", max: 1 },
@@ -392,7 +421,21 @@ async function configurarRotasSimuladas(
       }
 
       if (url === `${API_BASE}/publico/completar` && req.method() === "POST") {
+        if (opcoes.equipe) {
+          const corpo = JSON.parse(req.postData() ?? "{}") as { seguradoras?: string[] };
+          if (Array.isArray(corpo.seguradoras)) {
+            seguradorasEquipe = seguradorasEquipe.filter((s) => !corpo.seguradoras!.includes(s));
+          }
+          await route.fulfill({ status: 204, headers: corsHeaders });
+          return;
+        }
         completouSeguradoras = true;
+        await route.fulfill({ status: 204, headers: corsHeaders });
+        return;
+      }
+
+      if (url === `${API_BASE}/publico/completar/perguntas` && req.method() === "POST") {
+        perguntasEquipe = [];
         await route.fulfill({ status: 204, headers: corsHeaders });
         return;
       }
@@ -822,6 +865,115 @@ test.describe("Com JS e API simulada — todos os formulários e envio de docume
       expect(new URL(chamada.url).origin).toBe(API_ORIGIN);
       expect(chamada.url).not.toContain(DADOS_FICTICIOS.tokenCompletar);
     }
+
+    await verificarSemArmazenamento(page, context);
+  });
+
+  test("/cadastro/completar com pedido da equipe mostra dados mascarados, aceita parcial, envia erro e perguntas sem vazar", async ({
+    page,
+    context,
+    portalOrigin,
+  }) => {
+    const errosPagina: Error[] = [];
+    page.on("pageerror", (err) => errosPagina.push(err));
+
+    const dadosMascarados = {
+      cnpj: "•••81",
+      razao_social: "C••• F••• L•••",
+      susep: "•••01",
+      cep: "29•••-••0",
+      logradouro: "R••• F•••",
+      bairro: "C•••",
+      cidade: "V•••",
+      uf: "ES",
+      contato_nome: "M••• F•••",
+      email: "c••••@exemplo.com",
+      telefone: "••••01",
+      whatsapp: null,
+    };
+    const { chamadasApi, terceirosInesperados } = await configurarRotasSimuladas(page, portalOrigin, {
+      equipe: {
+        dados: dadosMascarados,
+        seguradoras: ["excelsior", "bradesco"],
+        perguntas: ["retem_inss", "outra_corretora", "pep"],
+      },
+    });
+
+    await page.goto(`/cadastro/completar#${DADOS_FICTICIOS.tokenCompletar}`);
+    await expect(page.getByRole("heading", { name: "Confira os dados que a Schmid preencheu" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("C••• F••• L•••")).toBeVisible();
+    await expect(page.getByText("c••••@exemplo.com")).toBeVisible();
+
+    // Token removido da barra de endereço
+    expect(new URL(page.url()).hash).toBe("");
+    expect(new URL(page.url()).search).toBe("");
+
+    // Aceite parcial (1 de 2) + erro_apontado
+    await expect(page.getByLabel("Excelsior")).not.toBeChecked();
+    await expect(page.getByLabel("Bradesco")).not.toBeChecked();
+    await page.getByLabel("Bradesco").check();
+
+    const aceites = page.locator('fieldset:has(legend:text("Consentimento (LGPD)")) input[type="checkbox"]');
+    const totalAceites = await aceites.count();
+    expect(totalAceites).toBe(5);
+    for (let i = 0; i < totalAceites; i++) {
+      await expect(aceites.nth(i)).not.toBeChecked();
+      await aceites.nth(i).check();
+    }
+
+    await page.getByLabel(/Encontrou algum erro\?/).fill("Telefone atualizado para contato.");
+    await page.getByRole("button", { name: "Confirmar aceite e enviar aviso" }).click();
+    await expect(page.getByText("Recebemos seu aceite e o apontamento de erro.")).toBeVisible();
+    await expect(page.getByText("Ainda há 1 seguradora aguardando aceite")).toBeVisible();
+
+    // Volta e aceita a seguradora restante
+    await page.getByRole("button", { name: "Aceitar seguradoras" }).click();
+    await expect(page.getByLabel("Excelsior")).toBeVisible();
+    await expect(page.getByLabel("Bradesco")).toHaveCount(0);
+    await page.getByLabel("Excelsior").check();
+    const aceitesRestantes = page.locator('fieldset:has(legend:text("Consentimento (LGPD)")) input[type="checkbox"]');
+    const totalRestantes = await aceitesRestantes.count();
+    expect(totalRestantes).toBe(5);
+    for (let i = 0; i < totalRestantes; i++) {
+      await expect(aceitesRestantes.nth(i)).not.toBeChecked();
+      await aceitesRestantes.nth(i).check();
+    }
+    await page.getByRole("button", { name: "Confirmar aceite" }).click();
+    await expect(page.getByText("Recebemos seu aceite para o cadastro.")).toBeVisible();
+
+    // Responde perguntas em aberto (INSS, outra corretora e PEP)
+    await page.locator('input[name="retem_inss"][value="nao"]').check();
+    await page.locator('input[name="outra_corretora"][value="nao"]').check();
+    await page.locator('input[name="pep"][value="nao"]').check();
+    await page.getByRole("button", { name: "Enviar respostas" }).click();
+    await expect(page.getByRole("button", { name: "Enviar respostas" })).toHaveCount(0);
+
+    expect(errosPagina).toEqual([]);
+    expect(terceirosInesperados).toEqual([]);
+
+    const envios = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/completar`);
+    expect(envios).toHaveLength(2);
+    expect(JSON.parse(envios[0].postData ?? "{}")).toMatchObject({
+      token: DADOS_FICTICIOS.tokenCompletar,
+      seguradoras: ["bradesco"],
+      erro_apontado: "Telefone atualizado para contato.",
+    });
+    expect(JSON.parse(envios[1].postData ?? "{}")).toMatchObject({
+      token: DADOS_FICTICIOS.tokenCompletar,
+      seguradoras: ["excelsior"],
+    });
+
+    const respPerguntas = chamadasApi.filter((r) => r.url === `${API_BASE}/publico/completar/perguntas`);
+    expect(respPerguntas).toHaveLength(1);
+    expect(JSON.parse(respPerguntas[0].postData ?? "{}")).toEqual({
+      token: DADOS_FICTICIOS.tokenCompletar,
+      retem_inss: false,
+      retem_inss_seguradora: null,
+      retem_inss_cnpj: null,
+      outra_corretora: false,
+      outras_corretoras_cnpj: [],
+      pep: false,
+    });
 
     await verificarSemArmazenamento(page, context);
   });

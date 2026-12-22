@@ -12,6 +12,7 @@ export type NomeRobo =
   | 'suhai'
   | 'bradesco_cadastro'
   | 'zurich'
+  | 'metlife'
   | 'youse';
 
 export type EstadoRobo = 'no_ar' | 'parado' | 'sem_dados' | 'com_erro';
@@ -63,6 +64,8 @@ export interface Cartao {
   taxa_7d: number | null;
   taxa_30d: number | null;
   ultimo_erro: UltimoErro | null;
+  /** Só no canário: seguradoras com falha ainda aberta. */
+  canario_falhas?: NomeRobo[];
   bloqueio: string | null;
   acionavel: boolean;
   pedido_pendente: boolean;
@@ -128,6 +131,8 @@ export interface ErroRobo {
   pedido_id: string | null;
   protocolo: string | null;
   corretora: string | null;
+  /** Seguradora testada, nas falhas do canário. */
+  seguradora?: NomeRobo | null;
   campos?: CampoComErro[];
 }
 
@@ -187,7 +192,7 @@ export interface Rodada {
 export const REFETCH_ROBOS_MS = 30_000;
 export const REFETCH_DISPARO_MS = 5_000;
 
-export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'youse'];
+export const SEGURADORAS: readonly NomeRobo[] = ['excelsior', 'suhai', 'bradesco_cadastro', 'mapfre', 'zurich', 'metlife', 'youse'];
 export const ROTINAS: readonly NomeRobo[] = ['bradesco', 'canario', 'backup'];
 export const ROBOS: readonly NomeRobo[] = [...SEGURADORAS, ...ROTINAS];
 
@@ -373,33 +378,50 @@ export interface Visao {
   robos: Partial<Record<NomeRobo, LeituraRobo>>;
 }
 
-/** Estado, fila e rodadas dos robôs. A parte que falha não derruba as outras. */
+export interface VisaoApi {
+  cartoes: Cartao[] | null;
+  filas: Partial<Record<NomeRobo, unknown[]>> | null;
+  rodadas: Partial<Record<NomeRobo, unknown[]>>;
+}
+
+export async function obterVisaoApi(signal?: AbortSignal): Promise<VisaoApi> {
+  const response = await apiFetch('/robos/visao', { signal });
+  const data = (await response.json()) as unknown;
+  if (typeof data !== 'object' || data === null || !('rodadas' in data)) {
+    throw new Error('Resposta inválida em /robos/visao');
+  }
+  return data as VisaoApi;
+}
+
+/** Estado, fila e rodadas dos robôs numa chamada única (P3). A parte que falha não derruba as outras. */
 export async function lerVisao(
   robos: readonly NomeRobo[],
   signal: AbortSignal,
   anterior: Visao | null,
 ): Promise<Visao> {
   const lidaEm = Date.now();
-  const tentar = async <T>(leitura: Promise<T>): Promise<T | null> => {
-    try {
-      return await leitura;
-    } catch (error: unknown) {
-      if (signal.aborted || (error instanceof ApiError && error.status === 401)) throw error;
-      return null;
-    }
-  };
-  const [cartoes, leituras] = await Promise.all([
-    tentar(listarRobos(signal)),
-    Promise.all(
-      robos.map(async (robo): Promise<[NomeRobo, ItemFila[] | null, Rodada[] | null]> => {
-        const [fila, rodadas] = await Promise.all([
-          SEGURADORAS.includes(robo) ? tentar(listarFila(robo, signal)) : [],
-          tentar(listarRodadas(robo, signal)),
-        ]);
-        return [robo, fila, rodadas];
-      }),
-    ),
-  ]);
+  let bruto: VisaoApi | null = null;
+  try {
+    bruto = await obterVisaoApi(signal);
+  } catch (error: unknown) {
+    if (signal.aborted || (error instanceof ApiError && error.status === 401)) throw error;
+    bruto = null;
+  }
+
+  const cartoes = bruto && Array.isArray(bruto.cartoes) ? bruto.cartoes : null;
+  const leituras = robos.map((robo): [NomeRobo, ItemFila[] | null, Rodada[] | null] => {
+    if (!bruto) return [robo, null, null];
+    const filaBruta = SEGURADORAS.includes(robo) ? bruto.filas?.[robo] : [];
+    const fila = Array.isArray(filaBruta)
+      ? filaBruta.some((item) => !ehItemFilaValido(item))
+        ? null
+        : (filaBruta as ItemFila[])
+      : null;
+    const rodadasBrutas = bruto.rodadas?.[robo];
+    const rodadas = Array.isArray(rodadasBrutas) ? rodadasBrutas.filter(ehRodadaValida) : null;
+    return [robo, fila, rodadas];
+  });
+
   const falhou = !cartoes || leituras.some(([, fila, rodadas]) => !fila || !rodadas);
   const visao: Visao = {
     boaEm: falhou ? (anterior?.boaEm ?? lidaEm) : lidaEm,
@@ -418,7 +440,7 @@ export async function lerVisao(
   return visao;
 }
 
-/** Lê agora, a cada `intervaloMs` e quando `recarga` muda. Falha mantém o último dado. */
+/** Lê agora, a cada `intervaloMs` e quando `recarga` muda. Pausa com aba escondida e atualiza ao voltar. */
 export function useConsulta<T>(
   ler: (signal: AbortSignal, anterior: T | null) => Promise<T>,
   {
@@ -439,7 +461,7 @@ export function useConsulta<T>(
     const controller = new AbortController();
     let ocupado = false;
     const carregar = async () => {
-      if (ocupado) return;
+      if (ocupado || document.hidden) return;
       ocupado = true;
       try {
         const dados = await ler(controller.signal, ultimo.current);
@@ -454,9 +476,17 @@ export function useConsulta<T>(
         ocupado = false;
       }
     };
+    let timer = window.setInterval(() => void carregar(), intervaloMs);
+    const aoMudarVisibilidade = () => {
+      if (document.hidden) return;
+      window.clearInterval(timer);
+      void carregar();
+      timer = window.setInterval(() => void carregar(), intervaloMs);
+    };
+    document.addEventListener('visibilitychange', aoMudarVisibilidade);
     void carregar();
-    const timer = window.setInterval(() => void carregar(), intervaloMs);
     return () => {
+      document.removeEventListener('visibilitychange', aoMudarVisibilidade);
       window.clearInterval(timer);
       controller.abort();
     };

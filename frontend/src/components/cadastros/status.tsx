@@ -60,9 +60,17 @@ export const TRANSICOES: Record<StatusPar, readonly StatusPar[]> = {
 // shortcut: lista fixa como em cadastro_disparar_robo (0029/0045); com o 2º robô, vir da API.
 export const SEGURADORAS_COM_ROBO: ReadonlySet<string> = new Set(['excelsior']);
 
-/** Transições do par; sem robô, a equipe envia à mão e marca "Enviado" (migração 0045). */
-export function transicoes(par: { status: StatusPar; seguradora: string }): readonly StatusPar[] {
+/** Transições do par; enviado por fora conclui direto; sem robô, a equipe marca "Enviado". */
+export function transicoes(par: {
+  status: StatusPar;
+  seguradora: string;
+  enviado_por_fora_em?: string | null;
+  trava?: string | null;
+}): readonly StatusPar[] {
   const base = TRANSICOES[par.status];
+  if (par.status === 'em_analise' && (par.enviado_por_fora_em || par.trava === 'enviado_por_fora')) {
+    return [...base.filter((s) => s !== 'pronto_para_envio'), 'concluido'];
+  }
   return par.status === 'pronto_para_envio' && !SEGURADORAS_COM_ROBO.has(par.seguradora)
     ? [...base, 'enviado']
     : base;

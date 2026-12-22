@@ -254,8 +254,9 @@ def base_do_comparativo(
     rows: list[dict[str, Any]], ref: date, modo: s.ModoComparativo, produto: str
 ) -> tuple[float | None, float | None, bool]:
     """(atual, base, estimada) só com as linhas do próprio corretor (regra 21).
-    ano_cheio: Mapa/BI de 31/12 do ano anterior. proporcional: crescimento oficial do Mapa
-    quando houver; senão o último snapshot do ano anterior x fração do ano decorrida."""
+    ano_cheio: a maior referência entre 30 e 31/12 do ano anterior. proporcional: crescimento
+    oficial do Mapa quando houver; senão o último snapshot do ano anterior x fração
+    do ano decorrida."""
     do_produto = [r for r in rows if r["produto"] == produto and r["realizado"] is not None]
     atual = next((r for r in do_produto if r["referencia"] == ref), None)
     anteriores = sorted(
@@ -264,7 +265,8 @@ def base_do_comparativo(
     )
     valor_atual = float(atual["realizado"]) if atual else None
     if modo == "ano_cheio":
-        cheio = next((r for r in anteriores if r["referencia"] == date(ref.year - 1, 12, 31)), None)
+        fechado = [r for r in anteriores if r["referencia"] >= date(ref.year - 1, 12, 30)]
+        cheio = fechado[-1] if fechado else None
         return valor_atual, float(cheio["realizado"]) if cheio else None, False
     crescimento = atual["pct_cresc_real"] if atual else None
     if valor_atual is not None and crescimento is not None and crescimento > -100:

@@ -159,9 +159,9 @@ async def guardar_print(pg: Page, prefixo: str = "login") -> None:
         limpar_prints()
         pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
         pasta.mkdir(mode=0o700, exist_ok=True)
-        await pg.screenshot(  # CPF/CNPJ preenchido pelo Chrome não vai para o disco
+        await pg.screenshot(  # sem máscara (#370): só os papéis internos leem no CRM
             path=str(pasta / f"{prefixo}-{time.strftime('%H%M%S')}.png"),
-            mask=[pg.locator("input")],
+            full_page=True,
         )
     except Exception:  # o print só ajuda a entender; nunca derruba a coleta
         pass
@@ -295,7 +295,7 @@ def _cdp_no_ar() -> bool:
 
 
 async def logado(pg: Page) -> bool:
-    if "/arealogada/" not in pg.url:
+    if "/arealogada/" not in pg.url or "alterarvinculo" in pg.url.lower():
         return False
     texto = await _texto(pg)
     return (
@@ -333,6 +333,10 @@ async def entrar(pg: Page) -> None:
     await aceitar_cookies(pg)  # o banner pode surgir depois do domcontentloaded
     if await logado(pg):
         return
+    if "/arealogada/" in pg.url and "alterarvinculo" in pg.url.lower():
+        await escolher_vinculo(pg)
+        if await logado(pg):
+            return
     if SO_CONFERIR:  # após uma queda: login a cada 10 min pode bloquear a conta
         raise PrecisaLogin("desconhecido")
     texto = (await _texto(pg)).lower()
@@ -738,7 +742,7 @@ async def _na_aba[T](
     p: Playwright, acao: Callable[[Page], Awaitable[T]], final: bool = False
 ) -> T:
     """Conecta de novo a cada tentativa: aba ou conexão fechada não contamina a próxima.
-    final: print da tela ao terminar (histórico da coleta, spec 031; inputs mascarados)."""
+    final: print da tela ao terminar (histórico da coleta, spec 031)."""
     garantir_chrome()
     navegador = await p.chromium.connect_over_cdp(CDP)
     cdp = await navegador.new_browser_cdp_session()
@@ -813,9 +817,21 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
             async def pa(pg: Page) -> list[dict[str, str]]:
                 return await premio_aceito(pg, competencias)
 
-            arquivos += await com_tentativas(
-                lambda: _na_aba(p, pa, final=True), "pa", tentativas
-            )
+            try:
+                premios = await com_tentativas(
+                    lambda: _na_aba(p, pa, final=True), "pa", tentativas
+                )
+                arquivos.extend(premios)
+                if not premios:
+                    aviso["pa"] = "sem_dados"
+            except PrecisaLogin:
+                raise
+            except Exception as erro:
+                if not arquivos:
+                    raise
+                aviso = {"pa": "erro", "erro": str(erro)[:300], "passo": "pa"}
+                if PAGINA is not None:
+                    aviso["pagina"] = str(PAGINA)
     return {"situacao": "ok", "arquivos": arquivos, "erro": None, **aviso}
 
 

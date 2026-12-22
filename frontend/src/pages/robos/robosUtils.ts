@@ -17,6 +17,7 @@ import type {
 export const NOME: Record<NomeRobo, string> = {
   youse: 'Youse',
   zurich: 'Zurich',
+  metlife: 'MetLife',
   excelsior: 'Excelsior',
   suhai: 'Suhai',
   bradesco_cadastro: 'Bradesco',
@@ -27,6 +28,7 @@ export const NOME: Record<NomeRobo, string> = {
 };
 
 export const FUNCAO: Record<NomeRobo, string> = {
+  metlife: 'Prepara os dados e as ações locais MetLife; portal aguardando homologação.',
   youse: 'Preenche o cadastro da corretora no portal da Youse para conferência.',
   zurich: 'Confere dados e documentos para cadastro na Zurich, sem envio ao portal.',
   excelsior: 'Preenche a ficha e anexa documentos das corretoras no portal da Excelsior.',
@@ -39,6 +41,8 @@ export const FUNCAO: Record<NomeRobo, string> = {
 };
 
 export const PASSOS_ROBO: Record<NomeRobo, readonly string[]> = {
+  metlife: ['Recebe pedidos prontos na fila.', 'Confere complementos e documentos no CRM.',
+    'Controla assinaturas e cria rascunho de provisionamento.', 'Geração e envio aguardam homologação.'],
   youse: [
     'Consulta a disponibilidade do CNPJ na Youse.',
     'Preenche os dados do pedido e confere os campos na página.',
@@ -129,6 +133,8 @@ export const RESULTADO_RODADA: Record<ResultadoRodada, string> = {
 
 const MOTIVO_FILA: Record<string, string> = {
   sem_aceite: 'falta o corretor aceitar o termo da seguradora',
+  divergencia_bloqueia: 'há divergência de CNPJ ou situação na Receita que impede o preparo',
+  enviado_por_fora: 'foi enviado por fora do CRM e não entra na fila do robô',
   status_invalido: 'o pedido saiu de pronto para envio',
   robo_indisponivel: 'não há robô para esta seguradora',
   robo_pausado: 'o disparo deste robô está pausado',
@@ -176,6 +182,8 @@ export function descreverFaltas(faltas: readonly string[]): string {
     let texto: string;
     if (codigo === 'aceite') {
       texto = 'Aceite do termo da seguradora';
+    } else if (codigo === 'divergencia') {
+      texto = 'Divergência de CNPJ ou situação na Receita';
     } else if (codigo === 'relacionamento') {
       texto = 'Declaração de relacionamento com funcionário da Youse ou da CNP';
     } else if (codigo === 'socios') {

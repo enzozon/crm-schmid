@@ -121,7 +121,7 @@ Migração `0008_base_corretores`, padrão 0003/0004: `tenant_id`, `ENABLE` + `F
 | aliases_seguradora | id, tenant_id, seguradora (text FK `seguradoras (codigo)`), codigo, nome_na_seguradora, corretor_id (nullable), confianca, status_revisao (`auto`,`pendente`,`aprovado`,`rejeitado`) | | | UNIQUE (tenant_id, seguradora, codigo) |
 | contatos_corretor | id, tenant_id, corretor_id, nome, telefone, email, cargo, principal | | | |
 | fila_revisao | id, tenant_id, tipo (enum), corretor_id (nullable), payload jsonb, decisao, resolvido_por, resolvido_em, criado_em | | | tipos: `sem_cnpj`, `cnpj_invalido`, `duplicado`, `match_nome`, `contato_sem_corretor`, `divergencia_receita`, `inativar_receita`, `divergencia_susep`, `susep_faltando`, `divergencia_status`, `atribuir_responsavel` |
-| solicitacoes_inativacao | id, tenant_id, corretor_id, motivo, seguradoras text[], data_pedido, status, criado_por | | | |
+| solicitacoes_inativacao | id, tenant_id, corretor_id, motivo, seguradoras text[], data_pedido, status (`pendente`,`aprovada`,`rejeitada`), criado_por, decidido_por, decidido_em, motivo_decisao, etapa_anterior (#388) | | | |
 
 `interacoes_corretor` (spec 006) é reaproveitada para as observações. Usuários de sistema "A distribuir" (comercial) e "Importação planilha" criados pelo CLI, sem credencial.
 
@@ -162,6 +162,7 @@ Fase de carga: só CLI (`python -m app.cli base-corretores importar|enriquecer-r
 - Edição de cadastro, vínculo e etapa: gestor/administrativo em qualquer corretor; comercial só nos seus (`responsavel_id`).
 - Registrar interação/contato: qualquer papel interno, em qualquer corretor.
 - `fila_revisao` decidir, `aliases_seguradora` aprovar, `solicitacoes_inativacao` aprovar: só gestor.
+- Aprovação da inativação (#388): todo papel interno lê a lista; só o gestor aprova ou recusa, e a recusa exige motivo. Aprovar muda a etapa para `inativo`, exceto se o corretor já estiver `encerrado` ou `perdido` (a etapa e o prazo de retenção ficam). A decisão é final e grava autor, horário, motivo e etapa anterior. A política de RLS confere papel, autoria e que o pedido ainda está pendente.
 - Dados bancários: inalterado (spec 006).
 
 ## Dados pessoais envolvidos

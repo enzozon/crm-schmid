@@ -542,10 +542,10 @@ def test_preparar_preenche_tudo_e_nao_deixa_sair_mutation_nem_arquivo(
     mascarada = interno(equipe["administrativo"]).get(f"/cadastros/pares/{disparado}/previa").text
     for valor in ("contato@exemplo.com", "socio1@exemplo.com", "27900000000", "2733330000"):
         assert valor not in caplog.text and valor not in mascarada
-    # os prints têm dado pessoal: só o gestor
+    # os prints têm dado pessoal: só os papéis internos (#370)
     url = f"/robos/execucoes/{exe['id']}/prints/1"
-    assert interno(equipe["administrativo"]).get(url).status_code == 403
-    assert interno(equipe["gestor"]).get(url).status_code == 200
+    for papel in ("gestor", "administrativo", "comercial"):
+        assert interno(equipe[papel]).get(url).status_code == 200
     # outro tenant não vê nada
     outro = interno(equipe["gestor_t2"])
     assert outro.get(f"/cadastros/pares/{disparado}/previa").status_code == 404
@@ -1030,6 +1030,25 @@ def test_canario_em_falha_barra_a_nova_tentativa_de_anexar(
     canario_vermelho(owner_engine)
     assert robo.enviar_um(owner_engine, nunca_envia) == "faltam_documentos"
     assert execucao(owner_engine, "finalizar")["motivo"] == "canario_falhou"
+
+
+def test_pausa_no_meio_da_nova_tentativa_de_anexar_volta_a_fila(
+    disparado: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
+    disparar(equipe["gestor"], disparado)
+    reivindicar = fin.reivindicar
+
+    def pausar_depois(*args: Any, **kwargs: Any) -> Any:
+        item = reivindicar(*args, **kwargs)
+        sql(owner_engine, "UPDATE seguradora_config SET robo_pausado_motivo = 'teste'")
+        return item
+
+    monkeypatch.setattr(fin, "reivindicar", pausar_depois)
+    assert robo.enviar_um(owner_engine, nunca_envia) == "pendente"
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["situacao"], exe["motivo"]) == ("pendente", None)
+    assert exe["intencao_clique_em"] is not None and exe["provedor_rascunho_id"] is not None
 
 
 def test_envio_desligado_nao_anexa_nem_cria(

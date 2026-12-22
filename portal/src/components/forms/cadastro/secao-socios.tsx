@@ -165,51 +165,81 @@ function SimNao({ nome, legenda, valor, aoMudar }: { nome: string; legenda: stri
   );
 }
 
+function PerguntasInssEOutra({
+  perguntas,
+  aoMudar,
+  mostrarInss = true,
+  mostrarOutra = true,
+}: {
+  perguntas: PerguntasForm;
+  aoMudar: (p: PerguntasForm) => void;
+  mostrarInss?: boolean;
+  mostrarOutra?: boolean;
+}) {
+  const mudar = (parte: Partial<PerguntasForm>) => aoMudar({ ...perguntas, ...parte });
+  return (
+    <>
+      {mostrarInss && (
+        <>
+          <SimNao
+            nome="retem_inss"
+            legenda="Alguma seguradora já retém o INSS das comissões da corretora?"
+            valor={perguntas.retem_inss}
+            aoMudar={v => mudar({ retem_inss: v })}
+          />
+          {perguntas.retem_inss === "sim" && (
+            <div className="grid gap-5 sm:grid-cols-2">
+              <TextField name="retem_inss_seguradora" label="Seguradora que retém" required value={perguntas.retem_inss_seguradora} onChange={e => mudar({ retem_inss_seguradora: e.target.value })} />
+              <TextField name="retem_inss_cnpj" label="CNPJ da seguradora" required inputMode="numeric" value={perguntas.retem_inss_cnpj} onChange={e => mudar({ retem_inss_cnpj: e.target.value })} />
+            </div>
+          )}
+        </>
+      )}
+      {mostrarOutra && (
+        <>
+          <SimNao
+            nome="outra_corretora"
+            legenda="Os sócios participam de outra corretora?"
+            valor={perguntas.outra_corretora}
+            aoMudar={v => mudar({ outra_corretora: v })}
+          />
+          {perguntas.outra_corretora === "sim" && (
+            <div className="grid gap-5 sm:grid-cols-3">
+              {perguntas.outras_corretoras_cnpj.map((c, i) => (
+                <TextField
+                  key={i}
+                  name={`outras_corretoras_cnpj_${i}`}
+                  label={`CNPJ da corretora ${i + 1}`}
+                  required={i === 0}
+                  inputMode="numeric"
+                  value={c}
+                  onChange={e => {
+                    const lista = [...perguntas.outras_corretoras_cnpj] as PerguntasForm["outras_corretoras_cnpj"];
+                    lista[i] = e.target.value;
+                    mudar({ outras_corretoras_cnpj: lista });
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 /** Spec 026, regras 4 e 5: retenção do INSS e cadastro em outra corretora. */
 export function PerguntasNovas({ perguntas, aoMudar, so }: {
   perguntas: PerguntasForm; aoMudar: (p: PerguntasForm) => void; so?: readonly string[];
 }) {
-  const mudar = (parte: Partial<PerguntasForm>) => aoMudar({ ...perguntas, ...parte });
   return (
     <div className="min-w-0 space-y-5 border-t border-linha pt-7">
-      <SimNao
-        nome="retem_inss"
-        legenda="Alguma seguradora já retém o INSS das comissões da corretora?"
-        valor={perguntas.retem_inss}
-        aoMudar={v => mudar({ retem_inss: v })}
+      <PerguntasInssEOutra perguntas={perguntas} aoMudar={aoMudar} />
+      <PerguntasDaCorretora
+        perguntas={perguntas}
+        aoMudar={aoMudar}
+        so={so?.filter(k => k !== "retem_inss" && k !== "outra_corretora")}
       />
-      {perguntas.retem_inss === "sim" && (
-        <div className="grid gap-5 sm:grid-cols-2">
-          <TextField name="retem_inss_seguradora" label="Seguradora que retém" required value={perguntas.retem_inss_seguradora} onChange={e => mudar({ retem_inss_seguradora: e.target.value })} />
-          <TextField name="retem_inss_cnpj" label="CNPJ da seguradora" required inputMode="numeric" value={perguntas.retem_inss_cnpj} onChange={e => mudar({ retem_inss_cnpj: e.target.value })} />
-        </div>
-      )}
-      <SimNao
-        nome="outra_corretora"
-        legenda="Os sócios participam de outra corretora?"
-        valor={perguntas.outra_corretora}
-        aoMudar={v => mudar({ outra_corretora: v })}
-      />
-      {perguntas.outra_corretora === "sim" && (
-        <div className="grid gap-5 sm:grid-cols-3">
-          {perguntas.outras_corretoras_cnpj.map((c, i) => (
-            <TextField
-              key={i}
-              name={`outras_corretoras_cnpj_${i}`}
-              label={`CNPJ da corretora ${i + 1}`}
-              required={i === 0}
-              inputMode="numeric"
-              value={c}
-              onChange={e => {
-                const lista = [...perguntas.outras_corretoras_cnpj] as PerguntasForm["outras_corretoras_cnpj"];
-                lista[i] = e.target.value;
-                mudar({ outras_corretoras_cnpj: lista });
-              }}
-            />
-          ))}
-        </div>
-      )}
-      <PerguntasDaCorretora perguntas={perguntas} aoMudar={aoMudar} so={so} />
     </div>
   );
 }
@@ -234,6 +264,12 @@ export function PerguntasDaCorretora({ perguntas, aoMudar, so = PERGUNTAS_039 }:
     mudar({ ranking_seguradoras: itens.map((r, j) => (j === i ? { ...r, ...parte } : r)) });
   return (
     <>
+      <PerguntasInssEOutra
+        perguntas={perguntas}
+        aoMudar={aoMudar}
+        mostrarInss={so.includes("retem_inss")}
+        mostrarOutra={so.includes("outra_corretora")}
+      />
       {so.includes("relacao_youse") && (
         <SimNao
           nome="relacao_youse"

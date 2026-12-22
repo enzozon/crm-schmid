@@ -390,6 +390,8 @@ def vistoriar(
                 SELECT s.id, p.cnpj FROM pedido_seguradoras s
                   JOIN pedidos_cadastro p ON p.tenant_id = s.tenant_id AND p.id = s.pedido_id
                  WHERE s.tenant_id = :t AND s.seguradora = 'youse' AND s.status IN {_ABERTOS}
+                   AND cadastro_trava_equipe(s.tenant_id, s.pedido_id, s.seguradora,
+                                             s.enviado_por_fora_em) IS NULL
                  ORDER BY s.criado_em, s.id LIMIT :limite
             """),
             {"t": tenant, "limite": limite},

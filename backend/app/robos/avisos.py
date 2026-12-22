@@ -1,29 +1,28 @@
-"""Aviso no celular pelo Telegram (spec 022, regra 7).
-
-Motivos: falha final de robô, canário falhando, precisa_login há mais de 15 min e envio
-indeterminado. No máximo 1 aviso por (tenant, robô, motivo) a cada 60 min (robo_avisos).
-Bradesco: 1 aviso por queda (até a próxima coleta concluída) e 1 aviso "voltou" quando ela vier.
-O texto leva só o robô, o motivo, o título do catálogo e o link do CRM: nunca dados pessoais.
-Sem TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID no ambiente, não faz nada.
-
-verificar() roda no laço do worker do Excelsior (a cada batimento) e olha as falhas recentes
-de todos os robôs, inclusive as coletas do Bradesco.
-"""
+"""Verifica eventos e batimentos pelo timer de operação e envia avisos ao Telegram."""
 
 import logging
 import os
 import uuid
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
+from app.base_corretores.dias_uteis import proxima_visita
+from app.db import sqlalchemy_url
+from app.robos.batimento import LIMITES
 from app.robos.catalogo import CATALOGO
+from app.settings import get_settings
 
 log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # a URL do Telegram leva o token
 
-LINK = "https://crm.tschmid.com.br/robos"
+CRM = "https://crm.tschmid.com.br"
+LINK = f"{CRM}/robos"
+FUSO = ZoneInfo("America/Sao_Paulo")
+SILENCIO = timedelta(hours=1)
 NOMES = {
     "excelsior": "Excelsior",
     "canario": "Canário",
@@ -33,7 +32,9 @@ NOMES = {
     "suhai": "Suhai",
     "bradesco_cadastro": "Bradesco (cadastro)",
     "zurich": "Zurich",
+    "metlife": "MetLife",
     "youse": "Youse",
+    "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
     "leitura_portais": "Leitura dos portais",
 }
 MOTIVOS = {
@@ -41,9 +42,15 @@ MOTIVOS = {
     "canario_falhando": "canário falhando",
     "precisa_login": "precisa de login há mais de 15 min",
     "envio_indeterminado": "envio indeterminado",
+    "parcial": "a última coleta foi parcial",
+    "sem_mapa": "sem Mapa novo há mais de um dia útil",
+    "sem_coleta": "sem coleta concluída há mais de um dia útil",
+    "filtros_bi": "os filtros do Power BI mudaram. Revise a prévia em Produção → Importar",
+    "parado": "robô parado",
     "voltou": "a coleta voltou a funcionar",
     # spec 028, regra 12: sondagem do pré-credenciamento (só o título do catálogo, nunca o CNPJ)
     "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
+    "aceite_atrasado": "pedido criado pela equipe há 30 dias sem o aceite da corretora",
     "cadastro_livre": "o Bradesco não mostra mais um cadastro em andamento",
     # spec 043, regra 12: só seguradoras e contagens, nunca documento ou nome
     "leitura_login": "precisa de login no portal",
@@ -57,26 +64,26 @@ RECENTES = text("""
            CASE s.seguradora WHEN 'bradesco' THEN 'bradesco_cadastro' ELSE s.seguradora END AS robo,
            CASE WHEN e.situacao = 'envio_indeterminado' THEN 'envio_indeterminado'
                 ELSE 'falha_final' END AS motivo,
-           coalesce(e.motivo, 'tela') AS codigo
+           coalesce(e.motivo, 'tela') AS codigo, e.par_id::text AS chave
       FROM robo_execucoes e
       JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
      WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado',
                           'faltam_documentos')
-       AND e.concluido_em > now() - interval '30 minutes'
+       AND e.concluido_em > now() - interval '60 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',
-           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END
+           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END, seguradora
       FROM robo_canario_execucoes
-     WHERE situacao = 'falha' AND executado_em > now() - interval '30 minutes'
+     WHERE situacao = 'falha' AND executado_em > now() - interval '60 minutes'
     UNION ALL
-    SELECT tenant_id, 'bradesco', 'falha_final', coalesce(resumo->>'codigo', 'coletor')
+    SELECT tenant_id, 'bradesco', 'falha_final', coalesce(resumo->>'codigo', 'coletor'), ''
       FROM coletas_bradesco b
-     WHERE situacao = 'erro' AND concluido_em > now() - interval '30 minutes'
+     WHERE situacao = 'erro' AND concluido_em > now() - interval '60 minutes'
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
                           AND n.situacao = 'concluida')
     UNION ALL
-    SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login'
+    SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login', ''
       FROM coletas_bradesco b
      WHERE b.situacao = 'precisa_login'
        AND b.concluido_em < now() - interval '15 minutes'
@@ -85,23 +92,41 @@ RECENTES = text("""
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
                           AND n.situacao = 'concluida')
     UNION ALL
-    SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou'
+    SELECT b.tenant_id, 'bradesco', 'parcial', coalesce(resumo->>'codigo', 'coletor'), ''
+      FROM coletas_bradesco b
+     WHERE b.situacao = 'parcial' AND b.concluido_em IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
+                        WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
+                          AND n.situacao IN ('concluida', 'erro', 'precisa_login'))
+    UNION ALL
+    SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou', ''
       FROM robo_avisos a
-     WHERE a.robo = 'bradesco' AND a.enviado_em > now() - interval '7 days'
+     WHERE a.robo = 'bradesco' AND a.chave = ''
+       AND a.motivo IN ('falha_final', 'precisa_login', 'parcial', 'voltou')
+       AND a.enviado_em > now() - interval '7 days'
      GROUP BY a.tenant_id
     HAVING max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
            > coalesce(max(a.enviado_em) FILTER (WHERE a.motivo = 'voltou'), '-infinity')
        AND max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
            < (SELECT max(c.concluido_em) FROM coletas_bradesco c
                WHERE c.tenant_id = a.tenant_id AND c.situacao = 'concluida')
+    UNION ALL
+    -- spec 044: um aviso por pedido, no dia em que ele completa 30 dias sem aceite
+    SELECT p.tenant_id, 'cadastro', 'aceite_atrasado', 'aceite_atrasado', p.id::text
+      FROM pedidos_cadastro p
+     WHERE p.origem = 'equipe' AND p.criado_em <= now() - interval '30 days'
+       AND NOT EXISTS (SELECT 1 FROM robo_avisos a
+                        WHERE a.tenant_id = p.tenant_id AND a.robo = 'cadastro'
+                          AND a.chave = p.id::text)
+       AND cardinality(cadastro_aguardam_aceite(p.tenant_id, p.id)) > 0
 """)
 
 REGISTRAR = text("""
-    INSERT INTO robo_avisos (tenant_id, robo, motivo)
-    SELECT :tenant, :robo, :motivo
+    INSERT INTO robo_avisos (tenant_id, robo, motivo, chave)
+    SELECT :tenant, :robo, :motivo, :chave
      WHERE NOT EXISTS (SELECT 1 FROM robo_avisos
                         WHERE tenant_id = :tenant AND robo = :robo AND motivo = :motivo
-                          AND enviado_em > now() - interval '60 minutes')
+                          AND chave = :chave AND enviado_em >= :desde)
     RETURNING id
 """)
 
@@ -113,15 +138,127 @@ REGISTRAR_BRADESCO = text("""
      WHERE NOT EXISTS (
         SELECT 1 FROM robo_avisos
          WHERE tenant_id = :tenant AND robo = 'bradesco'
+           AND chave = '' AND motivo IN ('falha_final', 'precisa_login', 'voltou')
            AND (motivo = 'voltou') = (:motivo = 'voltou')
            AND enviado_em > coalesce(CASE WHEN :motivo = 'voltou'
                THEN (SELECT max(enviado_em) FROM robo_avisos
-                      WHERE tenant_id = :tenant AND robo = 'bradesco' AND motivo <> 'voltou')
+                      WHERE tenant_id = :tenant AND robo = 'bradesco' AND chave = ''
+                        AND motivo IN ('falha_final', 'precisa_login', 'parcial'))
                ELSE (SELECT max(concluido_em) FROM coletas_bradesco
                       WHERE tenant_id = :tenant AND situacao = 'concluida') END,
                '-infinity'))
     RETURNING id
 """)
+
+
+# A coleta e o cadastro Bradesco usam processos distintos. O vínculo com o tenant vem da
+# configuração ou do histórico da coleta. Os batimentos são dos serviços da máquina.
+BATIMENTOS = text("""
+    WITH cadastro AS (
+        SELECT tenant_id, CASE seguradora WHEN 'bradesco' THEN 'bradesco_cadastro'
+                                         ELSE seguradora END AS robo FROM seguradora_config
+        UNION SELECT tenant_id, 'canario' FROM seguradora_config WHERE seguradora = 'excelsior'
+        UNION SELECT id, 'backup' FROM inquilinos
+        UNION SELECT tenant_id, 'bradesco' FROM seguradora_config WHERE seguradora = 'bradesco'
+        UNION SELECT tenant_id, 'bradesco' FROM coletas_bradesco
+    )
+    SELECT c.tenant_id, b.robo, b.etapa, b.resultado, b.ultimo_em, b.proxima_em,
+           coalesce(b.resultado_desde, b.ultimo_em) AS desde
+      FROM cadastro c JOIN robo_batimentos b USING (robo)
+""")
+
+ATUALIZACOES = text("""
+    WITH uso AS (
+        SELECT tenant_id, min(criado_em) AS inicio,
+               max(concluido_em) FILTER (WHERE situacao = 'concluida') AS coleta
+          FROM coletas_bradesco GROUP BY tenant_id
+    ), mapas AS (
+        SELECT tenant_id, max(confirmado_em) AS mapa
+          FROM importacoes_producao
+         WHERE fonte IN ('mapa_pdf', 'bi_xlsx') AND seguradora = 'bradesco'
+           AND situacao = 'ativo' GROUP BY tenant_id
+    ), cadastro AS (
+        SELECT tenant_id, atualizado_em FROM seguradora_config WHERE seguradora = 'bradesco'
+    )
+    SELECT tenant_id,
+           coalesce(m.mapa, u.inicio, c.atualizado_em) AS mapa,
+           coalesce(u.coleta, u.inicio, m.mapa, c.atualizado_em) AS coleta
+      FROM uso u FULL JOIN mapas m USING (tenant_id)
+                 FULL JOIN cadastro c USING (tenant_id)
+""")
+
+PUBLICACOES = text("""
+    WITH publicacoes AS (
+        SELECT b.tenant_id, b.id, b.concluido_em,
+               sum((f.item ->> 'pendencias')::int) FILTER (
+                   WHERE f.item ->> 'situacao' = 'publicada') AS pendencias
+          FROM coletas_bradesco b
+          CROSS JOIN LATERAL jsonb_each(b.resumo) AS r(fonte, valor)
+          CROSS JOIN LATERAL jsonb_array_elements(
+              CASE WHEN jsonb_typeof(r.valor) = 'array' THEN r.valor
+                   ELSE jsonb_build_array(r.valor) END
+          ) AS f(item)
+         WHERE b.concluido_em IS NOT NULL
+           AND r.fonte IN ('bi_xlsx', 'mapa_pdf', 'premio_aceito_xls', 'api_bradesco')
+         GROUP BY b.tenant_id, b.id, b.concluido_em
+    )
+    SELECT DISTINCT ON (tenant_id) tenant_id, id, pendencias
+      FROM publicacoes WHERE pendencias IS NOT NULL
+     ORDER BY tenant_id, concluido_em DESC, id DESC
+""")
+
+FILTROS_BI = text("""
+    SELECT DISTINCT tenant_id FROM coletas_bradesco
+     WHERE concluido_em >= :desde AND (
+        resumo @> '{"bi_xlsx":[{"filtros_bi_alterados": true}]}' OR
+        resumo @> '{"bi_xlsx":{"filtros_bi_alterados": true}}'
+     )
+""")
+
+TRAVA_AVISOS = text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))")
+
+
+def _atrasou(atualizacao: datetime | None, agora: datetime) -> bool:
+    if atualizacao is None:
+        return False
+    local = atualizacao.astimezone(FUSO)
+    limite = proxima_visita(local.date(), 1)
+    return limite is not None and agora > datetime.combine(limite, local.time(), tzinfo=FUSO)
+
+
+def _avisar_pendencias(engine: Engine, cliente: httpx.Client | None) -> int:
+    with Session(engine) as db, db.begin():
+        db.execute(TRAVA_AVISOS)
+        enviados = 0
+        for tenant, coleta, total in db.execute(PUBLICACOES):
+            anterior = db.execute(
+                text("""
+                    SELECT (resumo ->> 'pendencias_avisadas')::int
+                      FROM coletas_bradesco
+                     WHERE tenant_id = :tenant AND resumo ? 'pendencias_avisadas'
+                     ORDER BY concluido_em DESC, id DESC LIMIT 1
+                """),
+                {"tenant": tenant},
+            ).scalar_one_or_none()
+            if total == anterior:
+                continue
+            if total:
+                if not enviar(
+                    f"Robô Bradesco: {total} pendência(s) de vínculo.\n"
+                    f"{CRM}/producao/nao-vinculados",
+                    cliente,
+                ):
+                    continue
+                enviados += 1
+            db.execute(
+                text("""
+                    UPDATE coletas_bradesco SET resumo = jsonb_set(
+                        resumo, '{pendencias_avisadas}', to_jsonb(CAST(:total AS bigint)))
+                     WHERE tenant_id = :tenant AND id = :coleta
+                """),
+                {"tenant": tenant, "coleta": coleta, "total": total},
+            )
+    return enviados
 
 
 def configuracao() -> tuple[str, str] | None:
@@ -135,9 +272,13 @@ def titulo(robo: str, codigo: str) -> str | None:
     return guia.titulo if guia else None
 
 
-def montar(robo: str, motivo: str, codigo: str) -> str:
+def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
     """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
-    linhas = [f"Robô {NOMES.get(robo, robo)}: {MOTIVOS[motivo]}."]
+    descricao = MOTIVOS[motivo]
+    if robo == "youse" and motivo == "precisa_login":
+        descricao = "precisa de login"
+    seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
+    linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {descricao}."]
     if robo == "leitura_portais":  # código = seguradoras e contagens (leitura_portais._avisar)
         linhas.append(codigo)
     explicacao = titulo(robo, codigo)
@@ -179,6 +320,9 @@ def avisar(
     motivo: str,
     codigo: str,
     cliente: httpx.Client | None = None,
+    *,
+    chave: str = "",
+    desde: datetime | None = None,
 ) -> bool:
     """Envia e registra; False se não configurado, se já houve aviso igual na última hora (no
     Bradesco: na mesma queda) ou se o envio falhou (aí nada fica registrado e o próximo
@@ -187,10 +331,25 @@ def avisar(
         return False
     with Session(engine) as db:
         # a trava vale até o COMMIT: outro processo espera e então vê o aviso já registrado
-        db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))"))
-        sql = REGISTRAR_BRADESCO if robo == "bradesco" else REGISTRAR
-        novo = db.execute(sql, {"tenant": tenant, "robo": robo, "motivo": motivo}).first()
-        enviado = novo is not None and enviar(montar(robo, motivo, codigo), cliente)
+        db.execute(TRAVA_AVISOS)
+        sql = REGISTRAR
+        if (
+            robo == "bradesco"
+            and not chave
+            and motivo in ("falha_final", "precisa_login", "voltou")
+        ):
+            sql = REGISTRAR_BRADESCO
+        novo = db.execute(
+            sql,
+            {
+                "tenant": tenant,
+                "robo": robo,
+                "motivo": motivo,
+                "chave": chave,
+                "desde": desde or datetime.now(FUSO) - SILENCIO,
+            },
+        ).first()
+        enviado = novo is not None and enviar(montar(robo, motivo, codigo, chave), cliente)
         if enviado:
             db.commit()  # sem commit, o Session fecha com ROLLBACK e o aviso não suprime nada
     return enviado
@@ -202,19 +361,68 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
         return 0
     try:
         with Session(engine) as db:
+            agora = db.execute(text("SELECT now()")).scalar_one().astimezone(FUSO)
+            hoje = datetime.combine(agora.date(), time.min, tzinfo=FUSO)
             linhas = db.execute(RECENTES).all()
-        vistos: set[tuple[uuid.UUID, str, str]] = set()
+            batimentos = db.execute(BATIMENTOS).all()
+            atualizacoes = db.execute(ATUALIZACOES).all()
+            filtros = db.execute(FILTROS_BI, {"desde": hoje}).scalars().all()
+        vistos: set[tuple[uuid.UUID, str, str, str]] = set()
         enviados = 0
-        for tenant, robo, motivo, codigo in linhas:
-            if (tenant, robo, motivo) in vistos:
+        for tenant, robo, motivo, codigo, chave in linhas:
+            evento = (tenant, robo, motivo, chave)
+            if evento in vistos:
                 continue
             if motivo == "falha_final":
                 guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)
                 if guia is not None and guia.tipo != "tecnico":
-                    continue  # dado ou bloqueio: aparece na tela, não acorda ninguém
-            vistos.add((tenant, robo, motivo))
-            enviados += avisar(engine, tenant, robo, motivo, codigo, cliente)
-        return enviados
+                    continue  # dado ou bloqueio aparece no cartão
+            vistos.add(evento)
+            enviados += avisar(
+                engine,
+                tenant,
+                robo,
+                motivo,
+                codigo,
+                cliente,
+                chave=chave,
+                desde=hoje if motivo == "parcial" else None,
+            )
+        for b in batimentos:
+            if b.etapa == "sessao":
+                espera = timedelta(minutes=15 if b.robo == "bradesco" else 0)
+                if b.resultado == "login" and agora - b.desde >= espera:
+                    enviados += avisar(
+                        engine,
+                        b.tenant_id,
+                        b.robo,
+                        "precisa_login",
+                        "",
+                        cliente,
+                        chave="sessao",
+                        desde=b.desde,
+                    )
+                continue
+            if b.robo not in LIMITES:
+                continue
+            prazo = (
+                b.proxima_em + timedelta(minutes=10)
+                if b.robo == "canario" and b.proxima_em
+                else b.ultimo_em + LIMITES[b.robo]
+            )
+            if agora >= prazo:
+                enviados += avisar(
+                    engine, b.tenant_id, b.robo, "parado", "", cliente, desde=b.ultimo_em
+                )
+        for r in atualizacoes:
+            for motivo, atualizacao in (("sem_mapa", r.mapa), ("sem_coleta", r.coleta)):
+                if _atrasou(atualizacao, agora):
+                    enviados += avisar(
+                        engine, r.tenant_id, "bradesco", motivo, "", cliente, desde=hoje
+                    )
+        for tenant in filtros:
+            enviados += avisar(engine, tenant, "bradesco", "filtros_bi", "", cliente, desde=hoje)
+        return enviados + _avisar_pendencias(engine, cliente)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
         log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
         return 0
@@ -228,3 +436,21 @@ def testar() -> int:
     ok = enviar(f"Teste do aviso dos robôs do CRM.\n{LINK}")
     print("Mensagem de teste enviada." if ok else "Falha no envio (veja o log).")
     return 0 if ok else 1
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.WARNING)
+    url = get_settings().migration_database_url
+    if not url:
+        log.error("Defina MIGRATION_DATABASE_URL (papel crm_owner).")
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        verificar(engine)
+    finally:
+        engine.dispose()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

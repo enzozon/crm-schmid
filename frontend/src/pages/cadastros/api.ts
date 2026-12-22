@@ -282,8 +282,16 @@ export async function lerPrint(execucaoId: string, n: number, signal?: AbortSign
 // Spec 017j (F4b): confirmar envio, finalização, reconciliação, canário e envio real.
 export type Finalizacao = Schemas['Finalizacao'];
 export type Canario = Schemas['Canario'];
+export type ResumoPreviaRobo = Schemas['ResumoPreviaRobo'];
+export type ResumoParRobo = Schemas['ResumoParRobo'];
+export type ResumoRobosPedido = Schemas['ResumoRobosPedido'];
 export type RecusaEnvio = Schemas['EnvioRecusado']['detail'];
 export type Reconciliar = Schemas['Reconciliar'];
+
+export async function lerRobosPedido(pedidoId: string, signal?: AbortSignal): Promise<ResumoRobosPedido> {
+  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(pedidoId)}/robos`, { signal });
+  return (await response.json()) as ResumoRobosPedido;
+}
 
 export async function confirmarEnvio(
   parId: string,
@@ -397,4 +405,82 @@ export async function listarEnviosRobo(
   for (const [chave, valor] of Object.entries({ ...filtros, cursor })) if (valor) params.set(chave, valor);
   const response = await apiFetch(`/cadastros/robo/envios?${params.toString()}`, { signal });
   return (await response.json()) as EnviosRobo;
+}
+
+// Spec 044: pedido criado pela equipe, leitura local de PDF e divergências.
+export type NovoPedido = Schemas['NovoPedido'];
+export type FichaNovoPedido = Schemas['FichaNovoPedido'];
+export type SeguradoraNovoPedido = Schemas['SeguradoraNovoPedido'];
+export type PedidoAberto = Schemas['PedidoAberto'];
+export type EnviadaPorFora = Schemas['EnviadaPorFora'];
+export type CriarPedidoEquipe = Schemas['CriarPedidoEquipe'];
+export type PedidoEquipeCriado = Schemas['PedidoEquipeCriado'];
+export type CampoDivergencia = Schemas['Divergencia']['campo'];
+export type CampoLido = Schemas['CampoLido'];
+export type DocumentoLido = Schemas['DocumentoLido'];
+export type ValorFonte = Schemas['ValorFonte'];
+export type Divergencia = Schemas['Divergencia'];
+
+export async function obterNovoPedidoCorretor(
+  corretorId: string,
+  signal?: AbortSignal,
+): Promise<NovoPedido> {
+  const response = await apiFetch(
+    `/cadastros/corretores/${encodeURIComponent(corretorId)}/novo-pedido`,
+    { signal },
+  );
+  return (await response.json()) as NovoPedido;
+}
+
+export async function criarPedidoEquipe(dados: CriarPedidoEquipe): Promise<PedidoEquipeCriado> {
+  const response = await apiFetch('/cadastros/pedidos', {
+    method: 'POST',
+    body: dados,
+  });
+  return (await response.json()) as PedidoEquipeCriado;
+}
+
+export const MENSAGEM_LEITURA_OCUPADA =
+  'Outra leitura de documento está em andamento. Tente de novo em alguns segundos.';
+
+export async function lerDocumentoPedido(
+  pedidoId: string,
+  documentoId: string,
+): Promise<DocumentoLido> {
+  const response = await apiFetch(
+    `/cadastros/pedidos/${encodeURIComponent(pedidoId)}/ler-documento/${encodeURIComponent(documentoId)}`,
+    { method: 'POST' },
+  );
+  return (await response.json()) as DocumentoLido;
+}
+
+export async function removerDocumentoPedido(
+  pedidoId: string,
+  documentoId: string,
+): Promise<void> {
+  await apiFetch(
+    `/cadastros/pedidos/${encodeURIComponent(pedidoId)}/documentos/${encodeURIComponent(documentoId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function listarDivergencias(
+  pedidoId: string,
+  signal?: AbortSignal,
+): Promise<Divergencia[]> {
+  const response = await apiFetch(
+    `/cadastros/pedidos/${encodeURIComponent(pedidoId)}/divergencias`,
+    { signal },
+  );
+  return (await response.json()) as Divergencia[];
+}
+
+export async function conferirDivergencia(
+  pedidoId: string,
+  campo: CampoDivergencia,
+): Promise<void> {
+  await apiFetch(
+    `/cadastros/pedidos/${encodeURIComponent(pedidoId)}/divergencias/${encodeURIComponent(campo)}/conferir`,
+    { method: 'POST' },
+  );
 }

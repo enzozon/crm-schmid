@@ -407,6 +407,7 @@ def test_grants_minimos(owner_engine: Engine) -> None:
         "producao_chave",
         "producao_total_confere",
         "producao_grupo_mes",
+        "producao_nomes_premio",
     }
     invoker = {
         "producao_chave",
@@ -414,7 +415,7 @@ def test_grants_minimos(owner_engine: Engine) -> None:
         "producao_anonimizar_vencidos",
         "premio_aceito_parcelas_antes_inserir",
     }
-    assert len(funcoes) == 15
+    assert len(funcoes) == 18
     for f in funcoes.values():
         assert f.dono == "crm_owner"
         assert "search_path=pg_catalog, public, pg_temp" in f.proconfig
@@ -1143,14 +1144,14 @@ def test_vinculo_ambiguo_repetido_conflito_e_remapeamento(
             {"x": corretores["x"]},
         )
         assert preparar(conn, futura) == {}  # de-para com união vazia vale
-    # corretor cadastrado depois com o mesmo nome: de-para em conflito
+    # corretor cadastrado depois com o mesmo nome: o de-para manual continua valendo (spec 042)
     with owner_engine.begin() as conn:
         carteira.inserir_corretor(
             conn, tenant, equipe["comercial"].id, "500000005", nome="Ficticia Sem Cadastro"
         )
     with app_engine.begin() as conn:
         entrar(conn, equipe["administrativo"])
-        assert preparar(conn, futura) == {1: "depara_em_conflito"}
+        assert preparar(conn, futura) == {}
         assert (
             erro_sql(
                 conn, "SELECT producao_vincular('minúscula', :x, '{}')", {"x": corretores["x"]}

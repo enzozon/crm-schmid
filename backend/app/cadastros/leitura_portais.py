@@ -24,6 +24,7 @@ import httpx
 from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.base_corretores import leitura_portal as lp
 from app.base_corretores.adapters._portal_csv import ler_coletado
@@ -34,6 +35,7 @@ from app.base_corretores.susep import RegistroSusep, consultar_susep
 from app.cadastros import listas
 from app.cadastros.vistoria import FalhaVistoria, _tenant, cliente_youse
 from app.db import sqlalchemy_url
+from app.producao import revincular
 
 CHAVE = "CRM_LEITURA_PORTAIS"
 ROBO = "leitura_portais"
@@ -263,6 +265,20 @@ def _avisar(engine: Engine, tenant: UUID, resultados: dict[str, tuple[str, Count
         avisar(engine, tenant, ROBO, "leitura_cadastros", ", ".join(criados))
 
 
+def _revincular_producao(engine: Engine, tenant: UUID) -> None:
+    """Regra 13: a produção sem corretor encontra quem a leitura criou e quem a revisão ligou.
+
+    Roda mesmo sem novos: a decisão da fila de revisão acontece entre uma leitura e outra."""
+    with Session(engine) as db, db.begin():
+        sessao = revincular.abrir_sessao(db, tenant, ("gestor",))
+        if sessao is None:
+            print("revinculo: sem gestor ativo", file=sys.stderr)
+            return
+        ligadas = revincular.aplicar(db, tenant, None)
+        revincular.fechar_sessao(db, sessao)
+    print(f"revinculo: linhas {ligadas['linhas']} premio_aceito {ligadas['premio_aceito']}")
+
+
 def leitura_portais_cli(
     url: str | None, tenant: str, seguradoras: list[str] | None, dry_run: bool
 ) -> int:
@@ -306,6 +322,7 @@ def leitura_portais_cli(
             ok = all(s in ("concluida", "freio") for s, _ in resultados.values())
             bater(engine, ROBO, "ok" if ok else "falha", proxima_do_timer(TIMER))
             _avisar(engine, tenant_id, resultados)
+            _revincular_producao(engine, tenant_id)
     except (listas.FalhaLista, FalhaVistoria) as falha:
         print(str(falha), file=sys.stderr)
         return 1

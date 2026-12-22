@@ -1,13 +1,25 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useRouter } from '../../router';
-import { PortalComparativoPage } from './PortalComparativoPage';
+import { lazyPage } from '../../utils/lazyPage';
 import { PortalProvider, usePortal } from './PortalContext';
-import { PortalEvolucaoPage } from './PortalEvolucaoPage';
-import { PortalParcelasPage } from './PortalParcelasPage';
-import { PortalProducaoPage } from './PortalProducaoPage';
 import { PortalShell } from './PortalShell';
-import { PortalTermoPage } from './PortalTermoPage';
+
+const PortalComparativoPage = lazyPage(() =>
+  import('./PortalComparativoPage').then((m) => m.PortalComparativoPage),
+);
+const PortalEvolucaoPage = lazyPage(() =>
+  import('./PortalEvolucaoPage').then((m) => m.PortalEvolucaoPage),
+);
+const PortalParcelasPage = lazyPage(() =>
+  import('./PortalParcelasPage').then((m) => m.PortalParcelasPage),
+);
+const PortalProducaoPage = lazyPage(() =>
+  import('./PortalProducaoPage').then((m) => m.PortalProducaoPage),
+);
+const PortalTermoPage = lazyPage(() =>
+  import('./PortalTermoPage').then((m) => m.PortalTermoPage),
+);
 
 function PortalRedirect({ to }: { to: string }) {
   const { navigate } = useRouter();
@@ -46,13 +58,19 @@ export function PortalApp() {
   }
 
   if (user.termo_pendente) {
-    return <PortalTermoPage />;
+    return (
+      <Suspense fallback={<main className="session-loading" role="status" aria-live="polite">Carregando…</main>}>
+        <PortalTermoPage />
+      </Suspense>
+    );
   }
 
   return (
     <PortalProvider>
       <PortalShell>
-        <PortalRoutes />
+        <Suspense fallback={<div className="session-loading" role="status" aria-live="polite">Carregando…</div>}>
+          <PortalRoutes />
+        </Suspense>
       </PortalShell>
     </PortalProvider>
   );

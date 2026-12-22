@@ -1,0 +1,13 @@
+[Unit]
+Description=CRM Schmid avisos de operação dos robôs
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.avisos
+NoNewPrivileges=yes
+UMask=0077

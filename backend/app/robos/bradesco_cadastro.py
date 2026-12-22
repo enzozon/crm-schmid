@@ -57,9 +57,10 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
+from app.robos.batimento import registrar_batimento
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
@@ -69,6 +70,7 @@ from app.robos.previa import (
     PRODUTOS_BRADESCO,
     UrlRecusada,
     _do_dominio,
+    caminhos_prints,
     limpar_prints,
     pode_requisitar,
     previa_sha256,
@@ -880,8 +882,9 @@ def _renovador(engine: Engine, execucao_id: uuid.UUID, dono: uuid.UUID, segundos
                 ),
                 {"s": segundos, "id": execucao_id, "dono": dono},
             ).first()
-        if ok is None:
-            raise base.Parada("abortada", "lease_perdida")
+            if ok is None:
+                raise base.Parada("abortada", "lease_perdida")
+            registrar_batimento(s, ROBO, "ok")
 
     return f
 
@@ -1696,6 +1699,7 @@ def preparar_um(
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô bradesco_cadastro %s: lease perdida, resultado descartado", execucao.id)
@@ -1923,7 +1927,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
         base._EXECUCAO.reset(marca_execucao)
         _RENOVAR.reset(marca_renovar)
     fin.registrar_rodada_envio(engine, execucao, ROBO, inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in fin.SEM_FALHA:
         extra: dict[str, Any] = {}
         if envio.subiu_anexo and not envio.intencao:
             extra["anexos_orfaos"] = True
@@ -2064,8 +2068,10 @@ _SONDAGEM_DEVIDA = """
     SELECT s.tenant_id, s.id, s.cnpj, g.valores_fixos
       FROM pedido_seguradoras s
       JOIN seguradora_config g ON (g.tenant_id, g.seguradora) = (s.tenant_id, s.seguradora)
-     WHERE s.seguradora = 'bradesco' AND s.status = 'enviado'
+     WHERE s.seguradora = 'bradesco' AND s.status IN ('enviado', 'em_analise')
        AND (s.sondagem_em IS NULL OR s.sondagem_em < :inicio)
+       AND cadastro_trava_equipe(s.tenant_id, s.pedido_id, s.seguradora,
+                                 s.enviado_por_fora_em) IS NULL
      ORDER BY s.sondagem_em NULLS FIRST, s.id
 """
 _FEITAS_HOJE = """
@@ -2122,13 +2128,21 @@ def registrar_sondagem(
     """Grava no par; ja_cadastrado conclui sozinho só com a flag ligada (fase automática)."""
     concluiu = False
     with Session(engine) as s, s.begin():
+        ids = {"t": tenant, "p": par}
+        anterior = s.execute(
+            text(
+                "SELECT sondagem_resultado FROM pedido_seguradoras"
+                " WHERE tenant_id = :t AND id = :p FOR UPDATE"
+            ),
+            ids,
+        ).scalar_one_or_none()
         s.execute(
             text(
                 "UPDATE pedido_seguradoras SET sondagem_resultado = :r,"
                 " sondagem_em = coalesce(CAST(:agora AS timestamptz), now())"
                 " WHERE tenant_id = :t AND id = :p"
             ),
-            {"t": tenant, "p": par, "r": resultado, "agora": agora},
+            {**ids, "r": resultado, "agora": agora},
         )
         if resultado == "ja_cadastrado" and fixos.get("sondagem_conclui_sozinha") is True:
             # transição oficial do robô (0055): trava do CNPJ, histórico, auditoria e carteira
@@ -2144,6 +2158,8 @@ def registrar_sondagem(
             )
     log.info("robô bradesco_cadastro: sondagem do par %s: %s%s", par, resultado,
              " (concluído)" if concluiu else "")  # fmt: skip
+    if resultado == anterior:
+        return  # o aviso já saiu quando mudou
     if resultado == "ja_cadastrado" and not concluiu:
         _avisar(engine, tenant, "cadastro_encontrado", "ja_cadastrado")
     elif resultado == "livre":
@@ -2342,6 +2358,7 @@ def verificar_canario(engine: Engine, verificar: Callable[[], tuple[Any, ...]]) 
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

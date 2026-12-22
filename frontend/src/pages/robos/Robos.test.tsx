@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cartao, NomeRobo } from './api';
 import { ApiDeTeste, iso, itemFila, json, rodada } from './apiDeTeste';
-import { descreverFaltas, formatarVersaoRobo, fraseRodada, quando } from './robosUtils';
+import { descreverFaltas, formatarVersaoRobo, fraseRodada, motivoFila, quando } from './robosUtils';
 
 let api: ApiDeTeste;
 
@@ -445,7 +445,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     ).toBeInTheDocument();
   });
 
-  it('erro global em /robos mostra alerta com Tentar de novo; comercial vê acesso restrito', async () => {
+  it('erro global em /robos mostra alerta com Tentar de novo', async () => {
     api.falhas['/robos'] = 500;
     api.montar('gestor');
     expect(await screen.findByText('Não foi possível carregar os robôs.')).toBeInTheDocument();
@@ -455,13 +455,16 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(await encontrarCartao('Excelsior')).toBeInTheDocument();
   });
 
-  it('papel comercial vê acesso restrito sem consultar /robos', async () => {
+  it('papel comercial vê a lista de históricos sem consultar /robos', async () => {
     api.montar('comercial');
-    expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Excelsior' })).toHaveAttribute(
+      'href',
+      '/robos/excelsior',
+    );
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
   });
 
-  it('atualiza a cada 30 s e acelera para 5 s enquanto há disparo em andamento', async () => {
+  it('atualiza a cada 30 s, acelera para 5 s com disparo, pausa com aba escondida e atualiza ao voltar', async () => {
     vi.useFakeTimers();
     mudar('suhai', {
       etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 },
@@ -470,11 +473,31 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
 
     api.montar('gestor');
     await avancar(50);
-    expect(api.total('/robos')).toBe(1);
+    expect(api.total('/robos/visao')).toBe(1);
+    expect(api.total('/robos')).toBe(0);
+    expect(api.chamadas.some((c) => /\/robos\/[^/]+\/(fila|rodadas)/.test(c))).toBe(false);
     await avancar(29_000);
-    expect(api.total('/robos')).toBe(1);
+    expect(api.total('/robos/visao')).toBe(1);
     await avancar(1_000);
-    expect(api.total('/robos')).toBe(2);
+    expect(api.total('/robos/visao')).toBe(2);
+
+    // Aba escondida: não consulta durante os ciclos; ao voltar, atualiza na hora
+    let escondida = true;
+    const descOriginal = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => escondida });
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await avancar(60_000);
+      expect(api.total('/robos/visao')).toBe(2);
+
+      escondida = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await avancar(50);
+      expect(api.total('/robos/visao')).toBe(3);
+    } finally {
+      if (descOriginal) Object.defineProperty(Document.prototype, 'hidden', descOriginal);
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
 
     api.disparar = () => {
       api.filas.suhai = [itemFila({ par_id: 'p-1', etapa: 'pronto', situacao: 'rodando' })];
@@ -488,9 +511,70 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
     await avancar(50);
 
-    const antes = api.total('/robos');
+    const antes = api.total('/robos/visao');
     await avancar(5_000);
-    expect(api.total('/robos')).toBe(antes + 1);
+    expect(api.total('/robos/visao')).toBe(antes + 1);
+  });
+
+  it('fila exibe falta divergencia e motivos divergencia_bloqueia e enviado_por_fora em português', async () => {
+    mudar('excelsior', {
+      etapas: { falta_dado: 1, pronto: 2, previa: 0, esperando: 0 },
+    });
+    api.filas.excelsior = [
+      itemFila({
+        par_id: 'fd-div',
+        pedido_id: 'ped-div',
+        protocolo: 'EQP-0100',
+        corretora: 'Corretora Divergente',
+        etapa: 'falta_dado',
+        faltas: ['divergencia'],
+      }),
+      itemFila({
+        par_id: 'pr-div',
+        pedido_id: 'ped-pr1',
+        protocolo: 'EQP-0101',
+        corretora: 'Corretora Bloqueada',
+        etapa: 'pronto',
+      }),
+      itemFila({
+        par_id: 'pr-fora',
+        pedido_id: 'ped-pr2',
+        protocolo: 'EQP-0102',
+        corretora: 'Corretora Por Fora',
+        etapa: 'pronto',
+      }),
+    ];
+    api.disparar = () =>
+      json(
+        {
+          disparados: 0,
+          ignorados: [
+            { par_id: 'pr-div', motivo: 'divergencia_bloqueia' },
+            { par_id: 'pr-fora', motivo: 'enviado_por_fora' },
+          ],
+        },
+        202,
+      );
+
+    api.montar('gestor');
+    const exc = await encontrarCartao('Excelsior');
+    fireEvent.click(within(exc).getByRole('button', { name: 'Disparar Excelsior' }));
+    const janela = await screen.findByRole('dialog', { name: 'Disparar Excelsior' });
+    fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (2)' }));
+
+    expect(
+      await within(janela).findByText(/há divergência de CNPJ ou situação na Receita/),
+    ).toBeInTheDocument();
+    expect(within(janela).getByText(/enviado por fora do CRM/)).toBeInTheDocument();
+    expect(within(janela).queryByText('divergencia_bloqueia')).toBeNull();
+    expect(within(janela).queryByText('enviado_por_fora')).toBeNull();
+
+    fireEvent.click(within(janela).getByRole('button', { name: 'Fechar' }));
+    fireEvent.click(within(exc).getByRole('link', { name: /1\s*Falta dado ou documento/i }));
+    const coluna = await screen.findByRole('region', { name: 'Falta dado ou documento' });
+    expect(
+      await within(coluna).findByText('Divergência de CNPJ ou situação na Receita.'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -528,6 +612,24 @@ describe('Utilitários da spec 035', () => {
     expect(descreverFaltas(['aceite', 'documento:comprovante_susep'])).toBe(
       'Aceite do termo da seguradora e Comprovante SUSEP.',
     );
+    expect(descreverFaltas(['divergencia'])).toBe(
+      'Divergência de CNPJ ou situação na Receita.',
+    );
+    expect(descreverFaltas(['aceite', 'divergencia'])).toBe(
+      'Aceite do termo da seguradora e Divergência de CNPJ ou situação na Receita.',
+    );
+  });
+
+  it('motivoFila traduz divergencia_bloqueia e enviado_por_fora em português sem código cru', () => {
+    const div = motivoFila('divergencia_bloqueia', 'excelsior', {});
+    expect(div).toContain('divergência');
+    expect(div).not.toContain('divergencia_bloqueia');
+    expect(div).not.toContain('não catalogado');
+
+    const porFora = motivoFila('enviado_por_fora', 'bradesco_cadastro', {});
+    expect(porFora).toContain('enviado por fora');
+    expect(porFora).not.toContain('enviado_por_fora');
+    expect(porFora).not.toContain('não catalogado');
   });
 
   it.each([

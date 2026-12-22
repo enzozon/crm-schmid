@@ -1,4 +1,4 @@
-"""Migração 0071 (spec 043): downgrade recusa com dado, desfaz tudo e o upgrade volta igual."""
+"""Migração 0075 (spec 043): downgrade recusa com dado, desfaz tudo e o upgrade volta igual."""
 
 import uuid
 from typing import Any

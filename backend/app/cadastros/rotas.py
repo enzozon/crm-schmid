@@ -1,7 +1,8 @@
 """Rotas internas de cadastro nas seguradoras, sob sessão e RLS."""
 
+import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from json import dumps
@@ -16,16 +17,21 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie, usuario_atual
 from app.cadastros import consultas as q
-from app.cadastros import dashboard, funil
+from app.cadastros import dashboard, equipe, funil
 from app.cadastros import schemas as s
 from app.cadastros.disparo import recusa_robo
 from app.cadastros.documentos import LINKS
+from app.cadastros.leitura_pdf import TIPOS as TIPOS_LEGIVEIS
+from app.cadastros.leitura_pdf import Ilegivel, Ocupado, SemTexto
 from app.publico import cep as consulta_cep
 from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
 from app.robos.campos import ler_campos
+from app.robos.fila import SEGURADORAS as ROBO_SEGURADORAS
+from app.robos.metlife import ConferenciaMetlife, conferir
+from app.robos.metlife_fluxo import Complemento
 from app.robos.previa import fixos_bradesco_validos, previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -33,6 +39,8 @@ InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
 _edita_par = exige_papel("gestor", "administrativo")
 _gestor = exige_papel("gestor")
 EMAIL_SIMPLES = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_log = logging.getLogger(__name__)
+TRAVAS = ("sem_aceite", "enviado_por_fora", "divergencia_bloqueia")  # spec 044
 router = APIRouter(
     prefix="/cadastros",
     tags=["cadastros"],
@@ -50,6 +58,8 @@ def erros_cadastro(*, campo: str | None = None, config: bool = False) -> Iterato
     # O DETAIL do PostgreSQL pode conter dados bancários ou valores de configuração.
     try:
         yield
+    except Ocupado:
+        raise HTTPException(503, detail="ocupado", headers={"Retry-After": "5"}) from None
     except DBAPIError as erro:
         estado = getattr(erro.orig, "sqlstate", None)
         if estado == "42501":
@@ -61,6 +71,14 @@ def erros_cadastro(*, campo: str | None = None, config: bool = False) -> Iterato
         if campo is not None and estado in {"22023", "22007", "22008", "22P02"}:
             raise HTTPException(422, detail={"campo": campo}) from None
         raise
+
+
+def _identidade(request: Request, db: DbDep) -> Callable[[], UsuarioAtual]:
+    return lambda: usuario_atual(request, db)
+
+
+# confirma a transação e refixa a identidade: a leitura de PDF (spec 044) roda sem transação aberta
+IdentidadeDep = Annotated[Callable[[], UsuarioAtual], Depends(_identidade)]
 
 
 @router.get("/pares")
@@ -107,7 +125,12 @@ def erros_edicao() -> Iterator[None]:
             codigo = getattr(diag, "message_primary", None)
             if getattr(erro.orig, "sqlstate", None) != "P0001":
                 raise
-            if codigo == "pedido_encerrado":
+            if codigo in (
+                "pedido_encerrado",
+                "pedido_aberto",
+                "divergencia_bloqueia",
+                "par_liberado",
+            ):
                 raise HTTPException(409, detail=codigo) from None
             if codigo == "robo_em_execucao":
                 raise HTTPException(409, detail="robo_em_execucao") from None
@@ -163,7 +186,11 @@ def ler_socios(id: UUID, db: DbDep) -> list[s.SocioCompleto]:
 )
 def editar_complemento(id: UUID, dados: s.EditarComplemento, db: DbDep) -> s.PedidoEditado:
     """Spec 026: substitui sócios e perguntas e corrige os dados da Receita."""
-    if campo := campo_complemento(dados, capital=dados.capital_social):
+    # spec 044: no pedido da equipe, pergunta sem resposta fica em aberto e vai para o link
+    da_equipe = db.execute(
+        text("SELECT origem = 'equipe' FROM pedidos_cadastro WHERE id = :id"), {"id": id}
+    ).scalar()
+    if campo := campo_complemento(dados, capital=dados.capital_social, parcial=bool(da_equipe)):
         raise HTTPException(422, detail={"campo": campo})
     # chave ausente não muda (data de fundação, capital e fantasia ficam como estão)
     return _editar(
@@ -202,9 +229,11 @@ async def consultar_cep(
     "/pares/{id}/status",
     dependencies=[Depends(_edita_par)],
     response_model=s.StatusAlterado,
-    responses={404: {}, 409: {"model": s.TransicaoInvalida}},
+    responses={404: {}, 409: {"model": s.TransicaoInvalida}, 503: {}},
 )
-def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterado | JSONResponse:
+def mudar_status(
+    id: UUID, dados: s.AlterarStatus, db: DbDep, identidade: IdentidadeDep
+) -> s.StatusAlterado | JSONResponse:
     if dados.para == "recusado":
         if dados.motivo_recusa is None:
             raise HTTPException(422, detail={"campo": "motivo_recusa"})
@@ -219,6 +248,8 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
     with erros_cadastro():
+        if dados.para == "pronto_para_envio":
+            equipe.ler_pendentes(db, id, identidade)
         try:
             db.execute(
                 text(
@@ -240,6 +271,10 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
                 == "motivo de recusa inválido"
             ):
                 raise HTTPException(422, detail={"campo": "motivo_recusa"}) from None
+            trava = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if estado == "P0001" and trava in TRAVAS:
+                db.rollback()
+                return JSONResponse(status_code=409, content={"codigo": trava})
             if estado not in {"22023", "23505"}:
                 raise
             db.rollback()
@@ -326,7 +361,7 @@ def dashboard_cadastro(
     competência que se sobreponha aos últimos 30 dias.
     """
     inicio, fim = _periodo(de, ate)
-    if origem not in ("portal", "importado", "todos"):
+    if origem not in ("portal", "importado", "equipe", "todos"):
         raise HTTPException(422, detail={"campo": "origem"})
     if dias_parado != "30":
         raise HTTPException(422, detail={"campo": "dias_parado"})
@@ -386,11 +421,12 @@ def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
     dependencies=[Depends(_edita_par)],
     status_code=201,
     response_model=s.RoboDisparado,
-    responses={404: {}, 409: {"model": s.RoboRecusado}},
+    responses={404: {}, 409: {"model": s.RoboRecusado}, 503: {}},
 )
-def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
+def disparar_robo(id: UUID, db: DbDep, identidade: IdentidadeDep) -> s.RoboDisparado | JSONResponse:
     """Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403."""
     with erros_cadastro():
+        equipe.ler_pendentes(db, id, identidade)
         try:
             execucao = db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": id})
         except DBAPIError as erro:
@@ -404,7 +440,8 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
 
 @router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})
 def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | None:
-    """Leitura auditada; o administrativo vê dados bancários e contato mascarados."""
+    """Leitura auditada; o administrativo vê os campos bancários e de contato mascarados na lista
+    (os prints vão sem máscara, #370)."""
     with erros_cadastro():
         linha = (
             db.execute(text("SELECT * FROM cadastro_ler_previa(:id)"), {"id": id})
@@ -414,7 +451,7 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
     if linha is None:
         return None
     prints = diagnostico = None
-    if usuario.papel == "gestor" and linha["situacao"] in (
+    if linha["situacao"] in (
         "previa_pronta",
         "revisao_manual",
         "bloqueado",
@@ -537,7 +574,7 @@ def alterar_robo(
 ) -> s.RoboAtivacao | JSONResponse:
     """Liga/desliga o envio real; desligar cancela na hora a fila sem intenção de clique."""
     # spec 036: sem homologação não há envio para ligar; desligar continua possível
-    if seguradora in ("zurich", "youse") and dados.envio_real_ativo:
+    if seguradora in {"zurich", "metlife", "youse"} and dados.envio_real_ativo:
         return JSONResponse(
             status_code=409, content={"detail": f"homologacao_{seguradora}_pendente"}
         )
@@ -564,8 +601,166 @@ def canario(
             .mappings()
             .one()
         )
+    return _canario_de_linha(seguradora, linha)
+
+
+def _canario_de_linha(seguradora: str, linha: Any) -> s.Canario:
     ultima = None if linha["situacao"] is None else s.CanarioExecucao.model_validate(linha)
     return s.Canario(seguradora=seguradora, saudavel=linha["saudavel"], ultima_execucao=ultima)
+
+
+_SEGURADORAS_ROBO = tuple(ROBO_SEGURADORAS.values())
+
+
+@router.get("/pedidos/{id}/robos", dependencies=[Depends(_edita_par)], responses={404: {}})
+def robos_do_pedido(id: UUID, db: DbDep) -> s.ResumoRobosPedido:
+    """P8 (#390): resumo da situação dos robôs do pedido sem abrir a prévia nem auditar."""
+    with erros_cadastro():
+        existe = db.scalar(text("SELECT 1 FROM pedidos_cadastro WHERE id = :id"), {"id": id})
+        if existe is None:
+            raise HTTPException(404, detail="Pedido não encontrado")
+        pares_rows = (
+            db.execute(
+                text("""
+                    SELECT s.id, s.seguradora, s.status,
+                           f.id AS fin_id, f.situacao AS fin_situacao, f.motivo AS fin_motivo,
+                           f.aprovada_em AS fin_aprovada_em,
+                           f.aprovada_por_nome AS fin_aprovada_por_nome,
+                           f.intencao_clique_em AS fin_intencao_clique_em,
+                           f.protocolo_seguradora AS fin_protocolo_seguradora,
+                           f.reconciliada_em AS fin_reconciliada_em,
+                           f.criado_em AS fin_criado_em, f.concluido_em AS fin_concluido_em,
+                           f.reconciliacao_busca AS fin_reconciliacao_busca
+                    FROM pedido_seguradoras s
+                    LEFT JOIN LATERAL cadastro_ler_finalizacao(s.id) f ON true
+                    WHERE s.pedido_id = :id AND s.seguradora = ANY(:segs)
+                      AND s.enviado_por_fora_em IS NULL
+                    ORDER BY s.seguradora
+                """),
+                {"id": id, "segs": list(_SEGURADORAS_ROBO)},
+            )
+            .mappings()
+            .all()
+        )
+        if not pares_rows:
+            return s.ResumoRobosPedido(pares=[], canarios={})
+
+        segs = sorted({str(r["seguradora"]) for r in pares_rows})
+        canarios = {
+            str(r["seg"]): _canario_de_linha(str(r["seg"]), r)
+            for r in db.execute(
+                text("""
+                    SELECT seg, c.*
+                    FROM unnest(CAST(:segs AS text[])) AS seg
+                    CROSS JOIN LATERAL cadastro_canario(seg) c
+                """),
+                {"segs": segs},
+            ).mappings()
+        }
+        pedidos_robo = {
+            r["par_id"]: r
+            for r in db.execute(
+                text("""
+                    SELECT par_id, situacao, preparo_situacao, preparo_motivo
+                    FROM robos_pedidos(NULL)
+                    WHERE pedido_id = :id
+                """),
+                {"id": id},
+            ).mappings()
+        }
+        par_ids = [r["id"] for r in pares_rows]
+        eventos_preparo = {
+            r["par_id"]: r
+            for r in db.execute(
+                text("""
+                    WITH envios AS MATERIALIZED (SELECT id::text FROM cadastro_envios_robo())
+                    SELECT DISTINCT ON (e.par_id)
+                           e.par_id, e.id::uuid AS execucao_id, e.codigo, e.sucesso
+                    FROM robos_eventos() e
+                    WHERE e.origem = 'execucao'
+                      AND e.par_id = ANY(:par_ids)
+                      AND NOT EXISTS (SELECT 1 FROM envios v WHERE v.id = e.id)
+                    ORDER BY e.par_id, e.em DESC, e.id DESC
+                """),
+                {"par_ids": par_ids},
+            ).mappings()
+        }
+        pares: list[s.ResumoParRobo] = []
+        for row in pares_rows:
+            par_id = row["id"]
+            final = (
+                None
+                if row["fin_id"] is None
+                else s.Finalizacao(
+                    id=row["fin_id"],
+                    situacao=row["fin_situacao"],
+                    motivo=row["fin_motivo"],
+                    aprovada_em=row["fin_aprovada_em"],
+                    aprovada_por_nome=row["fin_aprovada_por_nome"],
+                    intencao_clique_em=row["fin_intencao_clique_em"],
+                    protocolo_seguradora=row["fin_protocolo_seguradora"],
+                    reconciliada_em=row["fin_reconciliada_em"],
+                    criado_em=row["fin_criado_em"],
+                    concluido_em=row["fin_concluido_em"],
+                    reconciliacao_busca=row["fin_reconciliacao_busca"],
+                )
+            )
+            ev = eventos_preparo.get(par_id)
+            rp = pedidos_robo.get(par_id)
+            previa: s.ResumoPreviaRobo | None = None
+            if rp is not None:
+                sit = rp["preparo_situacao"]
+                if sit is not None:
+                    previa = s.ResumoPreviaRobo(
+                        situacao=sit,
+                        motivo=rp["preparo_motivo"],
+                        execucao_id=(
+                            ev["execucao_id"]
+                            if ev is not None and sit not in ("pendente", "rodando")
+                            else None
+                        ),
+                        valida=(
+                            rp["situacao"] == "previa_pronta"
+                            if sit == "previa_pronta" and row["status"] == "pronto_para_envio"
+                            else None
+                        ),
+                    )
+            elif ev is not None:
+                if ev["sucesso"]:
+                    previa = s.ResumoPreviaRobo(
+                        situacao="previa_pronta",
+                        motivo=ev["codigo"],
+                        execucao_id=ev["execucao_id"],
+                        valida=False,
+                    )
+                else:
+                    ponto = (
+                        db.scalar(
+                            text("SELECT cadastro_ponto_robo(:id)"),
+                            {"id": par_id},
+                        )
+                        if final is None
+                        else None
+                    )
+                    sit_fechado = (
+                        ponto.get("situacao", "erro") if isinstance(ponto, dict) else "erro"
+                    )
+                    previa = s.ResumoPreviaRobo.model_validate(
+                        {
+                            "situacao": sit_fechado,
+                            "motivo": ev["codigo"],
+                            "execucao_id": ev["execucao_id"],
+                        }
+                    )
+            pares.append(
+                s.ResumoParRobo(
+                    par_id=par_id,
+                    seguradora=str(row["seguradora"]),
+                    previa=previa,
+                    finalizacao=final,
+                )
+            )
+    return s.ResumoRobosPedido(pares=pares, canarios=canarios)
 
 
 @router.get("/robo/envios", dependencies=[Depends(_edita_par)], responses={422: {}})
@@ -791,3 +986,158 @@ def _link_do_portal(db: DbDep, id: UUID, consulta: str, pagina: str) -> s.LinkCo
         expira = db.execute(text(consulta), {"id": id, "h": token_hash}).scalar_one()
         db.commit()  # antes de devolver o link
     return s.LinkContinuar(link=f"{origem}/cadastro/{pagina}#{token}", expira_em=expira)
+
+
+# --- spec 044: pedido criado pela equipe (gestor e administrativo) ---
+
+
+@router.get("/corretores/{id}/novo-pedido", dependencies=[Depends(_edita_par)], responses={404: {}})
+def novo_pedido(id: UUID, db: DbDep) -> s.NovoPedido:
+    """Ficha, seguradoras com a situação do corretor e o pedido em aberto do CNPJ, se houver."""
+    dados = equipe.novo_pedido(db, id)
+    if dados is None:
+        raise indisponivel()
+    return dados
+
+
+@router.post(
+    "/pedidos",
+    status_code=201,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 422: {}},
+)
+def criar_pedido_equipe(dados: s.CriarPedidoEquipe, db: DbDep) -> s.PedidoEquipeCriado:
+    """Nasce sem aceite: só a corretora aceita, pelo link (`POST /cadastros/pedidos/{id}/link`)."""
+    with erros_edicao():
+        linha = (
+            db.execute(
+                text("SELECT * FROM cadastro_criar_pedido_equipe(CAST(:d AS jsonb))"),
+                {"d": dados.model_dump_json()},
+            )
+            .mappings()
+            .one()
+        )
+    return s.PedidoEquipeCriado.model_validate(linha)
+
+
+@router.post(
+    "/pedidos/{id}/ler-documento/{documento}",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 422: {}, 503: {}},
+)
+def ler_documento_pedido(
+    id: UUID, documento: UUID, db: DbDep, identidade: IdentidadeDep
+) -> s.DocumentoLido:
+    """Leitura local do PDF, sem IA. Foto ou digitalização: 422 `sem_texto`; cifrado, corrompido
+    ou acima do limite: 422 `documento_ilegivel`."""
+    pedido = db.execute(
+        text("""
+            SELECT p.cnpj, d.tipo FROM pedido_documentos d
+              JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (d.tenant_id, d.pedido_id)
+             WHERE d.id = :d AND p.id = :p AND d.situacao = 'ok'
+        """),
+        {"d": documento, "p": id},
+    ).one_or_none()
+    if pedido is None:
+        raise indisponivel()
+    if pedido.tipo not in TIPOS_LEGIVEIS:
+        raise HTTPException(422, detail="tipo_nao_lido")
+    with erros_cadastro():
+        try:
+            lidos = equipe.ler_documento(db, documento, pedido.cnpj, identidade)
+        except SemTexto:
+            raise HTTPException(422, detail="sem_texto") from None
+        except Ilegivel:
+            raise HTTPException(422, detail="documento_ilegivel") from None
+    if lidos is None:
+        raise indisponivel()
+    db.commit()  # a auditoria vale antes de o dado sair
+    return s.DocumentoLido.model_validate({"campos": [lido._asdict() for lido in lidos]})
+
+
+@router.delete(
+    "/pedidos/{id}/documentos/{documento}",
+    status_code=204,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}},
+)
+def remover_documento(id: UUID, documento: UUID, db: DbDep) -> None:
+    """Só em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`
+    se já valeu para um par liberado; 409 `robo_em_execucao` com o robô rodando."""
+    with erros_edicao():
+        chave = db.execute(
+            text("SELECT cadastro_remover_documento(:p, :d)"), {"p": id, "d": documento}
+        ).scalar_one()
+    db.commit()  # o arquivo só sai do armazenamento depois do banco
+    try:
+        caminho_da_chave(chave).unlink(missing_ok=True)
+    except (OSError, ValueError):
+        _log.warning("falha ao apagar arquivo do documento %s", documento)
+
+
+@router.get(
+    "/pedidos/{id}/divergencias",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 503: {}},
+)
+def listar_divergencias(id: UUID, db: DbDep, identidade: IdentidadeDep) -> list[s.Divergencia]:
+    """Compara documentos legíveis, ficha, pedido e os dados da Receita já gravados na ficha."""
+    with erros_cadastro():
+        itens = equipe.divergencias(db, id, identidade)
+    if itens is None:
+        raise indisponivel()
+    db.commit()  # a auditoria da leitura vale antes de o dado sair
+    return [d for d, _ in itens]
+
+
+@router.post(
+    "/pedidos/{id}/divergencias/{campo}/conferir",
+    status_code=204,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 503: {}},
+)
+def conferir_divergencia(
+    id: UUID, campo: Annotated[str, Path(max_length=40)], db: DbDep, identidade: IdentidadeDep
+) -> None:
+    """Vale para os valores vistos agora: se um deles mudar, a divergência reabre."""
+    if campo not in s.CAMPOS_DIVERGENCIA:
+        raise indisponivel()
+    with erros_edicao():
+        itens = equipe.divergencias(db, id, identidade)
+        if itens is None:
+            raise indisponivel()
+        atual = next(((d, h) for d, h in itens if d.campo == campo), None)
+        if atual is None:
+            raise HTTPException(409, detail="sem_divergencia")
+        db.execute(
+            text("SELECT cadastro_conferir_divergencia(:id, :campo, :h)"),
+            {"id": id, "campo": campo, "h": atual[1]},
+        )
+
+
+@router.get(
+    "/pedidos/{id}/metlife/conferencia", response_model=ConferenciaMetlife, responses={404: {}}
+)
+def conferencia_metlife(
+    id: UUID, db: DbDep, usuario: Annotated[UsuarioAtual, Depends(_edita_par)]
+) -> JSONResponse:
+    """Leitura sob a sessão/RLS existente; não abre navegador nem altera o pedido."""
+
+    pedido = q.detalhe(db, id, pode_ver_aceite=True)
+
+    if pedido is None:
+        raise indisponivel()
+
+    par = next((p for p in pedido.pares if p.seguradora == "metlife"), None)
+    dados = (
+        db.scalar(text("SELECT metlife_dados_conferencia(:p)"), {"p": par.id})
+        if par is not None
+        else None
+    )
+    try:
+        resultado = conferir(pedido, usuario.tenant_id, Complemento.model_validate(dados or {}))
+
+    except ValueError:
+        raise indisponivel() from None
+
+    return JSONResponse(resultado.model_dump(mode="json"), headers={"Cache-Control": "no-store"})

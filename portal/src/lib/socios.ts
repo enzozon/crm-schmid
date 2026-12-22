@@ -139,24 +139,37 @@ export function validarComplemento(
       erros.socios = `A soma das quotas (${reais(soma)}) precisa ser igual ao capital social (${reais(capital)}).`;
     }
   }
-  if (!p.retem_inss) erros.retem_inss = "Escolha uma opção.";
-  if (p.retem_inss === "sim") {
-    if (!p.retem_inss_seguradora.trim()) erros.retem_inss_seguradora = "Informe a seguradora.";
-    if (!cnpjValido(p.retem_inss_cnpj)) erros.retem_inss_cnpj = "CNPJ inválido. Confira os 14 números.";
+  return { ...erros, ...validarInssEOutra(p, { cnpj: contexto.cnpj }), ...validarPerguntas(p, contexto.so?.filter(k => k !== "retem_inss" && k !== "outra_corretora")) };
+}
+
+function validarInssEOutra(
+  p: PerguntasForm,
+  opcoes: { cnpj?: string; so?: readonly string[] } = {},
+): Record<string, string> {
+  const erros: Record<string, string> = {};
+  const so = opcoes.so;
+  if (!so || so.includes("retem_inss")) {
+    if (!p.retem_inss) erros.retem_inss = "Escolha uma opção.";
+    if (p.retem_inss === "sim") {
+      if (!p.retem_inss_seguradora.trim()) erros.retem_inss_seguradora = "Informe a seguradora.";
+      if (!cnpjValido(p.retem_inss_cnpj)) erros.retem_inss_cnpj = "CNPJ inválido. Confira os 14 números.";
+    }
   }
-  if (!p.outra_corretora) erros.outra_corretora = "Escolha uma opção.";
-  if (p.outra_corretora === "sim") {
-    const lista = p.outras_corretoras_cnpj.map(soDigitos).filter(Boolean);
-    const proprio = soDigitos(contexto.cnpj ?? "");
-    p.outras_corretoras_cnpj.forEach((c, i) => {
-      const d = soDigitos(c);
-      if (c.trim() && (!cnpjValido(d) || d === proprio || lista.indexOf(d) !== lista.lastIndexOf(d))) {
-        erros[`outras_corretoras_cnpj_${i}`] = "CNPJ inválido ou repetido.";
-      }
-    });
-    if (!lista.length) erros.outras_corretoras_cnpj_0 = "Informe o CNPJ da outra corretora.";
+  if (!so || so.includes("outra_corretora")) {
+    if (!p.outra_corretora) erros.outra_corretora = "Escolha uma opção.";
+    if (p.outra_corretora === "sim") {
+      const lista = p.outras_corretoras_cnpj.map(soDigitos).filter(Boolean);
+      const proprio = soDigitos(opcoes.cnpj ?? "");
+      p.outras_corretoras_cnpj.forEach((c, i) => {
+        const d = soDigitos(c);
+        if (c.trim() && (!cnpjValido(d) || d === proprio || lista.indexOf(d) !== lista.lastIndexOf(d))) {
+          erros[`outras_corretoras_cnpj_${i}`] = "CNPJ inválido ou repetido.";
+        }
+      });
+      if (!lista.length) erros.outras_corretoras_cnpj_0 = "Informe o CNPJ da outra corretora.";
+    }
   }
-  return { ...erros, ...validarPerguntas(p, contexto.so) };
+  return erros;
 }
 
 /** Soma dos percentuais do ranking arredondados a 2 casas (igual à API); linha sem número conta zero. */
@@ -171,7 +184,7 @@ const nomeRanking = (v: string) =>
 export function validarPerguntas(
   p: PerguntasForm, so: readonly string[] = PERGUNTAS_039,
 ): Record<string, string> {
-  const erros: Record<string, string> = {};
+  const erros: Record<string, string> = validarInssEOutra(p, { so });
   if (so.includes("relacao_youse")) {
     if (!p.relacao_youse) erros.relacao_youse = "Escolha uma opção.";
     if (p.relacao_youse === "sim") {
@@ -207,7 +220,27 @@ export function validarPerguntas(
   return erros;
 }
 
-/** Respostas da spec 039 nos nomes da API; `so` como em validarPerguntas. Vazio vai nulo. */
+function montarInssEOutra(p: PerguntasForm, so?: readonly string[]) {
+  const retem = p.retem_inss === "sim";
+  const outra = p.outra_corretora === "sim";
+  return {
+    ...(!so || so.includes("retem_inss")
+      ? {
+          retem_inss: p.retem_inss ? retem : null,
+          retem_inss_seguradora: retem ? nulo(p.retem_inss_seguradora) : null,
+          retem_inss_cnpj: retem ? soDigitos(p.retem_inss_cnpj) || null : null,
+        }
+      : {}),
+    ...(!so || so.includes("outra_corretora")
+      ? {
+          outra_corretora: p.outra_corretora ? outra : null,
+          outras_corretoras_cnpj: outra ? p.outras_corretoras_cnpj.map(soDigitos).filter(Boolean) : [],
+        }
+      : {}),
+  };
+}
+
+/** Respostas da spec 039 (e INSS/outra corretora quando pedidas pelo link) nos nomes da API. Vazio vai nulo. */
 export function montarPerguntas(p: PerguntasForm, so: readonly string[] = PERGUNTAS_039) {
   const relacao = p.relacao_youse === "sim";
   const respostas = {
@@ -223,6 +256,7 @@ export function montarPerguntas(p: PerguntasForm, so: readonly string[] = PERGUN
     patrimonio_liquido: numero(p.patrimonio_liquido),
   };
   return {
+    ...montarInssEOutra(p, so),
     ...Object.fromEntries(Object.entries(respostas).filter(([c]) => so.includes(c))),
     ...(relacao && so.includes("relacao_youse")
       ? { relacao_youse_tipo: nulo(p.relacao_youse_tipo), relacao_youse_nome: nulo(p.relacao_youse_nome), relacao_youse_area: nulo(p.relacao_youse_area) }
@@ -240,8 +274,6 @@ const nulo = (v: string) => (v.trim() ? v.trim() : null);
 export function montarComplemento(
   socios: SocioForm[], responsavel: number | null, p: PerguntasForm, so?: readonly string[],
 ) {
-  const retem = p.retem_inss === "sim";
-  const outra = p.outra_corretora === "sim";
   return {
     socios: socios.map((s, i) => ({
       ...Object.fromEntries(CAMPOS_SOCIO.map(c => [c, nulo(s[c])])),
@@ -254,12 +286,8 @@ export function montarComplemento(
       uf: s.uf.trim().toUpperCase(),
       susep: s.tipo === "sem_susep" ? null : nulo(s.susep),
     })),
-    retem_inss: p.retem_inss ? retem : null,
-    retem_inss_seguradora: retem ? nulo(p.retem_inss_seguradora) : null,
-    retem_inss_cnpj: retem ? soDigitos(p.retem_inss_cnpj) || null : null,
-    outra_corretora: p.outra_corretora ? outra : null,
-    outras_corretoras_cnpj: outra ? p.outras_corretoras_cnpj.map(soDigitos).filter(Boolean) : [],
-    ...montarPerguntas(p, so),
+    ...montarInssEOutra(p),
+    ...montarPerguntas(p, so?.filter(k => k !== "retem_inss" && k !== "outra_corretora")),
   };
 }
 

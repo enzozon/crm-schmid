@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { IconAlert } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
@@ -35,6 +35,12 @@ export const NOME_DOC: Record<string, string> = {
 
 const ROTULO_DOC_COMPLEMENTAR: Record<string, string> = {
   contrato_social: 'Contrato social',
+  metlife_formulario_assinado: 'Formulário MetLife assinado',
+  metlife_comprovante_endereco: 'Comprovante de endereço MetLife',
+  metlife_ultima_alteracao: 'Última alteração contratual MetLife',
+  metlife_declaracao_sindical: 'Declaração sindical MetLife',
+  metlife_declaracao_sindicato: 'Declaração do sindicato MetLife',
+  metlife_comprovante_sindical: 'Comprovante sindical MetLife',
   cartao_cnpj: 'Cartão CNPJ',
   comprovante_susep: 'Comprovante SUSEP',
   comprovante_bancario: 'Comprovante de dados bancários',
@@ -135,12 +141,16 @@ type CampoErro = 'tipo' | 'socio' | 'arquivo' | null;
 export function AnexarDocumentoDialog({
   pedidoId,
   socios,
+  tipoInicial,
+  socioInicialId,
   onClose,
   onConcluido,
   onUnauthorized,
 }: {
   pedidoId: string;
   socios: SocioResumo[];
+  tipoInicial?: string;
+  socioInicialId?: string;
   onClose: () => void;
   onConcluido: (rotuloTipo: string) => void;
   onUnauthorized: () => void;
@@ -195,8 +205,18 @@ export function AnexarDocumentoDialog({
         if (!active) return;
         setTipos(lista);
         const ordenados = ordenarTipos(lista, sociosRef.current);
+        const disponivelInicial = tipoInicial
+          ? ordenados.find((t) => t.tipo === tipoInicial && t.max > 0 && t.usados < t.max)
+          : undefined;
         const primeiroDisponivel = ordenados.find((t) => t.max > 0 && t.usados < t.max);
-        setTipo(primeiroDisponivel?.tipo ?? '');
+        const escolhido = disponivelInicial?.tipo ?? primeiroDisponivel?.tipo ?? '';
+        setTipo(escolhido);
+        if (TIPOS_DOC_SOCIO.has(escolhido) && socioInicialId) {
+          const socioValido = sociosRef.current.some(
+            (s) => s.id === socioInicialId && (escolhido !== 'socio_susep' || s.tipo !== 'sem_susep'),
+          );
+          if (socioValido) setSocioId(socioInicialId);
+        }
       })
       .catch((error: unknown) => {
         if (!active || (error instanceof DOMException && error.name === 'AbortError')) return;
@@ -219,7 +239,7 @@ export function AnexarDocumentoDialog({
       active = false;
       controller.abort();
     };
-  }, [pedidoId, reloadTiposKey, onUnauthorized]);
+  }, [pedidoId, reloadTiposKey, tipoInicial, socioInicialId, onUnauthorized]);
 
   // Garante foco inicial dentro do diálogo, armadilha de Tab e fechamento por Esc (também no jsdom).
   useEffect(() => {
@@ -272,7 +292,7 @@ export function AnexarDocumentoDialog({
   }, []);
 
   // Só depois do envio: durante ele os campos estão desabilitados e não recebem foco.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (enviando) return;
     if (foco?.campo === 'tipo') tipoRef.current?.focus();
     if (foco?.campo === 'socio') socioRef.current?.focus();
