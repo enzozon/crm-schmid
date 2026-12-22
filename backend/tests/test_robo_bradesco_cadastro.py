@@ -1175,6 +1175,11 @@ def test_lease_renovada_entre_passos(disparado: str, owner_engine: Engine) -> No
         _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() + interval '5 s'")
         robo.renovar()
         assert trava().total_seconds() > robo.LEASE_PREPARAR_SEGUNDOS - 60
+        assert _owner(
+            owner_engine,
+            "SELECT ultimo_em >= now() - interval '1 min' FROM robo_batimentos"
+            " WHERE robo = 'bradesco_cadastro'",
+        ).scalar_one()
         return stub(valores)
 
     assert robo.preparar_um(owner_engine, renova) == "previa_pronta"
