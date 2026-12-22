@@ -228,7 +228,12 @@ def volta_ao_head() -> Iterator[None]:
         assert sobe.returncode == 0, sobe.stderr
 
 
+@pytest.hookimpl(tryfirst=True)  # antes do filtro do -m
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # todo teste que usa o Chromium vai para o job navegador do CI, mesmo sem o marcador escrito
+    for item in items:
+        if {"chromium", "navegador"} & set(getattr(item, "fixturenames", ())):
+            item.add_marker("navegador")
     # todo teste que desce migração ganha o volta_ao_head (inclusive os que vierem depois)
     for item in items:
         funcao = getattr(item, "function", None)

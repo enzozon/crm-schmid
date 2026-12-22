@@ -163,6 +163,7 @@ jobs:
             --with pytest-timeout python -m pytest -q -p no:cacheprovider --timeout 300 \
             --timeout-method signal testes/test_bradesco_coletar.py
           bash testes/test_bradesco.sh
+          bash testes/test_atualizar.sh
 
   navegador:
     needs: detectar
