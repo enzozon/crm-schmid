@@ -1,7 +1,7 @@
 """marcar cadastrado/filial na Base de Corretores conclui o pedido aberto (#438, spec 033)
 
-Revision ID: 0088
-Revises: 0085
+Revision ID: 0087
+Revises: 0086
 Create Date: 2026-12-22
 
 - cadastro_par_com_robo: o critério de "robô em andamento", comum à CLI conciliar-base e à tela.
@@ -14,8 +14,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0088"
-down_revision: str | None = "0085"
+revision: str = "0087"
+down_revision: str | None = "0086"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
