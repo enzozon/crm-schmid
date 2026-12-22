@@ -1,0 +1,9 @@
+[Unit]
+Description=CRM Schmid teste do dump e da restauração
+After=crm-postgres.service
+
+[Service]
+Type=oneshot
+Environment="CRM_RAIZ=@RAIZ@"
+ExecStart=@RAIZ@/deploy/testar-restauracao.sh
+TimeoutStartSec=30min

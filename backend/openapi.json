@@ -4382,6 +4382,7 @@
                     "suhai",
                     "bradesco_cadastro",
                     "zurich",
+                    "metlife",
                     "youse"
                   ],
                   "type": "string"
@@ -4966,6 +4967,306 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/estado": {
+      "get": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Estado",
+        "operationId": "estado_cadastros_pares__par_id__metlife_estado_get",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Estado Cadastros Pares  Par Id  Metlife Estado Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/dados": {
+      "get": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Ler Dados",
+        "operationId": "ler_dados_cadastros_pares__par_id__metlife_dados_get",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Ler Dados Cadastros Pares  Par Id  Metlife Dados Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Salvar Dados",
+        "operationId": "salvar_dados_cadastros_pares__par_id__metlife_dados_put",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalvarComplemento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Salvar Dados Cadastros Pares  Par Id  Metlife Dados Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/acoes": {
+      "post": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Pedir Acao",
+        "operationId": "pedir_acao_cadastros_pares__par_id__metlife_acoes_post",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PedidoAcao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "title": "Response Pedir Acao Cadastros Pares  Par Id  Metlife Acoes Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/cancelar": {
+      "post": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Cancelar",
+        "operationId": "cancelar_cadastros_pares__par_id__metlife_acoes__acao_id__cancelar_post",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          },
+          {
+            "name": "acao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Acao Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{par_id}/metlife/acoes/{acao_id}/arquivo": {
+      "get": {
+        "tags": [
+          "metlife"
+        ],
+        "summary": "Arquivo",
+        "operationId": "arquivo_cadastros_pares__par_id__metlife_acoes__acao_id__arquivo_get",
+        "parameters": [
+          {
+            "name": "par_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Par Id"
+            }
+          },
+          {
+            "name": "acao_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Acao Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -8150,6 +8451,59 @@
           },
           "503": {
             "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/cadastros/pedidos/{id}/metlife/conferencia": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Conferencia Metlife",
+        "description": "Leitura sob a sess\u00e3o/RLS existente; n\u00e3o abre navegador nem altera o pedido.",
+        "operationId": "conferencia_metlife_cadastros_pedidos__id__metlife_conferencia_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConferenciaMetlife"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -11588,6 +11942,7 @@
             "type": "string",
             "enum": [
               "homologacao_zurich_pendente",
+              "homologacao_metlife_pendente",
               "homologacao_youse_pendente"
             ],
             "title": "Detail"
@@ -12371,6 +12726,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -13692,6 +14048,47 @@
         ],
         "title": "CompetenciaPortal"
       },
+      "Complemento": {
+        "properties": {
+          "dados_pj": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "type": "object",
+            "maxProperties": 60,
+            "title": "Dados Pj"
+          },
+          "controladores": {
+            "items": {
+              "$ref": "#/components/schemas/Controlador"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Controladores"
+          },
+          "optou_contribuicao_sindical": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optou Contribuicao Sindical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Complemento"
+      },
       "CompletarDados": {
         "properties": {
           "relacao_youse": {
@@ -14176,6 +14573,55 @@
         ],
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
+      },
+      "ConferenciaMetlife": {
+        "properties": {
+          "homologacao": {
+            "type": "string",
+            "const": "pendente",
+            "title": "Homologacao",
+            "default": "pendente"
+          },
+          "envio_real_habilitado": {
+            "type": "boolean",
+            "const": false,
+            "title": "Envio Real Habilitado",
+            "default": false
+          },
+          "versao_fonte": {
+            "type": "string",
+            "title": "Versao Fonte"
+          },
+          "campos_mapeados": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Campos Mapeados"
+          },
+          "pendencias": {
+            "items": {
+              "$ref": "#/components/schemas/Pendencia"
+            },
+            "type": "array",
+            "title": "Pendencias"
+          },
+          "bloqueios": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bloqueios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "versao_fonte",
+          "campos_mapeados",
+          "pendencias",
+          "bloqueios"
+        ],
+        "title": "ConferenciaMetlife"
       },
       "Config": {
         "properties": {
@@ -15081,6 +15527,53 @@
           "whatsapp"
         ],
         "title": "ContatoRascunho"
+      },
+      "Controlador": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Nome"
+          },
+          "cpf": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Cpf"
+          },
+          "qualificacao": {
+            "type": "string",
+            "enum": [
+              "Controlador",
+              "Administrador",
+              "Procurador"
+            ],
+            "title": "Qualificacao"
+          },
+          "pep": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pep"
+          },
+          "esclarecimento": {
+            "type": "string",
+            "title": "Esclarecimento",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "nome",
+          "cpf",
+          "qualificacao"
+        ],
+        "title": "Controlador"
       },
       "ConviteCorretorIn": {
         "properties": {
@@ -17220,6 +17713,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -18338,7 +18832,8 @@
               "execucao_em_andamento",
               "transicao_invalida",
               "robo_pausado",
-              "homologacao_zurich_pendente"
+              "homologacao_zurich_pendente",
+              "homologacao_metlife_pendente"
             ],
             "title": "Detail"
           }
@@ -18606,6 +19101,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -22972,6 +23468,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -24505,6 +25002,88 @@
         ],
         "title": "Pedido"
       },
+      "PedidoAcao": {
+        "properties": {
+          "acao": {
+            "type": "string",
+            "enum": [
+              "validar_documentos",
+              "confirmar_assinaturas",
+              "revogar_assinatura",
+              "rascunho_provisionamento",
+              "gerar",
+              "enviar_documentos",
+              "acompanhar"
+            ],
+            "title": "Acao"
+          },
+          "versao_fonte": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Versao Fonte"
+          },
+          "documentos": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "formulario_assinado",
+                "comprovante_endereco",
+                "comprovante_bancario",
+                "contrato_social",
+                "ultima_alteracao",
+                "declaracao_sindical",
+                "declaracao_sindicato",
+                "comprovante_sindical"
+              ]
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "maxProperties": 30,
+            "title": "Documentos"
+          },
+          "signatarios": {
+            "items": {
+              "type": "integer",
+              "maximum": 4.0,
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Signatarios"
+          },
+          "confirmar_conferencia": {
+            "type": "boolean",
+            "title": "Confirmar Conferencia",
+            "default": false
+          },
+          "registro_assinatura": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registro Assinatura"
+          },
+          "titularidade_bancaria_conferida": {
+            "type": "boolean",
+            "title": "Titularidade Bancaria Conferida",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "acao",
+          "versao_fonte"
+        ],
+        "title": "PedidoAcao"
+      },
       "PedidoCriado": {
         "properties": {
           "protocolo": {
@@ -25045,6 +25624,25 @@
           "competencia"
         ],
         "title": "PedidoFechamento"
+      },
+      "Pendencia": {
+        "properties": {
+          "campo": {
+            "type": "string",
+            "title": "Campo"
+          },
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "campo",
+          "codigo"
+        ],
+        "title": "Pendencia"
       },
       "PendenciaDocumento": {
         "properties": {
@@ -26914,6 +27512,7 @@
               "suhai",
               "bradesco_cadastro",
               "zurich",
+              "metlife",
               "youse"
             ],
             "title": "Robo"
@@ -27004,6 +27603,25 @@
           "prints"
         ],
         "title": "Rodada"
+      },
+      "SalvarComplemento": {
+        "properties": {
+          "versao": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Versao"
+          },
+          "dados": {
+            "$ref": "#/components/schemas/Complemento"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "versao",
+          "dados"
+        ],
+        "title": "SalvarComplemento"
       },
       "SalvarConfig": {
         "properties": {
