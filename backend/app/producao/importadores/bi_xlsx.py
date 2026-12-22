@@ -8,6 +8,9 @@ from pathlib import PurePath
 from typing import Literal
 
 from openpyxl import load_workbook
+from openpyxl.workbook.workbook import Workbook
+
+from app.metas.arquivos import MIB, validar_zip
 
 from .modelos import (
     PERIODOS,
@@ -54,6 +57,7 @@ CABECALHO_COM_CRESCIMENTO = (
     "cresc itens mes",
     "cresc itens ano",
 )
+MAX_DESCOMPACTADO = 100 * MIB  # o envio aceita até 20 MB compactados
 DATA_NO_NOME = re.compile(r"(?<![0-9])[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
 
 
@@ -65,11 +69,16 @@ def _cabecalho(linha: tuple[object, ...]) -> tuple[str, ...]:
     return campos[:fim]
 
 
+def _abrir(dados: bytes) -> Workbook:
+    validar_zip(dados, MAX_DESCOMPACTADO)
+    return load_workbook(BytesIO(dados), read_only=True, data_only=True)
+
+
 def detectar(nome: str, dados: bytes) -> bool:
     if PurePath(nome).suffix.lower() != ".xlsx" or not dados.startswith(b"PK"):
         return False
     try:
-        livro = load_workbook(BytesIO(dados), read_only=True)
+        livro = _abrir(dados)
         try:
             linhas = livro["Export"].values
             cabecalho = _cabecalho(next(linhas, ()))
@@ -82,7 +91,7 @@ def detectar(nome: str, dados: bytes) -> bool:
 
 def ler(dados: bytes, *, nome: str = "") -> LoteNormalizado:
     try:
-        livro = load_workbook(BytesIO(dados), read_only=True, data_only=True)
+        livro = _abrir(dados)
         try:
             return _ler_linhas(livro["Export"].values, nome=nome)
         finally:
