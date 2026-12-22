@@ -18,6 +18,7 @@ from app.base_corretores.normalizacao import (
     normalizar_nome,
     separar_grupo,
 )
+from app.producao.importadores.bi_xlsx import conferir_tamanho
 
 SEGURADORAS = (
     "Bradesco", "Suhai", "Ezze", "Excelsior", "Justos", "Mapfre", "Pottencial",
@@ -204,6 +205,7 @@ def _conferir_inativar(ws: Any) -> None:
 def ler_planilha(
     caminho: Path,
 ) -> tuple[list[LinhaPlanilha], list[tuple[str, str | None, str | None]]]:
+    conferir_tamanho(caminho)
     wb = load_workbook(caminho, read_only=True, data_only=True)
     try:
         abas = ("OFICIAL", "CONTATOS", "CORRETORES PARA INATIVAR")
