@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel
+from app.exportacoes import auditar_exportacao
 from app.producao import consultas as q
 from app.producao import indicadores as i
 from app.producao import schemas as s
@@ -113,6 +114,9 @@ CSV_RESPONSE: dict[int | str, dict[str, Any]] = {
 @router.get("/corretoras.csv", response_class=Response, responses=CSV_RESPONSE)
 def corretoras_csv(db: DbDep, filtros: Annotated[FiltrosLista, Query()]) -> Response:
     tabela = corretoras(db, filtros)
+    auditar_exportacao(
+        db, "corretoras", filtros.model_dump(mode="json", exclude={"ordem"}), len(tabela.itens)
+    )
     rows: list[list[object]] = [
         [
             "Referência",
@@ -218,6 +222,7 @@ def comparativo_csv(
     filtros: Annotated[FiltrosComparativo, Query()],
 ) -> Response:
     dados = comparativo(db, usuario, filtros)
+    auditar_exportacao(db, "comparativo", filtros.model_dump(mode="json"), len(dados.linhas))
     rows: list[list[object]] = [
         ["Referência", dados.referencia, "Modo", dados.modo],
         [
@@ -266,6 +271,7 @@ def regioes_xlsx(
     db: DbDep, usuario: InternoDep, filtros: Annotated[FiltrosRegioes, Query()]
 ) -> Response:
     dados = calcular_regioes(db, usuario, filtros)
+    auditar_exportacao(db, "regioes", filtros.model_dump(mode="json"), len(dados.corretores))
     nome = f"producao-regioes-{dados.referencia or 'sem-referencia'}-{dados.periodo}.xlsx"
     return Response(
         planilha_regioes(dados),
