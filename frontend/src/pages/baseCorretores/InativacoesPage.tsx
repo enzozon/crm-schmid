@@ -141,7 +141,9 @@ export function InativacoesPage() {
                     <th scope="col">Motivo do pedido</th>
                     <th scope="col">Pedido em</th>
                     <th scope="col">Pedido por</th>
-                    <th scope="col">{pendentes ? <span className="sr-only">Ações</span> : 'Decisão'}</th>
+                    <th scope="col" className={pendentes ? 'col-acoes' : undefined}>
+                      {pendentes ? <span className="sr-only">Ações</span> : 'Decisão'}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -154,7 +156,7 @@ export function InativacoesPage() {
                       </td>
                       <td className="tabular">{data(i.data_pedido)}</td>
                       <td>{i.criado_por_nome ?? '—'}</td>
-                      <td>
+                      <td className={pendentes ? 'col-acoes' : undefined}>
                         {!pendentes ? (
                           <>
                             {i.decidido_por_nome ?? '—'}
@@ -162,7 +164,7 @@ export function InativacoesPage() {
                             {i.motivo_decisao ? `: ${i.motivo_decisao}` : ''}
                           </>
                         ) : isGestor ? (
-                          <div style={{ display: 'flex', gap: 8 }}>
+                          <div className="row-actions" style={{ gap: 8 }}>
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
