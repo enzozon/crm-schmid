@@ -1,5 +1,6 @@
 import re
 from datetime import date, datetime, timedelta
+from pathlib import Path as Caminho
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -29,6 +30,7 @@ from app.robos.previa import caminho_print
 
 router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}})
 Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
+Interno = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo", "comercial"))]
 Origem = Literal["canario", "execucao", "pedido", "coleta"]
 Estado = Literal["no_ar", "parado", "sem_dados", "com_erro"]
 LIMITES: dict[Robo, timedelta] = {
@@ -543,22 +545,27 @@ def disparar(
     responses={200: {"content": {"image/png": {}}}, 404: {}},
 )
 def print_da_previa(
-    id: UUID, n: Annotated[int, Path(ge=1, le=20)], db: DbDep, _usuario: GestorDep
+    id: UUID, n: Annotated[int, Path(ge=1, le=20)], db: DbDep, _usuario: Interno
 ) -> Response:
     """Spec 024: o n-ésimo print (1 = primeira etapa) da prévia ou da revisão manual (o último
-    é a tela da falha); só o gestor, no tenant dele, por 24 h."""
-    prints = db.execute(text("SELECT cadastro_ler_prints(:id)"), {"id": id}).scalar_one()
-    if not prints or n > len(prints):
+    é a tela da falha); papéis internos do tenant, por 24 h, com registro de quem abriu (#370)."""
+    visto = db.execute(text("SELECT cadastro_ver_print(:id, :n)"), {"id": id, "n": n})
+    return _entregar_print(db, visto.scalar_one(), caminho_print(id, n))
+
+
+def _entregar_print(db: Session, visto: bool, caminho: Caminho) -> Response:
+    if not visto:
         raise HTTPException(404, "Print indisponível")
     try:
-        png = caminho_print(id, n).read_bytes()
+        png = caminho.read_bytes()
     except FileNotFoundError:
         raise HTTPException(404, "Print indisponível") from None
+    db.commit()  # o registro de quem abriu vale antes de a imagem sair
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/motivos")
-def motivos(_usuario: Leitor) -> dict[str, MotivoInfo]:
+def motivos(_usuario: Interno) -> dict[str, MotivoInfo]:
     return {
         codigo: MotivoInfo(titulo=titulo, explicacao=explicacao, acao=acao)
         for codigo, (titulo, explicacao, acao) in MOTIVOS.items()
@@ -572,8 +579,8 @@ def _robo(robo: str) -> Robo:
 
 
 @router.get("/{robo}/rodadas", responses={404: {}})
-def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
-    """Spec 031: as 3 últimas rodadas, a mais nova primeiro; o administrativo não vê prints."""
+def rodadas(robo: str, db: DbDep, usuario: Interno) -> list[Rodada]:
+    """Spec 031: as 3 últimas rodadas, a mais nova primeiro."""
     nome = _robo(robo)
     rows = db.execute(
         text("""
@@ -607,7 +614,7 @@ def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
                 detalhe=r.detalhe,
                 campos=ler_campos(r.detalhe),
                 o_que_aconteceu=r.detalhe.get("o_que_aconteceu") or (info[1] if info else r.resumo),
-                prints=r.prints if usuario.papel == "gestor" else 0,
+                prints=r.prints,
             )
         )
     return itens
@@ -619,21 +626,11 @@ def rodadas(robo: str, db: DbDep, usuario: Leitor) -> list[Rodada]:
     responses={200: {"content": {"image/png": {}}}, 404: {}},
 )
 def print_da_rodada(
-    robo: str, id: UUID, n: Annotated[int, Path(ge=1, le=5)], db: DbDep, usuario: GestorDep
+    robo: str, id: UUID, n: Annotated[int, Path(ge=1, le=21)], db: DbDep, _usuario: Interno
 ) -> Response:
-    """Spec 031: o n-ésimo print da rodada; só o gestor, no tenant dele."""
+    """Spec 031: o n-ésimo print da rodada; papéis internos do tenant, com registro (#370)."""
     nome = _robo(robo)
-    prints = db.execute(
-        text(
-            "SELECT cardinality(prints) FROM robo_rodadas"
-            " WHERE id = :id AND robo = :robo AND tenant_id = :t"
-        ),
-        {"id": id, "robo": nome, "t": usuario.tenant_id},
-    ).scalar_one_or_none()
-    if not prints or n > prints:
-        raise HTTPException(404, "Print indisponível")
-    try:
-        png = (pasta_rodada(nome, id) / f"{n}.png").read_bytes()
-    except FileNotFoundError:
-        raise HTTPException(404, "Print indisponível") from None
-    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+    visto = db.execute(
+        text("SELECT robo_ver_print_rodada(:robo, :id, :n)"), {"robo": nome, "id": id, "n": n}
+    )
+    return _entregar_print(db, visto.scalar_one(), pasta_rodada(nome, id) / f"{n}.png")

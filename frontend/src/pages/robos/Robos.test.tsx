@@ -445,7 +445,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     ).toBeInTheDocument();
   });
 
-  it('erro global em /robos mostra alerta com Tentar de novo; comercial vê acesso restrito', async () => {
+  it('erro global em /robos mostra alerta com Tentar de novo', async () => {
     api.falhas['/robos'] = 500;
     api.montar('gestor');
     expect(await screen.findByText('Não foi possível carregar os robôs.')).toBeInTheDocument();
@@ -455,9 +455,12 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(await encontrarCartao('Excelsior')).toBeInTheDocument();
   });
 
-  it('papel comercial vê acesso restrito sem consultar /robos', async () => {
+  it('papel comercial vê a lista de históricos sem consultar /robos', async () => {
     api.montar('comercial');
-    expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Excelsior' })).toHaveAttribute(
+      'href',
+      '/robos/excelsior',
+    );
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
   });
 
