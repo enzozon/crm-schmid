@@ -1,13 +1,23 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
 from pathlib import PurePath
+from typing import Literal
 
 from openpyxl import load_workbook
 
-from .modelos import PERIODOS, PRODUTOS, ChaveTotal, ErroImportacao, LinhaGrupo, LoteNormalizado
+from .modelos import (
+    PERIODOS,
+    PRODUTOS,
+    ChaveTotal,
+    ErroImportacao,
+    LinhaGrupo,
+    LoteNormalizado,
+    Periodo,
+)
 from .normalizacao import (
     definir_corte,
     inteiro,
@@ -15,6 +25,7 @@ from .normalizacao import (
     normalizar,
     numero,
     texto,
+    tolerancia_total,
     validar_producao,
 )
 
@@ -179,29 +190,83 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
     return lote
 
 
-def _completar_segmentos(lote: LoteNormalizado) -> None:
-    """Completa segmentos ausentes com a soma das corretoras após conferir o total."""
-    total_confere = lote.total_confere
-    if total_confere == "nao_aplicavel":
-        return
-    oficiais = {(g.periodo, g.produto) for g in lote.grupo if g.realizado is not None}
+@dataclass(frozen=True, kw_only=True)
+class SegmentosPeriodo:
+    periodo: Periodo
+    total_grupo: Decimal
+    soma_segmentos: Decimal
+    tolerancia: Decimal
+    derivados: tuple[LinhaGrupo, ...]
+    motivo_pulado: str | None = None
+
+
+def completar_segmentos(
+    grupo: Sequence[LinhaGrupo],
+    producao: Sequence[LinhaGrupo],
+    *,
+    total_confere: dict[ChaveTotal, bool] | Literal["nao_aplicavel"] = "nao_aplicavel",
+) -> tuple[list[LinhaGrupo], list[SegmentosPeriodo]]:
+    """Deriva segmentos ausentes do grupo pela soma das corretoras quando bate com o total."""
+    oficiais = {(g.periodo, g.produto) for g in grupo if g.realizado is not None}
+    totais_grupo = {
+        g.periodo: g.realizado for g in grupo if g.produto == "total" and g.realizado is not None
+    }
+    novos: list[LinhaGrupo] = []
+    periodos: list[SegmentosPeriodo] = []
     for periodo in PERIODOS:
-        if total_confere.get((periodo, "total")) is not True:
+        total_grupo = totais_grupo.get(periodo)
+        if total_grupo is None:
             continue
+        tolerancia = tolerancia_total(total_grupo)
+        candidatos: list[LinhaGrupo] = []
+        soma_segmentos = Decimal(0)
+        tem_segmento = False
         for produto in PRODUTOS.values():
-            if (periodo, produto) in oficiais:
-                continue
-            linhas = [x for x in lote.producao if (x.periodo, x.produto) == (periodo, produto)]
+            linhas = [x for x in producao if (x.periodo, x.produto) == (periodo, produto)]
             realizados = [x.realizado for x in linhas if x.realizado is not None]
             if not realizados:
                 continue
+            tem_segmento = True
+            soma_produto = sum(realizados, Decimal(0))
+            soma_segmentos += soma_produto
+            if (periodo, produto) in oficiais:
+                continue
             itens = [x.itens for x in linhas if x.itens is not None]
-            lote.grupo = [g for g in lote.grupo if (g.periodo, g.produto) != (periodo, produto)]
-            lote.grupo.append(
+            candidatos.append(
                 LinhaGrupo(
                     produto=produto,
                     periodo=periodo,
-                    realizado=sum(realizados, Decimal(0)),
+                    realizado=soma_produto,
                     itens=sum(itens) if itens else None,
                 )
             )
+        motivo_pulado: str | None = None
+        if not tem_segmento:
+            motivo_pulado = "sem_segmentos_corretoras"
+        elif total_confere != "nao_aplicavel" and total_confere.get((periodo, "total")) is not True:
+            motivo_pulado = "total_divergente"
+        elif abs(soma_segmentos - total_grupo) > tolerancia:
+            motivo_pulado = "soma_divergente"
+        derivados = () if motivo_pulado else tuple(candidatos)
+        novos.extend(derivados)
+        periodos.append(
+            SegmentosPeriodo(
+                periodo=periodo,
+                total_grupo=total_grupo,
+                soma_segmentos=soma_segmentos,
+                tolerancia=tolerancia,
+                derivados=derivados,
+                motivo_pulado=motivo_pulado,
+            )
+        )
+    return novos, periodos
+
+
+def _completar_segmentos(lote: LoteNormalizado) -> None:
+    """Completa segmentos ausentes com a soma das corretoras após conferir o total."""
+    if lote.total_confere == "nao_aplicavel":
+        return
+    novos, _ = completar_segmentos(lote.grupo, lote.producao, total_confere=lote.total_confere)
+    chaves = {(g.periodo, g.produto) for g in novos}
+    lote.grupo = [g for g in lote.grupo if (g.periodo, g.produto) not in chaves]
+    lote.grupo.extend(novos)

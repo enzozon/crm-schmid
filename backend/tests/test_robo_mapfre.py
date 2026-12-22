@@ -297,7 +297,7 @@ def test_preparar_monta_previa_com_email_ficha_anexos_e_prints(
     for valor in (CPF_ACESSO, "529.982.247-25", "27911112222", "acesso.ficticio", "2733334444"):
         assert valor not in json.dumps(adm["previa"], ensure_ascii=False)
     assert mascarados["corpo"] == "•••" and mascarados["acesso_cpf"].startswith("•••")
-    assert adm["prints"] is None
+    assert adm["prints"] == exe["prints"]  # #370: internos veem os prints
 
 
 def _modelo(cabecalhos: list[str], aba_nome: str = "Formulário") -> Workbook:
@@ -725,11 +725,14 @@ def test_canario(par: str, owner_engine: Engine) -> None:
             ).scalar_one()
         )
 
-    assert robo.verificar_canario(owner_engine, TransporteDesligado(), foto) == 0
+    assert robo.verificar_canario(owner_engine, TransporteDesligado(), foto) == (0, True)
     assert not ok()
-    assert robo.verificar_canario(owner_engine, TransporteFalso(), foto) == 1
+    assert robo.verificar_canario(owner_engine, TransporteFalso(), foto) == (1, True)
     assert ok()
-    assert robo.verificar_canario(owner_engine, TransporteFalso(modo="auth_revogado"), foto) == 1
+    assert robo.verificar_canario(owner_engine, TransporteFalso(modo="auth_revogado"), foto) == (
+        1,
+        False,
+    )
     assert not ok()
 
 
@@ -846,3 +849,30 @@ def test_descida_da_0052_com_dados(
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
+
+
+def test_falha_so_do_email_preserva_fila_de_preparo(disparado: str, owner_engine: Engine) -> None:
+    robo.verificar_canario(owner_engine, TransporteFalso(modo="auth_revogado"), foto)
+
+    assert robo.preparar_um(owner_engine, foto, converter=converter) == "previa_pronta"
+    assert not _owner(
+        owner_engine,
+        "SELECT robo_canario_ok(tenant_id, 'mapfre') FROM seguradora_config"
+        " WHERE seguradora = 'mapfre'",
+    ).scalar_one()
+
+
+def test_falha_da_ficha_cancela_fila_de_preparo(disparado: str, owner_engine: Engine) -> None:
+    def falhar(_: str) -> bytes:
+        raise ValueError("fixture fictícia inválida")
+
+    robo.verificar_canario(owner_engine, TransporteFalso(), falhar)
+    assert robo.preparar_um(owner_engine, foto, converter=converter) is None
+    assert (
+        _owner(
+            owner_engine,
+            "SELECT situacao FROM robo_execucoes WHERE par_id = :p",
+            p=disparado,
+        ).scalar_one()
+        == "cancelada"
+    )

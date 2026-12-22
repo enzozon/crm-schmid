@@ -1175,6 +1175,11 @@ def test_lease_renovada_entre_passos(disparado: str, owner_engine: Engine) -> No
         _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() + interval '5 s'")
         robo.renovar()
         assert trava().total_seconds() > robo.LEASE_PREPARAR_SEGUNDOS - 60
+        assert _owner(
+            owner_engine,
+            "SELECT ultimo_em >= now() - interval '1 min' FROM robo_batimentos"
+            " WHERE robo = 'bradesco_cadastro'",
+        ).scalar_one()
         return stub(valores)
 
     assert robo.preparar_um(owner_engine, renova) == "previa_pronta"
@@ -1272,7 +1277,8 @@ def test_preparar_feliz_preenche_tudo_e_nao_anexa_nem_envia(
     assert falsa.uploads == [] and falsa.envios == []
     assert falsa.chamadas.count("consulta-doc") == 2
     adm = previa_de(equipe["administrativo"], disparado)
-    assert adm["prints"] is None and "socio1@exemplo.com" not in json.dumps(adm["previa"])
+    assert adm["prints"] == exe["prints"]  # #370: internos veem os prints
+    assert "socio1@exemplo.com" not in json.dumps(adm["previa"])
 
 
 @pytest.mark.navegador
@@ -1417,7 +1423,8 @@ def test_desfechos_do_passo_2(
         rodada = _owner(
             owner_engine, "SELECT id, prints FROM robo_rodadas WHERE robo = 'bradesco_cadastro'"
         ).one()
-        assert rodada.prints == ["1.png"]
+        # os prints da execução mais a tela final (#370)
+        assert rodada.prints == ["1.png", "2.png"]
         assert (historico.pasta_rodada(robo.ROBO, rodada.id) / "1.png").is_file()
     assert "save-file" not in falsa.chamadas
 
@@ -1618,11 +1625,12 @@ def test_canario_confere_pagina_jsons_e_bundle(
 
 
 @pytest.mark.navegador
-def test_historico_de_previa_e_envio_guarda_so_o_print_mascarado(
+def test_historico_guarda_os_prints_da_previa_e_a_tela_final(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
 ) -> None:
     assert preparar(owner_engine, falsa) == "previa_pronta"
-    originais = [p.read_bytes() for p in raiz_prints().glob("*/*.png")]
+    pasta_previa = raiz_prints() / str(execucao(owner_engine, "preparar")["id"])
+    originais = [(pasta_previa / f"{n}.png").read_bytes() for n in range(1, 8)]
     aprovar(owner_engine, equipe["gestor"], disparado)
     assert enviar(owner_engine, falsa) == "enviado"
     with owner_engine.connect() as conn:
@@ -1632,8 +1640,7 @@ def test_historico_de_previa_e_envio_guarda_so_o_print_mascarado(
                 " ORDER BY terminada_em"
             )
         ).all()
-    assert [r.prints for r in linhas] == [["1.png"], ["1.png"]]
+    assert [len(r.prints) for r in linhas] == [8, 1]  # 7 da prévia + tela final; envio
     assert {r.tenant_id for r in linhas} == {equipe["gestor"].tenant}
-    for r in linhas:
-        guardado = (historico.pasta_rodada(robo.ROBO, r.id) / "1.png").read_bytes()
-        assert originais and guardado not in originais
+    pasta = historico.pasta_rodada(robo.ROBO, linhas[0].id)
+    assert [(pasta / f"{n}.png").read_bytes() for n in range(1, 8)] == originais

@@ -417,7 +417,7 @@ class ExecucaoRobo(BaseModel):
     campos: list[CampoComErro] = Field(default_factory=list)
     prints: list[str] | None = Field(
         default=None,
-        description="Etapas fotografadas (spec 024), só para o gestor, da prévia ou da revisão"
+        description="Etapas fotografadas (spec 024) da prévia ou da revisão"
         " manual (o último, 'falha', é a tela no momento da falha); o print n (1..) sai em"
         " GET /robos/execucoes/{id}/prints/{n}",
     )

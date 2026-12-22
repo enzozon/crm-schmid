@@ -4530,7 +4530,7 @@
           "robos"
         ],
         "summary": "Print Da Previa",
-        "description": "Spec 024: o n-\u00e9simo print (1 = primeira etapa) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo\n\u00e9 a tela da falha); s\u00f3 o gestor, no tenant dele, por 24 h.",
+        "description": "Spec 024: o n-\u00e9simo print (1 = primeira etapa) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo\n\u00e9 a tela da falha); pap\u00e9is internos do tenant, por 24 h, com registro de quem abriu (#370).",
         "operationId": "print_da_previa_robos_execucoes__id__prints__n__get",
         "parameters": [
           {
@@ -4621,7 +4621,7 @@
           "robos"
         ],
         "summary": "Rodadas",
-        "description": "Spec 031: as 3 \u00faltimas rodadas, a mais nova primeiro; o administrativo n\u00e3o v\u00ea prints.",
+        "description": "Spec 031: as 3 \u00faltimas rodadas, a mais nova primeiro.",
         "operationId": "rodadas_robos__robo__rodadas_get",
         "parameters": [
           {
@@ -4677,7 +4677,7 @@
           "robos"
         ],
         "summary": "Print Da Rodada",
-        "description": "Spec 031: o n-\u00e9simo print da rodada; s\u00f3 o gestor, no tenant dele.",
+        "description": "Spec 031: o n-\u00e9simo print da rodada; pap\u00e9is internos do tenant, com registro (#370).",
         "operationId": "print_da_rodada_robos__robo__rodadas__id__prints__n__get",
         "parameters": [
           {
@@ -4705,7 +4705,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "maximum": 5,
+              "maximum": 21,
               "minimum": 1,
               "title": "N"
             }
@@ -6784,7 +6784,7 @@
           "cadastros"
         ],
         "summary": "Previa Robo",
-        "description": "Leitura auditada; o administrativo v\u00ea dados banc\u00e1rios e contato mascarados.",
+        "description": "Leitura auditada; o administrativo v\u00ea os campos banc\u00e1rios e de contato mascarados na lista\n(os prints v\u00e3o sem m\u00e1scara, #370).",
         "operationId": "previa_robo_cadastros_pares__id__previa_get",
         "parameters": [
           {
@@ -19483,7 +19483,7 @@
               }
             ],
             "title": "Prints",
-            "description": "Etapas fotografadas (spec 024), s\u00f3 para o gestor, da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo, 'falha', \u00e9 a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
+            "description": "Etapas fotografadas (spec 024) da pr\u00e9via ou da revis\u00e3o manual (o \u00faltimo, 'falha', \u00e9 a tela no momento da falha); o print n (1..) sai em GET /robos/execucoes/{id}/prints/{n}"
           },
           "diagnostico": {
             "anyOf": [

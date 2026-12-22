@@ -58,7 +58,7 @@ SELECT s.seguradora,
 FROM pedido_seguradoras s
 JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (s.tenant_id, s.pedido_id)
 WHERE s.tenant_id = app_current_tenant()
-  AND (s.criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
+  AND (p.criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
   AND (CAST(:seguradora AS text) IS NULL OR s.seguradora = :seguradora)
   AND (CAST(:origem AS text) IS NULL OR p.origem = :origem)
 GROUP BY s.seguradora, s.status
@@ -133,9 +133,16 @@ SELECT s.status,
 FROM pedido_seguradoras s
 JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (s.tenant_id, s.pedido_id)
 CROSS JOIN LATERAL (
-    SELECT coalesce(max(h.criado_em), s.criado_em) AS ultima_mudanca
-    FROM pedido_historico h
-    WHERE (h.tenant_id, h.par_id) = (s.tenant_id, s.id) AND h.de IS DISTINCT FROM h.para
+    SELECT coalesce(
+        (
+            SELECT max(h.criado_em)
+            FROM pedido_historico h
+            WHERE (h.tenant_id, h.par_id) = (s.tenant_id, s.id)
+              AND h.de IS DISTINCT FROM h.para
+              AND (p.origem <> 'importado' OR h.origem <> 'importacao')
+        ),
+        CASE WHEN p.origem = 'importado' THEN p.criado_em ELSE s.criado_em END
+    ) AS ultima_mudanca
 ) m
 WHERE s.tenant_id = app_current_tenant()
   AND s.status NOT IN ('concluido', 'recusado', 'cancelado')

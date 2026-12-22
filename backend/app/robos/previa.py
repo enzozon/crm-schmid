@@ -10,6 +10,7 @@ import re
 import shutil
 import time
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -187,6 +188,10 @@ def pasta_prints(execucao_id: uuid.UUID) -> Path:
 def caminho_print(execucao_id: uuid.UUID, n: int) -> Path:
     """<raiz>/<uuid>/<n>.png; uuid e int já validados: nenhum caminho vem do usuário."""
     return pasta_prints(execucao_id) / f"{int(n)}.png"
+
+
+def caminhos_prints(execucao_id: uuid.UUID, prints: Sequence[str]) -> list[Path]:
+    return [caminho_print(execucao_id, n) for n in range(1, len(prints) + 1)]
 
 
 def limpar_prints(agora: float | None = None) -> int:

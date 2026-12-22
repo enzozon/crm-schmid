@@ -3,8 +3,8 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { clearQueryCache } from '../api/queryCache';
 
-// a 1ª montagem do App pode passar de 1 s (padrão do findBy/waitFor) com a suíte toda rodando em paralelo
-configure({ asyncUtilTimeout: 3000 });
+// a 1ª montagem do App com páginas lazy (echarts/openapi) pode passar de 3 s com a suíte em paralelo
+configure({ asyncUtilTimeout: 6000 });
 
 if (typeof HTMLDialogElement !== 'undefined') {
   if (!HTMLDialogElement.prototype.showModal) {

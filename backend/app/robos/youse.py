@@ -59,15 +59,16 @@ from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
 from app.cadastros.vistoria import _PORTAL, sem_login
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import limpar_anexos, pasta_anexos
 from app.robos.previa import (
     LOCAIS,
     UrlRecusada,
     _do_dominio,
+    caminhos_prints,
     limpar_prints,
     pasta_prints,
     pode_requisitar,
@@ -749,7 +750,7 @@ def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Pr
                 passos.append("abrir")
                 abrir(page, portal)
                 previa = preencher_pagina(
-                    page, valores, passos, lambda n: base.guardar_print(n, page.screenshot())
+                    page, valores, passos, lambda n: base.fotografar_previa(page, n)
                 )
                 base._anotar_tempos(passos, None)
                 return previa
@@ -896,6 +897,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         "prévia",
         situacao if ok else "lease_perdida",
         motivo if ok else None,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô youse %s: lease perdida, resultado descartado", execucao.id)
@@ -1451,6 +1453,7 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

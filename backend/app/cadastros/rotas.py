@@ -418,7 +418,8 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
 
 @router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})
 def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | None:
-    """Leitura auditada; o administrativo vê dados bancários e contato mascarados."""
+    """Leitura auditada; o administrativo vê os campos bancários e de contato mascarados na lista
+    (os prints vão sem máscara, #370)."""
     with erros_cadastro():
         linha = (
             db.execute(text("SELECT * FROM cadastro_ler_previa(:id)"), {"id": id})
@@ -428,7 +429,7 @@ def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | No
     if linha is None:
         return None
     prints = diagnostico = None
-    if usuario.papel == "gestor" and linha["situacao"] in (
+    if linha["situacao"] in (
         "previa_pronta",
         "revisao_manual",
         "bloqueado",

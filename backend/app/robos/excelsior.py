@@ -17,7 +17,7 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
    Grava também o tempo de cada passo, em ms e por tentativa (robo_execucoes.tempos), para
    calibrar as esperas com o site real.
-   Tira um print (viewport) de cada etapa preenchida e da tela final, antes de "Finalizar"
+   Tira um print da página inteira de cada etapa preenchida e da tela final, antes de "Finalizar"
    (spec 024), em $CRM_RAIZ/robo-prints/<execução>/<n>.png; só os nomes vão para o banco.
    Na falha final (revisão manual) guarda os prints já tirados e o da tela no momento da
    falha ("falha"), para o gestor ver o porquê; valem 24 h, como os da prévia.
@@ -56,12 +56,13 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
-from app.robos import historico
+from app.robos import configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
     caminho_print,
+    caminhos_prints,
     limpar_prints,
     pasta_prints,
     pode_requisitar,
@@ -344,17 +345,20 @@ def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes,
     return linha.snap, bytes(linha.hash), linha.status
 
 
-def canario_falhou(engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior") -> bool:
+def canario_falhou(
+    engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior", *, so_fixtures: bool = False
+) -> bool:
     """Regra 13 (F4b): canário do tenant em falha recusa o preparar; nunca rodou não bloqueia."""
     with Session(engine) as s:
         return bool(
             s.execute(
                 text(
-                    "SELECT coalesce((SELECT situacao = 'falha' FROM robo_canario_execucoes"
+                    "SELECT coalesce((SELECT CASE WHEN :so_fixtures THEN NOT fixtures_ok"
+                    " ELSE situacao = 'falha' END FROM robo_canario_execucoes"
                     " WHERE tenant_id = :t AND seguradora = :s"
                     " ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
                 ),
-                {"t": tenant, "s": seguradora},
+                {"t": tenant, "s": seguradora, "so_fixtures": so_fixtures},
             ).scalar_one()
         )
 
@@ -941,7 +945,7 @@ def _anotar_tempos(passos: Cronometro, motivo: str | None) -> None:
 
 
 def fotografar_previa(page: Page, nome: str) -> None:
-    png = historico.capturar_png(page.screenshot)
+    png = historico.capturar_png(lambda: page.screenshot(full_page=True))
     if png is not None:
         guardar_print(nome, png)
 
@@ -1110,7 +1114,6 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                             page,
                             snap,
                             passos,
-                            # viewport, não full_page: a página do site é longa
                             lambda nome: fotografar_previa(page, nome),
                             recarregar,
                         )
@@ -1149,17 +1152,17 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
 
 def _print_da_falha(page: Page) -> None:
-    """Print (viewport) da tela no momento da falha final, junto dos já tirados (spec 024)."""
+    """Acrescenta a página inteira no momento da falha final (spec 024)."""
     fotografar_previa(page, "falha")
 
 
 def _print_local(page: Page, nome: str) -> None:
-    """Print (viewport) só no disco, em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
+    """Print local em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
     banco. Recarga da página travada e falha de tentativa que vai ser refeita."""
     execucao = _EXECUCAO.get()
     try:
         pasta = pasta_da_falha(pasta_falhas(), str(execucao or uuid.uuid4()))
-        page.screenshot(path=str(pasta / nome))
+        page.screenshot(path=str(pasta / nome), full_page=True)
     except (OSError, PlaywrightError) as erro:
         log.warning("robô %s: print %s não salvo (%s)", execucao, nome, type(erro).__name__)
         return
@@ -1189,7 +1192,6 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     if execucao is None:
         return None
     inicio = datetime.now(UTC)
-    snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     campos_erro: list[CampoComErro] = []
     marca = _EXECUCAO.set(execucao.id)
@@ -1200,6 +1202,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     tempos: list[dict[str, Any]] = []
     marca_tempos = _TEMPOS.set(tempos)
     try:
+        snap, dados_sha256, status = snapshot(engine, execucao)
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
         conferir_antes(snap, status)
@@ -1211,6 +1214,9 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     except PlaywrightError as erro:
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
+    except Exception as erro:  # noqa: BLE001 — a execução de preparo precisa ser concluída
+        log.warning("robô %s: falha no preparo (%s)", execucao.id, type(erro).__name__)
+        situacao, motivo, previa = "revisao_manual", "tela", None
     finally:
         _EXECUCAO.reset(marca)
         _FALHAS.reset(marca_falhas)
@@ -1239,6 +1245,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -1252,6 +1259,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)
@@ -1277,14 +1285,21 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ultima_batida = float("-inf")
         while True:
-            if time.monotonic() - ultima_batida >= 60:
-                bater(engine, "excelsior", "ok")
-                avisos.verificar(engine)
-                limpar_prints()  # prévia vale 24 h; os prints dela também
-                ultima_batida = time.monotonic()
-            canario_processado = canario.consumir_pedido(engine, verificar)
-            preparado = processar_um(engine, preencher)
-            finalizado = finalizar.processar_um(engine, finalizador)
+            try:
+                if time.monotonic() - ultima_batida >= 60:
+                    bater(engine, "excelsior", "ok")
+                    avisos.verificar(engine)
+                    limpar_prints()  # prévia vale 24 h; os prints dela também
+                    ultima_batida = time.monotonic()
+                canario_processado = canario.consumir_pedido(engine, verificar)
+                preparado = processar_um(engine, preencher)
+                finalizado = finalizar.processar_um(engine, finalizador)
+            except Exception as erro:  # noqa: BLE001 — recupera na próxima volta
+                log.warning("robô excelsior: volta do laço falhou (%s)", type(erro).__name__)
+                if args.uma_vez:
+                    return 1
+                time.sleep(args.intervalo)
+                continue
             if canario_processado or preparado is not None or finalizado is not None:
                 continue
             if args.uma_vez:

@@ -27,6 +27,7 @@ def main() -> int:
     if args.intervalo <= 0:
         parser.error("intervalo deve ser positivo")
     try:
+        import_module("app.robos").configurar_logs()
         settings_mod = import_module("app.settings")
         db_mod = import_module("app.db")
         settings = settings_mod.get_settings()

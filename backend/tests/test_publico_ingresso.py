@@ -5,8 +5,11 @@ upstream falso que devolve o que recebeu. Prova: o host público só alcança /a
 do CRM não alcança /api/publico e o IP que chega ao backend é o que o Caddy reescreveu.
 """
 
+import base64
+import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -79,8 +82,9 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), _Eco)
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
     raiz = tmp_path_factory.mktemp("crm")
-    (raiz / "current" / "www").mkdir(parents=True)
+    (raiz / "current" / "www" / "assets").mkdir(parents=True)
     (raiz / "current" / "www" / "index.html").write_text("<p>SPA do CRM</p>")
+    (raiz / "current" / "www" / "assets" / "app-teste.js").write_text("console.log(1);")
     porta = _porta_livre()
     texto = CADDYFILE.read_text()
     for antigo, novo in (
@@ -213,3 +217,171 @@ def test_access_log_mascara_token_de_download(caddy: str) -> None:
     for caminho in ("/api/cadastros/documentos/baixar", "/api/c%61dastros/documentos/baixar"):
         assert _get(caddy, CRM, f"{caminho}/{token}").status_code == 200
     assert token not in _LOG[-1].read_text()
+
+
+def test_assets_inexistente_responde_404_sem_cache_longo(caddy: str) -> None:
+    ausente = _get(caddy, CRM, "/assets/nao-existe-123.js")
+    assert ausente.status_code == 404
+    assert "SPA do CRM" not in ausente.text
+    cache_ausente = ausente.headers.get("cache-control", "")
+    assert "immutable" not in cache_ausente
+    assert "max-age=31536000" not in cache_ausente
+
+    existente = _get(caddy, CRM, "/assets/app-teste.js")
+    assert existente.status_code == 200
+    assert existente.headers.get("cache-control") == "public, max-age=31536000, immutable"
+
+    spa = _get(caddy, CRM, "/qualquer")
+    assert spa.status_code == 200
+    assert spa.headers.get("cache-control") == "no-cache"
+
+
+def test_tela_crm_envia_csp_com_hash_do_tema_sem_tocar_api(caddy: str) -> None:
+    index_html = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_text()
+    match = re.search(r"<script>(.*?)</script>", index_html, re.S)
+    assert match is not None
+    digest = hashlib.sha256(match.group(1).encode()).digest()
+    hash_tema = "sha256-" + base64.b64encode(digest).decode()
+
+    r = _get(caddy, CRM, "/")
+    assert r.status_code == 200
+    assert r.headers.get("x-frame-options") == "DENY"
+    csp = r.headers.get("content-security-policy", "")
+    assert "default-src 'self'" in csp
+    assert f"script-src 'self' '{hash_tema}'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "object-src 'none'" in csp
+    assert "base-uri 'self'" in csp
+    assert "worker-src 'self'" in csp
+    assert "blob:" not in csp.split("worker-src", 1)[1].split(";", 1)[0]
+
+    api = _get(caddy, CRM, "/api/health")
+    assert api.status_code == 200
+    assert "content-security-policy" not in api.headers
+
+
+def test_error_log_global_filtra_cabecalhos_uri_e_ips(tmp_path: Path) -> None:
+    binario = _caddy()
+    porta_caddy = _porta_livre()
+    porta_morta = _porta_livre()
+    raiz = tmp_path / "crm"
+    (raiz / "current" / "www").mkdir(parents=True)
+    (raiz / "current" / "www" / "index.html").write_text("<p>SPA</p>")
+
+    texto = CADDYFILE.read_text()
+    for antigo, novo in (
+        ("127.0.0.1:8000", f"127.0.0.1:{porta_morta}"),
+        (":8080", f":{porta_caddy}"),
+        ("{$CRM_RAIZ}", str(raiz)),
+        ("lb_try_duration 30s", "lb_try_duration 50ms"),
+    ):
+        assert antigo in texto
+        texto = texto.replace(antigo, novo)
+    config = raiz / "Caddyfile"
+    config.write_text(texto)
+    log = raiz / "caddy.log"
+    processo = subprocess.Popen(
+        [binario, "run", "--config", str(config), "--adapter", "caddyfile"],
+        stdout=subprocess.DEVNULL,
+        stderr=log.open("wb"),
+    )
+    base = f"http://127.0.0.1:{porta_caddy}"
+    try:
+        for _ in range(100):
+            try:
+                _http.get(base, headers={"Host": CRM}, timeout=0.2)
+                break
+            except httpx.TransportError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("caddy não subiu")
+
+        r = _http.get(
+            base + "/api/health?segredo=valor-ficticio",
+            headers={
+                "Host": CRM,
+                "Cf-Access-Jwt-Assertion": "jwt-ficticio-o8",
+                "Cf-Access-Authenticated-User-Email": "operacao@exemplo.test",
+                "Cf-Connecting-IP": "203.0.113.42",
+            },
+        )
+        assert r.status_code == 502
+
+        linhas_erro: list[dict[str, Any]] = []
+        for _ in range(50):
+            for linha in log.read_text().splitlines():
+                try:
+                    evento = json.loads(linha)
+                except json.JSONDecodeError:
+                    continue
+                if str(evento.get("logger", "")).startswith("http.log.error"):
+                    linhas_erro.append(evento)
+            if linhas_erro:
+                break
+            time.sleep(0.05)
+
+        assert linhas_erro, f"nenhum http.log.error encontrado em:\n{log.read_text()}"
+        bruto = log.read_text()
+        assert "jwt-ficticio-o8" not in bruto
+        assert "operacao@exemplo.test" not in bruto
+        assert "valor-ficticio" not in bruto
+        assert "203.0.113.42" not in bruto
+        req = linhas_erro[-1].get("request", {})
+        for campo in ("headers", "uri", "remote_ip", "client_ip"):
+            assert campo not in req
+    finally:
+        processo.terminate()
+        processo.wait(10)
+
+
+def test_reverse_proxy_segura_pedido_durante_reinicio_curto(tmp_path: Path) -> None:
+    binario = _caddy()
+    assert CADDYFILE.read_text().count("lb_try_duration 30s") == 2
+
+    porta_caddy = _porta_livre()
+    porta_api = _porta_livre()
+    raiz = tmp_path / "crm"
+    (raiz / "current" / "www").mkdir(parents=True)
+    (raiz / "current" / "www" / "index.html").write_text("<p>SPA</p>")
+
+    texto = CADDYFILE.read_text()
+    for antigo, novo in (
+        ("127.0.0.1:8000", f"127.0.0.1:{porta_api}"),
+        (":8080", f":{porta_caddy}"),
+        ("{$CRM_RAIZ}", str(raiz)),
+    ):
+        texto = texto.replace(antigo, novo)
+    config = raiz / "Caddyfile"
+    config.write_text(texto)
+    processo = subprocess.Popen(
+        [binario, "run", "--config", str(config), "--adapter", "caddyfile"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    base = f"http://127.0.0.1:{porta_caddy}"
+    upstream: ThreadingHTTPServer | None = None
+    try:
+        for _ in range(100):
+            try:
+                _http.get(base, headers={"Host": CRM}, timeout=0.2)
+                break
+            except httpx.TransportError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("caddy não subiu")
+
+        def subir_api_depois() -> None:
+            nonlocal upstream
+            time.sleep(0.3)
+            upstream = ThreadingHTTPServer(("127.0.0.1", porta_api), _Eco)
+            threading.Thread(target=upstream.serve_forever, daemon=True).start()
+
+        threading.Thread(target=subir_api_depois, daemon=True).start()
+        r = _http.get(base + "/api/health", headers={"Host": CRM}, timeout=5)
+        assert r.status_code == 200
+        assert r.json()["path"] == "/health"
+    finally:
+        processo.terminate()
+        processo.wait(10)
+        if upstream is not None:
+            upstream.shutdown()
