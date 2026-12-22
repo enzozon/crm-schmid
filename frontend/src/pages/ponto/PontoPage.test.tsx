@@ -51,9 +51,10 @@ interface Opcoes {
   editor?: boolean;
   participantes?: () => Response;
   jornadas?: unknown[];
+  semBatida?: { data: string; decisao: string | null; motivo: string | null }[];
 }
 
-function mockApi({ editor = false, participantes, jornadas = [jornada()] }: Opcoes) {
+function mockApi({ editor = false, participantes, jornadas = [jornada()], semBatida = [] }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
@@ -63,8 +64,8 @@ function mockApi({ editor = false, participantes, jornadas = [jornada()] }: Opco
     }
     if (url.endsWith('/ponto/participantes')) {
       if (participantes) return participantes();
-      const eu = { membro_id: EU.id, nome: EU.nome, active_from: '2026-12-01', active_until: null, ativo: true, pendentes: 0 };
-      const colega = { membro_id: COLEGA, nome: 'Colega Teste', active_from: '2026-12-01', active_until: null, ativo: true, pendentes: 1 };
+      const eu = { membro_id: EU.id, nome: EU.nome, active_from: '2026-12-01', active_until: null, ativo: true, pendentes: 0, a_justificar: 0 };
+      const colega = { membro_id: COLEGA, nome: 'Colega Teste', active_from: '2026-12-01', active_until: null, ativo: true, pendentes: 1, a_justificar: 2 };
       return json(editor ? [eu, colega] : [eu]);
     }
     if (url.includes('/ponto/presenca')) return json({ membro_id: EU.id, jornadas, referencias: [], pendentes: 0 });
@@ -72,9 +73,16 @@ function mockApi({ editor = false, participantes, jornadas = [jornada()] }: Opco
       return json({
         membro_id: EU.id,
         saldo_atual: -7200,
+        a_justificar: semBatida.filter((d) => d.decisao === null).length,
+        sem_batida: semBatida,
         semanas: [{ semana: '2026-11-30', fim: '2026-12-06', trabalhado: 108000, esperado: 120960, delta: -12960, saldo_abertura: 0, saldo_final: -12960, dias: [] }],
       });
     }
+    if (url.endsWith('/ponto/jornadas-longas')) {
+      if (!editor) return json({ detail: 'proibido' }, 403);
+      return json([{ id: 'l-1', membro_id: COLEGA, nome: 'Colega Teste', data_trabalho: '2026-12-10', entrada_em: '2026-12-10T09:00:00Z', saida_em: '2026-12-11T02:30:00Z' }]);
+    }
+    if (url.endsWith('/ponto/dias-sem-batida') && method === 'POST') return json({ data: '2026-12-15', decisao: 'falta', motivo: 'x' });
     if (url.includes('/ponto/fechamentos') && method === 'POST' && url.endsWith('/aceite')) {
       return json({ ...fechamento, assinado_por: EU.id, assinado_em: '2026-12-10T12:00:00Z' });
     }
@@ -156,5 +164,41 @@ describe('Ponto (spec 021c)', () => {
       saida_em: `${HOJE}T17:00:00-03:00`,
       justificativa: 'Esqueceu de bater',
     });
+  });
+
+  const SEM_BATIDA = [
+    { data: '2026-12-14', decisao: 'abonado', motivo: 'Atestado' },
+    { data: '2026-12-15', decisao: null, motivo: null },
+  ];
+
+  it('titular vê quantos dias estão a justificar, sem decidir nem ver o aviso de jornada longa', async () => {
+    const spy = abrir('/ponto', { semBatida: SEM_BATIDA });
+    expect(await screen.findByText('1 a justificar')).toBeInTheDocument();
+    expect(screen.getByText('Atestado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Decidir/ })).not.toBeInTheDocument();
+    expect(spy.mock.calls.some(([u]) => String(u).endsWith('/ponto/jornadas-longas'))).toBe(false);
+  });
+
+  it('editor vê o aviso de jornada acima de 16 h e decide o dia sem batida com motivo', async () => {
+    const spy = abrir('/ponto', { editor: true, semBatida: SEM_BATIDA });
+    expect(await screen.findByText(/1 jornada\(s\) fechada\(s\) com mais de 16 h/)).toBeInTheDocument();
+    expect(screen.getByText(/17h30/)).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /Colega Teste.*2 a justificar/ })).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Decidir 15/12/2026' }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.change(within(dialogo).getByLabelText('Decisão'), { target: { value: 'falta' } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar' }));
+    expect(await within(dialogo).findByText('Informe o motivo.')).toBeInTheDocument();
+    fireEvent.change(within(dialogo).getByLabelText('Motivo'), { target: { value: 'Não avisou' } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Salvar' }));
+    await waitFor(() =>
+      expect(corpoDe(spy, '/ponto/dias-sem-batida')).toEqual({
+        membro_id: EU.id,
+        data: '2026-12-15',
+        decisao: 'falta',
+        motivo: 'Não avisou',
+      }),
+    );
   });
 });
