@@ -99,6 +99,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d app_test -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          SELECT pg_reload_conf();
           CREATE ROLE crm_owner LOGIN PASSWORD 'crm_owner' NOSUPERUSER NOBYPASSRLS;
           CREATE ROLE crm_app   LOGIN PASSWORD 'crm_app'   NOSUPERUSER NOBYPASSRLS;
           CREATE EXTENSION IF NOT EXISTS vector;
@@ -151,7 +154,7 @@ jobs:
           tar -xzf "caddy_${v}_linux_amd64.tar.gz" caddy
           echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
       # 4 workers, cada um com banco próprio copiado do app_test migrado (tests/conftest.py)
-      - run: uv run pytest -q -n 4 --dist loadfile -m "not navegador"
+      - run: uv run pytest -q --durations=30 -n 4 --dist loadfile -m "not navegador"
       - name: testes do deploy local (bradesco.sh e coletor, com fakes; sem portal real)
         working-directory: deploy/local
         run: |
@@ -175,7 +178,7 @@ jobs:
       - *backend_sync
       - run: uv run alembic upgrade head
       - run: uv run playwright install --with-deps chromium
-      - run: uv run pytest -q -m navegador
+      - run: uv run pytest -q --durations=30 -m navegador
 
   frontend:
     needs: detectar
