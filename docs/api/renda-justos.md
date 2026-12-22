@@ -34,7 +34,7 @@ Editor. Importa `{usuario_id, pacote}`, até 2 MiB, e devolve a posição.
 
 ### POST /justos/renda/{ident}/publicar
 
-Editor. Torna oficiais as competências abertas sem conflito. Devolve a posição e `competencias_puladas`, lista de `{competencia, motivo}` com motivo `lancamento_manual` ou `outro_titular`. Se todas tiverem conflito, 409.
+Editor. Torna oficiais as competências abertas sem conflito. Devolve a posição e `competencias_puladas`, lista de `{competencia, motivo}` com motivo `lancamento_manual` ou `outro_titular`. Se todas tiverem conflito, 409 citando cada mês e o motivo.
 
 ### POST /justos/renda/{ident}/despublicar
 
@@ -46,7 +46,7 @@ Editor. Vendas e acumulados manuais Justos dos meses abertos, de todos os comerc
 
 ### DELETE /justos/renda/manuais/{tipo}/{ident}
 
-Editor. Exclui uma venda (`tipo=venda`) ou um corte acumulado (`tipo=acumulado`) manual Justos, só em mês aberto. Responde 204; 409 em mês fechado; 404 se não existir, for de outra seguradora ou de outro tenant. O registro antigo fica em `auditoria_metas`.
+Editor. Exclui uma venda (`tipo=venda`) ou um corte acumulado (`tipo=acumulado`) manual Justos, só em mês aberto. Os parâmetros `data` e `valor_centavos`, obrigatórios, são os que o editor viu na lista. Responde 204; 409 em mês fechado ou se data ou valor mudaram desde a leitura ("O lançamento mudou; confira de novo"); 404 se não existir, for de outra seguradora ou de outro tenant. O registro antigo fica em `auditoria_metas`.
 
 ### Respostas
 
@@ -72,6 +72,9 @@ Agendamento, sessão/OTP do portal e configuração da máquina coletora permane
 
 ## Rollback
 
-Downgrade 0083→0082 tira a exclusão e devolve a publicação tudo ou nada, sem apagar dados; reverter o backend antes, porque ele usa as funções novas.
+Segue o [rollback do deploy](../../deploy/README.md#rollback).
 
-Retirar o frontend novo antes de reverter o backend; pausar importações. Downgrade 0082→0081 remove funções, gatilhos e as tabelas Justos; recusa se houver posição importada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, com backup autorizado antes. Migração não altera tabelas de dados do Bradesco e não remove objetivos/metas manuais existentes. Não executar downgrade de produção como teste.
+- **Só o código (caso normal):** voltar ao release anterior com o banco na 0083. O código da 0082 funciona, mas publica mês a mês sem dizer quais meses pulou, e a tela dele não exclui lançamento manual.
+- **Também o banco (0083→0082):** descer primeiro, com o release **novo** ainda instalado (só ele conhece a 0083), e trocar o código logo depois. Entre os dois passos, não publicar nem excluir pela tela: o código novo espera as funções da 0083. A descida tira a exclusão e devolve a publicação tudo ou nada, sem apagar dados.
+
+Para retirar a integração inteira, pausar importações e, ainda com o release novo, descer 0082→0081 antes de trocar o código. O downgrade remove funções, gatilhos e as tabelas Justos; recusa se houver posição importada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, com backup autorizado antes. Migração não altera tabelas de dados do Bradesco e não remove objetivos/metas manuais existentes. Não executar downgrade de produção como teste.

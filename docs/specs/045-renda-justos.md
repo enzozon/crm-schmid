@@ -19,9 +19,9 @@ Receber o artefato agregado do bot externo, mostrar o prêmio integral por emiss
 8. **Manual e publicação não convivem** na mesma competência em todo o tenant, nos dois sentidos: venda ou acumulado manual Justos de qualquer comercial impede publicar aquele mês, e o mês publicado recusa lançamento manual de qualquer comercial, já na prévia e com 409 ao confirmar.
 9. **A comissão da assessoria só aparece para quem edita Metas.** O comercial titular recebe o resto sem ela, na API e na tela. O filtro é da API: a RLS protege por linha e deixa o titular ler a própria posição inteira, com a comissão; quem consultar a tabela direto como `crm_app` precisa aplicar o mesmo filtro.
 10. Despublicar é só do editor, auditado, vale também para titular desativado e permite publicar de novo o mesmo arquivo ou passá-lo a outro titular.
-11. A tela mostra a posição oficial (por competência) e a vigente em conferência.
-12. **Publicar é mês a mês.** Publicar grava os meses abertos sem conflito e pula os que têm lançamento manual ou estão publicados para outro titular. A resposta, a tela e a auditoria dizem quais ficaram de fora e por quê. Se nenhum mês servir, 409 com o motivo. Publicar de novo depois de resolver o conflito completa os que faltavam.
-13. **O editor de Metas exclui lançamento manual Justos** (venda ou acumulado) de qualquer comercial do tenant, inclusive desativado, só em competência aberta. A tela lista os lançamentos dos meses abertos e pede confirmação com mês e valor. O registro antigo inteiro vai para `auditoria_metas`. As outras seguradoras não têm exclusão, e o `crm_app` continua sem DELETE nas tabelas.
+11. A tela mostra a posição oficial (por competência) e a vigente: em conferência, publicada em parte (com os meses publicados e os que faltam) ou publicada.
+12. **Publicar é mês a mês.** Publicar grava os meses abertos sem conflito e pula os que têm lançamento manual ou estão publicados para outro titular. A resposta, a tela e a auditoria dizem quais ficaram de fora e por quê. Se nenhum mês servir, 409 citando cada mês e o motivo. A auditoria lista só os meses gravados naquela publicação. Publicar de novo depois de resolver o conflito completa os que faltavam.
+13. **O editor de Metas exclui lançamento manual Justos** (venda ou acumulado) de qualquer comercial do tenant, inclusive desativado, só em competência aberta. A tela lista os lançamentos dos meses abertos e pede confirmação com data, tipo, titular e valor. Se data ou valor mudaram desde a leitura, 409 e nada é apagado. Excluir um acumulado faz o total do mês voltar ao corte anterior, se houver. O registro antigo inteiro vai para `auditoria_metas`. As outras seguradoras não têm exclusão, e o `crm_app` continua sem DELETE nas tabelas.
 
 ## Dados e API
 
@@ -34,7 +34,7 @@ Migração 0082, reversível:
 
 Migração 0083, reversível:
 
-- `justos_manual_excluir(tipo, id)`: regra 13. Travas na ordem do lançamento manual: venda, competência (as duas pela API) e a do tenant, dentro da função.
+- `justos_manual_excluir(tipo, id, data, valor)`: regra 13. Travas na ordem do lançamento manual: venda, competência (as duas pela API) e a do tenant, dentro da função.
 - `justos_renda_publicar` passa a devolver os meses pulados com o motivo (regra 12). A descida restaura a função da 0082.
 
 Rotas em [docs/api/renda-justos.md](../api/renda-justos.md).
