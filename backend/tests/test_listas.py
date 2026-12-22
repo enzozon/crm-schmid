@@ -639,18 +639,86 @@ def test_mapfre_le_o_seletor_sem_todos(navegador) -> None:  # type: ignore[no-un
     pg.close()
 
 
+def _portal_mapfre(navegador, tela: str, *, destino: str = ""):  # type: ignore[no-untyped-def]
+    """Portal falso: a aba parada tem a janela vazia; recarregada, entrega `tela`. Qualquer clique
+    em item, botão ou janela fica registrado em window.proibidos."""
+    pg = navegador.new_page()
+    pg.set_default_timeout(1500)
+    vigia = (
+        "<script>window.proibidos=[];document.addEventListener('click',e=>{"
+        "if(e.target.closest('lib-rounded-select-filter-popover, ion-modal, ion-button, button'))"
+        "proibidos.push(1)},true)</script>"
+    )
+    recargas: list[str] = []
+
+    def responder(rota) -> None:  # type: ignore[no-untyped-def]
+        url = rota.request.url
+        if url.endswith("/parada"):
+            corpo = "<ion-modal class='broker-internal-code-modal'></ion-modal>"
+        else:
+            recargas.append(url)
+            corpo = tela
+            if destino and url.endswith("/tela-principal"):
+                corpo = f"<script>location.replace('{destino}')</script>"
+        rota.fulfill(content_type="text/html; charset=utf-8", body=vigia + corpo)
+
+    pg.route("https://negocios.mapfre.com.br/**", responder)
+    pg.goto("https://negocios.mapfre.com.br/parada")
+    return pg, recargas
+
+
+def _abridor(lista: str) -> str:
+    return (
+        "<rounded-select-whith-filter class='broker-select-with-icon'><ion-item id='abrir'>"
+        "Corretora</ion-item></rounded-select-whith-filter><script>"
+        "abrir.onclick=()=>{window.cliques=(window.cliques||0)+1;"
+        f'document.body.insertAdjacentHTML("beforeend", "{lista}")}};'
+        "document.addEventListener('keydown',e=>{if(e.key==='Escape')window.fechou=true})</script>"
+    ).replace("class='select-filter__list'", "class=select-filter__list")
+
+
+def test_mapfre_abre_o_seletor_com_um_clique_e_fecha(navegador) -> None:  # type: ignore[no-untyped-def]
+    lista = _seletor_mapfre("TODOS", "Alfa Ficticia").replace("'", "")
+    pg, recargas = _portal_mapfre(navegador, _abridor(lista))
+    assert listas.ler_mapfre(pg)[1] == 1
+    assert len(recargas) == 1
+    assert pg.evaluate("[window.cliques, window.fechou, window.proibidos.length]") == [1, True, 0]
+    pg.close()
+
+
 @pytest.mark.parametrize(
-    ("html", "motivo"),
+    "tela",
     [
-        ("<p>Selecione o código interno</p>", "tela_inesperada_ou_incompleta"),
-        (_seletor_mapfre("Alfa Ficticia"), "tela_inesperada_ou_incompleta"),
-        (_seletor_mapfre("TODOS", extra="<input type='password'>"), "navegador_sem_login"),
+        "<p>Selecione o código interno</p>",
+        # janela por cima do seletor: falha em vez de clicar nela
+        _abridor("")
+        + "<ion-modal style='position:fixed;inset:0;display:block'>"
+        + "<ion-item>111</ion-item><ion-button>Continuar</ion-button></ion-modal>",
     ],
 )
-def test_mapfre_falha_com_motivo(navegador, html: str, motivo: str) -> None:  # type: ignore[no-untyped-def]
+def test_mapfre_sem_seletor_falha_sem_clicar_em_nada(navegador, tela: str) -> None:  # type: ignore[no-untyped-def]
+    pg, _ = _portal_mapfre(navegador, tela)
+    with pytest.raises(listas.FalhaLista, match="tela_inesperada_ou_incompleta"):
+        listas.ler_mapfre(pg)
+    assert pg.evaluate("window.proibidos.length") == 0
+    pg.close()
+
+
+@pytest.mark.parametrize(
+    ("tela", "destino"),
+    [("<input type='password'>", ""), ("<p>entre</p>", "/acesso")],
+)
+def test_mapfre_sessao_caida(navegador, tela: str, destino: str) -> None:  # type: ignore[no-untyped-def]
+    pg, _ = _portal_mapfre(navegador, tela, destino=destino)
+    with pytest.raises(listas.FalhaLista, match="navegador_sem_login"):
+        listas.ler_mapfre(pg)
+    pg.close()
+
+
+def test_mapfre_recusa_lista_sem_todos(navegador) -> None:  # type: ignore[no-untyped-def]
     pg = navegador.new_page()
-    pg.set_content(html)
-    with pytest.raises(listas.FalhaLista, match=motivo):
+    pg.set_content(_seletor_mapfre("Alfa Ficticia"))
+    with pytest.raises(listas.FalhaLista, match="tela_inesperada_ou_incompleta"):
         listas.ler_mapfre(pg)
     pg.close()
 

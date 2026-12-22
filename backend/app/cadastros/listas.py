@@ -477,23 +477,42 @@ def ler_justos(pagina: Page) -> Coleta:
     return linhas, total
 
 
-# seletor de corretora do robô antigo de consulta; só lê o que já está na tela
+# seletor de corretora do robô antigo de consulta (scripts/mapfre_cnpj.py)
+_MAPFRE_TELA = "https://negocios.mapfre.com.br/tela-principal"
+_MAPFRE_ABRIR = "rounded-select-whith-filter.broker-select-with-icon ion-item"
 _MAPFRE_ITENS = "lib-rounded-select-filter-popover ion-list.select-filter__list ion-item"
 
 
-def ler_mapfre(pagina: Page) -> Coleta:
-    """Só o nome (cortado), sem código nem documento. Nunca clica nem navega."""
+def _sessao_mapfre(pagina: Page) -> None:
     _sessao(pagina)
     if "acesso" in urlsplit(pagina.url).path.lower():
         raise FalhaLista("navegador_sem_login")
-    nomes = [
-        n.replace("\u200b", "").strip() for n in pagina.locator(_MAPFRE_ITENS).all_text_contents()
-    ]
-    # sem o "TODOS" a lista está fechada, filtrada ou é outra
+
+
+def ler_mapfre(pagina: Page) -> Coleta:
+    """Só o nome (cortado), sem código nem documento. Se o seletor estiver fechado, recarrega a
+    tela e o abre com um clique; nunca clica em item, código interno ou confirmação."""
+    _sessao_mapfre(pagina)
+    itens = pagina.locator(_MAPFRE_ITENS)
+    abriu = not itens.count()
+    if abriu:
+        try:
+            pagina.goto(_MAPFRE_TELA, wait_until="domcontentloaded")
+            # sem force: com uma janela por cima, o clique falha em vez de atravessá-la
+            pagina.locator(_MAPFRE_ABRIR).first.click()
+            itens.first.wait_for()
+            pagina.wait_for_timeout(1000)
+        except PlaywrightError:
+            _sessao_mapfre(pagina)
+            raise FalhaLista("tela_inesperada_ou_incompleta") from None
+    nomes = [n.replace("\u200b", "").strip() for n in itens.all_text_contents()]
+    if abriu:
+        pagina.keyboard.press("Escape")
+    # sem o "TODOS" a lista está filtrada ou é outra
     if "TODOS" not in {n.upper() for n in nomes}:
         raise FalhaLista("tela_inesperada_ou_incompleta")
     linhas = [
-        # o código sai do nome: estável entre leituras; cruzar não o grava no vínculo
+        # o código sai do nome: estável entre leituras; nunca vai para o vínculo
         _linha("nome-" + hashlib.sha256(normalizar_nome(n).encode()).hexdigest()[:12], n, None, "")
         for n in nomes
         if n.upper() != "TODOS"
