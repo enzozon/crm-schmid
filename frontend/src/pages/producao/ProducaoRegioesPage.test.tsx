@@ -356,9 +356,23 @@ describe('Apresentação da produção', () => {
     expect(screen.getByText('Iniciar')).toBeEnabled();
   });
 
+  it.each([false, true])(
+    'preserva a ação nativa de Espaço nos botões com movimento reduzido = %s',
+    (reduzir) => {
+      const { dialogo } = apresentar(reduzir);
+      for (const botao of within(dialogo).getAllByRole('button')) {
+        if (botao.matches(':disabled')) continue;
+        botao.focus();
+        expect(fireEvent.keyDown(botao, { key: ' ' })).toBe(true);
+      }
+      expect(screen.getByText('Iniciar')).toBeVisible();
+    },
+  );
+
   it('pausa ao clicar no mapa ou ocultar a aba e limpa o temporizador', () => {
     const { unmount, dialogo, atual } = apresentar();
-    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: ' ' });
+    fireEvent.keyDown(within(dialogo).getByText('Mapa simulado'), { key: ' ' });
+    expect(screen.getByText('Pausar')).toBeEnabled();
     fireEvent.click(screen.getByText('Mapa simulado'));
     expect(screen.getByText('Iniciar')).toBeEnabled();
     fireEvent.click(screen.getByText('Iniciar'));
@@ -378,7 +392,7 @@ describe('Apresentação da produção', () => {
     expect(screen.getByText('Iniciar')).toBeDisabled();
     fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: 'ArrowRight' });
     expect(atual()).toContain('Metropolitana');
-    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: ' ' });
+    fireEvent.keyDown(within(dialogo).getByText('Mapa simulado'), { key: ' ' });
     act(() => vi.advanceTimersByTime(10000));
     expect(atual()).toContain('Metropolitana');
     fireEvent.click(screen.getByText('Anterior'));
