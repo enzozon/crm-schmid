@@ -218,6 +218,7 @@ _REIVINDICAR = """
                   WHERE e.etapa = 'preparar' AND s.seguradora = :seguradora
                     AND (e.situacao = 'pendente'
                          OR (e.situacao = 'rodando' AND e.trava_ate < now()))
+                    AND NOT robo_em_pausa(s.tenant_id, s.seguradora)
                   ORDER BY e.criado_em, e.id
                   LIMIT 1
                     FOR UPDATE OF e SKIP LOCKED)

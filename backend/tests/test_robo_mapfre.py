@@ -692,6 +692,28 @@ def test_rascunho_de_envio_abortado_e_apagado(aprovada: str, owner_engine: Engin
     assert execucao(owner_engine, "finalizar")["provedor_rascunho_id"] is None
 
 
+def test_pausa_depois_do_rascunho_devolve_a_fila_e_apaga(
+    aprovada: str, owner_engine: Engine
+) -> None:
+    caixa = TransporteFalso()
+    criar = caixa.criar_rascunho
+
+    def pausar_e_criar(eml: bytes) -> str:
+        _owner(owner_engine, "UPDATE seguradora_config SET robo_pausado_motivo = 'teste'")
+        return criar(eml)
+
+    caixa.criar_rascunho = pausar_e_criar  # type: ignore[method-assign]
+    assert robo.enviar_um(owner_engine, caixa) == "pendente"
+    assert not caixa.rascunhos
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["situacao"], exe["motivo"], exe["diagnostico"]) == ("pendente", None, None)
+    assert robo.limpar_rascunhos(owner_engine, caixa) == 1
+    assert robo.enviar_um(owner_engine, caixa) is None
+    caixa.criar_rascunho = criar  # type: ignore[method-assign]
+    _owner(owner_engine, "UPDATE seguradora_config SET robo_pausado_motivo = NULL")
+    assert robo.enviar_um(owner_engine, caixa) == "enviado"
+
+
 def test_log_nao_leva_dados_pessoais(
     disparado: str,
     owner_engine: Engine,

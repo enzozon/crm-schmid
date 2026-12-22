@@ -12890,6 +12890,26 @@
               }
             ]
           },
+          "canario_falhas": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "excelsior",
+                "canario",
+                "bradesco",
+                "backup",
+                "mapfre",
+                "suhai",
+                "bradesco_cadastro",
+                "zurich",
+                "metlife",
+                "youse"
+              ]
+            },
+            "type": "array",
+            "title": "Canario Falhas",
+            "default": []
+          },
           "etapas": {
             "anyOf": [
               {
@@ -17858,6 +17878,29 @@
             ],
             "title": "Corretora"
           },
+          "seguradora": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "excelsior",
+                  "canario",
+                  "bradesco",
+                  "backup",
+                  "mapfre",
+                  "suhai",
+                  "bradesco_cadastro",
+                  "zurich",
+                  "metlife",
+                  "youse"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora"
+          },
           "o_que_aconteceu": {
             "type": "string",
             "title": "O Que Aconteceu"
@@ -19245,6 +19288,29 @@
               }
             ],
             "title": "Corretora"
+          },
+          "seguradora": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "excelsior",
+                  "canario",
+                  "bradesco",
+                  "backup",
+                  "mapfre",
+                  "suhai",
+                  "bradesco_cadastro",
+                  "zurich",
+                  "metlife",
+                  "youse"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seguradora"
           },
           "o_que_aconteceu": {
             "type": "string",

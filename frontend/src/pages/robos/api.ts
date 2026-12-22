@@ -63,6 +63,8 @@ export interface Cartao {
   taxa_7d: number | null;
   taxa_30d: number | null;
   ultimo_erro: UltimoErro | null;
+  /** Só no canário: seguradoras com falha ainda aberta. */
+  canario_falhas?: NomeRobo[];
   bloqueio: string | null;
   acionavel: boolean;
   pedido_pendente: boolean;
@@ -128,6 +130,8 @@ export interface ErroRobo {
   pedido_id: string | null;
   protocolo: string | null;
   corretora: string | null;
+  /** Seguradora testada, nas falhas do canário. */
+  seguradora?: NomeRobo | null;
   campos?: CampoComErro[];
 }
 

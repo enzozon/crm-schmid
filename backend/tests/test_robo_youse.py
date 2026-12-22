@@ -1032,6 +1032,25 @@ def test_canario_em_falha_barra_a_nova_tentativa_de_anexar(
     assert execucao(owner_engine, "finalizar")["motivo"] == "canario_falhou"
 
 
+def test_pausa_no_meio_da_nova_tentativa_de_anexar_volta_a_fila(
+    disparado: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cair_depois_de_criar(owner_engine, equipe["gestor"], disparado)
+    disparar(equipe["gestor"], disparado)
+    reivindicar = fin.reivindicar
+
+    def pausar_depois(*args: Any, **kwargs: Any) -> Any:
+        item = reivindicar(*args, **kwargs)
+        sql(owner_engine, "UPDATE seguradora_config SET robo_pausado_motivo = 'teste'")
+        return item
+
+    monkeypatch.setattr(fin, "reivindicar", pausar_depois)
+    assert robo.enviar_um(owner_engine, nunca_envia) == "pendente"
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["situacao"], exe["motivo"]) == ("pendente", None)
+    assert exe["intencao_clique_em"] is not None and exe["provedor_rascunho_id"] is not None
+
+
 def test_envio_desligado_nao_anexa_nem_cria(
     disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
