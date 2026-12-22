@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { IconDashboard, IconTag } from '../Icons';
+import { SubnavLinks } from '../SubnavLinks';
 import { Link, useRouter } from '../../router';
 import { formatarMoeda, formatarPctPontos } from '../../utils/producaoFormat';
 import {
@@ -191,7 +192,7 @@ export function AlertasSubnav() {
   const path = location.pathname.replace(/\/+$/, '');
   return (
     <div className="producao-subnav">
-      <nav className="producao-subnav-links" aria-label="Navegação de Alertas">
+      <SubnavLinks ariaLabel="Navegação de Alertas">
         <Link to="/alertas" className="producao-subnav-link" aria-current={path === '/alertas' ? 'page' : undefined}>
           {IconDashboard}
           <span>Alertas</span>
@@ -204,7 +205,7 @@ export function AlertasSubnav() {
           {IconTag}
           <span>Limiares</span>
         </Link>
-      </nav>
+      </SubnavLinks>
     </div>
   );
 }

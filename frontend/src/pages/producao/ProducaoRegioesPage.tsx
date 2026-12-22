@@ -519,7 +519,7 @@ export function ProducaoRegioesPage() {
         </div>
         <button
           type="button"
-          className="btn btn-secondary"
+          className="btn btn-secondary regioes-exportar"
           onClick={baixar}
           disabled={vazio || exportacao === 'baixando'}
         >

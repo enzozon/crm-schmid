@@ -2,6 +2,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { Link, useRouter } from '../../router';
 import { podeGerenciarRamosInternos, podeImportarProducao } from '../../utils/producaoFormat';
 import { formatarData } from '../../utils/documentos';
+import { SubnavLinks } from '../SubnavLinks';
 import {
   IconBarChart,
   IconHistory,
@@ -40,7 +41,7 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
 
   return (
     <div className="producao-subnav">
-      <nav className="producao-subnav-links" aria-label="Navegação da Produção">
+      <SubnavLinks ariaLabel="Navegação da Produção">
         <Link
           to="/producao"
           className="producao-subnav-link"
@@ -113,7 +114,7 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
             <span>Ramos internos</span>
           </Link>
         ) : null}
-      </nav>
+      </SubnavLinks>
 
       {atualizadoAte !== undefined ? (
         <div className="producao-freshness" aria-live="polite">

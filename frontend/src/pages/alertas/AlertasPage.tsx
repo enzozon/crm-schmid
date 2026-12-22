@@ -469,7 +469,7 @@ export function AlertasPage() {
                     <th scope="col">Atual × referência</th>
                     <th scope="col">Limiar aplicado</th>
                     <th scope="col">Situação</th>
-                    {podeAtuar ? <th scope="col">Ações</th> : null}
+                    {podeAtuar ? <th scope="col" className="col-acoes">Ações</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -520,7 +520,7 @@ export function AlertasPage() {
                           {alerta.motivo ? <div className="cad-sub">{MOTIVO_LABEL[alerta.motivo]}</div> : null}
                         </td>
                         {podeAtuar ? (
-                          <td>
+                          <td className="col-acoes">
                             <div className="cad-corretora">
                               {alerta.situacao === 'aberto' ? (
                                 <button
