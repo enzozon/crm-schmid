@@ -132,6 +132,8 @@ describe('Produção por região', () => {
 
   it('renderiza KPIs e regiões e expande o ranking', async () => {
     abrir();
+    // Separa a carga lazy da rota da animação dos indicadores.
+    await screen.findByRole('heading', { name: 'Regiões do Espírito Santo' }, { timeout: 15000 });
     expect(await screen.findByText('R$ 1.499,45')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Regiões' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('-R$ 0,55')).toBeVisible();
