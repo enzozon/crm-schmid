@@ -4,7 +4,7 @@ Implementação da [spec 045](../specs/045-renda-justos.md), [Issue #393](https:
 
 ## Fluxo operacional após aprovação e deploy da PR
 
-1. Aplicar a migração 0082 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
+1. Aplicar as migrações 0082 e 0083 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
 2. Concluir coleta/recuperação e snapshot financeiro completo no ambiente privado do bot. Executar a conciliação e o exportador:
 
 ```powershell
@@ -15,7 +15,7 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 3. No CRM, um editor de Metas abre **Produção → Justos**, escolhe explicitamente o titular comercial e importa o JSON agregado. Não criar usuário, código comercial, permissões ou objetivo automaticamente. Vínculos continuam sob o processo existente de configuração das Metas.
 4. Conferir corte, meses/ano, prêmio integral, ajustes, movimentação e comissão. Reimportar o mesmo pacote devolve o mesmo registro. Uma coleta mais antiga (`generated_at`) ou com cobertura reduzida não substitui a vigente; reupload de posição já substituída não a reativa.
 5. Enquanto houver pendências, o painel e as Metas mostram **Em conferência**, fora do realizado e da comissão oficiais. Nenhuma soma entre parcela financeira e prêmio integral.
-6. Para futura publicação: obter documentação, homologar cobertura/valores e gerar pacote homologado por processo de revisão. O exportador atual conserva `state=conferencia`, não contém opção de forçar homologação e recusa ajustes documentais ainda não suportados por sua versão. A API só aceita publicar pacote `homologado`, cobertura `homologada`, bloqueios zerados e sem vendas/acumulados manuais Justos, de qualquer comercial, nas competências abertas.
+6. Para futura publicação: obter documentação, homologar cobertura/valores e gerar pacote homologado por processo de revisão. O exportador atual conserva `state=conferencia`, não contém opção de forçar homologação e recusa ajustes documentais ainda não suportados por sua versão. A API só aceita publicar pacote `homologado`, cobertura `homologada`, bloqueios zerados. Meses abertos com venda/acumulado manual Justos, de qualquer comercial, ou publicados para outro titular são pulados; os demais são publicados. Para liberar um mês, excluir os lançamentos listados na tela e publicar de novo.
 7. Publicação no titular errado: **Despublicar das Metas** e importar o mesmo arquivo no titular certo. Só competências abertas são afetadas.
 
 ## Contrato v1
@@ -34,17 +34,25 @@ Editor. Importa `{usuario_id, pacote}`, até 2 MiB, e devolve a posição.
 
 ### POST /justos/renda/{ident}/publicar
 
-Editor. Torna oficiais as competências abertas da posição.
+Editor. Torna oficiais as competências abertas sem conflito. Devolve a posição e `competencias_puladas`, lista de `{competencia, motivo}` com motivo `lancamento_manual` ou `outro_titular`. Se todas tiverem conflito, 409.
 
 ### POST /justos/renda/{ident}/despublicar
 
 Editor. Retira a posição das competências abertas; auditado.
 
+### GET /justos/renda/manuais
+
+Editor. Vendas e acumulados manuais Justos dos meses abertos, de todos os comerciais do tenant: `{id, tipo, titular, data, valor_centavos}`. No acumulado, o valor é a soma dos produtos naquele corte.
+
+### DELETE /justos/renda/manuais/{tipo}/{ident}
+
+Editor. Exclui uma venda (`tipo=venda`) ou um corte acumulado (`tipo=acumulado`) manual Justos, só em mês aberto. Responde 204; 409 em mês fechado; 404 se não existir, for de outra seguradora ou de outro tenant. O registro antigo fica em `auditoria_metas`.
+
 ### Respostas
 
 `vigente` é a última posição importada, com `competencias_publicadas`, `competencias_pendentes` (abertas, ainda sem esta posição) e `competencias_fora` (fechadas nas Metas, que ela nunca altera). `oficial` lista cada competência publicada com a posição de origem. Para quem não edita Metas, `comissao_visivel` é falso e os campos `commission_*` vêm vazios.
 
-Conflitos respondem 409 com o motivo: coleta mais antiga, cobertura reduzida, posição substituída, homologação pendente, competência publicada para outro titular, lançamento manual no mês, todas as competências fechadas ou nada a despublicar. Em Metas, a prévia e a confirmação de CSV ou acumulado Justos respondem 409 quando o mês tem coleta publicada.
+Conflitos respondem 409 com o motivo: coleta mais antiga, cobertura reduzida, posição substituída, homologação pendente, todos os meses abertos com lançamento manual ou publicados para outro titular, todas as competências fechadas ou nada a despublicar. Em Metas, a prévia e a confirmação de CSV ou acumulado Justos respondem 409 quando o mês tem coleta publicada.
 
 O pacote possui `schema_version=1`, `insurer=justos`, `unit=BRL_cent`, `concept=premio_liquido_por_emissao`, intervalo, `generated_at` (data e hora da coleta, ISO 8601 com fuso), dois hashes de origem, estado/cobertura, bloqueios e listas `days`/`months`. Tipos exatos em OpenAPI (`PacoteJustos`); exemplo fictício em `backend/tests/test_justos_contract.py`. Ausência de comissão é `null`, nunca preenchida por percentual. Comissão do painel e detalhamento CSV têm campos separados. As competências financeiras são completas; o intervalo de emissão segue o corte do documento.
 
@@ -63,5 +71,7 @@ A coleta técnica foi validada, mas não há homologação econômica completa. 
 Agendamento, sessão/OTP do portal e configuração da máquina coletora permanecem no bot. Esta PR oferece importação do artefato, não promete um serviço agendado ou sessão autenticada permanente. Nenhum dado real foi carregado no banco nesta execução.
 
 ## Rollback
+
+Downgrade 0083→0082 tira a exclusão e devolve a publicação tudo ou nada, sem apagar dados; reverter o backend antes, porque ele usa as funções novas.
 
 Retirar o frontend novo antes de reverter o backend; pausar importações. Downgrade 0082→0081 remove funções, gatilhos e as tabelas Justos; recusa se houver posição importada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`, com backup autorizado antes. Migração não altera tabelas de dados do Bradesco e não remove objetivos/metas manuais existentes. Não executar downgrade de produção como teste.
