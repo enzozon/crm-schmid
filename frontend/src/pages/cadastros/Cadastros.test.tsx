@@ -134,6 +134,7 @@ interface Opcoes {
   tiposDocumento?: () => Response;
   anexarDocumento?: (url: string, init?: RequestInit) => Response | Promise<Response>;
   extracoes?: () => Response;
+  divergencias?: () => Response;
   revisar?: () => Response;
   previa?: () => Response;
   robo?: () => Response;
@@ -156,6 +157,7 @@ function mockApi({
   tiposDocumento,
   anexarDocumento,
   extracoes,
+  divergencias,
   revisar,
   previa,
   robo,
@@ -266,6 +268,9 @@ function mockApi({
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
       return extracoes ? extracoes() : json([]);
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
+      return divergencias ? divergencias() : json([]);
     }
     if (url.includes('/cadastros/extracoes/') && method === 'POST') {
       return revisar ? revisar() : json({}, 500);

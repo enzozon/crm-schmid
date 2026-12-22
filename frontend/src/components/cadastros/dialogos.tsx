@@ -22,8 +22,18 @@ export function mensagemErro(
   if (error instanceof ApiError) {
     if (error.status === 403) return `Seu papel não tem permissão para ${acao}.`;
     if (error.status === 404) return 'Registro não encontrado. Ele pode ter sido removido.';
-    if (error.status === 409)
+    if (error.status === 409) {
+      if (error.detail === 'sem_aceite') {
+        return 'Bloqueado: este pedido ainda aguarda o aceite da corretora para esta seguradora.';
+      }
+      if (error.detail === 'enviado_por_fora') {
+        return 'Este par foi enviado por fora do CRM e não entra na fila de preparo.';
+      }
+      if (error.detail === 'divergencia_bloqueia') {
+        return 'Bloqueado: há divergência de CNPJ ou situação na Receita que impede o preparo.';
+      }
       return 'O status mudou enquanto você decidia. Recarregamos o pedido; escolha de novo.';
+    }
     if (error.status === 422) {
       const rotulo = error.campo ? rotulos[error.campo] : undefined;
       return rotulo

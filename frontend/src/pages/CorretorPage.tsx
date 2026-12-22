@@ -33,6 +33,7 @@ import {
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
+import { NovoPedidoEquipeDialog } from '../components/cadastros/NovoPedidoEquipeDialog';
 import { CorretorFormModal } from '../components/CorretorFormModal';
 import {
   IconAlert,
@@ -159,6 +160,9 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
 
   // Modal editar dados
   const [editOpen, setEditOpen] = useState(false);
+
+  // Modal novo pedido de cadastro pela equipe (PJ com CNPJ, gestor/administrativo)
+  const [novoPedidoOpen, setNovoPedidoOpen] = useState(false);
 
   // Modal trocar responsável (apenas administrativo/gestor)
   const [respModalOpen, setRespModalOpen] = useState(false);
@@ -406,6 +410,11 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
   }, [activeTab, canManage, corretor, bancarioSettled, handleUnauthorized]);
 
   const isAnonimizado = corretor?.anonimizado_em !== null && corretor !== null;
+  const podeCriarPedidoEquipe =
+    canManage &&
+    !isAnonimizado &&
+    corretor?.tipo === 'pj' &&
+    Boolean(corretor.documento?.trim());
   const podeEditar =
     !isAnonimizado &&
     Boolean(
@@ -807,6 +816,15 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
 
           {podeEditar || (canManage && !isAnonimizado) ? (
             <div className="detail-header-actions">
+              {podeCriarPedidoEquipe ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setNovoPedidoOpen(true)}
+                >
+                  Novo pedido de cadastro
+                </button>
+              ) : null}
               {podeEditar ? (
                 <Link
                   to={`/base-corretores/${corretor.id}/editar`}
@@ -1596,6 +1614,14 @@ export function CorretorPage({ corretorId }: CorretorPageProps) {
             </div>
           </form>
         </ModalDialog>
+      ) : null}
+
+      {podeCriarPedidoEquipe && novoPedidoOpen ? (
+        <NovoPedidoEquipeDialog
+          corretorId={corretor.id}
+          onClose={() => setNovoPedidoOpen(false)}
+          onUnauthorized={handleUnauthorized}
+        />
       ) : null}
     </AppShell>
   );

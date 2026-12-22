@@ -550,4 +550,282 @@ describe('CorretorPage (/corretores/:id)', () => {
     expect(screen.queryByRole('link', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar dados' })).not.toBeInTheDocument();
   });
+
+  it('corretor PJ sem CNPJ, PF ou papel comercial não vê "Novo pedido de cadastro"', async () => {
+    const casos: Array<{ papel: 'comercial' | 'administrativo'; corretor: Corretor }> = [
+      {
+        papel: 'comercial',
+        corretor: {
+          ...CORRETOR_PF,
+          id: 'c-pj',
+          tipo: 'pj',
+          nome: 'CORRETORA FICTÍCIA PJ LTDA',
+          documento: '11444777000161',
+        },
+      },
+      {
+        papel: 'administrativo',
+        corretor: {
+          ...CORRETOR_PF,
+          id: 'c-sem-cnpj',
+          tipo: 'pj',
+          nome: 'CORRETORA SEM CNPJ LTDA',
+          documento: null,
+        },
+      },
+      {
+        papel: 'administrativo',
+        corretor: CORRETOR_PF,
+      },
+    ];
+
+    for (const caso of casos) {
+      window.history.replaceState(null, '', `/corretores/${caso.corretor.id}`);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/auth/me')) {
+          return jsonResponse(caso.papel === 'comercial' ? COMERCIAL_ME : ADMIN_ME);
+        }
+        if (url.endsWith(`/corretores/${caso.corretor.id}`)) {
+          return jsonResponse(caso.corretor);
+        }
+        return new Response(null, { status: 404 });
+      });
+
+      const { unmount } = render(<App />);
+      await screen.findByRole('heading', { name: caso.corretor.nome });
+      expect(
+        screen.queryByRole('button', { name: 'Novo pedido de cadastro' }),
+      ).not.toBeInTheDocument();
+      unmount();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('gestor/administrativo abre Novo pedido de cadastro, confirma já cadastrada, marca enviada por fora e cria pedido', async () => {
+    const corretorPj: Corretor = {
+      ...CORRETOR_PF,
+      id: 'c-pj-1',
+      tipo: 'pj',
+      nome: 'CORRETORA ALFA FICTÍCIA LTDA',
+      nome_fantasia: 'Alfa Seguros',
+      documento: '11444777000161',
+      susep: '202099887',
+    };
+    window.history.replaceState(null, '', '/corretores/c-pj-1');
+
+    let postBody: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.endsWith('/auth/me')) return jsonResponse(ADMIN_ME);
+      if (url.endsWith('/corretores/c-pj-1')) return jsonResponse(corretorPj);
+      if (url.endsWith('/cadastros/corretores/c-pj-1/novo-pedido') && method === 'GET') {
+        return jsonResponse({
+          ficha: {
+            id: 'c-pj-1',
+            razao_social: 'CORRETORA ALFA FICTÍCIA LTDA',
+            nome_fantasia: 'Alfa Seguros',
+            cnpj: '11444777000161',
+            susep: '202099887',
+            cep: '29000000',
+            logradouro: 'Rua Fictícia',
+            numero: '10',
+            complemento: null,
+            bairro: 'Centro',
+            cidade: 'Vitória',
+            uf: 'ES',
+            email: 'alfa@exemplo.test',
+            telefone: '2733330000',
+            whatsapp: '27999990000',
+            responsavel_id: 'u-com-1',
+            responsavel: 'Bruno Comercial',
+            situacao_receita: 'ATIVA',
+            receita_consultada_em: '2026-12-01T10:00:00Z',
+          },
+          seguradoras: [
+            {
+              seguradora: 'excelsior',
+              nome: 'Excelsior',
+              situacao: 'sem_cadastro',
+              situacao_em: '2026-11-15T12:00:00Z',
+              marcada: true,
+            },
+            {
+              seguradora: 'mapfre',
+              nome: 'MAPFRE',
+              situacao: 'cadastrado',
+              situacao_em: '2026-10-10T12:00:00Z',
+              marcada: false,
+            },
+            {
+              seguradora: 'bradesco',
+              nome: 'Bradesco',
+              situacao: 'nao_verificado',
+              situacao_em: null,
+              marcada: true,
+            },
+          ],
+          pedido_aberto: null,
+        });
+      }
+      if (url.endsWith('/cadastros/pedidos') && method === 'POST') {
+        postBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse({ id: 'ped-novo-1', protocolo: 'EQUIPE001' }, 201);
+      }
+      if (url.endsWith('/cadastros/pedidos/ped-novo-1') && method === 'GET') {
+        return jsonResponse({
+          id: 'ped-novo-1',
+          protocolo: 'EQUIPE001',
+          cnpj: '11444777000161',
+          razao_social: 'CORRETORA ALFA FICTÍCIA LTDA',
+          susep: '202099887',
+          cep: '29000000',
+          logradouro: 'Rua Fictícia',
+          numero: '10',
+          complemento: null,
+          bairro: 'Centro',
+          cidade: 'Vitória',
+          uf: 'ES',
+          contato_nome: null,
+          email: 'alfa@exemplo.test',
+          telefone: '2733330000',
+          whatsapp: '27999990000',
+          multicalculo: [],
+          foco: [],
+          producao_ano: null,
+          simples: null,
+          aliquota_iss: null,
+          inscricao_municipal: null,
+          origem: 'equipe',
+          duplicado_de: null,
+          autopreenchimento_falhou: false,
+          requisitos_versao: {},
+          corretor_id: 'c-pj-1',
+          responsavel_id: 'u-com-1',
+          token_expira_em: null,
+          token_revogado_em: null,
+          criado_em: '2026-12-21T12:00:00Z',
+          pares: [],
+          aceite: null,
+          documentos: [],
+          socios: [],
+        });
+      }
+      if (url.endsWith('/cadastros/pedidos/ped-novo-1/divergencias')) {
+        return jsonResponse([]);
+      }
+      if (url.endsWith('/cadastros/pedidos/ped-novo-1/extracoes')) {
+        return jsonResponse([]);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const botao = await screen.findByRole('button', { name: 'Novo pedido de cadastro' });
+    fireEvent.click(botao);
+
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Novo pedido de cadastro' }));
+    expect(await dialogo.findByText('CORRETORA ALFA FICTÍCIA LTDA')).toBeInTheDocument();
+    expect(dialogo.getByText('Cadastrado')).toBeInTheDocument();
+    expect(dialogo.getByText(/10\/10\/2026/)).toBeInTheDocument();
+
+    // Mapfre vem desmarcada por já constar cadastrada; marcar pede confirmação
+    const mapfreCheck = dialogo.getByRole('checkbox', { name: 'Mapfre' });
+    expect(mapfreCheck).not.toBeChecked();
+    expect(dialogo.getByRole('checkbox', { name: 'Excelsior' })).toBeChecked();
+
+    fireEvent.click(mapfreCheck);
+    expect(mapfreCheck).not.toBeChecked();
+    const confirmarBtn = await dialogo.findByRole('button', { name: 'Confirmar inclusão' });
+    expect(confirmarBtn).toHaveFocus();
+    fireEvent.click(confirmarBtn);
+    expect(mapfreCheck).toBeChecked();
+
+    // Bradesco: marca "Já enviei por fora" e testa validação de campo com foco no erro
+    const bradescoItem = dialogo.getByRole('checkbox', { name: 'Bradesco' }).closest('li')!;
+    fireEvent.click(within(bradescoItem).getByRole('checkbox', { name: 'Já enviei por fora' }));
+    fireEvent.click(dialogo.getByRole('button', { name: 'Criar pedido' }));
+
+    const protoInput = dialogo.getByLabelText('Protocolo (Bradesco)');
+    await waitFor(() => expect(protoInput).toHaveFocus());
+    expect(dialogo.getByRole('alert')).toHaveTextContent(/enviadas por fora/);
+
+    fireEvent.change(protoInput, { target: { value: 'PROT-99' } });
+    fireEvent.change(dialogo.getByLabelText('Data do envio (Bradesco)'), {
+      target: { value: '2026-12-20' },
+    });
+    fireEvent.click(dialogo.getByRole('button', { name: 'Criar pedido' }));
+
+    await waitFor(() => expect(postBody).not.toBeNull());
+    expect(postBody).toEqual({
+      corretor_id: 'c-pj-1',
+      seguradoras: ['excelsior', 'mapfre'],
+      enviadas: [{ seguradora: 'bradesco', protocolo: 'PROT-99', data: '2026-12-20' }],
+      confirmar: ['mapfre'],
+    });
+    expect(await screen.findByText('EQUIPE001')).toBeInTheDocument();
+  });
+
+  it('quando já existe pedido em aberto, mostra o link para ele e não deixa criar outro', async () => {
+    const corretorPj: Corretor = {
+      ...CORRETOR_PF,
+      id: 'c-pj-2',
+      tipo: 'pj',
+      nome: 'CORRETORA COM ABERTO LTDA',
+      documento: '11444777000161',
+    };
+    window.history.replaceState(null, '', '/corretores/c-pj-2');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(ADMIN_ME);
+      if (url.endsWith('/corretores/c-pj-2')) return jsonResponse(corretorPj);
+      if (url.endsWith('/cadastros/corretores/c-pj-2/novo-pedido')) {
+        return jsonResponse({
+          ficha: {
+            id: 'c-pj-2',
+            razao_social: 'CORRETORA COM ABERTO LTDA',
+            nome_fantasia: null,
+            cnpj: '11444777000161',
+            susep: null,
+            cep: null,
+            logradouro: null,
+            numero: null,
+            complemento: null,
+            bairro: null,
+            cidade: null,
+            uf: null,
+            email: null,
+            telefone: null,
+            whatsapp: null,
+            responsavel_id: 'u-com-1',
+            responsavel: 'Bruno Comercial',
+            situacao_receita: null,
+            receita_consultada_em: null,
+          },
+          seguradoras: [],
+          pedido_aberto: {
+            id: 'ped-aberto-9',
+            protocolo: 'CAD-ABERTO-9',
+            origem: 'equipe',
+            criado_em: '2026-12-20T10:00:00Z',
+          },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Novo pedido de cadastro' }));
+
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Novo pedido de cadastro' }));
+    expect(await dialogo.findByText(/Já existe um pedido em aberto/)).toBeInTheDocument();
+    expect(dialogo.getByRole('link', { name: 'Abrir pedido CAD-ABERTO-9' })).toHaveAttribute(
+      'href',
+      '/cadastros/pedidos/ped-aberto-9',
+    );
+    expect(dialogo.queryByRole('button', { name: 'Criar pedido' })).not.toBeInTheDocument();
+  });
 });
