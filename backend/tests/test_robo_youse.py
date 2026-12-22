@@ -25,6 +25,7 @@ from sqlalchemy import Engine, text
 from app.publico.documentos import raiz_uploads
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
@@ -642,13 +643,18 @@ def test_pagina_que_exige_gente_para(
 
 @pytest.mark.navegador
 def test_sem_login_avisa_e_nao_gasta_tentativa(
-    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     falsa.logada = False
     assert preparar(owner_engine, falsa) == "bloqueado"
     exe = execucao(owner_engine, "preparar")
     assert (exe["motivo"], exe["tentativas"]) == ("sem_login", 0)
     assert CATALOGO["youse.sem_login"].titulo == "Entre no portal da Youse"
+    assert "login_endpoint_desconhecido" in caplog.text
     assert falsa.operacoes == []
 
 
@@ -1176,3 +1182,28 @@ def test_canario_nao_digita_nem_clica(
         robo.verificar_canario(owner_engine, verificar)
     assert ok()
     assert not robo.verificar_canario(owner_engine, lambda: ["continuar"]) and not ok()
+
+
+@pytest.mark.parametrize("consulta", ["procurar", "_atividades"])
+def test_timeout_da_consulta_reconfere_login(
+    chromium: None, falsa: Falsa, consulta: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    falsa.modos["so_isto"] = LOGIN_NA_RAIZ
+    monkeypatch.setattr(robo, "ESPERA_PAGINA_MS", 1200)
+    with aba_local() as pagina, pytest.raises(base.Parada, match="sem_login"):
+        getattr(robo, consulta)(pagina, url_da(falsa), "ficticio")
+
+
+def test_cai_no_preenchimento_sem_login_nem_print(
+    chromium: None, falsa: Falsa, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prints: list[str] = []
+    falsa.modos["expira_depois_do_cnpj"] = True
+    monkeypatch.setattr(robo, "ESPERA_CAMPO_MS", 1200)
+    monkeypatch.setattr(historico, "fotografar_final", lambda _page: prints.append("final"))
+    monkeypatch.setattr(base, "_print_da_falha", lambda _page: prints.append("falha"))
+    comecar = robo.preencher_no_navegador(url_da(falsa), "test", aba_local)
+    with pytest.raises(base.Parada, match="sem_login"):
+        comecar({"cnpj": "11122233000181"}, {})
+    assert not prints
+    assert falsa.operacoes == ["queryCnpjValidator"]
