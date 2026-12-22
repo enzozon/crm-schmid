@@ -26,6 +26,7 @@ prepara_release() {
   # Dependência Python local: precisa acompanhar backend inclusive com o serviço parado.
   # Commits anteriores à integração Zurich continuam válidos para rollback.
   git --git-dir="$REPO" cat-file -e "$sha:bots/zurich" 2>/dev/null && extras+=(bots/zurich)
+  git --git-dir="$REPO" cat-file -e "$sha:bots/metlife" 2>/dev/null && extras+=(bots/metlife)
   git --git-dir="$REPO" archive "$sha" backend frontend "${extras[@]}" | tar -x -C "$dir"
   (cd "$dir/backend" && uv sync --locked --no-dev --quiet)
   (cd "$dir/frontend" && pnpm install --frozen-lockfile --silent && VITE_API_URL=/api pnpm build)
@@ -73,12 +74,20 @@ try:
         try:
             with engine.begin() as banco:
                 banco.execute(text("SET LOCAL statement_timeout = '5s'"))
-                banco.execute(text("LOCK TABLE robo_execucoes, robo_pedidos IN SHARE MODE NOWAIT"))
+                # A fila de ações da MetLife só existe a partir da migração dela.
+                metlife = banco.scalar(
+                    text("SELECT to_regclass('public.metlife_acoes') IS NOT NULL")
+                )
+                tabelas = "robo_execucoes, robo_pedidos" + (", metlife_acoes" if metlife else "")
+                banco.execute(text(f"LOCK TABLE {tabelas} IN SHARE MODE NOWAIT"))
                 ocupado = banco.scalar(text("""
                     SELECT EXISTS (SELECT FROM robo_execucoes
                             WHERE situacao = 'rodando' AND trava_ate > now())
                         OR EXISTS (SELECT FROM robo_pedidos WHERE situacao = 'rodando')
-                """))
+                """)) or (metlife and banco.scalar(text("""
+                    SELECT EXISTS (SELECT FROM metlife_acoes
+                            WHERE situacao = 'rodando' AND trava_ate > now())
+                """)))
                 if not ocupado:
                     subprocess.run(
                         ["systemctl", "--user", "stop", *sys.argv[1:]], check=True, timeout=110

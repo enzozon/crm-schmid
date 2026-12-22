@@ -1,0 +1,24 @@
+# Opcional e desabilitado por padrão. Não instalar via instalar.sh.
+# Preparação e ações locais; finalização bloqueada até homologar o portal real.
+[Unit]
+Description=CRM Schmid preparação documental MetLife
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=simple
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+# no boot o Postgres pode levar minutos recuperando o WAL e o pg_isready recusa na hora: espera em laço (#217)
+ExecStartPre=/bin/sh -c 'until /usr/lib/postgresql/16/bin/pg_isready -q -h %h/.local/run/postgresql; do sleep 5; done'
+TimeoutStartSec=660
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.robos.metlife_worker --intervalo 30
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+

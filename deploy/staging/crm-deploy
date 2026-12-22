@@ -62,6 +62,7 @@ prepara_release() {
   local extras=()
   # dependência Python local do backend (spec 036); commits antigos (rollback) não têm a pasta
   git --git-dir="$REPO" cat-file -e "$sha:bots/zurich" 2>/dev/null && extras+=(bots/zurich)
+  git --git-dir="$REPO" cat-file -e "$sha:bots/metlife" 2>/dev/null && extras+=(bots/metlife)
   git --git-dir="$REPO" archive "$sha" backend "${extras[@]}" | tar -x -C "$dir"
   tar -xzf "$artefato" --no-same-owner --no-same-permissions -C "$dir/www"
   [[ -f "$dir/www/index.html" ]] || falha "artefato sem index.html na raiz"
