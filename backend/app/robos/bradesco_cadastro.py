@@ -904,6 +904,15 @@ class Rede:
     barrada: str | None = None
     http: int | None = None  # 429/504 de uma consulta do site
     uploads: list[tuple[int, Any]] = field(default_factory=list)
+    listas: set[Any] = field(default_factory=set)  # listaSucursais pedidas e sem resposta
+
+    def pedido(self, pedido: Any) -> None:
+        # por trecho da URL: dados-json/listaSucursais/... ou o JSON do WCM (cmpntname)
+        if "listaSucursais" in pedido.url:
+            self.listas.add(pedido)
+
+    def pedido_fim(self, pedido: Any) -> None:
+        self.listas.discard(pedido)
 
     def decidir(self, url: str, metodo: str) -> str:
         """'seguir', 'abortar' (silencioso: rastreador, outro host) ou 'barrar'."""
@@ -1174,6 +1183,18 @@ OPCOES_JS = (
 )
 
 
+def _esperar_lista(page: Page, rede: Rede) -> None:
+    """A lista que chega depois redesenha o select e apaga a UF já mostrada (#440): só olha
+    o select sem pedido de lista no ar, e depois de o site ter pintado a resposta."""
+    fim = time.monotonic() + ESPERA_SUCURSAL_MS / 1000
+    while rede.listas:
+        rede.conferir()
+        if time.monotonic() >= fim:
+            raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
+        page.wait_for_timeout(200)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
 def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
     """Se a lista de sucursais chega depois do clique, o site não refiltra e a UF some (#373):
     alterna o segmento e clica de novo, até 3 vezes."""
@@ -1182,6 +1203,7 @@ def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
     for tentativa in range(3):
         antes = page.evaluate(OPCOES_JS, "select#estado")
         alvo.click()
+        _esperar_lista(page, rede)
         if tentativa:
             # a lista de UF do outro segmento ainda está no select: espera o site trocá-la, senão
             # a UF é escolhida na lista velha e se perde quando o Angular redesenha (#373)
@@ -1540,6 +1562,9 @@ def _novo_contexto(navegador: Any, rede: Rede) -> Any:
     contexto = navegador.new_context(viewport=VIEWPORT, service_workers="block")
     contexto.set_default_timeout(base.TIMEOUT_MS)
     contexto.route("**/*", rede.guarda)
+    contexto.on("request", rede.pedido)  # só observam (#440)
+    contexto.on("requestfinished", rede.pedido_fim)
+    contexto.on("requestfailed", rede.pedido_fim)
     return contexto
 
 

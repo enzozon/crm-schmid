@@ -185,6 +185,8 @@ class Manipulador(BaseHTTPRequestHandler):
         elif nome == "falsa-config.json":
             self._json(self.server.cfg)
         elif nome == "listaSucursais.json":
+            if "atraso" in dict(parse_qsl(partes.query)):
+                time.sleep(2)
             self._json(self.server.sucursais)
         elif nome == "bancos.json":
             self._json(BANCOS)
@@ -1362,6 +1364,19 @@ def test_segmento_clicado_antes_da_lista_tenta_de_novo(
     chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
     falsa.cfg["segmento_antes_da_lista"] = True  # #373: 1º clique não gera a lista de UF
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+
+
+@pytest.mark.navegador
+def test_lista_que_chega_depois_do_clique_nao_apaga_a_uf(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(robo, "ESPERA_SUCURSAL_MS", 9_000)
+    falsa.cfg["lista_depois_do_clique"] = True  # #440
     assert preparar(owner_engine, falsa) == "previa_pronta"
 
 

@@ -41,6 +41,11 @@ from tests.test_robo_excelsior import chromium as chromium
 from tests.test_robo_youse_db import criar_par, servico_no_ar
 
 FALSA = Path(__file__).parent / "fixtures" / "youse_falsa" / "index.html"
+# O portal responde 200 no cadastro e só depois vai sozinho para a raiz, com o login (#439).
+LOGIN_NA_RAIZ = """<body><script>setTimeout(() => {
+  history.replaceState(null, "", "/");
+  document.body.innerHTML = '<input name="username"><input name="password" type="password">';
+}, 300)</script></body>"""
 CRIADA = "corretora-ficticia-1"
 EXTRA: dict[str, Any] = {
     "susep": "202012345",
@@ -91,6 +96,8 @@ class Manipulador(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/login")
             self.end_headers()
+        elif corpo := self.server.modos.get("so_isto"):
+            self._responder(corpo.encode(), "text/html; charset=utf-8")
         else:
             html = FALSA.read_text().replace("/*MODOS*/{}", json.dumps(self.server.modos))
             self._responder(html.encode(), "text/html; charset=utf-8")
@@ -1129,6 +1136,20 @@ SESSAO = "https://parcerias.youse.com.br/oauth/token"
 )  # fmt: skip
 def test_no_preparo_so_sai_a_renovacao_da_sessao(pedido: Any, sai: bool) -> None:
     assert robo._leitura_liberada(pedido, robo.operacao(pedido), "production") is sai
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize(
+    ("pagina", "motivo"),
+    [(LOGIN_NA_RAIZ, "sem_login"), ("<body>Outra tela</body>", "formulario_mudou")],
+)
+def test_sessao_vencida_nao_e_formulario_mudado(
+    chromium: None, falsa: Falsa, pagina: str, motivo: str
+) -> None:
+    falsa.modos["so_isto"] = pagina
+    with pytest.raises(base.Parada) as parada:
+        robo.verificar_no_navegador(url_da(falsa), "test", aba_local)()
+    assert parada.value.motivo == motivo
 
 
 @pytest.mark.navegador
