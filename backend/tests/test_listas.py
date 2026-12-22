@@ -153,7 +153,7 @@ def test_sessao_vencida_com_a_tela_de_dentro_vai_ao_login(
     leitor = MagicMock(side_effect=[listas.FalhaLista("navegador_sem_login"), ([], 7)])
     reservar = MagicMock()
     assert listas._ler(pagina, leitor, reservar, tela_login) == ([], 7)
-    pagina.goto.assert_called_once()
+    pagina.goto.assert_called_once_with(tela_login, wait_until="domcontentloaded")
     reservar.assert_called_once_with()
     entrar.assert_called_once_with(pagina)
 

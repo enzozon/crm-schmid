@@ -80,6 +80,11 @@ def _processar_falso(
     return processar
 
 
+def test_escolha_de_usuario_pede_uma_pessoa_e_pode_repetir_no_dia() -> None:
+    assert lt.situacao_da_falha("escolha_de_usuario") == "precisa_login"
+    assert lt.pular([("precisa_login", "escolha_de_usuario")]) is None
+
+
 def test_captcha_vira_precisa_login(owner_engine: Engine, tenant: uuid.UUID) -> None:
     sit, motivo, total, contagem = lt.ler_uma(
         owner_engine,

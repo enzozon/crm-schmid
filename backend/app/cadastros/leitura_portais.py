@@ -194,7 +194,11 @@ def _concluir(
 
 
 def situacao_da_falha(motivo: str) -> str:
-    if motivo.startswith("login_") or motivo in ("navegador_sem_login", "captcha_no_portal"):
+    if motivo.startswith("login_") or motivo in (
+        "navegador_sem_login",
+        "captcha_no_portal",
+        "escolha_de_usuario",
+    ):
         return "precisa_login"
     return "falha"
 
