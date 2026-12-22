@@ -420,6 +420,33 @@ def _ativar_aba(host: str) -> None:
         return
 
 
+def _ler(
+    pagina: Page, leitor: Callable[[Page], Coleta], reservar_login: Callable[[], None] | None
+) -> Coleta:
+    if reservar_login is None:
+        return leitor(pagina)
+    for ultima in (False, True):
+        try:
+            _sessao(pagina)
+        except FalhaLista as falha:
+            if str(falha) != "navegador_sem_login":
+                raise FalhaLista("login_captcha") from None
+            reservar_login()
+            entrar(pagina)
+        try:
+            try:
+                return leitor(pagina)
+            except PlaywrightError:  # a tela sumiu: se foi para o login, vale como sessão caída
+                _sessao(pagina)
+                raise
+        except FalhaLista as falha:
+            # sessão vencida no servidor: o portal só mostra o login depois da primeira consulta
+            if ultima or str(falha) != "navegador_sem_login":
+                raise
+            pagina.wait_for_timeout(3000)
+    raise AssertionError("inalcançável")
+
+
 def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None) -> Coleta:
     """login: com a sessão caída, tenta uma vez o login pelo preenchimento do Chrome."""
     host = _HOSTS[seguradora]
@@ -437,15 +464,7 @@ def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None
                     pagina.set_default_timeout(15000)
                     try:
                         pagina.wait_for_function("document.readyState !== 'loading'")
-                        if reservar_login is not None:
-                            try:
-                                _sessao(pagina)
-                            except FalhaLista as falha:
-                                if str(falha) != "navegador_sem_login":
-                                    raise FalhaLista("login_captcha") from None
-                                reservar_login()
-                                entrar(pagina)
-                        return LEITORES[seguradora](pagina)
+                        return _ler(pagina, LEITORES[seguradora], reservar_login)
                     except PlaywrightError:
                         _sessao(pagina)
                         raise FalhaLista("tela_inesperada_ou_incompleta") from None
