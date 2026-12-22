@@ -1265,6 +1265,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/visao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Visao
+         * @description P3 (#390): cartões, filas e rodadas numa chamada com as mesmas permissões por papel.
+         */
+        get: operations["visao_robos_visao_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/robos/{robo}/rodadas": {
         parameters: {
             query?: never;
@@ -2007,6 +2027,26 @@ export interface paths {
         };
         /** Canario */
         get: operations["canario_cadastros_robo_canario_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pedidos/{id}/robos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Robos Do Pedido
+         * @description P8 (#390): resumo da situação dos robôs do pedido sem abrir a prévia nem auditar.
+         */
+        get: operations["robos_do_pedido_cadastros_pedidos__id__robos_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7869,6 +7909,44 @@ export interface components {
             /** Pendencias */
             pendencias?: number | null;
         };
+        /** ResumoParRobo */
+        ResumoParRobo: {
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /** Seguradora */
+            seguradora: string;
+            previa?: components["schemas"]["ResumoPreviaRobo"] | null;
+            finalizacao?: components["schemas"]["Finalizacao"] | null;
+        };
+        /**
+         * ResumoPreviaRobo
+         * @description Resumo da última preparação do par sem abrir a prévia nem gravar auditoria (P8, #390).
+         */
+        ResumoPreviaRobo: {
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "pendente" | "rodando" | "previa_pronta" | "ja_cadastrado" | "revisao_manual" | "bloqueado" | "erro" | "cancelada";
+            /** Motivo */
+            motivo?: string | null;
+            /** Execucao Id */
+            execucao_id?: string | null;
+            /** Valida */
+            valida?: boolean | null;
+        };
+        /** ResumoRobosPedido */
+        ResumoRobosPedido: {
+            /** Pares */
+            pares: components["schemas"]["ResumoParRobo"][];
+            /** Canarios */
+            canarios: {
+                [key: string]: components["schemas"]["Canario"];
+            };
+        };
         /** RitmoLinha */
         RitmoLinha: {
             /**
@@ -8878,6 +8956,22 @@ export interface components {
             /** Alertas */
             alertas: components["schemas"]["AlertaProducao"][];
             ritmo_meta?: components["schemas"]["RitmoMeta"] | null;
+        };
+        /**
+         * VisaoRobos
+         * @description P3 (#390): estado, filas e rodadas numa chamada; comercial recebe só rodadas.
+         */
+        VisaoRobos: {
+            /** Cartoes */
+            cartoes?: components["schemas"]["Cartao"][] | null;
+            /** Filas */
+            filas?: {
+                [key: string]: components["schemas"]["ItemFila"][];
+            } | null;
+            /** Rodadas */
+            rodadas: {
+                [key: string]: components["schemas"]["Rodada"][];
+            };
         };
     };
     responses: never;
@@ -12845,6 +12939,40 @@ export interface operations {
             };
         };
     };
+    visao_robos_visao_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisaoRobos"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     rodadas_robos__robo__rodadas_get: {
         parameters: {
             query?: never;
@@ -15010,6 +15138,58 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    robos_do_pedido_cadastros_pedidos__id__robos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumoRobosPedido"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
