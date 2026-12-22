@@ -20,8 +20,8 @@ from sqlalchemy import text
 
 from alembic import op, util
 
-revision = "0069"
-down_revision = "0066"
+revision = "0072"
+down_revision = "0070"
 branch_labels = None
 depends_on = None
 
@@ -187,7 +187,7 @@ def upgrade() -> None:
         )
         for de, ate, novo in trocas:
             if corpo.count(de) != 1:
-                raise RuntimeError(f"{funcao} mudou; revisar a migração 0069")
+                raise RuntimeError(f"{funcao} mudou; revisar a migração 0072")
             inicio = corpo.index(de)
             corpo = corpo[:inicio] + novo + corpo[corpo.index(ate, inicio) :]
         op.execute(corpo)
