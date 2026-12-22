@@ -48,16 +48,13 @@ def visao(
     busca: str | None,
     escopo: s.EscopoProducao,
 ) -> s.VisaoGeralProducao:
-    tabela = q.tabela(db, ref, comp, periodo, produto, busca, "total:desc")
-    ref, comp = tabela.referencia, tabela.competencia_pa
+    ref, comp, _, _ = q.contexto(db, ref, comp)
+    vistos = q.nomes(db, ref)
+    filtro = vistos.filtro(busca)
+    tabela = q.tabela(db, ref, comp, periodo, produto, busca, "total:desc", vistos=vistos)
     itens = tabela.itens
-    ids = {i.corretor_id for i in itens if i.corretor_id is not None}
-    chaves = {i.chave_origem for i in itens if i.corretor_id is None and i.tem_pel}
-    rows = [
-        r
-        for r in q.pel(db, ref, periodo)
-        if r["corretor_id"] in ids or (r["corretor_id"] is None and r["chave_origem"] in chaves)
-    ]
+    # os totais somam todas as linhas do recorte, não só as de quem aparece (spec 042, regra 3)
+    rows = [r for r in q.pel(db, ref, periodo) if not filtro or filtro(r)]
     principais = [r for grupo in q.agrupar(rows).values() for r in q.principais(grupo, produto)]
     pel = [i for i in itens if i.total is not None]
     positivos = [i for i in pel if (i.total or 0) > 0]
@@ -107,12 +104,7 @@ def visao(
     if soma_mix:
         for m in mix:
             m.pct = 100 * m.valor / soma_mix
-    premios = [
-        r
-        for r in q.filtrar_pa(q.pa(db), produto)
-        if not busca
-        or busca.strip().casefold() in (r["nome"] or "Corretora não vinculada").casefold()
-    ]
+    premios = [r for r in q.filtrar_pa(q.pa(db), produto) if not filtro or filtro(r)]
     anterior = mes_anterior(comp) if comp and comp.year > 1 else None
     pa_atual = [r for r in premios if r["competencia"] == comp]
     pa_anterior = [r for r in premios if r["competencia"] == anterior]
@@ -143,7 +135,7 @@ def visao(
                     s.AlertaProducao(
                         corretor_id=r["corretor_id"],
                         chave_origem=f"pa:{r['linha']}",
-                        nome=r["nome"] or "Corretora não vinculada",
+                        nome=r["nome"] or q.SEM_VINCULO,
                         tipo="queda_premio_aceito",
                         valor=atual,
                         detalhe="Prêmio abaixo de 70% da média dos três meses anteriores",
@@ -197,7 +189,7 @@ def visao(
         if n
     )
     meta = principais
-    if escopo == "grupo" and not (busca and busca.strip()):
+    if escopo == "grupo" and not filtro:
         oficial = q.grupo(db, ref, periodo, produto)
         if oficial:
             meta = [oficial]
@@ -249,6 +241,8 @@ def visao(
                 total=i.total or 0,
                 itens=i.itens,
                 fonte=i.fonte_pel,
+                nome_bradesco=i.nome_bradesco,
+                premio_aceito_ano=i.premio_aceito_ano,
             )
             for i in pel
         ],
@@ -296,7 +290,7 @@ def ficha(
     comp: date | None,
 ) -> s.FichaCorretoraProducao:
     c = q.corretor(db, id)
-    tabela = q.tabela(db, ref, comp, periodo, None, None, "total:desc")
+    tabela = q.tabela(db, ref, comp, periodo, None, None, "total:desc", so_quem_produziu=False)
     ref, comp = tabela.referencia, tabela.competencia_pa
     ranking = [i.corretor_id for i in tabela.itens if i.total is not None]
     mes = [r for r in q.pel(db, ref, "mes") if r["corretor_id"] == id]
@@ -486,6 +480,7 @@ def linha_comparativa(
         {
             "corretor_id": r["corretor_id"],
             "nome": r["nome"],
+            "nome_bradesco": None,
             "chave_origem": r["chave_origem"],
             "vinculado": r["corretor_id"] is not None,
             "valor_anterior_cheio": cheio,
@@ -539,17 +534,6 @@ def comparativo(
         anterior = max(cortes, default=None)
         fator = ref.timetuple().tm_yday / (366 if isleap(ref.year) else 365)
 
-    termo = busca.strip().casefold() if busca else ""
-
-    def filtrar(rows: list[q.Row]) -> list[q.Row]:
-        return [r for r in rows if termo in r["nome"].casefold()] if termo else rows
-
-    atual_ref = q.pel(db, ref, "ano")
-    completo_ref = q.pel(db, cheio, "ano")
-    ant_ref = q.pel(db, anterior, "ano") if modo == "proporcional" else completo_ref
-    atual, ant, completo = map(filtrar, (atual_ref, ant_ref, completo_ref))
-    mensal = filtrar(q.pel(db, ref, "mes"))
-
     def ancora(campo: str, crescimento: str) -> BaseUltimaOficial | None:
         """Último BI do ano antes de R com realizado e % válidos (grupo ou alguma corretora).
         Só BI: o Mapa, mesmo na mesma data, nunca é âncora; BI inválido não esconde anterior."""
@@ -568,6 +552,17 @@ def comparativo(
     # itens têm âncora própria (pct_cresc_itens)
     ancoras = {"realizado": ancora(*REAL), "itens": ancora(*ITENS)}
     est = ancoras["realizado"]
+    vistos = q.nomes(db, ref, anterior, cheio, *(a.ultima for a in ancoras.values() if a))
+    filtro = vistos.filtro(busca)
+
+    def filtrar(rows: list[q.Row]) -> list[q.Row]:
+        return [r for r in rows if filtro(r)] if filtro else rows
+
+    atual_ref = q.pel(db, ref, "ano")
+    completo_ref = q.pel(db, cheio, "ano")
+    ant_ref = q.pel(db, anterior, "ano") if modo == "proporcional" else completo_ref
+    atual, ant, completo = map(filtrar, (atual_ref, ant_ref, completo_ref))
+    mensal = filtrar(q.pel(db, ref, "mes"))
     na_ultima = {
         a.ultima: q.agrupar(filtrar(q.pel_bi(db, a.ultima, "ano")))
         for a in ancoras.values()
@@ -660,10 +655,12 @@ def comparativo(
         return resultados, origens, bases_itens
 
     linhas, origens, itens = comparar(atual, ant, completo, produto)
+    for item in linhas:
+        item.nome_bradesco = vistos.no_bradesco(item.corretor_id, item.nome)
     qtd_oficiais = origens["crescimento_oficial"]
     comparaveis = [linha for linha in linhas if linha.valor_base is not None]
     # spec 007: cartão com o total publicado do grupo e a % de crescimento oficial
-    usa_grupo = escopo == "grupo" and not termo
+    usa_grupo = escopo == "grupo" and not filtro
     grupo_ano = q.grupo(db, ref, "ano", produto) if usa_grupo else None
     grupo_mes = q.grupo(db, ref, "mes", produto) if usa_grupo else None
     g_ano, g_mes = grupo_ano or {}, grupo_mes or {}
@@ -676,7 +673,7 @@ def comparativo(
         and not somente_total_grupo
     ):
         base_referencia = (
-            comparar(atual_ref, ant_ref, completo_ref, None)[0] if termo or produto else linhas
+            comparar(atual_ref, ant_ref, completo_ref, None)[0] if filtro or produto else linhas
         )
         if not any(linha.valor_base is not None for linha in base_referencia):
             raise HTTPException(409, "Base do comparativo indisponível")

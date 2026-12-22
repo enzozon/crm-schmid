@@ -133,6 +133,8 @@ export const RESULTADO_RODADA: Record<ResultadoRodada, string> = {
 
 const MOTIVO_FILA: Record<string, string> = {
   sem_aceite: 'falta o corretor aceitar o termo da seguradora',
+  divergencia_bloqueia: 'há divergência de CNPJ ou situação na Receita que impede o preparo',
+  enviado_por_fora: 'foi enviado por fora do CRM e não entra na fila do robô',
   status_invalido: 'o pedido saiu de pronto para envio',
   robo_indisponivel: 'não há robô para esta seguradora',
   robo_pausado: 'o disparo deste robô está pausado',
@@ -180,6 +182,8 @@ export function descreverFaltas(faltas: readonly string[]): string {
     let texto: string;
     if (codigo === 'aceite') {
       texto = 'Aceite do termo da seguradora';
+    } else if (codigo === 'divergencia') {
+      texto = 'Divergência de CNPJ ou situação na Receita';
     } else if (codigo === 'relacionamento') {
       texto = 'Declaração de relacionamento com funcionário da Youse ou da CNP';
     } else if (codigo === 'socios') {

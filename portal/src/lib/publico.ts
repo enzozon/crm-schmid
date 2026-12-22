@@ -30,6 +30,26 @@ export type CnpjSaida = {
   mei?: boolean | null;
 };
 
+export type DadosMascarados = {
+  cnpj: string;
+  razao_social: string;
+  susep: string | null;
+  cep: string | null;
+  logradouro: string | null;
+  bairro: string | null;
+  cidade: string | null;
+  uf: string | null;
+  contato_nome: string | null;
+  email: string | null;
+  telefone: string | null;
+  whatsapp: string | null;
+};
+
+export type CompletarEquipe = {
+  dados: DadosMascarados;
+  seguradoras: string[];
+};
+
 /** Link "completar": dos sócios, só a contagem e as ordens com SUSEP (spec 026). */
 export type CompletarLido = {
   expira_em: string;
@@ -38,6 +58,7 @@ export type CompletarLido = {
   faltam_dados: boolean;
   socios_susep: number[];
   perguntas?: string[]; // spec 039: nomes das perguntas em aberto; ausente na API anterior
+  equipe?: CompletarEquipe | null; // spec 044: pedido criado pela equipe
 };
 
 export type Cnae = { codigo: string; descricao: string | null };

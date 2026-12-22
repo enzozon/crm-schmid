@@ -30,7 +30,10 @@ def contexto(db: Session, tenant: UUID, par: UUID) -> tuple[Any, Complemento, st
     s = (
         db.execute(
             text(
-                "SELECT pedido_id,status::text FROM pedido_seguradoras "
+                "SELECT pedido_id,status::text,"
+                "cadastro_trava_equipe(tenant_id,pedido_id,seguradora,enviado_por_fora_em) "
+                "AS trava "
+                "FROM pedido_seguradoras "
                 "WHERE tenant_id=:t AND id=:p AND seguradora='metlife' "
                 "AND EXISTS(SELECT FROM pedidos_cadastro c WHERE c.tenant_id=:t "
                 "AND c.id=pedido_seguradoras.pedido_id AND c.documentos_expurgados_em IS NULL "
@@ -47,6 +50,8 @@ def contexto(db: Session, tenant: UUID, par: UUID) -> tuple[Any, Complemento, st
         "documentacao_incompleta",
     }:
         raise ValueError("status_crm_invalido")
+    if s["trava"] is not None:
+        raise ValueError(str(s["trava"]))
     pedido = consultas.detalhe(db, s["pedido_id"], pode_ver_aceite=True)
     if pedido is None or pedido.duplicado_de is not None:
         raise ValueError("cadastro_duplicado")
@@ -109,8 +114,14 @@ def preparar_um(engine: Engine) -> str | None:
             )
             if atual != fonte:
                 situacao, motivo, previa = "bloqueado", "hash_divergente", None
-    except (ValueError, TypeError):
-        situacao, motivo = "bloqueado", "contexto_invalido"
+    except (ValueError, TypeError) as exc:
+        trava = str(exc)
+        situacao = "bloqueado"
+        motivo = (
+            trava
+            if trava in {"sem_aceite", "enviado_por_fora", "divergencia_bloqueia"}
+            else "contexto_invalido"
+        )
     if diagnostico is not None:
         with engine.begin() as conn:
             conn.execute(
@@ -243,6 +254,8 @@ def processar_acao(engine: Engine, fabrica: Any = Executor) -> str | None:
             "homologacao_metlife_pendente",
             "hash_divergente",
             "sem_aceite",
+            "enviado_por_fora",
+            "divergencia_bloqueia",
             "sem_permissao",
             "formulario_original_pendente",
             "snapshot_divergente",

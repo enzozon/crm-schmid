@@ -1121,3 +1121,49 @@ def test_close_com_erro_nao_para_a_limpeza() -> None:
     contexto, boa = AbaDoLogin(), AbaDoMapa()
     rodar(bc.fechar_abas(contexto, [Quebrada(), boa]))
     assert boa.fechada
+
+
+def test_so_conferir_escolhe_vinculo_de_sessao_logada(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+
+    class Pagina:
+        url = bc.PORTAL + "/painel-do-usuario/alterarvinculo/"
+        wait_for_timeout = AsyncMock()
+
+    escolher = AsyncMock()
+    relogar = AsyncMock()
+    monkeypatch.setattr(bc, "ir", AsyncMock())
+    monkeypatch.setattr(bc, "aceitar_cookies", AsyncMock())
+    monkeypatch.setattr(bc, "logado", AsyncMock(side_effect=[False, True]))
+    monkeypatch.setattr(bc, "SO_CONFERIR", True)
+    monkeypatch.setattr(bc, "escolher_vinculo", escolher)
+    monkeypatch.setattr(bc, "forcar_login", relogar)
+    pg = Pagina()
+    rodar(bc.entrar(pg))
+    escolher.assert_awaited_once_with(pg)
+    relogar.assert_not_awaited()
+
+
+def test_falha_do_premio_preserva_o_mapa(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    mapa = {"fonte": "bi_xlsx", "caminho": "x", "referencia": "2026-12-01"}
+
+    async def na_aba(_p: Any, acao: Any, final: bool = False) -> Any:
+        if acao is bc.mapa:
+            return mapa
+        raise RuntimeError("timeout")
+
+    class SemPlaywright:
+        async def __aenter__(self) -> None:
+            return None
+
+        async def __aexit__(self, *_a: object) -> None:
+            pass
+
+    monkeypatch.setattr(bc, "DL", tmp_path)
+    monkeypatch.setattr(bc, "PAGINA", None)
+    monkeypatch.setattr(bc, "ESPERAS", ())
+    monkeypatch.setattr(bc, "_na_aba", na_aba)
+    monkeypatch.setattr(bc, "async_playwright", SemPlaywright)
+    saida = rodar(bc.coletar({"mapa", "pa"}, {}))
+    assert saida["situacao"] == "ok" and saida["arquivos"] == [mapa]
+    assert saida["pa"] == "erro" and saida["passo"] == "pa"

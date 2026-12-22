@@ -72,7 +72,12 @@ def montar_snapshot(
         separators=(",", ":"),
     )
     versao = hashlib.sha256(bruto.encode()).hexdigest()
-    aceite = pedido.aceite is not None and "metlife" in pedido.aceite.seguradoras_ciencia
+    trava = getattr(par, "trava", None)
+    aceite = (
+        trava in (None, "divergencia_bloqueia")
+        if getattr(pedido, "origem", None) == "equipe"
+        else pedido.aceite is not None and "metlife" in pedido.aceite.seguradoras_ciencia
+    )
     snapshot = SnapshotMetlife(
         schema_version=1,
         tenant_id=tenant_id,
@@ -107,6 +112,9 @@ def conferir(
             bloqueios.append(f"documento_{situacao}")
     if not aceite:
         bloqueios.append("sem_aceite")
+    trava = getattr(par, "trava", None)
+    if trava in ("enviado_por_fora", "divergencia_bloqueia"):
+        bloqueios.append(trava)
     if pedido.duplicado_de is not None:
         bloqueios.append("cadastro_duplicado")
     if par.status not in {"em_analise", "pronto_para_envio", "documentacao_incompleta"}:
