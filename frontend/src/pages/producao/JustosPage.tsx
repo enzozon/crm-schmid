@@ -121,7 +121,7 @@ function JustosColeta({ coleta, titulares, ocupado, salvar }: {
     <h2>Coleta automática · {coleta.ligada ? 'Ligada' : 'Desligada'}</h2>
     <p>Lê o portal da Justos nos dias úteis e guarda uma posição para conferência. Publicar nas Metas continua manual.</p>
     <form onSubmit={(e) => { e.preventDefault(); salvar(titular, ligada); }}>
-      <label>Titular da coleta <select value={titular} onChange={(e) => setTitular(e.target.value)} disabled={ocupado} required>
+      <label>Titular da coleta <select style={{ maxWidth: '100%' }} value={titular} onChange={(e) => setTitular(e.target.value)} disabled={ocupado} required>
         <option value="">Selecione o titular</option>
         {titulares.filter((t) => t.ativo || t.id === coleta.titular_id).map((t) => <option value={t.id} key={t.id}>{t.nome} · {t.codigo_comercial}{t.ativo ? '' : ' (inativo)'}</option>)}
       </select></label>
@@ -292,7 +292,7 @@ export function JustosPage() {
     <div className="page-header"><h1>Renda Justos</h1><p>Emissões e movimentação com posição mensal e anual.</p></div>
     <ProducaoSubnav />
     {cfg?.editor && <section className="surface-card">
-      <label>Titular das Metas <select value={owner} onChange={(e) => { setConsulta(null); setErroLeitura(''); setOwner(e.target.value); }} disabled={ocupado}>
+      <label>Titular das Metas <select style={{ maxWidth: '100%' }} value={owner} onChange={(e) => { setConsulta(null); setErroLeitura(''); setOwner(e.target.value); }} disabled={ocupado}>
         <option value="">Selecione o titular</option>
         {titulares.map((t) => <option value={t.id} key={t.id}>{t.nome} · {t.codigo_comercial}{t.ativo ? '' : ' (inativo)'}</option>)}
       </select></label>
