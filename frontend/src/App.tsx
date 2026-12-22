@@ -2,6 +2,7 @@ import { Suspense, useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { RouterProvider, useRouter } from './router';
 import { ChunkErrorBoundary, lazyPage } from './utils/lazyPage';
+import type { AbaJustos } from './pages/producao/JustosPage';
 
 const AlertasLimiaresPage = lazyPage(() =>
   import('./pages/alertas/AlertasLimiaresPage').then((m) => m.AlertasLimiaresPage),
@@ -121,6 +122,11 @@ const UsersPage = lazyPage(() => import('./pages/UsersPage').then((m) => m.Users
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
 const BASE_CORRETOR_EDITAR_RE = /^\/base-corretores\/([^/]+)\/editar\/?$/;
 const CADASTRO_PEDIDO_RE = /^\/cadastros\/pedidos\/([^/]+)\/?$/;
+const ABAS_JUSTOS: Partial<Record<string, AbaJustos>> = {
+  '/producao/justos': 'visao',
+  '/producao/justos/analise': 'analise',
+  '/producao/justos/configurar': 'configurar',
+};
 const PRODUCAO_FICHA_RE = /^\/producao\/bradesco\/corretoras\/([^/]+)\/?$/;
 const PRODUCAO_FICHA_ANTIGA_RE = /^\/producao\/corretoras\/([^/]+)\/?$/;
 const ROBO_DETALHE_RE = /^\/robos\/([^/]+)\/?$/;
@@ -210,7 +216,8 @@ function AppRoutes() {
     return <RoboDetalhePage key={decodedRobo} robo={decodedRobo} />;
   }
   if (alertasPath === '/ponto') return <PontoPage />;
-  if (alertasPath === '/producao/justos') return <JustosPage />;
+  const abaJustos = ABAS_JUSTOS[alertasPath];
+  if (abaJustos) return <JustosPage aba={abaJustos} />;
   if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
   if (alertasPath === '/metas') return <MetasPage key="minhas" visao="minhas" />;
   if (alertasPath === '/metas/equipe') return <MetasPage key="equipe" visao="equipe" />;
