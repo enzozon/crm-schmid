@@ -48,7 +48,7 @@ _BLOQUEIA_DIA = {
     "login_recusado", "login_bloqueado", "login_captcha", "login_codigo",
     "login_senha", "login_campo_vazio", "captcha_no_portal",
 }  # fmt: skip
-_SEM_STATUS = {"zurich", "justos"}
+_SEM_STATUS = {"zurich", "justos", "mapfre"}
 
 
 def ligadas() -> set[str]:
@@ -68,6 +68,8 @@ def coletar_youse(reservar_login: Callable[[], None]) -> listas.Coleta:
 def coletor(seguradora: str, reservar_login: Callable[[], None]) -> Callable[[str], listas.Coleta]:
     if seguradora == "youse":
         return lambda _: coletar_youse(reservar_login)
+    if seguradora == "mapfre":  # sem login automático
+        return lambda s: listas.coletar(s)
     return lambda s: listas.coletar(s, reservar_login=reservar_login)
 
 

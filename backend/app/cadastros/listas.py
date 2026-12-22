@@ -24,13 +24,13 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters._portal_csv import ler_coletado
-from app.base_corretores.normalizacao import normalizar_documento
+from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
 from app.db import sqlalchemy_url
 
 _CDP = "http://127.0.0.1:9224"
 _PASTA = Path.home() / ".local/state/crm/listas"
 _CAB = ("codigo", "nome", "cnpj", "status_no_portal")
-_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse)_[\w-]+\.csv")
+_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse|mapfre)_[\w-]+\.csv")
 # um processo por vez no Chrome 9224 (listas, vistoria, Drive): spec 043, ajuste 14
 _TRAVA_CHROME = Path.home() / ".local/state/crm/chrome-9224.trava"
 _HOSTS = {
@@ -38,6 +38,7 @@ _HOSTS = {
     "ezze": "portal.ezzeseguros.com.br",
     "suhai": "suhaiseguradoracotacao.com.br",
     "justos": "assessorias.justos.com.br",
+    "mapfre": "negocios.mapfre.com.br",
 }
 # A Suhai mantém a tela de dentro com a sessão vencida no servidor: o login só aparece indo até ele.
 # A Justos também: o 401 só chega à consulta do extrato, com a tela ainda aberta.
@@ -476,11 +477,36 @@ def ler_justos(pagina: Page) -> Coleta:
     return linhas, total
 
 
+# seletor de corretora do robô antigo de consulta; só lê o que já está na tela
+_MAPFRE_ITENS = "lib-rounded-select-filter-popover ion-list.select-filter__list ion-item"
+
+
+def ler_mapfre(pagina: Page) -> Coleta:
+    """Só o nome (cortado), sem código nem documento. Nunca clica nem navega."""
+    _sessao(pagina)
+    if "acesso" in urlsplit(pagina.url).path.lower():
+        raise FalhaLista("navegador_sem_login")
+    nomes = [
+        n.replace("\u200b", "").strip() for n in pagina.locator(_MAPFRE_ITENS).all_text_contents()
+    ]
+    # sem o "TODOS" a lista está fechada, filtrada ou é outra
+    if "TODOS" not in {n.upper() for n in nomes}:
+        raise FalhaLista("tela_inesperada_ou_incompleta")
+    linhas = [
+        # o código sai do nome: estável entre leituras; cruzar não o grava no vínculo
+        _linha("nome-" + hashlib.sha256(normalizar_nome(n).encode()).hexdigest()[:12], n, None, "")
+        for n in nomes
+        if n.upper() != "TODOS"
+    ]
+    return linhas, len(linhas)
+
+
 LEITORES: dict[str, Callable[[Page], Coleta]] = {
     "zurich": ler_zurich,
     "ezze": ler_ezze,
     "suhai": ler_suhai,
     "justos": ler_justos,
+    "mapfre": ler_mapfre,
 }
 
 

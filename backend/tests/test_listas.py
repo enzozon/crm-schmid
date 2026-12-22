@@ -618,3 +618,48 @@ def test_entrar_clica_com_o_rotulo_por_cima_do_campo(navegador) -> None:  # type
     with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
         listas.entrar(pg)
     assert pg.evaluate("document.activeElement.id") == "s"
+
+
+def _seletor_mapfre(*nomes: str, extra: str = "") -> str:
+    itens = "".join(f"<ion-item>{n}</ion-item>" for n in nomes)
+    return (
+        f"{extra}<lib-rounded-select-filter-popover><ion-list class='select-filter__list'>"
+        f"{itens}</ion-list></lib-rounded-select-filter-popover>"
+    )
+
+
+def test_mapfre_le_o_seletor_sem_todos(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_content(_seletor_mapfre("TODOS", "ALFA FICTICIA CORRETORA DE SEG", "Beta Ficticia"))
+    linhas, total = listas.ler_mapfre(pg)
+    assert total == 2
+    assert [linha[1] for linha in linhas] == ["ALFA FICTICIA CORRETORA DE SEG", "Beta Ficticia"]
+    assert all(linha[0].startswith("nome-") and linha[2:] == ("", "") for linha in linhas)
+    assert listas.ler_mapfre(pg) == (linhas, total)
+    pg.close()
+
+
+@pytest.mark.parametrize(
+    ("html", "motivo"),
+    [
+        ("<p>Selecione o código interno</p>", "tela_inesperada_ou_incompleta"),
+        (_seletor_mapfre("Alfa Ficticia"), "tela_inesperada_ou_incompleta"),
+        (_seletor_mapfre("TODOS", extra="<input type='password'>"), "navegador_sem_login"),
+    ],
+)
+def test_mapfre_falha_com_motivo(navegador, html: str, motivo: str) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_content(html)
+    with pytest.raises(listas.FalhaLista, match=motivo):
+        listas.ler_mapfre(pg)
+    pg.close()
+
+
+def test_mapfre_lista_muito_menor_e_recusada(tmp_path: Path, coletar: MagicMock) -> None:
+    cruzar = MagicMock(return_value=0)
+    coletar.return_value = (_linhas(100), 100)
+    assert listas.processar("mapfre", _TENANT, False, cruzar, pasta=tmp_path) == 0
+    coletar.return_value = (_linhas(79), 79)
+    with pytest.raises(listas.FalhaLista, match="total_abaixo_de_80_por_cento"):
+        listas.processar("mapfre", _TENANT, False, cruzar, pasta=tmp_path)
+    cruzar.assert_called_once()

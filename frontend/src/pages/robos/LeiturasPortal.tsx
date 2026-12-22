@@ -15,6 +15,7 @@ const NOMES: Record<string, string> = {
   suhai: 'Suhai',
   justos: 'Justos',
   youse: 'Youse',
+  mapfre: 'MAPFRE',
 };
 
 function quando(iso: string): string {
