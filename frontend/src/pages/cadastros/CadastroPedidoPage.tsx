@@ -32,7 +32,7 @@ import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import { useLinksPedido } from '../robos/useLinksPedido';
 import {
   AnexarDocumentoDialog,
-  NOME_DOC,
+  rotuloTipoDocumento,
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
@@ -661,7 +661,7 @@ function DocumentosPedido({
     documentos.some((d) => d.tipo === 'documento_socios');
 
   function nomeDocumento(doc: Documento): string {
-    return `${NOME_DOC[doc.tipo] ?? doc.tipo}${doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}`;
+    return `${rotuloTipoDocumento(doc.tipo)}${doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}`;
   }
 
   async function confirmarRemocao() {
@@ -840,7 +840,7 @@ function DocumentosPedido({
             return (
               <li key={doc.id}>
                 <span>
-                  {NOME_DOC[doc.tipo] ?? doc.tipo}
+                  {rotuloTipoDocumento(doc.tipo)}
                   {doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}
                   <span className="cad-sub">
                     {' '}
