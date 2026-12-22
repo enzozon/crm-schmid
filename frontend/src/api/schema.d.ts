@@ -2448,7 +2448,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Consultar */
+        /**
+         * Consultar
+         * @description Posição vigente e competências oficiais do titular. A comissão da assessoria só sai
+         *     para o editor de Metas.
+         */
         get: operations["consultar_justos_renda_get"];
         put?: never;
         /** Importar */
@@ -2468,8 +2472,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publicar */
+        /**
+         * Publicar
+         * @description Torna oficiais só as competências abertas da posição; as fechadas ficam como estão.
+         */
         post: operations["publicar_justos_renda__ident__publicar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/{ident}/despublicar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Despublicar
+         * @description Tira a posição das competências abertas (auditado); as fechadas ficam como estão.
+         */
+        post: operations["despublicar_justos_renda__ident__despublicar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4183,6 +4210,27 @@ export interface components {
              */
             importado_em: string;
         };
+        /** CompetenciaOficial */
+        CompetenciaOficial: {
+            /**
+             * Importacao Id
+             * Format: uuid
+             */
+            importacao_id: string;
+            /**
+             * Publicado Em
+             * Format: date-time
+             */
+            publicado_em: string;
+            /**
+             * Corte
+             * Format: date
+             */
+            corte: string;
+            /** Aberta */
+            aberta: boolean;
+            mes: components["schemas"]["MesJustos"];
+        };
         /** CompetenciaPortal */
         CompetenciaPortal: {
             /**
@@ -4496,6 +4544,14 @@ export interface components {
         ConfirmarIn: {
             /** Codigo */
             codigo: string;
+        };
+        /** ConsultaJustos */
+        ConsultaJustos: {
+            /** Comissao Visivel */
+            comissao_visivel: boolean;
+            vigente: components["schemas"]["PosicaoJustos"] | null;
+            /** Oficial */
+            oficial: components["schemas"]["CompetenciaOficial"][];
         };
         /** ConsultaParcelasPortalIn */
         ConsultaParcelasPortalIn: {
@@ -7452,6 +7508,11 @@ export interface components {
              */
             concept: "premio_liquido_por_emissao";
             /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
              * Start
              * Format: date
              */
@@ -8151,8 +8212,12 @@ export interface components {
             importado_em: string;
             /** Ativa */
             ativa: boolean;
-            /** Publicada */
-            publicada: boolean;
+            /** Competencias Publicadas */
+            competencias_publicadas: string[];
+            /** Competencias Pendentes */
+            competencias_pendentes: string[];
+            /** Competencias Fora */
+            competencias_fora: string[];
             pacote: components["schemas"]["PacoteJustos"];
         };
         /** Presenca */
@@ -17254,7 +17319,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PosicaoJustos"] | null;
+                    "application/json": components["schemas"]["ConsultaJustos"];
                 };
             };
             /** @description Validation Error */
@@ -17290,6 +17355,13 @@ export interface operations {
                     "application/json": components["schemas"]["PosicaoJustos"];
                 };
             };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -17302,6 +17374,37 @@ export interface operations {
         };
     };
     publicar_justos_renda__ident__publicar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ident: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosicaoJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    despublicar_justos_renda__ident__despublicar_post: {
         parameters: {
             query?: never;
             header?: never;
