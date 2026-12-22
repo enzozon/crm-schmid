@@ -106,6 +106,7 @@ class Apuracao:
     meses: list[MesJustos]
     anuais_sem_parcela_1: int  # regra 7
     mensais_sem_cobranca: int  # primeiro mês só com estorno: não há prêmio para as Metas
+    mensais_com_duas_cobrancas: int  # no primeiro mês; só a primeira entra nas Metas
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
 
 
@@ -188,6 +189,13 @@ def _conferir(e: Extrato) -> None:
     """Regra 6: número de linhas e somas, até 1 centavo por linha."""
     if len(e.linhas) != e.total:
         raise FalhaLista(f"total_de_linhas_diverge {e.mes:%Y-%m}")
+    # A ordem pode mudar entre páginas: uma linha repetida indica que outra se perdeu.
+    chaves = {
+        (li.apolice, li.parcela) if li.parcela else (li.apolice, li.movido_em, li.premio)
+        for li in e.linhas
+    }
+    if len(chaves) != len(e.linhas):
+        raise FalhaLista(f"linha_repetida {e.mes:%Y-%m}")
     folga = _CENTAVO * len(e.linhas)
     if abs(sum((li.premio for li in e.linhas), Decimal(0)) - e.premio) > folga:
         raise FalhaLista(f"premio_diverge_do_resumo {e.mes:%Y-%m}")
@@ -211,7 +219,7 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
             apolices[li.apolice].append((e.mes, li))
 
     emissoes: dict[date, list[int]] = defaultdict(list)
-    sem_parcela_1 = sem_cobranca = 0
+    sem_parcela_1 = sem_cobranca = duas_cobrancas = 0
     for movimentos in apolices.values():
         if len({li.tipo for _, li in movimentos}) != 1:
             raise FalhaLista("apolice_anual_e_mensal")
@@ -224,22 +232,23 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
                 sem_parcela_1 += primeiro_mes >= METAS_DESDE
                 continue
             emissao = primeiras[0]
-            if emissao.premio < 0:
-                raise FalhaLista("parcela_1_negativa")
+            if emissao.premio <= 0:
+                raise FalhaLista("parcela_1_sem_premio")
             parcelas = emissao.parcela[1] if emissao.parcela else 1
         else:
-            cobrancas = [li for mes, li in movimentos if mes == primeiro_mes and li.premio >= 0]
+            cobrancas = [li for mes, li in movimentos if mes == primeiro_mes and li.premio > 0]
             if not cobrancas:
                 sem_cobranca += primeiro_mes >= METAS_DESDE
                 continue
-            emissao = min(cobrancas, key=lambda li: li.movido_em)
+            duas_cobrancas += len(cobrancas) > 1 and primeiro_mes >= METAS_DESDE
+            emissao = min(cobrancas, key=lambda li: (li.movido_em, li.premio))
             parcelas = 1
+        if emissao.dia > hoje:
+            raise FalhaLista("emissao_futura")
         if emissao.dia >= METAS_DESDE:
             emissoes[emissao.dia].append(_centavos(emissao.premio * parcelas))
 
     do_ano = [e for e in extratos if e.mes >= METAS_DESDE]
-    if {dia.replace(day=1) for dia in emissoes} - {e.mes for e in do_ano}:
-        raise FalhaLista("emissao_depois_do_ultimo_extrato")
     try:
         dias = [
             DiaJustos(date=dia, premium_cents=sum(v), adjustment_cents=0, documents=len(v))
@@ -268,6 +277,7 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
         meses=meses,
         anuais_sem_parcela_1=sem_parcela_1,
         mensais_sem_cobranca=sem_cobranca,
+        mensais_com_duas_cobrancas=duas_cobrancas,
         # Da parcela 2 em diante o moved_at repete a data da emissão, então não serve de alerta.
         dia_fora_do_extrato=sum(
             li.dia.replace(day=1) != e.mes
@@ -297,6 +307,7 @@ def imprimir(extratos: list[Extrato], apuracao: Apuracao, valores: bool) -> None
     print(
         f"pendencias: anuais_sem_parcela_1={apuracao.anuais_sem_parcela_1}"
         f" mensais_sem_cobranca={apuracao.mensais_sem_cobranca}"
+        f" mensais_com_duas_cobrancas={apuracao.mensais_com_duas_cobrancas}"
         f" dia_fora_do_extrato={apuracao.dia_fora_do_extrato}"
     )
 
@@ -310,15 +321,23 @@ def main(argv: list[str] | None = None) -> int:
         "--valores", action="store_true", help="mostra valores em reais (só para rodar à mão)"
     )
     args = parser.parse_args(argv)
-    hoje = datetime.now(FUSO).date()
     try:
         with listas.trava_chrome():
+            hoje = datetime.now(FUSO).date()  # depois da espera pela trava
             extratos = listas.ler_na_aba("justos", lambda pagina: ler_extratos(pagina, hoje))
         apuracao = apurar(extratos, hoje)
     except FalhaLista as falha:
         print(str(falha), file=sys.stderr)
         return 1
-    except (KeyError, ValueError, TypeError, AttributeError, OSError, PlaywrightError):
+    except (
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
+        OSError,
+        PlaywrightError,
+    ):
         print("falha_na_coleta", file=sys.stderr)
         return 1
     imprimir(extratos, apuracao, args.valores)

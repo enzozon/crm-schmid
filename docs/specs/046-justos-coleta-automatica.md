@@ -46,7 +46,8 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 - Portal fora do ar, página faltando ou formato novo → nada é gravado; continua a última posição.
 - Mesma coleta repetida → não cria versão nova.
 - Virada do mês → no dia 1, o mês anterior ainda é atualizado; depois fecha.
-- Apólice com parcela 1 repetida → recusa a coleta e avisa.
+- Apólice com parcela 1 repetida ou sem prêmio, linha repetida no mesmo mês ou emissão com data futura → recusa a coleta e avisa.
+- Mensal com mais de uma cobrança no primeiro mês → conta a primeira e aparece como pendência.
 
 ## Permissões
 - Configurar: editor de Metas. Ver: titular e editor, com a comissão só para o editor.
@@ -59,7 +60,7 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 - Portal de assessorias da Justos, consulta `production` por mês, 100 linhas por página, pela sessão já aberta no Chrome dos robôs. Token lido dentro da página e nunca registrado.
 - Validado em 22/12/2026, só leitura: em 126 de 127 apólices anuais com todas as parcelas pagas, parcela 1 × número de parcelas deu a soma das parcelas. A exceção é uma apólice de 10 parcelas cujas 3 últimas subiram de valor; as Metas ficam com o prêmio da emissão.
 - Da parcela 2 em diante, `moved_at` repete a data da emissão. Só a parcela 1 e as mensais têm a data dentro do mês do extrato.
-- Exemplo fictício em `backend/tests/fixtures/`.
+- Exemplos fictícios em `backend/tests/test_justos_coletor.py`.
 
 ## Critérios de aceite
 - **Dado** uma anual em 10 parcelas **quando** a parcela 1 aparece **então** as Metas somam 10 vezes a parcela naquele dia, e nada nos meses seguintes.

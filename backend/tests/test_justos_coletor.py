@@ -181,12 +181,15 @@ def test_parcela_1_repetida_recusa_mesmo_em_meses_diferentes() -> None:
 @pytest.mark.parametrize(
     ("linhas", "motivo"),
     [
-        ([linha("a", "-1.00", "2026-01-04", (1, 1))], "parcela_1_negativa"),
+        ([linha("a", "-1.00", "2026-01-04", (1, 1))], "parcela_1_sem_premio"),
+        ([linha("a", "0.00", "2026-01-04", (1, 1))], "parcela_1_sem_premio"),
+        ([linha("a", "1.00", "2026-01-04", (3, 10))] * 2, "linha_repetida 2026-01"),
+        ([linha("m", "1.00", "2026-01-04")] * 2, "linha_repetida 2026-01"),
         (
             [linha("a", "1.00", "2026-01-04", (1, 1)), linha("a", "1.00", "2026-01-04")],
             "apolice_anual_e_mensal",
         ),
-        ([linha("a", "1.00", "2026-07-04", (1, 1))], "emissao_depois_do_ultimo_extrato"),
+        ([linha("a", "1.00", "2026-06-16", (1, 1))], "emissao_futura"),
         ([linha("a", "99999999.00", "2026-01-04", (1, 12))], "valor_fora_do_limite"),
     ],
 )
@@ -202,9 +205,9 @@ def test_recusa_sem_resultado_parcial(linhas: list[dict[str, Any]], motivo: str)
 def test_divergencia_acima_de_1_centavo_por_linha(campo: str, motivo: str) -> None:
     linhas = [linha(str(i), "10.00", "2025-04-04", comissao="10.00") for i in range(3)]
     abril = date(2025, 4, 1)
-    apurar([extrato(abril, bruto("2025-04", linhas, **{campo: "30.03"}))], abril)
+    apurar([extrato(abril, bruto("2025-04", linhas, **{campo: "30.03"}))], date(2025, 4, 30))
     with pytest.raises(FalhaLista, match=f"^{motivo} 2025-04$"):
-        apurar([extrato(abril, bruto("2025-04", linhas, **{campo: "30.04"}))], abril)
+        apurar([extrato(abril, bruto("2025-04", linhas, **{campo: "30.04"}))], date(2025, 4, 30))
 
 
 def test_mes_provisorio_vem_sem_comissao_por_linha() -> None:
@@ -236,6 +239,23 @@ def test_data_da_emissao_repetida_nas_parcelas_seguintes_nao_e_alerta() -> None:
         }
     )
     assert a.dia_fora_do_extrato == 1
+
+
+def test_mensal_com_duas_cobrancas_no_primeiro_mes_usa_a_primeira_e_avisa() -> None:
+    linhas = [linha("m", "70.00", "2026-01-20"), linha("m", "50.00", "2026-01-05")]
+    for ordem in (linhas, linhas[::-1]):
+        a = calcular({"2026-01": ordem})
+        assert (metas(a), a.mensais_com_duas_cobrancas) == ({"2026-01-05": 5000}, 1)
+
+
+def test_mensal_com_premio_zero_no_primeiro_mes_fica_pendente() -> None:
+    a = calcular(
+        {
+            "2026-01": [linha("m", "0.00", "2026-01-05")],
+            "2026-02": [linha("m", "50.00", "2026-02-05")],
+        }
+    )
+    assert (metas(a), a.mensais_sem_cobranca) == ({}, 1)
 
 
 def test_total_de_linhas_e_mes_faltando() -> None:
@@ -305,6 +325,7 @@ class Api:
         self.itens = [_item(n) for n in range(101)]
         self.status = 200
         self.cortar_pagina_2 = False
+        self.total_pagina_2: int | None = None
         self.sem_resumo = False
         self.pedidos: list[tuple[str, str | None]] = []
 
@@ -322,7 +343,8 @@ class Api:
         dados = self.itens[(n - 1) * 100 : n * 100]
         if self.cortar_pagina_2 and n == 2:
             dados = []
-        corpo: dict[str, Any] = {"data": dados, "meta": {"total": len(self.itens)}}
+        total = self.total_pagina_2 if n == 2 and self.total_pagina_2 else len(self.itens)
+        corpo: dict[str, Any] = {"data": dados, "meta": {"total": total}}
         if not self.sem_resumo:
             corpo["summary"] = {
                 "month": q["month"],
@@ -383,7 +405,7 @@ def test_le_todas_as_paginas_sem_nome_placa_documento_nem_token(pagina: Page, ap
     ]
     abril = date(2025, 4, 1)
     extratos = coletor.ler_extratos(pagina, abril)
-    assert apurar(extratos, abril).meses == []
+    assert apurar(extratos, date(2025, 4, 30)).meses == []
     assert "uuid-" not in repr(extratos)
 
 
@@ -398,6 +420,9 @@ def test_falhas_da_leitura(pagina: Page, api: Api) -> None:
             coletor.ler_extratos(pagina, date(2025, 4, 1))
         return str(falha.value)
 
+    api.total_pagina_2 = 102
+    assert motivo() == "paginacao_incompleta"
+    api.total_pagina_2 = None
     api.cortar_pagina_2 = True
     assert motivo() == "paginacao_incompleta"
     api.sem_resumo = True
