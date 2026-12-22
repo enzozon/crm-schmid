@@ -37,6 +37,7 @@ from tests.test_justos_db import (
     sql,
     vender,
 )
+from tests.test_justos_manual_db import virada  # noqa: F401
 from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
 
 # No dia 1 o mês anterior ainda está aberto e segue outra regra.
@@ -144,6 +145,21 @@ def test_mes_novo_entra_so_com_o_anterior_publicado(
     dono = {"usuario_id": str(time_b.ids["lia"])}
     vigente = time_b.cliente("editor").get("/justos/renda", params=dono).json()["vigente"]
     assert str(ABERTA) in vigente["competencias_pendentes"]
+
+
+def test_dia_um_atualiza_anterior_e_inclui_corrente(
+    time_a: Time, owner_engine: Engine, portal: Any, virada: None
+) -> None:
+    primeira = ativar(owner_engine, time_a, portal)
+    sql(
+        owner_engine,
+        "DELETE FROM justos_renda_competencias WHERE tenant_id=:t AND competencia=:m",
+        t=time_a.tenant,
+        m=ABERTA,
+    )
+    assert oficiais(owner_engine, time_a) == {ANTERIOR: primeira.id}
+    nova = coletar(owner_engine, time_a, portal, "200.00", mes=ANTERIOR)
+    assert oficiais(owner_engine, time_a) == {ANTERIOR: nova.id, ABERTA: nova.id}
 
 
 def test_mes_fechado_intocado(time_a: Time, owner_engine: Engine, portal: Any) -> None:
