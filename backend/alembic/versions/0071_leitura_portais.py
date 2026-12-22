@@ -213,6 +213,23 @@ BEGIN
            SET corretor_id = EXCLUDED.corretor_id, status_revisao = 'aprovado'
          WHERE aliases_seguradora.status_revisao <> 'aprovado'
             OR aliases_seguradora.corretor_id IS NULL;
+    ELSIF v_id IS NOT NULL THEN
+        -- ligar a existente (revisao_gravar_vinculo já gravou corretor e vínculo): o código
+        -- do portal passa a apontar para ele; aprovado para outro corretor nunca é trocado
+        SELECT s.codigo INTO v_seg FROM public.seguradoras s
+         WHERE s.nome = f.payload->>'seguradora';
+        INSERT INTO public.aliases_seguradora (tenant_id, seguradora, codigo,
+               nome_na_seguradora, corretor_id, confianca, status_revisao)
+        VALUES (v_tenant, v_seg, f.payload->>'codigo', f.payload->>'nome_na_seguradora', v_id,
+                100, 'aprovado')
+        ON CONFLICT (tenant_id, seguradora, codigo) DO UPDATE
+           SET corretor_id = EXCLUDED.corretor_id, status_revisao = 'aprovado'
+         WHERE aliases_seguradora.status_revisao <> 'aprovado'
+            OR aliases_seguradora.corretor_id IS NULL
+            OR aliases_seguradora.corretor_id = EXCLUDED.corretor_id;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'código de outro corretor' USING ERRCODE = 'CR409';
+        END IF;
     END IF;
     UPDATE public.fila_revisao x
        SET corretor_id = v_id,
