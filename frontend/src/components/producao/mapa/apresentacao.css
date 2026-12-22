@@ -208,6 +208,16 @@
   color: var(--tour-secundario);
   font-size: 0.9em;
 }
+@media (min-width: 901px) {
+  .tour-painel:has(.tour-linha:nth-child(10)) {
+    font-size: clamp(15px, 1.76vh, 24px);
+    line-height: 1.2;
+  }
+  .tour-painel:has(.tour-linha:nth-child(10)) button.tour-linha {
+    padding: 0.25em;
+    min-height: 24px;
+  }
+}
 @media (min-width: 901px) and (max-height: 850px) {
   .tour-foco,
   .tour-ranking {
@@ -220,10 +230,10 @@
     margin-top: 0.55em;
   }
   .tour-painel:has(.tour-linha:nth-child(10)) {
-    font-size: 15px;
+    gap: 8px;
   }
   .tour-painel:has(.tour-linha:nth-child(10)) button.tour-linha {
-    padding: 0.12em;
+    padding: 0.06em;
   }
 }
 @media (max-width: 900px) {
