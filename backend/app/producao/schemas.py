@@ -33,7 +33,7 @@ StatusComparativo = Literal["cresceu", "caiu", "nova", "parou", "indisponivel"]
 
 EscopoProducao = Literal["grupo", "carteira"]
 
-StatusLinhaCorretora = Literal["normal", "negativa", "fora_pel", "nao_vinculada"]
+StatusLinhaCorretora = Literal["normal", "negativa", "fora_pel", "sem_mes", "nao_vinculada"]
 
 
 class ReferenciaItem(BaseModel):
@@ -86,6 +86,8 @@ class RankingCorretoraItem(BaseModel):
     total: float
     itens: int | None
     fonte: FonteProducao | None
+    nome_bradesco: str | None
+    premio_aceito_ano: float | None
 
 
 class MixProdutoItem(BaseModel):
@@ -209,6 +211,7 @@ class LinhaCorretora(BaseModel):
     corretor_id: UUID | None
     chave_origem: str
     nome: str
+    nome_bradesco: str | None
     documento_mascarado: str | None
     vinculado: bool
     tem_pel: bool
@@ -221,6 +224,7 @@ class LinhaCorretora(BaseModel):
     pct_obj_grupo_bi: float | None
     fonte_pel: FonteProducao | None
     premio_aceito: float | None
+    premio_aceito_ano: float | None
     sparkline: list[float]
     status: StatusLinhaCorretora
     fontes: dict[str, FonteProducao]
@@ -351,6 +355,7 @@ class LinhaComparativo(BaseModel):
     corretor_id: UUID | None
     chave_origem: str
     nome: str
+    nome_bradesco: str | None
     vinculado: bool
     valor_anterior_cheio: float | None
     valor_base: float | None
@@ -490,9 +495,11 @@ class VinculoProducao(BaseModel):
 class SalvarVinculoRequest(Entrada):
     chave_origem: str
     corretor_id: UUID
-    importacoes: list[UUID]
-    # Destino com acesso ao portal: sem confirmar_linhas igual ao impacto atual,
-    # 409 'confirmar_transferencia:<linhas>' (o cliente reenvia com essas linhas).
+    # Aceito e ignorado (spec 042): o vínculo vale para todas as importações ativas.
+    importacoes: list[UUID] = []
+    # Destino com acesso ao portal ou linha de outro corretor: sem confirmar_linhas igual ao
+    # impacto atual (todas as referências), 409 'confirmar_transferencia:<linhas>' (o cliente
+    # reenvia com essas linhas).
     confirmar_linhas: int | None = None
 
 
@@ -505,6 +512,7 @@ class NaoVinculadoItem(BaseModel):
     chave_origem: str
     linha_origem: int
     nome_origem: str
+    nome_bradesco: str | None
     documento: str | None
     realizado_ano: float | None
     premio_pa: float | None
@@ -515,7 +523,7 @@ class RamoInternoItem(BaseModel):
     produto: ProdutoRamoInterno
 
 
-SituacaoColeta = Literal["pendente", "rodando", "concluida", "precisa_login", "erro"]
+SituacaoColeta = Literal["pendente", "rodando", "concluida", "parcial", "precisa_login", "erro"]
 
 
 class ResumoFonteColeta(Entrada):
@@ -526,12 +534,15 @@ class ResumoFonteColeta(Entrada):
     linhas: int | None = Field(default=None, ge=0)
     parcelas: int | None = Field(default=None, ge=0)
     pendencias: int | None = Field(default=None, ge=0)
+    filtros_bi_alterados: bool | None = None
 
 
 # "mapa": aviso de coleta concluída sem o Mapa de Produção (pulado ou com falha)
 AvisoMapa = Literal["sem_dados", "erro"]
 # um só Literal (não união): o OpenAPI mantém o enum em propertyNames
-ChaveResumoColeta = Literal["mapa_pdf", "bi_xlsx", "premio_aceito_xls", "api_bradesco", "mapa"]
+ChaveResumoColeta = Literal[
+    "mapa_pdf", "bi_xlsx", "premio_aceito_xls", "api_bradesco", "mapa", "pa"
+]
 ResumoColeta = dict[ChaveResumoColeta, ResumoFonteColeta | list[ResumoFonteColeta] | AvisoMapa]
 
 

@@ -218,6 +218,7 @@ _REIVINDICAR = """
                   WHERE e.etapa = 'preparar' AND s.seguradora = :seguradora
                     AND (e.situacao = 'pendente'
                          OR (e.situacao = 'rodando' AND e.trava_ate < now()))
+                    AND NOT robo_em_pausa(s.tenant_id, s.seguradora)
                   ORDER BY e.criado_em, e.id
                   LIMIT 1
                     FOR UPDATE OF e SKIP LOCKED)
@@ -1323,7 +1324,7 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
-    from app.robos import avisos, canario, finalizar
+    from app.robos import canario, finalizar
     from app.robos.batimento import bater
 
     url = os.environ.get("EXCELSIOR_URL", "")
@@ -1343,7 +1344,6 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 if time.monotonic() - ultima_batida >= 60:
                     bater(engine, "excelsior", "ok")
-                    avisos.verificar(engine)
                     limpar_prints()  # prévia vale 24 h; os prints dela também
                     ultima_batida = time.monotonic()
                 canario_processado = canario.consumir_pedido(engine, verificar)

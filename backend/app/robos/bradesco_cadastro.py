@@ -1927,7 +1927,7 @@ def enviar_um(engine: Engine, enviar: Enviar, dono: uuid.UUID | None = None) -> 
         base._EXECUCAO.reset(marca_execucao)
         _RENOVAR.reset(marca_renovar)
     fin.registrar_rodada_envio(engine, execucao, ROBO, inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in fin.SEM_FALHA:
         extra: dict[str, Any] = {}
         if envio.subiu_anexo and not envio.intencao:
             extra["anexos_orfaos"] = True

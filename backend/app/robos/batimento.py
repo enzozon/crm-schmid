@@ -3,12 +3,27 @@
 import os
 import re
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
+
+from app.robos.catalogo import Robo
+
+LIMITES: dict[Robo, timedelta] = {
+    "excelsior": timedelta(minutes=5),
+    "mapfre": timedelta(minutes=5),
+    "suhai": timedelta(minutes=5),
+    "bradesco_cadastro": timedelta(minutes=5),
+    "zurich": timedelta(minutes=5),
+    "metlife": timedelta(minutes=5),
+    "youse": timedelta(minutes=5),
+    "bradesco": timedelta(hours=26),
+    "canario": timedelta(hours=26),
+    "backup": timedelta(hours=26),
+}
 
 
 def versao_do_release(arquivo: Path) -> str | None:

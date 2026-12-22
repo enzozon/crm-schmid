@@ -6,7 +6,7 @@ import logging
 import re
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import patch
 
@@ -16,6 +16,7 @@ from sqlalchemy import Engine, text
 
 from app.auth.deps import nome_cookie
 from app.main import ROTAS_CORRETOR, app
+from app.portal.rotas import base_do_comparativo
 from app.robos.historico import registrar_rodada
 from tests.conftest import criar_sessao, logar, novo_cliente
 from tests.test_portal_db import (  # noqa: F401 (fixtures)
@@ -86,6 +87,25 @@ def test_respostas_so_do_proprio_sem_campos_internos(corretor_a: TestClient) -> 
     itens = respostas[3].json()["itens"]
     assert [(i["apolice"], i["segurado"]) for i in itens] == [("AP-0001", None)]
     assert SEGURADO_A not in respostas[3].text
+
+
+def test_ano_cheio_aceita_a_maior_referencia_entre_30_e_31_12() -> None:
+    def linha(dia: date, valor: float) -> dict[str, Any]:
+        return {"produto": "total", "referencia": dia, "realizado": valor, "pct_cresc_real": None}
+
+    ref = date(2026, 11, 20)
+    atual, bi, mapa = (
+        linha(ref, 100),
+        linha(date(2025, 12, 30), 70),
+        linha(date(2025, 12, 31), 80),
+    )
+    antiga = linha(date(2025, 12, 29), 60)
+    for rows, base in (
+        ([atual, antiga, bi, mapa], 80),
+        ([atual, antiga, bi], 70),
+        ([atual, antiga], None),
+    ):
+        assert base_do_comparativo(rows, ref, "ano_cheio", "total") == (100, base, False)
 
 
 def test_parcelas_pagina_alem_da_ultima_preserva_total(corretor_a: TestClient) -> None:
