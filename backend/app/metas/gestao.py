@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
@@ -7,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.metas.contexto import Contexto, Ctx, escrita, router
 from app.metas.motor import chave
+from app.producao.ritmo import uteis
 
 Dinheiro = Annotated[int, Field(ge=0, le=10**15)]
 Positivo = Annotated[int, Field(gt=0, le=10**15)]
@@ -105,9 +107,11 @@ def _revisao(ctx: Contexto, id: UUID, competencia: date | None) -> UUID:
         novo: UUID = ctx.sql(
             """INSERT INTO metas_financeiras
             (usuario_id,seguradora_codigo,competencia,mensal,divisor,week4)
-            SELECT usuario_id,seguradora_codigo,:mes,mensal,divisor,week4
+            SELECT usuario_id,seguradora_codigo,:mes,mensal,:divisor,week4
             FROM metas_financeiras WHERE id=:id RETURNING id""",
             mes=mes,
+            # o divisor de origem vale só para o mês dele; o PATCH pode trocar este
+            divisor=len(uteis(mes, mes.replace(day=monthrange(mes.year, mes.month)[1]))),
             id=id,
         ).scalar_one()
     return novo

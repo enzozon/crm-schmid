@@ -172,7 +172,9 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
     expect(screen.getByText(/Total do grupo: R\$\s*11\.719\.951/)).toBeInTheDocument();
-    expect(screen.getByText(/\+27,7% contra o mesmo período/)).toBeInTheDocument();
+    expect(screen.getByText(/\+27,7% contra o mesmo período \(total do grupo\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Mesmas corretoras \(2\):/)).toBeInTheDocument();
+    expect(screen.getByText(/\+14,6%/)).toBeInTheDocument();
     expect(screen.queryByText('Estimativa')).not.toBeInTheDocument();
     // % do objetivo publicada do grupo e gráfico por produto pelo total do grupo
     expect(screen.getByText('91,2%')).toBeInTheDocument();
@@ -191,10 +193,61 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     ).toBe(true);
     expect(screen.getByText('Estimativa')).toBeInTheDocument();
     expect(screen.getAllByText(/Estimada: corte de 30\/12\/2024/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/só corretoras comparáveis/)).toBeInTheDocument();
+    expect(screen.getByText(/mesmas corretoras · só corretoras comparáveis/)).toBeInTheDocument();
+    expect(screen.queryByText(/Mesmas corretoras \(2\):/)).not.toBeInTheDocument();
     expect(
       screen.getByText('Recorte comparável: corretoras com base nos dois anos'),
     ).toBeInTheDocument();
+  });
+
+  it('ano cheio com total do grupo mostra grupo + mesmas corretoras; sem total do grupo mostra só mesmas corretoras', async () => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    let semGrupo = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.pathname.endsWith('/producao/comparativo')) {
+        if (semGrupo) {
+          return jsonResponse({
+            ...COMPARATIVO_FIXTURE,
+            modo: 'ano_cheio',
+            base_fonte: 'ano_cheio',
+            base_referencia: '2025-12-30',
+            kpis: {
+              ...COMPARATIVO_FIXTURE.kpis,
+              realizado_atual: 4700000,
+              realizado_atual_fonte: 'corretoras',
+              realizado_base: 4100000,
+              variacao_pct: 14.6,
+              variacao_fonte: 'comparaveis',
+            },
+          });
+        }
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          modo: 'ano_cheio',
+          base_fonte: 'ano_cheio',
+          base_referencia: '2025-12-30',
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount } = render(<App />);
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: '2025 ano cheio' }));
+    expect(await screen.findByText(/\+17,1% contra o ano todo \(total do grupo\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Mesmas corretoras \(2\):/)).toBeInTheDocument();
+    unmount();
+
+    semGrupo = true;
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+    expect(screen.getByText(/Soma das corretoras: R\$\s*4\.700\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/mesmas corretoras · só corretoras comparáveis: 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/total do grupo/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mesmas corretoras \(2\):/)).not.toBeInTheDocument();
   });
 
   it('rotula a base pela última % oficial + dias úteis (issue #93)', async () => {
