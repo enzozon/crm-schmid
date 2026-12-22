@@ -425,6 +425,23 @@ def test_conflito_na_lista_nao_conta_como_ausencia(owner_engine: Engine, tenant:
     assert not sql(owner_engine, "SELECT 1 FROM fila_revisao WHERE tipo = 'saiu_do_portal'")
 
 
+def test_nome_parecido_em_aberto_nao_conta_como_ausencia(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    presentes = [
+        reg(str(i), nome, gerar_cnpj(f"4445550{i}0001"))
+        for i, nome in enumerate(("Alfa", "Beta", "Gama"))
+    ]
+    ler(owner_engine, tenant, [reg("E1", "Omicron Corretora de Seguros Ltda", NOVA), *presentes])
+    outro = reg("E9", "Omicron Servicos e Negocios", gerar_cnpj("777888990001"))
+    for dia in range(1, 5):
+        ler(owner_engine, tenant, [outro, *presentes], em=DIA + timedelta(dia))
+    (item,) = itens(owner_engine)
+    assert item["motivo"] == "nome_parecido"
+    assert not sql(owner_engine, "SELECT 1 FROM ausencias_portal")
+    assert itens(owner_engine, "saiu_do_portal") == []
+
+
 def test_troca_de_conta_pausa(owner_engine: Engine, tenant: uuid.UUID) -> None:
     ler(owner_engine, tenant, [reg("E1", "X", NOVA)])
     # vínculos sem_cadastro/outra_assessoria/planilha não derrubam a composição dos ativos
