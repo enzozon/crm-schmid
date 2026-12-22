@@ -40,7 +40,7 @@ Substituir a planilha "BASE DE CORRETORES" (Google Sheets, alimentada por Forms 
 | Q26 | Divergência com a Receita (itens abertos de `divergencia_receita`) é resolvida em lote pela Receita só para corretor com situação ATIVA: `base-corretores adotar-receita` grava nome (razão social), cidade e bairro da Receita, guarda o nome antigo em `nome_fantasia` (PJ sem fantasia), registra o valor anterior numa interação, fecha o item como `aprovar` com `decisao_lote: Q26` e marca a procedência como `receita` (a próxima carga da planilha diverge em vez de reverter). Não ATIVA segue na revisão manual. |
 
 ## Decisões da 2ª rodada (grill de 2026-12-02, Enzo)
-Motivo: a conferência de 2026-12-02 errou em casos reais. A FIDELIX ESSENCE (63401639000107) saiu como "sem SUSEP", mas está ativa na SUSEP e cadastrada na Mapfre e na Zurich. Mapfre e Zurich ficaram com 0 vínculos confirmados porque essas fontes não trazem CNPJ.
+Motivo: a conferência de 2026-12-02 errou em casos reais. A FIDELIX ESSENCE (11444777000161) saiu como "sem SUSEP", mas está ativa na SUSEP e cadastrada na Mapfre e na Zurich. Mapfre e Zurich ficaram com 0 vínculos confirmados porque essas fontes não trazem CNPJ.
 
 | # | Decisão |
 |---|---|
