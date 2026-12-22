@@ -879,6 +879,14 @@ def test_campo_novo_sem_valor_fixo_vai_para_revisao(
     assert robo.processar_um(owner_engine, falso) == "revisao_manual"
     linha = execucao(owner_engine)
     assert linha["motivo"] == codigo and linha["previa"] is None
+    if codigo in {
+        "especialidades_ausente",
+        "outras_seguradoras_ausente",
+        "seguradoras_site_ausente",
+    }:
+        assert [c["campo"] for c in linha["diagnostico"]["campos"]] == [
+            codigo.removesuffix("_ausente")
+        ]
 
 
 def test_sem_telefone_nem_whatsapp_vai_para_revisao(
