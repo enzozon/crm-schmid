@@ -447,3 +447,44 @@ def test_xlsx_selecao_e_teto() -> None:
     with pytest.raises(HTTPException) as erro:
         ler()
     assert erro.value.status_code == 422
+
+
+def test_meta_diaria_herdada_divide_pelos_dias_uteis_do_mes_exibido(
+    time_a: Time, dia: list[date]
+) -> None:
+    dia[0] = date(2026, 8, 10)
+    editor = time_a.cliente("editor")
+    lia = time_a.cliente("lia")
+    uid = str(time_a.ids["lia"])
+    criada = editor.post(
+        "/metas/metas",
+        json=dict(
+            usuario_id=uid,
+            competencia="2026-08-01",
+            seguradora_codigo="axa",
+            mensal=20000,
+            divisor=10,
+        ),
+    )
+    assert criada.status_code == 200
+    # No próprio mês gravado (ago/2026), usa o divisor gravado (10).
+    ago = lia.get("/metas/minhas", params={"competencia": "2026-08-01", "periodo": "dia"}).json()
+    assert ago["linhas"][0]["seguradoras"][0]["alvo"] == 2000
+    # Vira o mês: set/2026 tem 20 dias úteis (feriados 7/9 e 8/9 Vitória), sem meta própria.
+    dia[0] = date(2026, 9, 10)
+    set_herdada = lia.get(
+        "/metas/minhas", params={"competencia": "2026-09-01", "periodo": "dia"}
+    ).json()
+    assert set_herdada["linhas"][0]["seguradoras"][0]["alvo"] == 1000
+    # Divisor gravado explicitamente para set/2026 volta a valer.
+    assert (
+        editor.patch(
+            f"/metas/metas/{criada.json()['id']}",
+            json={"competencia": "2026-09-01", "divisor": 5},
+        ).status_code
+        == 200
+    )
+    set_propria = lia.get(
+        "/metas/minhas", params={"competencia": "2026-09-01", "periodo": "dia"}
+    ).json()
+    assert set_propria["linhas"][0]["seguradoras"][0]["alvo"] == 4000

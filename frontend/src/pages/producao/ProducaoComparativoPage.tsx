@@ -693,14 +693,33 @@ export function ProducaoComparativoPage() {
                     {dados.kpis.variacao_pct >= 0 ? '▲' : '▼'}{' '}
                     {formatarPctPontos(dados.kpis.variacao_pct, 1, true)} contra{' '}
                     {modo === 'ano_cheio' ? 'o ano todo' : 'o mesmo período'}
-                    {dados.kpis.variacao_fonte === 'comparaveis'
-                      ? ` (só corretoras comparáveis: ${formatarInteiro(dados.kpis.comparaveis_qtd)})`
-                      : ''}
+                    {dados.kpis.variacao_fonte === 'grupo'
+                      ? ' (total do grupo)'
+                      : dados.kpis.variacao_fonte === 'comparaveis'
+                        ? ` (mesmas corretoras · só corretoras comparáveis: ${formatarInteiro(dados.kpis.comparaveis_qtd)})`
+                        : ''}
                   </span>
                 ) : (
                   'Sem variação calculada'
                 )}
               </div>
+              {dados.kpis.variacao_fonte === 'grupo' &&
+              dados.kpis.comparaveis_variacao_pct !== null ? (
+                <div
+                  className="kpi-sub"
+                  title={`${formatarMoeda(dados.kpis.comparaveis_atual)} contra ${formatarMoeda(dados.kpis.comparaveis_base)}`}
+                >
+                  Mesmas corretoras ({formatarInteiro(dados.kpis.comparaveis_qtd)}):{' '}
+                  <span
+                    className={
+                      dados.kpis.comparaveis_variacao_pct >= 0 ? 'val-up' : 'val-down'
+                    }
+                  >
+                    {dados.kpis.comparaveis_variacao_pct >= 0 ? '▲' : '▼'}{' '}
+                    {formatarPctPontos(dados.kpis.comparaveis_variacao_pct, 1, true)}
+                  </span>
+                </div>
+              ) : null}
               {dados.kpis.variacao_estimada ? (
                 <div className="kpi-sub">
                   <span className="badge badge-warn">Estimativa</span> {rotuloBase(dados)}

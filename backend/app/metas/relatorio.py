@@ -18,6 +18,7 @@ from app.metas.motor import (
     marco,
     movimentos,
 )
+from app.producao.ritmo import uteis
 
 Periodo = Literal["mes", "semana", "dia"]
 
@@ -169,6 +170,7 @@ def _linha(
             continue
         detalhe[p] += int(v)
     segmentos = []
+    dias_uteis_mes = len(uteis(mes, mes.replace(day=monthrange(mes.year, mes.month)[1])))
     for s in sorted(metas.keys() | produtos.keys()):
         if seg is not None and s != seg:
             continue
@@ -180,7 +182,8 @@ def _linha(
             bloco = marco(dia)[2]
             alvo = m.mensal
             if periodo == "dia":
-                alvo = arredondar(Decimal(m.mensal) / m.divisor)
+                divisor = m.divisor if m.competencia == mes else dias_uteis_mes
+                alvo = arredondar(Decimal(m.mensal) / divisor)
             elif periodo == "semana":
                 alvo = m.week4 if bloco == 4 else arredondar(Decimal(m.mensal) * bloco / 4)
         pct, cor = desempenho(realizado, alvo)
