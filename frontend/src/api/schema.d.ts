@@ -2494,7 +2494,8 @@ export interface paths {
         put?: never;
         /**
          * Publicar
-         * @description Torna oficiais só as competências abertas da posição; as fechadas ficam como estão.
+         * @description Torna oficiais as competências abertas sem conflito e diz quais pulou; as fechadas ficam
+         *     como estão.
          */
         post: operations["publicar_justos_renda__ident__publicar_post"];
         delete?: never;
@@ -2518,6 +2519,48 @@ export interface paths {
          */
         post: operations["despublicar_justos_renda__ident__despublicar_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/manuais": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manuais
+         * @description Lançamentos manuais Justos dos meses abertos, de todos os comerciais: o que impede
+         *     publicar.
+         */
+        get: operations["manuais_justos_renda_manuais_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/manuais/{tipo}/{ident}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Excluir Manual
+         * @description Apaga venda ou acumulado manual Justos de qualquer comercial, só em mês aberto (auditado).
+         *     `data` e `valor_centavos` são os que o editor viu na lista: se mudaram, 409.
+         */
+        delete: operations["excluir_manual_justos_renda_manuais__tipo___ident__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4258,6 +4301,19 @@ export interface components {
              * Format: date
              */
             competencia: string;
+        };
+        /** CompetenciaPulada */
+        CompetenciaPulada: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "lancamento_manual" | "outro_titular";
         };
         /** Complemento */
         Complemento: {
@@ -6947,6 +7003,28 @@ export interface components {
             cresc_total: number | null;
             cobertura_cresc: components["schemas"]["CoberturaCrescimento"] | null;
         };
+        /** LancamentoManualJustos */
+        LancamentoManualJustos: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "venda" | "acumulado";
+            /** Titular */
+            titular: string;
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /** Valor Centavos */
+            valor_centavos: number;
+        };
         /**
          * Lead
          * @description Ficha: `dados` nunca tem chave bancária (a tabela recusa por CHECK).
@@ -8362,6 +8440,35 @@ export interface components {
             alvo: number;
             /** Realizado */
             realizado: number;
+        };
+        /** PublicacaoJustos */
+        PublicacaoJustos: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Usuario Id
+             * Format: uuid
+             */
+            usuario_id: string;
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+            /** Ativa */
+            ativa: boolean;
+            /** Competencias Publicadas */
+            competencias_publicadas: string[];
+            /** Competencias Pendentes */
+            competencias_pendentes: string[];
+            /** Competencias Fora */
+            competencias_fora: string[];
+            pacote: components["schemas"]["PacoteJustos"];
+            /** Competencias Puladas */
+            competencias_puladas: components["schemas"]["CompetenciaPulada"][];
         };
         /** RamoInternoItem */
         RamoInternoItem: {
@@ -17444,7 +17551,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PosicaoJustos"];
+                    "application/json": components["schemas"]["PublicacaoJustos"];
                 };
             };
             /** @description Validation Error */
@@ -17477,6 +17584,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PosicaoJustos"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manuais_justos_renda_manuais_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LancamentoManualJustos"][];
+                };
+            };
+        };
+    };
+    excluir_manual_justos_renda_manuais__tipo___ident__delete: {
+        parameters: {
+            query: {
+                data: string;
+                valor_centavos: number;
+            };
+            header?: never;
+            path: {
+                tipo: "venda" | "acumulado";
+                ident: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

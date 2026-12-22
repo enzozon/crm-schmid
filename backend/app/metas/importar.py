@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app.auth.deps import erros_de_negocio
 from app.metas.arquivos import MIB, MODELO, ler_arquivo
-from app.metas.contexto import Contexto, Ctx, escrita, router
+from app.metas.contexto import Contexto, Ctx, escrita, router, travar
 from app.metas.motor import centavos, chave, janela_venda
 from app.metas.rotas import normalizar_alias
 
@@ -66,22 +66,6 @@ def _sem_coleta_justos(ctx: Contexto, seg: str, mes: date) -> None:
         raise HTTPException(409, "Competência Justos com coleta publicada")
 
 
-def _travar(ctx: Contexto, grupo: str, chaves: set[tuple[str, str]]) -> None:
-    """Primeiro estabiliza os IDs de venda, depois trava as competências antigas e novas.
-    O namespace das vendas é por seguradora no tenant, mesmo entre titulares diferentes.
-    """
-    prefixo = [grupo, str(ctx.tenant)]
-    if grupo == "competencia":
-        prefixo.append(str(ctx.usuario))
-    ordenadas = [json.dumps([*prefixo, a, b]) for a, b in sorted(chaves)]
-    ctx.sql(
-        """SELECT pg_advisory_xact_lock(hashtextextended(chave,0))
-        FROM unnest(CAST(:chaves AS text[])) WITH ORDINALITY AS lote(chave,posicao)
-        ORDER BY posicao""",
-        chaves=ordenadas,
-    ).all()
-
-
 def _normalizar(ctx: Contexto, linhas: list[dict[str, str]]) -> list[dict[str, Any]]:
     catalogo = _catalogo(ctx)
     vistas = set()
@@ -121,7 +105,7 @@ def _vendas(ctx: Contexto, lote: list[dict[str, Any]], gravar: bool) -> Contagen
     if len(ids) != len(lote):
         raise HTTPException(422, "ID repetido no lote")
     if gravar:
-        _travar(ctx, "venda", ids)
+        travar(ctx, "venda", ids)
     antigas = {
         (r.seguradora_codigo, r.id_venda): r
         for r in ctx.sql(
@@ -158,7 +142,7 @@ def _vendas(ctx: Contexto, lote: list[dict[str, Any]], gravar: bool) -> Contagen
             | {"produto": produto, "produto_key": chave(produto) if produto else None, "data": dia}
         )
     if gravar:
-        _travar(ctx, "competencia", grupos)
+        travar(ctx, "competencia", grupos)
     for seg, mes in grupos:
         _sem_coleta_justos(ctx, seg, date.fromisoformat(mes))
         if ctx.sql(
@@ -227,7 +211,7 @@ def _corte(ctx: Contexto, r: dict[str, Any], gravar: bool) -> Contagens:
     _janela(ctx, dia)
     seg = r["seg"]
     if gravar:
-        _travar(ctx, "competencia", {(seg, str(dia.replace(day=1)))})
+        travar(ctx, "competencia", {(seg, str(dia.replace(day=1)))})
     if not ctx.sql(
         """SELECT 1 FROM metas_vigencias WHERE tipo='acumulado'
         AND usuario_id=app_current_usuario() AND seguradora_codigo=:s

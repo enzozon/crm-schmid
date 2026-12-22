@@ -143,6 +143,26 @@ class PosicaoJustos(BaseModel):
     pacote: PacoteJustos
 
 
+class CompetenciaPulada(BaseModel):
+    competencia: date
+    motivo: Literal["lancamento_manual", "outro_titular"]
+
+
+class PublicacaoJustos(PosicaoJustos):
+    competencias_puladas: list[CompetenciaPulada]  # abertas, mas com conflito: nada mudou nelas
+
+
+TipoManual = Literal["venda", "acumulado"]
+
+
+class LancamentoManualJustos(BaseModel):
+    id: UUID
+    tipo: TipoManual
+    titular: str
+    data: date
+    valor_centavos: int  # no acumulado, a soma dos produtos até a data
+
+
 class CompetenciaOficial(BaseModel):
     importacao_id: UUID
     publicado_em: datetime

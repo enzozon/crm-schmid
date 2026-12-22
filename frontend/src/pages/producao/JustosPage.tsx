@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
 import { useAuth } from '../../auth/AuthContext';
@@ -10,10 +10,18 @@ import { lerConfiguracao, reais, type Configuracao } from '../metas/api';
 type Posicao = components['schemas']['PosicaoJustos'];
 type Consulta = components['schemas']['ConsultaJustos'];
 type Titular = components['schemas']['TitularJustos'];
+type Publicacao = components['schemas']['PublicacaoJustos'];
+type Manual = components['schemas']['LancamentoManualJustos'];
 
 const LIMITE = 2 * 1024 * 1024;
 const SEM_VOLTA = 'Mês em fechamento que ficar zerado não volta depois do dia 1.';
 const ACIMA_DO_LIMITE = 'O arquivo passa do limite de 2 MiB. Nada foi importado.';
+
+const MOTIVO = {
+  lancamento_manual: 'tem lançamento manual',
+  outro_titular: 'publicado para outro titular; despublique antes',
+} satisfies Record<Publicacao['competencias_puladas'][number]['motivo'], string>;
+const TIPO = { venda: 'Venda', acumulado: 'Acumulado' } satisfies Record<Manual['tipo'], string>;
 
 const listaMeses = (meses: string[]) => meses.map((m) => m.slice(0, 7)).join(', ');
 
@@ -47,6 +55,7 @@ export function JustosOficial({ consulta }: { consulta: Consulta }) {
 
 export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; comissaoVisivel: boolean }) {
   const publicada = posicao.competencias_publicadas.length > 0 && posicao.competencias_pendentes.length === 0;
+  const emParte = posicao.competencias_publicadas.length > 0 && !publicada;
   const p = posicao.pacote;
   const [ano, setAno] = useState(p.end.slice(0, 4));
   const anos = [...new Set(p.months.map((m) => m.month.slice(0, 4)))].sort();
@@ -57,9 +66,10 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
     ? null : meses.reduce((s, m) => s + (m.commission_panel_cents ?? 0), 0);
   const provisoria = meses.some((m) => m.commission_provisional);
   return <section className="surface-card" aria-label="Resultado Justos">
-    <h2>Justos · {publicada ? 'Publicada nas Metas' : 'Em conferência'}</h2>
+    <h2>Justos · {publicada ? 'Publicada nas Metas' : emParte ? 'Publicada em parte' : 'Em conferência'}</h2>
     <p>Corte: {p.start} a {p.end}. Prêmio líquido integral dos PDFs por emissão.</p>
-    {!publicada && <p role="status">Valores conhecidos em conferência, separados do realizado oficial das Metas.</p>}
+    {emParte && <p role="status">Meses publicados nas Metas: {listaMeses(posicao.competencias_publicadas)}. Faltam: {listaMeses(posicao.competencias_pendentes)}. Só os valores dos meses que faltam estão em conferência, separados do realizado oficial das Metas.</p>}
+    {!publicada && !emParte && <p role="status">Valores conhecidos em conferência, separados do realizado oficial das Metas.</p>}
     {posicao.competencias_fora.length > 0 && <p>Meses fechados que esta posição não altera: {listaMeses(posicao.competencias_fora)}. O realizado, a comissão e os desafios deles ficam como estão nas Metas.</p>}
     <label>Ano <select aria-label="Ano Justos" value={ano} onChange={(e) => setAno(e.target.value)}>
       {anos.map((a) => <option key={a}>{a}</option>)}
@@ -87,6 +97,22 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
   </section>;
 }
 
+/** O que impede publicar: lançamentos manuais Justos dos meses abertos, de todos os comerciais. */
+function JustosManuais({ manuais, ocupado, excluir }: { manuais: Manual[]; ocupado: boolean; excluir: (m: Manual) => void }) {
+  return <section className="surface-card" aria-label="Lançamentos manuais Justos">
+    <h2>Lançamentos manuais nos meses abertos</h2>
+    <p>Enquanto um mês tiver lançamento manual, de qualquer comercial, a publicação pula esse mês.</p>
+    <div className="table-wrap"><table className="data-table">
+      <caption>Lançamentos manuais Justos nos meses abertos</caption>
+      <thead><tr><th>Titular</th><th>Data</th><th>Tipo</th><th>Valor</th><th>Ação</th></tr></thead>
+      <tbody>{manuais.map((m) => <tr key={m.id}>
+        <th scope="row">{m.titular}</th><td>{m.data}</td><td>{TIPO[m.tipo]}</td><td>{reais(m.valor_centavos)}</td>
+        <td><button type="button" className="btn btn-secondary" disabled={ocupado} aria-label={`Excluir ${TIPO[m.tipo].toLowerCase()} de ${m.titular}, ${m.data}, ${reais(m.valor_centavos)}`} onClick={() => excluir(m)}>Excluir</button></td>
+      </tr>)}</tbody>
+    </table></div>
+  </section>;
+}
+
 function erro(e: unknown): string {
   if (e instanceof ApiError && e.status === 413) return ACIMA_DO_LIMITE;
   return e instanceof ApiError ? e.detail ?? e.message : 'Não foi possível concluir a operação Justos.';
@@ -102,12 +128,23 @@ export function JustosPage() {
   const { user } = useAuth();
   const [cfg, setCfg] = useState<Configuracao | null>(null);
   const [titulares, setTitulares] = useState<Titular[]>([]);
+  const [manuais, setManuais] = useState<Manual[]>([]);
+  const [erroManuais, setErroManuais] = useState('');
   const [owner, setOwner] = useState('');
   const [consulta, setConsulta] = useState<Consulta | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [estado, setEstado] = useState('Selecione o titular para consultar a Justos.');
   const [erroLeitura, setErroLeitura] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const lerManuais = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const r = await apiFetch('/justos/renda/manuais', { signal });
+      setManuais(await r.json() as Manual[]);
+      setErroManuais('');
+    } catch {
+      if (!signal?.aborted) setErroManuais('Não foi possível ler os lançamentos manuais. A lista pode estar incompleta ou desatualizada; recarregue a página.');
+    }
+  }, []);
   useEffect(() => {
     const c = new AbortController();
     lerConfiguracao(c.signal).then(async (r) => {
@@ -116,11 +153,12 @@ export function JustosPage() {
         if (user) setOwner(user.id);
         return;
       }
+      void lerManuais(c.signal);
       const lista = await apiFetch('/justos/renda/titulares', { signal: c.signal });
       setTitulares(await lista.json() as Titular[]);
     }).catch((e: unknown) => { if (!c.signal.aborted) setEstado(erro(e)); });
     return () => c.abort();
-  }, [user]);
+  }, [user, lerManuais]);
   useEffect(() => {
     if (!owner) return;
     const c = new AbortController();
@@ -129,19 +167,23 @@ export function JustosPage() {
       .catch((e: unknown) => { if (!c.signal.aborted) { setConsulta(null); setEstado(erro(e)); } });
     return () => c.abort();
   }, [owner]);
-  /** Roda a ação do editor e relê as duas posições. O 409 também relê: algo mudou no servidor. */
-  const executar = async (acao: () => Promise<Response>, mensagem: (p: Posicao) => string) => {
+  /** Roda a ação do editor, mostra a mensagem dela e relê a tela. O 404 e o 409 também releem:
+   * algo mudou no servidor. */
+  const executar = async (acao: () => Promise<string>) => {
     setOcupado(true);
     setErroLeitura('');
     let reler = true;
     try {
-      setEstado(mensagem(await (await acao()).json() as Posicao));
+      setEstado(await acao());
     } catch (e) {
       setEstado(erro(e));
-      reler = e instanceof ApiError && e.status === 409;
+      reler = e instanceof ApiError && (e.status === 404 || e.status === 409);
     }
     try {
-      if (reler) setConsulta(await consultar(owner));
+      if (reler) {
+        await lerManuais();
+        if (owner) setConsulta(await consultar(owner));
+      }
     } catch {
       setErroLeitura('Não foi possível reler a posição. Os dados abaixo podem estar desatualizados; recarregue a página.');
     } finally { setOcupado(false); }
@@ -153,19 +195,35 @@ export function JustosPage() {
     let pacote: unknown;
     try { pacote = JSON.parse(await file.text()); }
     catch { setEstado('O arquivo não é um JSON válido. Exporte de novo pelo bot.'); return; }
-    await executar(() => apiFetch('/justos/renda', { method: 'POST', body: { usuario_id: owner, pacote } }), (p) => p.ativa ? 'Posição importada. Reimportar o mesmo arquivo não duplica valores.'
-      : 'Este arquivo já foi importado e substituído. A posição atual foi preservada.');
+    await executar(async () => {
+      const r = await apiFetch('/justos/renda', { method: 'POST', body: { usuario_id: owner, pacote } });
+      return (await r.json() as Posicao).ativa ? 'Posição importada. Reimportar o mesmo arquivo não duplica valores.'
+        : 'Este arquivo já foi importado e substituído. A posição atual foi preservada.';
+    });
   };
-  const publicar = (id: string) => void executar(
-    () => apiFetch(`/justos/renda/${id}/publicar`, { method: 'POST' }),
-    (p) => `Publicada nas Metas: ${listaMeses(p.competencias_publicadas)}.${p.competencias_fora.length > 0 ? ` Meses fechados que esta posição não altera: ${listaMeses(p.competencias_fora)}.` : ''}`,
-  );
+  const publicar = (id: string) => void executar(async () => {
+    const p = await (await apiFetch(`/justos/renda/${id}/publicar`, { method: 'POST' })).json() as Publicacao;
+    const puladas = p.competencias_puladas.map((c) => `${c.competencia.slice(0, 7)} (${MOTIVO[c.motivo]})`).join(', ');
+    return `Publicada nas Metas: ${listaMeses(p.competencias_publicadas)}.`
+      + (puladas && ` Ficaram de fora: ${puladas}.`)
+      + (p.competencias_fora.length > 0 ? ` Meses fechados que esta posição não altera: ${listaMeses(p.competencias_fora)}.` : '');
+  });
   const despublicar = (id: string, meses: string) => {
     if (!window.confirm(`Despublicar a Justos de ${meses}? O realizado sai das Metas. ${SEM_VOLTA}`)) return;
-    void executar(
-      () => apiFetch(`/justos/renda/${id}/despublicar`, { method: 'POST' }),
-      () => `Posição despublicada: ${meses}. Meses fechados não mudaram.`,
-    );
+    void executar(async () => {
+      await apiFetch(`/justos/renda/${id}/despublicar`, { method: 'POST' });
+      return `Posição despublicada: ${meses}. Meses fechados não mudaram.`;
+    });
+  };
+  const excluirManual = (m: Manual) => {
+    const alvo = `${TIPO[m.tipo].toLowerCase()} manual Justos de ${m.titular} de ${m.data}, no valor de ${reais(m.valor_centavos)}`;
+    const efeito = m.tipo === 'venda' ? 'O valor sai das Metas'
+      : 'O total do mês volta ao corte anterior, se houver,';
+    if (!window.confirm(`Excluir ${alvo}? ${efeito} e não dá para desfazer.`)) return;
+    void executar(async () => {
+      await apiFetch(`/justos/renda/manuais/${m.tipo}/${m.id}?data=${m.data}&valor_centavos=${m.valor_centavos}`, { method: 'DELETE' });
+      return `Lançamento excluído: ${alvo}.`;
+    });
   };
   const vigente = consulta?.vigente;
   const abertas = consulta?.oficial.filter((o) => o.aberta) ?? [];
@@ -187,6 +245,8 @@ export function JustosPage() {
         <button className="btn btn-primary" disabled={ocupado || !owner || !file || inativo}>Importar posição</button>
       </form>
     </section>}
+    {erroManuais && <p role="alert">{erroManuais}</p>}
+    {cfg?.editor && manuais.length > 0 && <JustosManuais manuais={manuais} ocupado={ocupado} excluir={excluirManual} />}
     {estado && <p role="status">{estado}</p>}
     {erroLeitura && <p role="alert">{erroLeitura}</p>}
     {consulta && <JustosOficial consulta={consulta} />}
@@ -196,7 +256,7 @@ export function JustosPage() {
     </section>}
     {consulta && vigente && <JustosResumo key={vigente.id} posicao={vigente} comissaoVisivel={consulta.comissao_visivel} />}
     {cfg?.editor && vigente && vigente.competencias_pendentes.length > 0 && <section className="surface-card">
-      <p>Publicação exige posição homologada sem bloqueios documentais e sem lançamentos manuais Justos no mês, de nenhum comercial. Vale só para: {listaMeses(vigente.competencias_pendentes)}.</p>
+      <p>Publicação exige posição homologada sem bloqueios documentais. Meses com lançamento manual Justos, de qualquer comercial, ou publicados para outro titular ficam de fora; os demais são publicados. Meses abertos pendentes: {listaMeses(vigente.competencias_pendentes)}.</p>
       <button type="button" className="btn btn-primary" disabled={ocupado || inativo || vigente.pacote.state !== 'homologado'} onClick={() => publicar(vigente.id)}>Publicar nas Metas</button>
     </section>}
   </AppShell>;

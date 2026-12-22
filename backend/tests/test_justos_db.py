@@ -469,7 +469,12 @@ def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
             FROM pg_proc WHERE proname LIKE 'justos\\_%'""",
         )
     }
-    chamadas = {"justos_renda_publicar", "justos_renda_despublicar", "justos_renda_eventos"}
+    chamadas = {
+        "justos_renda_publicar",
+        "justos_renda_despublicar",
+        "justos_renda_eventos",
+        "justos_manual_excluir",
+    }
     assert set(funcoes) == chamadas | {"justos_renda_sem_mistura"}
     for nome, f in funcoes.items():
         assert f.proconfig == ["search_path=pg_catalog, public, pg_temp"], nome
