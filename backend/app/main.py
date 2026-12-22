@@ -29,6 +29,7 @@ from app.cadastros.rotas import router as cadastros_router
 from app.corretores.rotas import router as corretores_router
 from app.db import conferir_papeis
 from app.justos.configuracao import router as justos_coleta_router
+from app.justos.corretoras_rotas import router as justos_corretoras_router
 from app.justos.rotas import router as justos_renda_router
 from app.logs import configurar_logs, mascarar, request_id_var
 from app.metas.api import router as metas_vendas_router
@@ -460,6 +461,7 @@ app.include_router(painel_router)
 app.include_router(cadastros_router)
 app.include_router(justos_renda_router)
 app.include_router(justos_coleta_router)
+app.include_router(justos_corretoras_router)
 app.include_router(metas_router)
 app.include_router(ponto_router)
 app.include_router(metas_vendas_router)

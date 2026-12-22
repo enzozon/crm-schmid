@@ -1,0 +1,329 @@
+# ruff: noqa: F811, E402
+"""Produção da Justos por corretora gravada e consultada (spec 051): portal falso, só dados
+fictícios, PostgreSQL com RLS."""
+
+import os
+import subprocess
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from app.justos import coleta
+from app.justos.coletor import FUSO, apurar, extrato, meses_ate
+from tests.conftest import criar_sessao
+from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
+from tests.test_justos_coleta_db import (
+    APOLICE,
+    configurar,
+    outro_dia,
+    portal,  # noqa: F401
+    posicoes,
+)
+from tests.test_justos_coletor import bruto
+from tests.test_justos_coletor import linha as linha_portal
+from tests.test_justos_db import ABERTA, FECHADA, montar, oficializar, publicada, sql
+from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
+
+A, B, C = (gerar_cnpj(f"{n}0000000000{n}"[:12]) for n in (1, 2, 3))
+PROVISORIO = (ABERTA,)
+
+
+def emissao(
+    corretora: str | None, premio: str, comissao: str | None = None, mes: date = ABERTA
+) -> dict[str, Any]:
+    nome = f"{APOLICE}-{corretora}-{premio}-{mes}"
+    return linha_portal(nome, premio, str(mes), (1, 1), comissao, corretora)
+
+
+def coletar(
+    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]],
+    provisorios: tuple[date, ...] = PROVISORIO, resumo: dict[date, dict[str, Any]] | None = None,
+) -> None:  # fmt: skip
+    """Uma coleta em um dia novo, que precisa terminar bem."""
+    outro_dia(engine)
+    portal(
+        [
+            extrato(
+                m,
+                bruto(
+                    f"{m:%Y-%m}",
+                    por_mes.get(m, []),
+                    provisorio=m in provisorios,
+                    **(resumo or {}).get(m, {}),
+                ),
+            )
+            for m in meses_ate(datetime.now(FUSO).date())
+        ]
+    )
+    assert coleta.rodar(engine, time.tenant) is True
+
+
+def guardado(
+    engine: Engine, time: Time, mes: date
+) -> dict[str | None, tuple[int, int, int | None]]:
+    linhas = sql(
+        engine,
+        "SELECT documento,premio_centavos,quantidade,comissao_centavos FROM justos_corretoras"
+        " WHERE tenant_id=:t AND competencia=:m",
+        t=time.tenant,
+        m=mes,
+    )
+    dados = {r[0]: (r[1], r[2], r[3]) for r in linhas}
+    assert len(dados) == len(linhas)
+    return dados
+
+
+def cadastrar(engine: Engine, time: Time, documento: str, quem: str = "davi") -> UUID:
+    with engine.begin() as conn:
+        return inserir_corretor(
+            conn, time.tenant, time.ids[quem], documento, tipo="pj", documento=documento
+        )
+
+
+def ler(time: Time, quem: str, rota: str = "", mes: date = ABERTA, periodo: str = "mes") -> Any:
+    return time.cliente(quem).get(
+        f"/justos/corretoras{rota}", params={"competencia": str(mes), "periodo": periodo}
+    )
+
+
+def test_ranking_nao_vinculadas_e_religacao(
+    time_a: Time, owner_engine: Engine, portal: Any, capsys: Any
+) -> None:
+    configurar(time_a)
+    a, b = (cadastrar(owner_engine, time_a, d) for d in (A, B))
+    coletar(
+        owner_engine,
+        time_a,
+        portal,
+        {
+            ABERTA: [emissao(A, "10.00"), emissao(B, "30.00"), emissao(C, "20.00"),
+                     emissao("pf", "5.00")],
+            FECHADA: [emissao(A, "100.00", "5.00", FECHADA)],
+        },
+    )  # fmt: skip
+    r = ler(time_a, "editor").json()
+    assert [(i["posicao"], i["corretor_id"], i["premio_centavos"]) for i in r["itens"]] == [
+        (1, str(b), 3000),
+        (2, str(a), 1000),
+    ]
+    assert r["comissao_visivel"] is True and r["competencias_sem_detalhe"] == []
+    assert r["comissao_vazia"] == [{"competencia": str(ABERTA), "motivo": "provisoria"}]
+    soltas = ler(time_a, "editor", "/nao-vinculadas").json()["itens"]
+    assert [(i["documento"], i["premio_centavos"], i["quantidade"]) for i in soltas] == [
+        (C, 2000, 1),
+        (None, 500, 1),
+    ]
+    if FECHADA.year == ABERTA.year:
+        ano = ler(time_a, "editor", periodo="ano").json()["itens"]
+        assert [(i["corretor_id"], i["premio_centavos"], i["comissao_centavos"]) for i in ano] == [
+            (str(a), 11000, 500),
+            (str(b), 3000, None),
+        ]
+    # cadastro novo religa na leitura, sem nova coleta
+    c = cadastrar(owner_engine, time_a, C)
+    assert str(c) in [i["corretor_id"] for i in ler(time_a, "editor").json()["itens"]]
+    restantes = ler(time_a, "editor", "/nao-vinculadas").json()["itens"]
+    assert [i["documento"] for i in restantes] == [None]
+    banco = str(sql(owner_engine, "SELECT to_jsonb(j) FROM justos_corretoras j"))
+    saida = capsys.readouterr()
+    for texto in (banco, saida.out, saida.err):
+        assert APOLICE not in texto
+    assert A not in saida.out + saida.err
+
+
+def test_comercial_so_a_propria_carteira_e_sem_comissao(
+    time_a: Time, app_engine: Engine, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    propria = cadastrar(owner_engine, time_a, A)
+    alheia = cadastrar(owner_engine, time_a, B, "lia")
+    linhas = [emissao(A, "10.00", "1.00"), emissao(B, "30.00", "3.00"), emissao(C, "9.00", "1.00"),
+              emissao("pf", "5.00", "1.00")]  # fmt: skip
+    coletar(owner_engine, time_a, portal, {ABERTA: linhas}, ())
+    r = ler(time_a, "davi")
+    assert [
+        (i["posicao"], i["corretor_id"], i["comissao_centavos"]) for i in r.json()["itens"]
+    ] == [(1, str(propria), None)]
+    assert r.json()["comissao_visivel"] is False and r.json()["comissao_vazia"] == []
+    for revelador in (B, C, str(alheia), "3000"):
+        assert revelador not in r.text
+    assert ler(time_a, "davi", "/nao-vinculadas").status_code == 403
+    # a gestão sem edição de Metas vê todas, sem comissão; sem acesso às Metas, nada
+    lia = ler(time_a, "lia").json()["itens"]
+    assert [i["premio_centavos"] for i in lia] == [3000, 1000]
+    assert {i["comissao_centavos"] for i in lia} == {None}
+    soltas = ler(time_a, "lia", "/nao-vinculadas").json()["itens"]
+    assert {i["comissao_centavos"] for i in soltas} == {None}
+    assert ler(time_a, "gestor").status_code == 403
+    assert [i["comissao_centavos"] for i in ler(time_a, "editor").json()["itens"]] == [300, 100]
+    # a RLS segura a consulta direta
+    token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["davi"])
+    with app_engine.begin() as conn:
+        contexto(conn, time_a.tenant, token)
+        vistos = conn.execute(text("SELECT documento FROM justos_corretoras")).scalars()
+        assert list(vistos) == [A]
+
+
+def test_isolamento_e_grants(
+    time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine, portal: Any
+) -> None:
+    for time, premio in ((time_a, "10.00"), (time_b, "20.00")):
+        configurar(time)
+        cadastrar(owner_engine, time, A)
+        coletar(owner_engine, time, portal, {ABERTA: [emissao(A, premio)]})
+    assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
+    for time, centavos in ((time_a, 1000), (time_b, 2000)):
+        itens = ler(time, "editor").json()["itens"]
+        assert [i["premio_centavos"] for i in itens] == [centavos]
+        token = criar_sessao(owner_engine, time.tenant, time.ids["editor"])
+        with app_engine.begin() as conn:
+            contexto(conn, time.tenant, token)
+            for tabela in ("justos_corretoras", "justos_corretoras_meses"):
+                donos = conn.execute(text(f"SELECT DISTINCT tenant_id FROM {tabela}")).scalars()
+                assert list(donos) == [time.tenant]
+    grants = sql(
+        owner_engine,
+        """SELECT t,p FROM unnest(ARRAY['justos_corretoras','justos_corretoras_meses']) t,
+        unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
+        WHERE has_table_privilege('crm_app',t,p)""",
+    )
+    assert {g.p for g in grants} == {"SELECT"}
+    with pytest.raises(DBAPIError, match="permission denied"), app_engine.begin() as conn:
+        conn.execute(text("DELETE FROM justos_corretoras"))
+
+
+def test_coleta_repetida_e_mes_aberto_atualiza(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    for _ in range(2):
+        coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
+        assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(B, "20.00")]})
+    assert guardado(owner_engine, time_a, ABERTA) == {B: (2000, 1, None)}
+
+
+def test_divergencia_nao_grava_corretora_e_a_total_segue(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
+
+    def com_diferenca(*args: Any) -> Any:
+        """Um centavo a mais em uma emissão da divisão; o total conferido fica certo."""
+        apuracao = apurar(*args)
+        doc, dia, centavos = apuracao.emissoes[0]
+        apuracao.emissoes[0] = (doc, dia, centavos + 1)
+        return apuracao
+
+    monkeypatch.setattr(coleta, "apurar", com_diferenca)
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(B, "20.00")]})
+    monkeypatch.setattr(coleta, "apurar", apurar)
+    assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}  # fica o anterior
+    motivo = f"A soma das corretoras não bate com o total conferido em {ABERTA:%Y-%m}."
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["corretoras_falha"] == motivo and estado["falha"] is None
+    assert portal.avisos == [("justos_corretoras", motivo)]
+    [vigente] = [p for p in posicoes(owner_engine, time_a.tenant) if p.ativa]
+    assert vigente.payload["months"][-1]["premium_cents"] == 2000
+    # linha sem corretora: mesma regra
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(None, "30.00")]})
+    assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(B, "20.00")]})
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["corretoras_falha"] is None
+
+
+def test_erro_de_banco_no_detalhe_nao_derruba_a_total(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configurar(time_a)
+
+    def quebrar(db: Any, *_: Any) -> None:
+        db.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr(coleta, "gravar_detalhes", quebrar)
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
+    assert len(posicoes(owner_engine, time_a.tenant)) == 1
+    assert guardado(owner_engine, time_a, ABERTA) == {}
+    assert sql(owner_engine, "SELECT corretoras_falha FROM justos_coleta_config")[0][0] == (
+        "falha_banco"
+    )
+
+
+def test_mes_fechado_sem_oficial_grava_uma_vez(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    # o portal ainda não tinha a comissão: ela entra depois, uma vez, com a mesma produção
+    coletar(
+        owner_engine,
+        time_a,
+        portal,
+        {FECHADA: [emissao(A, "10.00", None, FECHADA)]},
+        (FECHADA, ABERTA),
+    )
+    assert guardado(owner_engine, time_a, FECHADA) == {A: (1000, 1, None)}
+    for premio, comissao, esperado in (
+        ("99.00", "9.00", None),
+        ("10.00", "1.00", 100),
+        ("10.00", "2.00", 100),
+    ):
+        coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, premio, comissao, FECHADA)]})
+        assert guardado(owner_engine, time_a, FECHADA) == {A: (1000, 1, esperado)}
+
+
+def test_mes_fechado_segue_o_total_oficial(time_a: Time, owner_engine: Engine, portal: Any) -> None:
+    editor = time_a.cliente("editor")
+    pacote = montar({FECHADA: 5000, ABERTA: 100})
+    pacote["months"][0]["commission_panel_cents"] = 250
+    ident = publicada(editor, time_a, pacote)
+    oficializar(owner_engine, time_a, ident, FECHADA)
+    configurar(time_a)
+    # sobra de quando estava aberto, que não soma o oficial
+    sql(
+        owner_engine,
+        "INSERT INTO justos_corretoras_meses(tenant_id,competencia) VALUES(:t,:m)",
+        t=time_a.tenant,
+        m=FECHADA,
+    )
+
+    def fechado(premio: str, comissao: str) -> Any:
+        coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, premio, comissao, FECHADA)]})
+        return guardado(owner_engine, time_a, FECHADA)
+
+    assert fechado("60.00", "3.00") == {}
+    r = ler(time_a, "editor", mes=FECHADA).json()
+    assert r["competencias_sem_detalhe"] == [str(FECHADA)]
+    assert fechado("50.00", "3.00") == {A: (5000, 1, None)}  # comissão não é a oficial
+    r = ler(time_a, "editor", mes=FECHADA).json()
+    assert r["comissao_vazia"] == [{"competencia": str(FECHADA), "motivo": "diverge"}]
+    assert fechado("50.00", "2.50") == {A: (5000, 1, 250)}
+    assert fechado("60.00", "3.00") == {A: (5000, 1, 250)}
+
+
+def test_migracao_desce_e_sobe(time_a: Time, owner_engine: Engine, portal: Any) -> None:
+    def alembic(*args: str) -> None:
+        raiz = Path(__file__).resolve().parents[1]
+        r = subprocess.run(["alembic", *args], cwd=raiz, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
+    try:
+        alembic("downgrade", "0085")
+        assert sql(owner_engine, "SELECT to_regclass('justos_corretoras')")[0][0] is None
+        assert len(posicoes(owner_engine, time_a.tenant)) == 1
+    finally:
+        alembic("upgrade", "head")
+    assert guardado(owner_engine, time_a, ABERTA) == {}
+    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
+    assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}

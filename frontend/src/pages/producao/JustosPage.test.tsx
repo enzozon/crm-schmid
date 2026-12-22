@@ -57,7 +57,7 @@ describe('página da Justos', () => {
 
   const envios: string[] = [];
   const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null,
-    publicar_automatico: false, suspensa_por: null, meses_pulados: [] };
+    publicar_automatico: false, suspensa_por: null, meses_pulados: [], corretoras_falha: null };
 
   function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
     manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false,

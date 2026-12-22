@@ -9474,6 +9474,122 @@
         }
       }
     },
+    "/justos/corretoras": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Ranking",
+        "description": "Corretoras da nossa base por pr\u00eamio emitido no m\u00eas, ou de janeiro at\u00e9 ele. O comercial\nrecebe s\u00f3 a pr\u00f3pria carteira, com a posi\u00e7\u00e3o dentro dela; a comiss\u00e3o \u00e9 s\u00f3 do editor de Metas.",
+        "operationId": "ranking_justos_corretoras_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/corretoras/nao-vinculadas": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Nao Vinculadas",
+        "description": "CNPJs com produ\u00e7\u00e3o e sem cadastro na nossa base, e a soma das corretoras pessoa f\u00edsica.",
+        "operationId": "nao_vinculadas_justos_corretoras_nao_vinculadas_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NaoVinculadasJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metas/configuracao": {
       "get": {
         "tags": [
@@ -14640,6 +14756,17 @@
             "type": "array",
             "title": "Meses Pulados",
             "default": []
+          },
+          "corretoras_falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras Falha"
           }
         },
         "type": "object",
@@ -14663,6 +14790,29 @@
           "nome"
         ],
         "title": "ComercialAcompanhamento"
+      },
+      "ComissaoVaziaJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "provisoria",
+              "diverge"
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "ComissaoVaziaJustos"
       },
       "ComparativoKpis": {
         "properties": {
@@ -18548,6 +18698,51 @@
           "vinculos"
         ],
         "title": "CorretoraBase"
+      },
+      "CorretoraJustos": {
+        "properties": {
+          "posicao": {
+            "type": "integer",
+            "title": "Posicao"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "premio_centavos": {
+            "type": "integer",
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "posicao",
+          "corretor_id",
+          "nome",
+          "premio_centavos",
+          "quantidade"
+        ],
+        "title": "CorretoraJustos"
       },
       "CorretorasSemProducao": {
         "properties": {
@@ -25918,6 +26113,110 @@
         ],
         "title": "MotivoInfo"
       },
+      "NaoVinculadaJustos": {
+        "properties": {
+          "documento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento"
+          },
+          "premio_centavos": {
+            "type": "integer",
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento",
+          "premio_centavos",
+          "quantidade"
+        ],
+        "title": "NaoVinculadaJustos"
+      },
+      "NaoVinculadasJustos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "competencias_sem_detalhe": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Sem Detalhe"
+          },
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "comissao_vazia": {
+            "items": {
+              "$ref": "#/components/schemas/ComissaoVaziaJustos"
+            },
+            "type": "array",
+            "title": "Comissao Vazia"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/NaoVinculadaJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "atualizado_em",
+          "competencias_sem_detalhe",
+          "comissao_visivel",
+          "comissao_vazia",
+          "itens"
+        ],
+        "title": "NaoVinculadasJustos"
+      },
       "NaoVinculadoItem": {
         "properties": {
           "chave_origem": {
@@ -29298,6 +29597,69 @@
           "premio_aceito_ano"
         ],
         "title": "RankingCorretoraItem"
+      },
+      "RankingJustos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "competencias_sem_detalhe": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Sem Detalhe"
+          },
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "comissao_vazia": {
+            "items": {
+              "$ref": "#/components/schemas/ComissaoVaziaJustos"
+            },
+            "type": "array",
+            "title": "Comissao Vazia"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "atualizado_em",
+          "competencias_sem_detalhe",
+          "comissao_visivel",
+          "comissao_vazia",
+          "itens"
+        ],
+        "title": "RankingJustos"
       },
       "RascunhoCriado": {
         "properties": {
