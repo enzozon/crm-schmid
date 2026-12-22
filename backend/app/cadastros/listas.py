@@ -39,6 +39,8 @@ _HOSTS = {
     "suhai": "suhaiseguradoracotacao.com.br",
     "justos": "assessorias.justos.com.br",
 }
+# A Suhai mantém a tela de dentro com a sessão vencida no servidor: o login só aparece indo até ele.
+_TELA_LOGIN = {"suhai": "https://suhaiseguradoracotacao.com.br/login"}
 Linha = tuple[str, str, str, str]
 Coleta = tuple[list[Linha], int]
 
@@ -178,6 +180,12 @@ def ler_zurich(pagina: Page) -> Coleta:
     _sessao(pagina)
     seletor = "table.results-table.table-sorter tbody tr"
     paginador = ".results-nav-pages"
+    usuario = pagina.locator('select:visible:has(option:text-is("Selecione..."))')
+    if usuario.count() and not pagina.locator("select[name=perpage]").count():
+        # depois do login, a lista só abre com o usuário da assessoria escolhido
+        if usuario.count() != 1 or usuario.locator("option").count() != 2:
+            raise FalhaLista("escolha_de_usuario")
+        usuario.select_option(index=1)
     tamanho = pagina.locator("select[name=perpage], select:has(option:text-is('50'))").last
     tamanho.select_option("50")
     linhas: list[Linha] = []
@@ -421,7 +429,10 @@ def _ativar_aba(host: str) -> None:
 
 
 def _ler(
-    pagina: Page, leitor: Callable[[Page], Coleta], reservar_login: Callable[[], None] | None
+    pagina: Page,
+    leitor: Callable[[Page], Coleta],
+    reservar_login: Callable[[], None] | None,
+    tela_login: str | None = None,
 ) -> Coleta:
     if reservar_login is None:
         return leitor(pagina)
@@ -443,6 +454,9 @@ def _ler(
             # sessão vencida no servidor: o portal só mostra o login depois da primeira consulta
             if ultima or str(falha) != "navegador_sem_login":
                 raise
+            if tela_login:
+                pagina.goto(tela_login, wait_until="domcontentloaded")
+                pagina.locator('input[type="password"]:visible').first.wait_for()
             pagina.wait_for_timeout(3000)
     raise AssertionError("inalcançável")
 
@@ -464,7 +478,12 @@ def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None
                     pagina.set_default_timeout(15000)
                     try:
                         pagina.wait_for_function("document.readyState !== 'loading'")
-                        return _ler(pagina, LEITORES[seguradora], reservar_login)
+                        return _ler(
+                            pagina,
+                            LEITORES[seguradora],
+                            reservar_login,
+                            _TELA_LOGIN.get(seguradora),
+                        )
                     except PlaywrightError:
                         _sessao(pagina)
                         raise FalhaLista("tela_inesperada_ou_incompleta") from None
