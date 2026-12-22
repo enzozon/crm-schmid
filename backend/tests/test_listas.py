@@ -158,6 +158,20 @@ def test_sessao_vencida_com_a_tela_de_dentro_vai_ao_login(
     entrar.assert_called_once_with(pagina)
 
 
+def test_portal_que_renova_a_sessao_sozinho_le_de_novo_sem_login(
+    pagina: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entrar = MagicMock()
+    monkeypatch.setattr(listas, "entrar", entrar)
+    monkeypatch.setattr(listas, "_sessao", lambda _: None)
+    pagina.locator.return_value.first.wait_for.side_effect = PlaywrightError("tempo")
+    leitor = MagicMock(side_effect=[listas.FalhaLista("navegador_sem_login"), ([], 7)])
+    reservar = MagicMock()
+    assert listas._ler(pagina, leitor, reservar, listas._TELA_LOGIN["justos"]) == ([], 7)
+    reservar.assert_not_called()  # o login do dia continua disponível
+    entrar.assert_not_called()
+
+
 def test_tela_de_login_que_nao_abre_vira_sem_login(
     pagina: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
