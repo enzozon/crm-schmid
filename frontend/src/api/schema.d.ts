@@ -3753,6 +3753,8 @@ export interface components {
             outras_corretoras_cnpj: string[];
             /** Token */
             token: string;
+            /** Simples */
+            simples?: boolean | null;
         };
         /** CompletarEntrada */
         CompletarEntrada: {
@@ -3791,6 +3793,8 @@ export interface components {
             patrimonio_liquido?: number | null;
             /** Token */
             token: string;
+            /** Simples */
+            simples?: boolean | null;
         };
         /**
          * CompletarValido
@@ -6128,6 +6132,8 @@ export interface components {
             chave_origem: string;
             /** Nome */
             nome: string;
+            /** Nome Bradesco */
+            nome_bradesco: string | null;
             /** Vinculado */
             vinculado: boolean;
             /** Valor Anterior Cheio */
@@ -6157,6 +6163,8 @@ export interface components {
             chave_origem: string;
             /** Nome */
             nome: string;
+            /** Nome Bradesco */
+            nome_bradesco: string | null;
             /** Documento Mascarado */
             documento_mascarado: string | null;
             /** Vinculado */
@@ -6181,13 +6189,15 @@ export interface components {
             fonte_pel: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
             /** Premio Aceito */
             premio_aceito: number | null;
+            /** Premio Aceito Ano */
+            premio_aceito_ano: number | null;
             /** Sparkline */
             sparkline: number[];
             /**
              * Status
              * @enum {string}
              */
-            status: "normal" | "negativa" | "fora_pel" | "nao_vinculada";
+            status: "normal" | "negativa" | "fora_pel" | "sem_mes" | "nao_vinculada";
             /** Fontes */
             fontes: {
                 [key: string]: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
@@ -6397,6 +6407,8 @@ export interface components {
             linha_origem: number;
             /** Nome Origem */
             nome_origem: string;
+            /** Nome Bradesco */
+            nome_bradesco: string | null;
             /** Documento */
             documento: string | null;
             /** Realizado Ano */
@@ -7161,6 +7173,10 @@ export interface components {
             itens: number | null;
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+            /** Nome Bradesco */
+            nome_bradesco: string | null;
+            /** Premio Aceito Ano */
+            premio_aceito_ano: number | null;
         };
         /**
          * RascunhoCriado
@@ -7637,7 +7653,10 @@ export interface components {
              * Format: uuid
              */
             corretor_id: string;
-            /** Importacoes */
+            /**
+             * Importacoes
+             * @default []
+             */
             importacoes: string[];
             /** Confirmar Linhas */
             confirmar_linhas?: number | null;
@@ -10930,6 +10949,7 @@ export interface operations {
             query?: {
                 referencia?: string | null;
                 competencia_pa?: string | null;
+                busca?: string | null;
             };
             header?: never;
             path?: never;

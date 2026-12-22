@@ -271,9 +271,34 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       name: status === 409 ? 'Falta a base do ano anterior' : 'Nenhuma corretora no recorte',
     });
     expect(screen.getByRole('region', { name: 'Filtros do comparativo' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Nome, fantasia ou nome no Bradesco')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remover filtro Corretora' }));
     expect(screen.getByRole('searchbox', { name: 'Buscar corretora' })).toHaveValue('');
     expect(await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' })).toBeInTheDocument();
+  });
+
+  it('Comparativo exibe nome no Bradesco na tabela quando devolvido pela API', async () => {
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), window.location.origin);
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.pathname.endsWith('/producao/comparativo')) {
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          linhas: COMPARATIVO_FIXTURE.linhas.map((l, idx) =>
+            idx === 0 ? { ...l, nome: 'Patria Corretora Fictícia', nome_bradesco: 'VIXLOG COR' } : l,
+          ),
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByText('Patria Corretora Fictícia (Bradesco: VIXLOG COR)', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Nome, fantasia ou nome no Bradesco')).toBeInTheDocument();
   });
 
   it('comercial recebe acesso restrito em /producao/importar e /producao/historico sem chamar API de importações', async () => {

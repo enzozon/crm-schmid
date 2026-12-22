@@ -416,6 +416,8 @@ export async function listNaoVinculadosProducao(
   const query = new URLSearchParams();
   if (params.referencia) query.set('referencia', params.referencia);
   if (params.competencia_pa) query.set('competencia_pa', params.competencia_pa);
+  const busca = params.busca?.trim();
+  if (busca) query.set('busca', busca);
   const qs = query.toString();
   const res = await producaoFetch(
     qs ? `/producao/nao-vinculados?${qs}` : '/producao/nao-vinculados',
