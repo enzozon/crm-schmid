@@ -35,6 +35,7 @@ NOMES = {
     "metlife": "MetLife",
     "youse": "Youse",
     "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
+    "leitura_portais": "Leitura dos portais",
 }
 MOTIVOS = {
     "falha_final": "falhou",
@@ -51,6 +52,11 @@ MOTIVOS = {
     "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
     "aceite_atrasado": "pedido criado pela equipe há 30 dias sem o aceite da corretora",
     "cadastro_livre": "o Bradesco não mostra mais um cadastro em andamento",
+    # spec 043, regra 12: só seguradoras e contagens, nunca documento ou nome
+    "leitura_login": "precisa de login no portal",
+    "leitura_falha": "falhou duas vezes hoje",
+    "leitura_freio": "freio: novos demais, todos foram à revisão",
+    "leitura_cadastros": "cadastros novos criados",
 }
 
 RECENTES = text("""
@@ -273,6 +279,8 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
         descricao = "precisa de login"
     seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
     linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {descricao}."]
+    if robo == "leitura_portais":  # código = seguradoras e contagens (leitura_portais._avisar)
+        linhas.append(codigo)
     explicacao = titulo(robo, codigo)
     if explicacao:
         linhas.append(explicacao)

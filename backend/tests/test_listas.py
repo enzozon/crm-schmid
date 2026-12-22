@@ -333,7 +333,8 @@ def test_justos_total_ver_n_itens_th_na_linha_e_volta_a_pagina_1(navegador) -> N
     assert total == 3
     assert [linha[1] for linha in linhas] == ["Corretora A", "Corretora B", "Pessoa Fictícia"]
     assert [linha[0] for linha in linhas[:2]] == ["11222333000181", "11444777000161"]
-    assert linhas[2][0].startswith("pf-") and linhas[2][2] == ""
+    # spec 043, regra 10: o CPF fica no CSV (casa por documento); o código continua pf-<hash>
+    assert linhas[2][0].startswith("pf-") and len(linhas[2][2]) == 11
 
 
 def test_host_ok_so_https_do_host() -> None:
@@ -376,3 +377,77 @@ window.angular = {element: () => ({injector: () => ({get: () => http})})};
 </script>""")  # noqa: E501
     linhas, total = listas.ler_suhai(pg)
     assert len(linhas) == total == 102
+
+
+# --- spec 043: login só por clique e trava do Chrome ---
+
+
+def test_motivo_login_pelos_textos() -> None:
+    assert listas.motivo_login("Digite o código de verificação") == "login_codigo"
+    assert listas.motivo_login("Marque: não sou um robô") == "login_captcha"
+    assert listas.motivo_login("Sua senha expirou") == "login_senha"
+    assert listas.motivo_login("Bem-vindo") is None
+
+
+def test_entrar_para_sem_preenchimento_e_com_captcha(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.set_content('<form>Usuário <input name="u"> Senha <input type="password"></form>')
+    with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+        listas.entrar(pg)
+    pg.set_content('<p>Confirme que não sou um robô</p><input type="password">')
+    with pytest.raises(listas.FalhaLista, match="login_captcha"):
+        listas.entrar(pg)
+
+
+def test_trava_chrome_um_por_vez(tmp_path: Path) -> None:
+    arquivo = tmp_path / "trava"
+    with listas.trava_chrome(arquivo=arquivo):
+        with pytest.raises(listas.FalhaLista, match="chrome_ocupado"):
+            with listas.trava_chrome(espera=0, arquivo=arquivo):
+                pass
+    with listas.trava_chrome(espera=0, arquivo=arquivo):
+        pass
+
+
+def test_piso_nao_cai_com_duas_leituras(tmp_path: Path, coletar: MagicMock) -> None:
+    for n in (100, 85):
+        coletar.return_value = (_linhas(n), n)
+        listas.processar("ezze", _TENANT, False, MagicMock(return_value=0), pasta=tmp_path)
+    coletar.return_value = (_linhas(70), 70)
+    with pytest.raises(listas.FalhaLista, match="total_abaixo"):
+        listas.processar("ezze", _TENANT, True, MagicMock(), pasta=tmp_path)
+
+
+def test_entrar_confere_autofill_dos_dois_campos_sem_ler_valor() -> None:
+    pg = MagicMock(spec=Page)
+    form, usuario, senha, submit, vazio, corpo = (MagicMock() for _ in range(6))
+    vazio.count.return_value = 0
+    corpo.inner_text.return_value = "Entrar"
+    form.count.return_value = 1
+    usuario.count.return_value = 1
+    senha.count.return_value = 1
+    # senha com autofill, mas usuário vazio: deve parar antes do Enter sem ler input_value
+    usuario.evaluate.return_value = False
+    senha.evaluate.return_value = True
+
+    def pg_loc(sel: str) -> MagicMock:
+        if "body" in sel:
+            return corpo
+        if "form:visible" in sel:
+            return form
+        return vazio
+
+    def form_loc(sel: str) -> MagicMock:
+        if sel.startswith(":scope:has"):
+            return submit
+        return senha if 'type="password"' in sel else usuario
+
+    pg.locator.side_effect = pg_loc
+    form.locator.side_effect = form_loc
+    with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+        listas.entrar(pg)
+    submit.press.assert_not_called()
+    senha.press.assert_not_called()
+    usuario.input_value.assert_not_called()
+    senha.input_value.assert_not_called()

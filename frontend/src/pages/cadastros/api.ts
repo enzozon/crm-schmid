@@ -41,12 +41,17 @@ export async function listarPares(filtros: FiltrosPares, signal?: AbortSignal): 
 
 export type Acompanhamento = Schemas['Acompanhamento'];
 export type CelulaAcompanhamento = Schemas['CelulaAcompanhamento'];
+export type ItemJaCadastrado = Schemas['ItemJaCadastrado'];
 export type LinhaAcompanhamento = Schemas['LinhaAcompanhamento'];
 export type DashboardCadastro = Schemas['DashboardCadastro'];
 export type GrupoStatus = NonNullable<
   NonNullable<paths['/cadastros/acompanhamento']['get']['parameters']['query']>['grupo']
 >;
-export type FiltrosAcompanhamento = FiltrosPares & { comercial?: string; grupo?: GrupoStatus };
+export type FiltrosAcompanhamento = FiltrosPares & {
+  comercial?: string;
+  grupo?: GrupoStatus;
+  ja_cadastrado?: boolean;
+};
 
 export async function listarAcompanhamento(
   filtros: FiltrosAcompanhamento,

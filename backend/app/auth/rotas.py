@@ -22,6 +22,7 @@ from app.auth.deps import (
     token_do_cookie,
 )
 from app.auth.rotas_2fa import user_agent
+from app.ip import grupo_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -128,7 +129,7 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     db.execute(text("SELECT auth_limpar()"))
     limite = db.execute(
         text("SELECT bloqueado, retry_after FROM auth_registrar_tentativa(:c, :ip)"),
-        {"c": chave, "ip": ip},
+        {"c": chave, "ip": grupo_ip(ip)},
     ).one()
     if limite.bloqueado:
         db.commit()

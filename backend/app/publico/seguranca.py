@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException, Request
 
+from app.ip import grupo_ip
 from app.publico.config import get_publico_settings
 
 SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
@@ -74,7 +75,7 @@ class Limite:
 
 
 def exigir(limite: Limite, chave: str) -> None:
-    if not limite.permitir(chave):
+    if not limite.permitir(grupo_ip(chave)):
         raise HTTPException(429, detail="muitas_requisicoes", headers={"Retry-After": "60"})
 
 

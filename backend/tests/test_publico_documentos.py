@@ -679,7 +679,13 @@ def test_expurgo_abandonado_6_meses_idempotente(
     assert expurgar(owner_engine) == (0, 0)
     assert len(arquivos(raiz)) == 1
     _envelhecer(owner_engine, 7)
-    assert expurgar(owner_engine) == (1, 0)
+    from app.cadastros.expurgo import executar
+
+    antes = linhas(owner_engine), arquivos(raiz)
+    previa = executar(owner_engine, dry_run=True)
+    assert (linhas(owner_engine), arquivos(raiz)) == antes
+    assert previa.documentos == previa.arquivos == 1
+    assert executar(owner_engine) == previa
     assert linhas(owner_engine) == [] and arquivos(raiz) == []
     assert expurgar(owner_engine) == (0, 0)
 
@@ -783,3 +789,24 @@ def test_migracao_anexo_preserva_cota_link_e_documentos(
         assert enviar(portal, token, PDF, tipo=tipo).status_code == 422
         assert enviar(portal, token, PDF, tipo="comprovante_bancario").status_code == 422
     assert len(linhas(owner_engine)) == len(arquivos(raiz)) == 3
+
+
+def test_falha_no_arquivo(
+    documento: str,
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from app.cadastros.expurgo import main
+
+    _envelhecer(owner_engine, 7)
+
+    def falhar(self: Path) -> None:
+        raise PermissionError("privado")
+
+    monkeypatch.setattr(Path, "unlink", falhar)
+    assert main([]) == 1
+    saida = capsys.readouterr().out
+    assert "falhas=1" in saida and "privado" not in saida
+    assert not linhas(owner_engine) and arquivos(raiz)

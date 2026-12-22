@@ -48,6 +48,8 @@ def cruzar(
     fonte: str = "portal",
     extras: dict[str, dict[str, Any]] | None = None,
     lista_em: datetime | None = None,
+    *,
+    ausente_na_fonte: bool = True,
 ) -> ResultadoCruzamento:
     """lista_em: data da lista, gravada em verificado_em e comparada com a da marcação manual
     (D5) e com a verificação já gravada (lista mais velha não sobrescreve); None = agora.
@@ -83,8 +85,8 @@ def cruzar(
             anonimos.add(codigo)
     cnpjs: dict[str, set[str]] = defaultdict(set)
     for reg in registros:
-        if reg.cnpj:
-            cnpjs[reg.codigo].add(reg.cnpj)
+        if doc := (reg.cnpj or reg.cpf):
+            cnpjs[reg.codigo].add(doc)
     ambiguos = {codigo for codigo, docs in cnpjs.items() if len(docs) > 1}
     contagem: Counter[str] = Counter(registros=len(registros))
     lista_em = lista_em or datetime.now(UTC)
@@ -208,7 +210,11 @@ def cruzar(
             alias_pendente(reg, r.candidatos[0].score if r.candidatos else None, soltar=False)
             nova = "cnpj_resolvido" in (extras or {}).get(reg.codigo, {})  # possível nova
             if r.status == "pendente" or reg.codigo in anonimos or nova:
-                motivo = "alias_anonimizado" if reg.codigo in anonimos else None
+                motivo = (
+                    "documento_diverge"
+                    if r.metodo == "alias"
+                    else ("alias_anonimizado" if reg.codigo in anonimos else None)
+                )
                 revisar_match(reg, r.pre_aprovar, r.candidatos, motivo)
             continue
         assert r.corretor_id is not None
@@ -345,6 +351,6 @@ def cruzar(
         contagem["ausentes"] += 1
         if parcial:
             contagem["conferir_no_portal"] += 1
-        else:
+        elif ausente_na_fonte:  # leitura automática (spec 043, ajuste 8): conta a saída à parte
             divergencia(corretor, motivo="ausente_na_fonte", status_planilha=planilha)
     return ResultadoCruzamento(contagem, fora)

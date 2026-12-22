@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 # Chaveiro fictício do TOTP (spec 013) antes de importar o app (Settings em cache).
 os.environ.setdefault("TOTP_ENCRYPTION_KEY_ID", "teste")
@@ -199,7 +200,10 @@ def db_url(var: str) -> str:
 
 # max_connections do cluster é 50 e cada worker do xdist tem 4+ engines de sessão: o pool padrão
 # (5 + 10 de overflow por engine) estoura "remaining connection slots are reserved".
-POOL_TESTE = {"pool_size": 2, "max_overflow": 3}
+# sem prepared statement: teste de downgrade muda tabela e recria enum, e o plano guardado quebraria
+# o teste seguinte que caísse na mesma conexão ("cached plan must not change result type")
+SEM_PLANO: dict[str, Any] = {"connect_args": {"prepare_threshold": None}}
+POOL_TESTE: dict[str, Any] = {"pool_size": 2, "max_overflow": 3, **SEM_PLANO}
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -256,7 +260,7 @@ def owner_engine(migration_url: str) -> Iterator[Engine]:
 @pytest.fixture(scope="session")
 def app_engine() -> Iterator[Engine]:
     # pool de 1 conexão: toda transação reusa a mesma conexão física
-    engine = make_app_engine(db_url("DATABASE_URL"), pool_size=1, max_overflow=0)
+    engine = make_app_engine(db_url("DATABASE_URL"), pool_size=1, max_overflow=0, **SEM_PLANO)
     yield engine
     engine.dispose()
 
@@ -329,6 +333,7 @@ TABELAS_AUTH = (
     "auditoria_metas, metas_vigencias, metas_programa_datas, metas_seguradora_aliases, "
     "metas_usuarios, "
     "auditoria_alertas, alertas_comerciais, alertas_limiares, "
+    "controle_leitura_portal, leituras_portal, ausencias_portal, "
     "robo_batimentos, robo_rodadas, robo_rodadas_resumo, robo_avisos, robo_pedidos, "
     "robo_canario_execucoes, robo_execucoes,"
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "

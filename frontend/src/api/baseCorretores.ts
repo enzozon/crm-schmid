@@ -112,13 +112,38 @@ export const TIPO_REVISAO_LABEL: Record<string, string> = {
   contato_sem_corretor: 'Contato sem corretor',
   sumiu_da_planilha: 'Sumiu da planilha',
   atribuir_responsavel: 'Atribuir responsável',
+  novo_no_portal: 'Nova no portal',
+  saiu_do_portal: 'Saiu do portal',
 };
+
+const ACOES_PADRAO: Record<AcaoRevisao, string> = {
+  aprovar: 'Aprovar',
+  trocar: 'Trocar',
+  nova: 'Nova',
+  ignorar: 'Ignorar',
+};
+// spec 043: tipos da leitura dos portais mostram só as ações que valem, com nome próprio
+const ACOES_POR_TIPO: Record<string, Partial<Record<AcaoRevisao, string>>> = {
+  novo_no_portal: { nova: 'Criar cadastro', trocar: 'Ligar a existente', ignorar: 'Descartar' },
+  saiu_do_portal: { aprovar: 'Marcar sem cadastro', ignorar: 'Manter' },
+};
+
+/** Rótulo do botão da ação para o tipo; null quando a ação não se aplica. */
+export function rotuloAcaoRevisao(tipo: string, acao: AcaoRevisao): string | null {
+  const proprias = ACOES_POR_TIPO[tipo];
+  if (!proprias) return ACOES_PADRAO[acao];
+  return proprias[acao] ?? null;
+}
 
 export function getTipoRevisaoLabel(tipo: string): string {
   return TIPO_REVISAO_LABEL[tipo] ?? tipo.replace(/_/g, ' ');
 }
 
-export const TROCA_POR_CORRETOR_TIPOS = new Set<string>(['match_nome', 'contato_sem_corretor']);
+export const TROCA_POR_CORRETOR_TIPOS = new Set<string>([
+  'match_nome',
+  'contato_sem_corretor',
+  'novo_no_portal',
+]);
 
 const ERRO_FILA_MENSAGEM: Record<string, string> = {
   item_inexistente: 'Item não encontrado na fila.',

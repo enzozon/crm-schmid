@@ -59,6 +59,7 @@ class FiltrosPares(BaseModel):
 class FiltrosAcompanhamento(FiltrosPares):
     comercial: UUID | None = None
     grupo: GrupoStatus | None = None
+    ja_cadastrado: bool | None = None
 
 
 class ItemPar(BaseModel):
@@ -333,12 +334,25 @@ class ComercialAcompanhamento(BaseModel):
     nome: str
 
 
+class ItemJaCadastrado(BaseModel):
+    par_id: UUID
+    pedido_id: UUID
+    protocolo: str
+    razao_social: str
+    cnpj: str
+    seguradora: str
+    status: StatusCadastro
+    origem_sinal: Literal["sondagem", "robo"]
+    detectado_em: datetime
+
+
 class Acompanhamento(BaseModel):
     itens: list[LinhaAcompanhamento]
     total: int
     seguradoras: list[str]
     totais_por_seguradora: list[TotalStatus]
     comerciais: list[ComercialAcompanhamento]
+    ja_cadastrados: list[ItemJaCadastrado] = Field(default_factory=list)
 
 
 class LinkDocumento(BaseModel):

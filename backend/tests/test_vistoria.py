@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -69,9 +70,14 @@ class Pagina:
         yield SimpleNamespace(value=tarefa)
 
     def locator(self, seletor: str) -> "Pagina":
+        if "captcha" in seletor:
+            return self
         assert seletor in {"input[name=documentNumber]", "a:text-is('02')"}
         self.seletor = seletor
         return self
+
+    async def count(self) -> int:
+        return 0
 
     @property
     def first(self) -> "Pagina":
@@ -200,12 +206,16 @@ def _pedido(
 
 
 def test_vistoria_lote_cli(
+    tmp_path: Path,
     owner_engine: Engine,
     app_engine: Engine,
     tenant: UUID,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    from app.cadastros import listas
+
+    monkeypatch.setattr(listas, "_TRAVA_CHROME", tmp_path / "chrome.trava")
     estados = ["solicitado", "em_analise", "pendente", "pronto_para_envio", "enviado"]
     pares = [_pedido(owner_engine, tenant, i, estado) for i, estado in enumerate(estados)]
     outro = criar_inquilino(owner_engine, "Inquilino fictício")
@@ -653,3 +663,35 @@ def test_vistoria_cli_oculta_erro_inesperado(
     captura = capsys.readouterr()
     assert captura.out == ""
     assert captura.err == "erro_inesperado\n"
+
+
+def test_youse_rejeita_identidade_repetida() -> None:
+    node = {"documentNumber": _CNPJS[0], "regulatoryCode": "X", "name": "Ficticia"}
+    pagina = Pagina(
+        Resposta(
+            "queryBrokers",
+            numero=1,
+            adminBrokers={"pageInfo": {"totalPages": 1, "totalCount": 2}, "nodes": [node, node]},
+        )
+    )
+    with (
+        asyncio.Runner() as runner,
+        pytest.raises(vistoria.FalhaVistoria, match="lista_inesperada"),
+    ):
+        vistoria.Youse(cast(Page, pagina), runner).nossas()
+
+
+def test_youse_captcha_sem_redirecionamento() -> None:
+    class Captcha(Pagina):
+        async def count(self) -> int:
+            return 1
+
+        def locator(self, seletor: str) -> "Pagina":
+            assert "captcha" in seletor
+            return self
+
+    with (
+        asyncio.Runner() as runner,
+        pytest.raises(vistoria.FalhaVistoria, match="captcha_no_portal"),
+    ):
+        vistoria.Youse(cast(Page, Captcha(login=False)), runner).consultar(_CNPJS[0])

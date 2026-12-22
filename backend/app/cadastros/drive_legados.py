@@ -183,10 +183,15 @@ def contexto_chrome() -> Iterator[tuple[BrowserContext, asyncio.Runner]]:
 
 @contextmanager
 def cliente_drive_navegador() -> Iterator[DriveNavegador]:
-    with contexto_chrome() as (contexto, runner):
-        drive = DriveNavegador(contexto.request, runner)
-        drive.conferir_login()
-        yield drive
+    from app.cadastros.listas import FalhaLista, trava_chrome
+
+    try:
+        with trava_chrome(), contexto_chrome() as (contexto, runner):
+            drive = DriveNavegador(contexto.request, runner)
+            drive.conferir_login()
+            yield drive
+    except FalhaLista as erro:
+        raise FalhaDrive(str(erro)) from None
 
 
 @dataclass(frozen=True)

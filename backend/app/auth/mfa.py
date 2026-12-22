@@ -20,6 +20,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.auth.seguranca import hmac_dominio
+from app.ip import grupo_ip
 from app.settings import get_settings
 
 PASSO_S = 30
@@ -145,4 +146,4 @@ def hash_codigo(codigo: str) -> bytes:
 
 def chave_ip(ip: str) -> bytes:
     """IP das cotas de 2FA via HMAC com domínio próprio (não reaproveita a chave do login)."""
-    return hmac_dominio("2fa-ip", ip)
+    return hmac_dominio("2fa-ip", grupo_ip(ip))

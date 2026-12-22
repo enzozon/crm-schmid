@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from app.cadastros import schemas as s
 from tests.conftest import novo_cliente
@@ -208,3 +209,152 @@ def test_grupos_do_backend_iguais_aos_da_legenda_do_frontend() -> None:
     backend = {st: g for g, sts in s.STATUS_DO_GRUPO.items() for st in sts}
     assert frontend == backend
     assert set(backend) == set(get_args(s.StatusCadastro))
+
+
+def test_ja_cadastrados_no_acompanhamento_e_isolamento(
+    cadastro: tuple[UUID, UUID],
+    app_engine: Engine,
+    owner_engine: Engine,
+    publico_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    pedido, par_excelsior = cadastro
+    t = equipe["gestor"].tenant
+    t2 = equipe["gestor_t2"].tenant
+    with owner_engine.begin() as conn:
+        # 1. Excelsior aberto em pronto_para_envio com robo_execucoes situacao='ja_cadastrado'
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status = 'pronto_para_envio' WHERE id = :p"),
+            {"p": par_excelsior},
+        )
+        conn.execute(
+            text("""
+                INSERT INTO robo_execucoes (tenant_id, par_id, situacao, motivo, concluido_em)
+                VALUES (:t, :p, 'ja_cadastrado', 'ja_cadastrado', now() - interval '1 hour')
+            """),
+            {"t": t, "p": par_excelsior},
+        )
+        # 2. Bradesco aberto com sondagem_resultado='ja_cadastrado' (sem robo_execucoes)
+        # 3. Youse aberto com revisao_manual + motivo='ja_cadastrado'
+        # 4. Suhai com execucao antiga ja_cadastrado substituida por erro/timeout (nao entra)
+        # 5. Mapfre ja concluido com ja_cadastrado (nao entra)
+        novos = conn.execute(
+            text("""
+                INSERT INTO pedido_seguradoras (
+                    tenant_id, pedido_id, seguradora, cnpj, status, sondagem_resultado, sondagem_em
+                )
+                SELECT p.tenant_id, p.id, v.seg, p.cnpj,
+                       CAST(v.st AS status_pedido_seguradora), v.sondagem,
+                       CASE WHEN v.sondagem IS NOT NULL THEN now() END
+                  FROM pedidos_cadastro p
+                  CROSS JOIN (VALUES
+                      ('bradesco', 'pronto_para_envio', 'ja_cadastrado'),
+                      ('youse', 'pronto_para_envio', NULL),
+                      ('suhai', 'pronto_para_envio', NULL),
+                      ('mapfre', 'concluido', NULL)
+                  ) v(seg, st, sondagem)
+                 WHERE p.id = :p
+                RETURNING id, seguradora
+            """),
+            {"p": pedido},
+        ).all()
+        por_seg = {r.seguradora: r.id for r in novos}
+        conn.execute(
+            text("""
+                INSERT INTO robo_batimentos (robo, etapa, ultimo_em, resultado)
+                VALUES ('youse', 'ciclo', now(), 'ok')
+                ON CONFLICT (robo, etapa) DO UPDATE SET ultimo_em = now(), resultado = 'ok'
+            """)
+        )
+        conn.execute(
+            text("""
+                INSERT INTO robo_execucoes (tenant_id, par_id, situacao, motivo, criado_em)
+                VALUES
+                  (:t, :youse, 'revisao_manual', 'ja_cadastrado', now()),
+                  (:t, :suhai, 'ja_cadastrado', 'ja_cadastrado', now() - interval '2 hours'),
+                  (:t, :suhai, 'erro', 'timeout', now() - interval '10 minutes'),
+                  (:t, :mapfre, 'ja_cadastrado', 'ja_cadastrado', now())
+            """),
+            {
+                "t": t,
+                "youse": por_seg["youse"],
+                "suhai": por_seg["suhai"],
+                "mapfre": por_seg["mapfre"],
+            },
+        )
+        # Pedido extra sem ja_cadastrado para testar filtro ?ja_cadastrado=true
+        p2 = conn.execute(
+            text("""
+                INSERT INTO pedidos_cadastro (
+                    tenant_id, protocolo, cnpj, razao_social, origem, responsavel_id
+                ) VALUES (
+                    :t, 'ABCDEF0011', :cnpj, 'Outro Pedido Ficticio', 'portal', :com
+                ) RETURNING id
+            """),
+            {"t": t, "cnpj": cnpj_ficticio("555666770001"), "com": equipe["comercial"].id},
+        ).scalar_one()
+        conn.execute(
+            text("""
+                INSERT INTO pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj, status)
+                VALUES (:t, :p2, 'axa', :cnpj, 'pendente')
+            """),
+            {"t": t, "p2": p2, "cnpj": cnpj_ficticio("555666770001")},
+        )
+        # Pedido de outro tenant com ja_cadastrado nao vaza
+        p_t2 = conn.execute(
+            text("""
+                INSERT INTO pedidos_cadastro (
+                    tenant_id, protocolo, cnpj, razao_social, origem
+                ) VALUES (:t2, 'ABCDEF0012', :cnpj, 'Tenant Dois Ficticio', 'portal')
+                RETURNING id
+            """),
+            {"t2": t2, "cnpj": CNPJ_A},
+        ).scalar_one()
+        conn.execute(
+            text("""
+                INSERT INTO pedido_seguradoras (
+                    tenant_id, pedido_id, seguradora, cnpj, status, sondagem_resultado, sondagem_em
+                ) VALUES (:t2, :p, 'bradesco', :cnpj, 'pronto_para_envio', 'ja_cadastrado', now())
+            """),
+            {"t2": t2, "p": p_t2, "cnpj": CNPJ_A},
+        )
+
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        dados = cliente.get(URL).json()
+        assert dados["total"] == 2
+        lista = dados["ja_cadastrados"]
+        assert {(x["seguradora"], x["origem_sinal"], x["status"]) for x in lista} == {
+            ("excelsior", "robo", "pronto_para_envio"),
+            ("bradesco", "sondagem", "pronto_para_envio"),
+            ("youse", "robo", "pronto_para_envio"),
+        }
+        # Não muda status sozinho
+        filtrado = cliente.get(URL, params={"ja_cadastrado": "true"}).json()
+        assert filtrado["total"] == 1
+        assert [i["pedido_id"] for i in filtrado["itens"]] == [str(pedido)]
+
+        # Só quem decide recebe a lista, mesmo que o pedido seja da carteira do comercial
+        entrar(cliente, equipe["comercial"])
+        assert cliente.get(URL).json()["ja_cadastrados"] == []
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE pedidos_cadastro SET responsavel_id = :u WHERE id = :p"),
+                {"u": equipe["comercial"].id, "p": pedido},
+            )
+        assert cliente.get(URL).json()["ja_cadastrados"] == []
+
+        entrar(cliente, equipe["comercial_b"])
+        assert cliente.get(URL).json()["ja_cadastrados"] == []
+
+        entrar(cliente, equipe["gestor_t2"])
+        outro = cliente.get(URL).json()["ja_cadastrados"]
+        assert [(x["protocolo"], x["seguradora"]) for x in outro] == [("ABCDEF0012", "bradesco")]
+
+    # crm_publico não tem EXECUTE na função
+    with pytest.raises(DBAPIError), publico_engine.begin() as conn:
+        conn.execute(text("SELECT * FROM cadastro_pares_ja_cadastrado()"))
+    # Sanity check com app_engine respeitando RLS
+    with app_engine.begin() as conn:
+        contexto(conn, equipe["comercial_b"].tenant, equipe["comercial_b"].token)
+        assert conn.execute(text("SELECT * FROM cadastro_pares_ja_cadastrado()")).all() == []
