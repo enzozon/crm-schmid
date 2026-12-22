@@ -95,6 +95,9 @@ const ProducaoRamosInternosPage = lazyPage(() =>
     (m) => m.ProducaoRamosInternosPage,
   ),
 );
+const ProducaoRegioesPage = lazyPage(() =>
+  import('./pages/producao/ProducaoRegioesPage').then((m) => m.ProducaoRegioesPage),
+);
 const ProducaoVisaoGeralPage = lazyPage(() =>
   import('./pages/producao/ProducaoVisaoGeralPage').then((m) => m.ProducaoVisaoGeralPage),
 );
@@ -297,6 +300,10 @@ function AppRoutes() {
     location.pathname === '/producao/corretoras/'
   ) {
     return <ProducaoCorretorasPage />;
+  }
+
+  if (location.pathname === '/producao/regioes' || location.pathname === '/producao/regioes/') {
+    return <ProducaoRegioesPage />;
   }
 
   const producaoFichaMatch = PRODUCAO_FICHA_RE.exec(location.pathname);
