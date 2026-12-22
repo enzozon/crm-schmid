@@ -40,7 +40,11 @@ _HOSTS = {
     "justos": "assessorias.justos.com.br",
 }
 # A Suhai mantém a tela de dentro com a sessão vencida no servidor: o login só aparece indo até ele.
-_TELA_LOGIN = {"suhai": "https://suhaiseguradoracotacao.com.br/login"}
+# A Justos também: o 401 só chega à consulta do extrato, com a tela ainda aberta.
+_TELA_LOGIN = {
+    "suhai": "https://suhaiseguradoracotacao.com.br/login",
+    "justos": "https://assessorias.justos.com.br/login",
+}
 CAMPO_SENHA = 'input[type="password"]:visible'
 _CAPTCHA_VISIVEL = (
     'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
@@ -529,7 +533,11 @@ def _ler[T](
                 raise
             if tela_login:
                 pagina.goto(tela_login, wait_until="domcontentloaded")
-                pagina.locator('input[type="password"]:visible').first.wait_for()
+                try:
+                    pagina.locator('input[type="password"]:visible').first.wait_for()
+                except PlaywrightError:
+                    _sessao(pagina)
+                    raise FalhaLista("navegador_sem_login") from None
             pagina.wait_for_timeout(3000)
     raise AssertionError("inalcançável")
 

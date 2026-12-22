@@ -1,0 +1,92 @@
+# Spec 049 — Mapa das corretoras com Google Maps
+
+- **Status:** aprovada nas decisões do pedido de 22/12/2026; publicar espera o ok do Enzo (migração, RLS e risco de termos)
+- **Issue:** #454
+- **Tamanho (/maestro):** crítica
+- **Autor / data:** maestro — 2026-12-22
+- **Altera a spec 041:** deixa de ser só por município, passa a usar um serviço externo no navegador e lista todas as corretoras. Regras de total, crescimento, responsável, visibilidade e nome da 041 continuam valendo.
+
+## Objetivo
+Ver onde a produção acontece, corretora por corretora, num mapa familiar, com o ranking completo ao lado.
+
+## Regras de negócio
+1. O mapa Google é o padrão da aba Regiões. O 3D atual vira o modo apresentação.
+2. **Ranking:** todas as corretoras visíveis, com posição na região e no geral, produção, % da meta e crescimento. Sem dado, "—".
+3. Clicar na corretora leva o mapa até ela e abre a ficha.
+4. Corretora de outro estado fica no grupo "Fora do ES". Sem localização, continua no ranking com aviso.
+5. **Comercial:** recebe só a própria carteira. A posição vem calculada do servidor, só como número: sem o total de corretoras e sem nome ou valor das vizinhas.
+6. Os totais batem com a Visão Geral pelas invariantes da 041.
+7. **Localização:** vem do CNEFE do IBGE (Censo 2022, ES), processada no computador do CRM. O CRM não chama serviço de geocodificação.
+   - **CNPJ:** endereço exato.
+   - **CPF:** só o centro da localidade. O ponto exato nunca é gravado nem aparece em log.
+8. **Níveis de precisão:** (1) CEP, rua e número; (2) rua e número no município; (3) mesma rua; (4) localidade; (5) município. Os níveis 1 e 2 são "exatos" e os demais aparecem como "aproximado". CPF começa no 4.
+9. Mudou endereço ou tipo de pessoa → a coordenada antiga é apagada e recalculada. Anonimizou → é apagada na mesma transação.
+10. **Google:** uma única instância do mapa por sessão da tela. Trocar filtro, aba, calor ou pino não abre outra.
+11. **Limite:** 300 aberturas por dia na cota do Google e um contador no CRM. A API não avisa de forma documentada quando a cota acaba, por isso o contador decide antes.
+12. Sem cota, chave, internet ou placa gráfica compatível, a tela abre o 3D e diz o motivo.
+13. O Google e o 3D **nunca aparecem juntos**: os termos proíbem usar o mapa do Google com outro mapa ao lado. Logo e créditos ficam sempre visíveis, inclusive no celular.
+14. O CRM não manda ao Google nome, endereço, documento nem produção. Calor e pinos são desenhados no navegador. O Google recebe o IP de quem usa e a área olhada.
+15. O calor usa a deck.gl, com peso normalizado a partir de R$.
+16. **CSP:** só os domínios exigidos na documentação do Google, só na SPA. `'unsafe-inline'` em script não entra. `'unsafe-eval'` só se o teste provar que é necessário, e nesse caso volta para decisão.
+17. Os termos de uso e a política de privacidade do CRM passam a citar o Google Maps.
+
+## Abordagens
+- **Escolhida:** Google Maps para o fundo, deck.gl para calor e pinos, CNEFE para a posição.
+- Geocodificação do Google: enviaria endereço e só permite guardar 30 dias.
+- Mapa livre (MapLibre) para tudo: sem custo nem chave, mas não é o que foi pedido. Continua como reserva.
+
+## Modelo de dados
+| Tabela | Campo | Tipo | Observação |
+|---|---|---|---|
+| corretor_localizacao | corretor_id, tenant_id | uuid | um por corretor; RLS com o mesmo filtro da corretora |
+| | latitude, longitude | numeric | |
+| | precisao | smallint 1 a 5 | restrição: CPF só com 4 ou 5 |
+| | endereco_hash | text | detecta mudança sem repetir o endereço |
+| | calculado_em | timestamptz | |
+| mapa_aberturas | tenant_id, dia, total | | contador da regra 11, incremento atômico |
+
+O arquivo do IBGE fica fora do repositório e do banco. Migração reversível; aplicar em produção espera o ok do Enzo.
+
+## Contrato da API
+| Método | Rota | Permissão | Response |
+|---|---|---|---|
+| GET | regiões da produção (existente) | a atual | acrescenta a lista completa, posições, coordenada e precisão |
+| POST | abertura do mapa | quem vê a aba | `{pode_abrir, motivo}` e a chave pública do navegador só quando pode |
+
+## Comando de localização
+`crm localizar-corretoras --arquivo <csv do IBGE>` simula e mostra **só contagens**: exatas, aproximadas por nível e sem localização. `--gravar` salva. O Enzo roda com os dados reais e vê o resultado antes da publicação. Nenhum nome, documento ou endereço sai na tela ou no log.
+
+## Telas
+- **Computador:** busca, Bradesco ou Justos, mês ou ano, região e ranking à esquerda; mapa à direita com Calor, Pinos e 3D.
+- **Celular:** a lista vira painel inferior, sem cobrir os créditos do Google.
+- Justos fica desativada até a frente F7.
+- Teclado e leitor de tela usam o ranking; o mapa não é o único caminho.
+
+## Casos de borda
+- Endereços iguais → pinos agrupados com a quantidade.
+- CEP único de cidade pequena não conta como exato.
+- Mapa perde o contexto gráfico → vai para o 3D com aviso.
+- Contador indisponível → não abre o Google.
+
+## Dados pessoais envolvidos
+Endereço e posição de corretora. CPF nunca com ponto exato. Acesso pela RLS da corretora, apagado na anonimização.
+
+## Critérios de aceite
+- Soma do ranking, com "Fora do ES" e "sem localização", igual à Visão Geral.
+- Comercial não recebe linha, nome, valor nem coordenada fora da carteira, testado na API.
+- CPF com endereço completo grava só a localidade; o banco recusa precisão 1 a 3 para CPF.
+- Vinte trocas de filtro e aba geram uma abertura.
+- Com 300 aberturas, sem chave ou sem rede, abre o 3D com aviso.
+- As requisições ao Google, inspecionadas no teste, não têm nome, endereço nem valor.
+- O comando imprime só contagens.
+
+## Entregas
+1. **a:** tabela, comando de localização e API com ranking completo.
+2. **b:** tela com Google Maps, calor, pinos e reserva 3D.
+3. **c:** CSP, termos e política. Publica junto com a b.
+
+## Fora do escopo
+- Rotas, Street View, busca de lugares e localização do usuário.
+- Produção da Justos por corretora (F7).
+
+Fontes: documentação e termos do Google Maps Platform e IBGE, CNEFE, Censo 2022, consultados em 22/12/2026.
