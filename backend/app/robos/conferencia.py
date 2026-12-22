@@ -1,7 +1,8 @@
 """Conferência do par com as regras de preparo e os metadados dos documentos."""
 
+import logging
 from collections.abc import Callable, Collection, Iterable
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from bot_zurich.crm import DADOS_ASSESSORIA
@@ -19,6 +20,8 @@ from app.robos import bradesco_cadastro, excelsior, mapfre, mapfre_email, suhai,
 from app.robos.campos import MOTIVOS_DOCUMENTAIS, descrever
 from app.robos.catalogo import CATALOGO
 
+logger = logging.getLogger(__name__)
+
 
 class Falta(BaseModel):
     codigo: str
@@ -32,7 +35,7 @@ class Conferencia(BaseModel):
 
 
 class DisparoRecusado(BaseModel):
-    detail: str
+    detail: Literal["falta_dado", "conferencia_indisponivel"]
     faltas: list[Falta] | None = None
 
 
@@ -254,24 +257,18 @@ def conferir_snapshot(
 
 
 def conferir_par(db: Session, par: UUID, seguradora: str | None = None) -> Conferencia:
+    robo = "bradesco_cadastro" if seguradora == "bradesco" else seguradora or "desconhecido"
     try:
         with db.begin_nested():
             retrato = db.execute(
                 text("SELECT cadastro_ler_conferencia_robo(app_current_tenant(), :par)"),
                 {"par": par},
             ).scalar_one()
-    except DBAPIError as erro:
-        if getattr(erro.orig, "sqlstate", None) in ("P0002", "42501"):
-            raise
-        raise ConferenciaIndisponivel from None
-    except Exception:
-        raise ConferenciaIndisponivel from None
-
-    try:
         snap = retrato["dados"]
         atual = snap["par"]["seguradora"]
         if seguradora is not None and seguradora != atual:
             raise ValueError("seguradora_divergente")
+        robo = "bradesco_cadastro" if atual == "bradesco" else atual
         return conferir_snapshot(
             atual,
             snap,
@@ -279,5 +276,16 @@ def conferir_par(db: Session, par: UUID, seguradora: str | None = None) -> Confe
             retrato["trava"],
             ja_cadastrado=retrato["ja_cadastrado"],
         )
-    except Exception:
+    except Exception as erro:
+        if isinstance(erro, DBAPIError) and getattr(erro.orig, "sqlstate", None) in (
+            "P0002",
+            "42501",
+        ):
+            raise
+        logger.warning(
+            "conferencia_indisponivel tipo=%s robo=%s par_id=%s",
+            type(erro).__name__,
+            robo,
+            str(par),
+        )
         raise ConferenciaIndisponivel from None

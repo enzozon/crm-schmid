@@ -248,7 +248,7 @@ def test_erro_interno_recusa_sem_expor_valores(
 ) -> None:
     valor = "fantasia-ficticia-que-nao-deve-vazar"
 
-    def falhar(*args: Any) -> conferencia.Conferencia:
+    def falhar(*args: Any, **kwargs: Any) -> conferencia.Conferencia:
         raise ValueError(valor)
 
     monkeypatch.setattr(conferencia, "conferir_snapshot", falhar)
@@ -264,6 +264,11 @@ def test_erro_interno_recusa_sem_expor_valores(
     }
     with owner_engine.connect() as db:
         assert not db.scalar(text("SELECT count(*) FROM robo_execucoes"))
+    registros = [r for r in caplog.records if r.name == conferencia.__name__]
+    assert [r.getMessage() for r in registros] == [
+        f"conferencia_indisponivel tipo=ValueError robo=excelsior par_id={par}"
+    ] * 3
+    assert all(r.exc_info is None for r in registros)
     assert valor not in caplog.text
 
 

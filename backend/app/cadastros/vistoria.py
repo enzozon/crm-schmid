@@ -6,8 +6,9 @@ import json
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Coroutine, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Literal, NamedTuple, Protocol
@@ -25,6 +26,15 @@ from app.base_corretores.cruzamento import cruzar
 from app.base_corretores.importador import inserir_revisao
 from app.base_corretores.normalizacao import normalizar_documento
 from app.cadastros.drive_legados import FalhaDrive, contexto_chrome
+from app.cadastros.listas import (
+    _CAPTCHA_VISIVEL,
+    CAMPO_SENHA,
+    FalhaLista,
+    _reservar_login,
+    entrar_youse,
+    sem_login,
+    trava_chrome,
+)
 from app.db import ROLE_CHECK_SQL, sqlalchemy_url
 
 _PORTAL = "https://parcerias.youse.com.br"
@@ -73,41 +83,45 @@ def _operacao(resposta: Response, nome: str, pagina: int | None = None) -> bool:
     return isinstance(variaveis, dict) and variaveis.get("number") == pagina
 
 
-def sem_login(url: str) -> bool:
-    """A Youse mandou a página para o login. Também usada pelo robô de cadastro (spec 038)."""
-    partes = urlsplit(url).path.lower().split("/")
-    return any(p in {"login", "signin", "sign-in", "entrar", "authorize", "auth"} for p in partes)
-
-
 class Youse:
-    def __init__(self, pagina: Page, runner: asyncio.Runner):
+    def __init__(
+        self, pagina: Page, runner: asyncio.Runner, reservar_login: Callable[[], None] | None = None
+    ):
         self.pagina = pagina
         self.runner = runner
+        self.reservar_login = reservar_login
         self.registros: dict[str, CorretoraPortal] = {}
 
     async def _conferir_login(self) -> None:
-        if await self.pagina.locator(
-            'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
-            ' input[name*="captcha" i]:visible'
-        ).count():
+        if await self.pagina.locator(_CAPTCHA_VISIVEL).count():
             raise FalhaVistoria("captcha_no_portal")
-        if sem_login(self.pagina.url):
+        if sem_login(self.pagina.url) or await self.pagina.locator(CAMPO_SENHA).count():
             raise FalhaVistoria("navegador_sem_login")
+
+    async def _conferir_destino(self, caminho: str) -> None:
+        await self._conferir_login()
+        url = urlsplit(self.pagina.url)
+        portal = urlsplit(_PORTAL)
+        if url.scheme != portal.scheme or url.netloc != portal.netloc:
+            raise FalhaVistoria("tela_inesperada")
+        if url.path.rstrip("/") == caminho:
+            return
+        if url.path == "/":
+            # A SPA pode chegar à raiz antes de montar o formulário de login.
+            with suppress(PlaywrightTimeout):
+                await self.pagina.locator(CAMPO_SENHA).first.wait_for(timeout=_TIMEOUT)
+            await self._conferir_login()
+        raise FalhaVistoria("tela_inesperada")
 
     async def _abrir(self, caminho: str) -> None:
         resposta = await self.pagina.goto(
             _PORTAL + caminho, wait_until="domcontentloaded", timeout=_TIMEOUT
         )
-        await self._conferir_login()
         if resposta and resposta.status == 401:
+            await self._conferir_login()
             raise FalhaVistoria("navegador_sem_login")
-        url = urlsplit(self.pagina.url)
-        if (
-            url.scheme != "https"
-            or url.netloc != urlsplit(_PORTAL).netloc
-            or url.path.rstrip("/") != caminho.split("?")[0]
-            or (resposta and not resposta.ok)
-        ):
+        await self._conferir_destino(caminho.split("?")[0])
+        if resposta and not resposta.ok:
             raise FalhaVistoria("tela_inesperada")
 
     async def _dados(self, resposta: Response, campo: str) -> dict[str, Any]:
@@ -134,14 +148,7 @@ class Youse:
             else:
                 link = self.pagina.locator(f"a:text-is('{numero:02d}')").first
                 await link.click(timeout=_TIMEOUT)
-                await self._conferir_login()
-                url = urlsplit(self.pagina.url)
-                if (
-                    url.scheme != "https"
-                    or url.netloc != urlsplit(_PORTAL).netloc
-                    or url.path.rstrip("/") != "/corretoras"
-                ):
-                    raise FalhaVistoria("tela_inesperada")
+                await self._conferir_destino("/corretoras")
         return await self._dados(await evento.value, "adminBrokers")
 
     async def _nossas(self) -> set[str]:
@@ -208,32 +215,49 @@ class Youse:
             return "livre"
         raise FalhaVistoria("resposta_inesperada")
 
+    async def _executar[T](self, operacao: Callable[[], Coroutine[Any, Any, T]]) -> T:
+        for ultima in (False, True):
+            try:
+                try:
+                    return await operacao()
+                except (TimeoutError, PlaywrightTimeout):
+                    await self._conferir_login()
+                    raise FalhaVistoria("timeout") from None
+                except PlaywrightError:
+                    await self._conferir_login()
+                    raise FalhaVistoria("erro_portal") from None
+            except FalhaVistoria as falha:
+                if ultima or str(falha) != "navegador_sem_login" or self.reservar_login is None:
+                    raise
+                if not (
+                    sem_login(self.pagina.url) or await self.pagina.locator(CAMPO_SENHA).count()
+                ):
+                    raise
+                try:
+                    await entrar_youse(self.pagina, _PORTAL, self.reservar_login)
+                except FalhaLista as login:
+                    motivo = str(login)
+                    if motivo == "login_bloqueado":
+                        motivo = "navegador_sem_login"
+                    raise FalhaVistoria(motivo) from None
+                except PlaywrightError:
+                    raise FalhaVistoria("login_recusado") from None
+        raise AssertionError("inalcançável")
+
     def nossas(self) -> set[str]:
-        try:
-            return self.runner.run(self._nossas())
-        except (TimeoutError, PlaywrightTimeout):
-            self.runner.run(self._conferir_login())
-            raise FalhaVistoria("timeout") from None
-        except PlaywrightError:
-            raise FalhaVistoria("erro_portal") from None
+        return self.runner.run(self._executar(self._nossas))
 
     def consultar(self, cnpj: str) -> Literal["ja_existe", "livre"]:
-        try:
-            return self.runner.run(self._consultar(cnpj))
-        except (TimeoutError, PlaywrightTimeout):
-            self.runner.run(self._conferir_login())
-            raise FalhaVistoria("timeout") from None
-        except PlaywrightError:
-            raise FalhaVistoria("erro_portal") from None
+        return self.runner.run(self._executar(lambda: self._consultar(cnpj)))
 
 
 @contextmanager
-def cliente_youse() -> Iterator[Youse]:
+def cliente_youse(reservar_login: Callable[[], None] | None = None) -> Iterator[Youse]:
     try:
         with contexto_chrome() as (contexto, runner):
             pagina = runner.run(contexto.new_page())
             try:
-                yield Youse(pagina, runner)
+                yield Youse(pagina, runner, reservar_login)
             finally:
                 runner.run(pagina.close())
     except (FalhaDrive, PlaywrightError):
@@ -421,7 +445,10 @@ def vistoriar(
         try:
             consulta = adaptador.consultar(cnpj)
         except FalhaVistoria as falha:
-            if str(falha) in {"navegador_sem_login", "captcha_no_portal"}:
+            if str(falha).startswith("login_") or str(falha) in {
+                "navegador_sem_login",
+                "captcha_no_portal",
+            }:
                 raise
             falhas[str(falha)] += 1
             continue
@@ -468,10 +495,12 @@ def vistoria_cli(
         engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
         with engine.connect() as conn:
             tenant_id = _tenant(conn, tenant)
-        from app.cadastros.listas import FalhaLista, trava_chrome  # listas importa este módulo
 
         try:
-            with trava_chrome(), cliente_youse() as adaptador:
+            with (
+                trava_chrome(),
+                cliente_youse(partial(_reservar_login, engine, tenant_id, "youse")) as adaptador,
+            ):
                 resultado = vistoriar(
                     engine, adaptador, tenant_id, dry_run=dry_run, limite=limite, pausa=pausa
                 )

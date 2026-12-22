@@ -441,7 +441,11 @@ def conferencia_robo(id: UUID, db: DbDep) -> Conferencia | JSONResponse:
     dependencies=[Depends(_edita_par)],
     status_code=201,
     response_model=s.RoboDisparado,
-    responses={404: {}, 409: {"model": DisparoRecusado}, 503: {"model": DisparoRecusado}},
+    responses={
+        404: {},
+        409: {"model": s.RoboRecusado | DisparoRecusado},
+        503: {"model": DisparoRecusado},
+    },
 )
 def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
     """Confere e põe o par na fila do worker."""

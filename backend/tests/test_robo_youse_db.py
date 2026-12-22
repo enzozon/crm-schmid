@@ -101,6 +101,16 @@ def test_pedido_antigo_sem_declaracao_fica_em_falta_dado_ate_a_equipe_confirmar(
     assert na_fila(equipe["gestor"], "suhai")[0]["etapa"] == "pronto"
 
     cliente = interno(equipe["gestor"])
+    lote = cliente.post("/robos/youse/disparar", json={"par_ids": [item["par_id"]]})
+    assert lote.status_code == 202, lote.text
+    assert lote.json()["disparados"] == 0
+    (ignorado,) = lote.json()["ignorados"]
+    assert (ignorado["par_id"], ignorado["motivo"]) == (item["par_id"], "falta_dado")
+    assert ("sem_relacionamento", "pedido.relacao_youse") in {
+        (f["codigo"], f["onde"]) for f in ignorado["faltas"]
+    }
+    assert executar(owner_engine, "SELECT count(*) FROM robo_execucoes").scalar_one() == 0
+
     pedido_id = item["pedido_id"]
     assert cliente.get(f"/cadastros/pedidos/{pedido_id}").json()["relacao_youse"] is None
     corpo = {**COMPLEMENTO, **RELACAO}

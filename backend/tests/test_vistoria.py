@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,11 +16,12 @@ from playwright.async_api import Page, Response
 from sqlalchemy import Connection, Engine, text
 
 from app.base_corretores.importador import _Carga
-from app.cadastros import vistoria
+from app.cadastros import listas, vistoria
 from app.cli import main
 from tests.conftest import criar_inquilino, criar_usuario
 from tests.test_cadastro_db import MUDAR, _alembic, chamar, cnpj_ficticio
 from tests.test_carteira_db import Pessoa
+from tests.test_robo_excelsior import chromium as chromium
 
 _CNPJS = tuple(cnpj_ficticio(f"111222{i:02d}0001") for i in range(8))
 
@@ -70,7 +71,7 @@ class Pagina:
         yield SimpleNamespace(value=tarefa)
 
     def locator(self, seletor: str) -> "Pagina":
-        if "captcha" in seletor:
+        if "captcha" in seletor or seletor == listas.CAMPO_SENHA:
             return self
         assert seletor in {"input[name=documentNumber]", "a:text-is('02')"}
         self.seletor = seletor
@@ -213,8 +214,6 @@ def test_vistoria_lote_cli(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from app.cadastros import listas
-
     monkeypatch.setattr(listas, "_TRAVA_CHROME", tmp_path / "chrome.trava")
     estados = ["solicitado", "em_analise", "pendente", "pronto_para_envio", "enviado"]
     pares = [_pedido(owner_engine, tenant, i, estado) for i, estado in enumerate(estados)]
@@ -232,7 +231,7 @@ def test_vistoria_lote_cli(
     adaptador = AdaptadorFalso()
 
     @contextmanager
-    def cliente() -> Iterator[AdaptadorFalso]:
+    def cliente(_reservar_login: Callable[[], None]) -> Iterator[AdaptadorFalso]:
         yield adaptador
 
     monkeypatch.setattr(vistoria, "cliente_youse", cliente)
@@ -695,3 +694,124 @@ def test_youse_captcha_sem_redirecionamento() -> None:
         pytest.raises(vistoria.FalhaVistoria, match="captcha_no_portal"),
     ):
         vistoria.Youse(cast(Page, Captcha(login=False)), runner).consultar(_CNPJS[0])
+
+
+@pytest.mark.parametrize(
+    "modo", ["autofill", "vazio", "captcha", "raiz", "reservado", "recusado", "origem"]
+)
+def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from playwright.async_api import Route, async_playwright
+
+    # Simula a marca de autofill em dois campos fictícios sem usar um perfil real.
+    monkeypatch.setattr(listas, "_AUTOFILL", "e => e.hasAttribute('data-autofill')")
+    monkeypatch.setattr(
+        listas, "_PREENCHIDO", listas._PREENCHIDO.replace(":-webkit-autofill", "[data-autofill]")
+    )
+    reservas: list[None] = []
+    cliques: list[None] = []
+    visitas: list[str] = []
+    com_autofill = {"autofill", "reservado", "recusado", "origem"}
+    marcar = "data-autofill" if modo in com_autofill else ""
+    captcha = "Confirme que não sou um robô" if modo == "captcha" else ""
+    monkeypatch.setattr(vistoria, "_PORTAL", "https://youse-ficticia.invalid")
+
+    def reservar() -> None:
+        reservas.append(None)
+        if modo == "reservado":
+            raise listas.FalhaLista("login_bloqueado")
+
+    async def abrir(recursos: AsyncExitStack) -> Page:
+        pw = await recursos.enter_async_context(async_playwright())
+        navegador = await pw.chromium.launch()
+        recursos.push_async_callback(navegador.close)
+        pagina = await navegador.new_page()
+
+        espera_original = pagina.wait_for_timeout
+
+        async def espera(ms: float) -> None:
+            await espera_original(min(ms, 100))
+
+        monkeypatch.setattr(pagina, "wait_for_timeout", espera)
+
+        async def responder(rota: Route) -> None:
+            url = rota.request.url
+            if url in (vistoria._PORTAL + "/corretoras/cadastro", outra):
+                visitas.append(url)
+                if cliques:
+                    await rota.fulfill(
+                        body="""<input name="documentNumber">
+                        <script>
+                        document.querySelector('input').oninput = () =>
+                            fetch('/graphql', {method:'POST',
+                                body:'{"operationName":"queryCnpjValidator"}'});
+                        </script>""",
+                        content_type="text/html",
+                    )
+                else:
+                    await rota.fulfill(
+                        body=f"""<meta charset="utf-8"><p>{captcha}</p>
+                          <script>history.replaceState(null, '', '/')</script>
+                          <form method="post" action="/sessao">
+                            <input {marcar} name="usuario"><input {marcar} type="password">
+                            <button>Entrar</button>
+                          </form>""",
+                        content_type="text/html",
+                    )
+            elif url == vistoria._PORTAL + "/sessao" and rota.request.method == "POST":
+                cliques.append(None)
+                corpo = '<input type="password">' if modo == "recusado" else "<p>Bem-vindo</p>"
+                await rota.fulfill(body=corpo, content_type="text/html")
+            elif url == vistoria._GRAPHQL:
+                await rota.fulfill(
+                    json={"data": {"partnerDocumentAvailability": {"available": True}}}
+                )
+            else:
+                await rota.abort()
+
+        await pagina.route("**/*", responder)
+        return pagina
+
+    monkeypatch.setattr(vistoria, "_GRAPHQL", vistoria._PORTAL + "/graphql")
+    outra = "https://outra-ficticia.invalid/"
+    if modo == "origem":
+        # A aba troca de origem entre achar o formulário e entrar.
+        async def entrar_em_outra_origem(
+            pagina: Page, portal: str, reservar_login: Callable[[], None]
+        ) -> None:
+            await pagina.goto(outra)
+            await listas.entrar_youse(pagina, portal, reservar_login)
+
+        monkeypatch.setattr(vistoria, "entrar_youse", entrar_em_outra_origem)
+    with asyncio.Runner() as runner:
+        recursos = AsyncExitStack()
+        try:
+            pagina = runner.run(abrir(recursos))
+            adaptador = (
+                vistoria.Youse(pagina, runner)
+                if modo == "raiz"
+                else vistoria.Youse(pagina, runner, reservar)
+            )
+            if modo == "autofill":
+                assert adaptador.consultar(_CNPJS[0]) == "livre"
+                assert len(visitas) == 2
+                assert len(reservas) == len(cliques) == 1
+            elif modo == "recusado":
+                with pytest.raises(vistoria.FalhaVistoria, match="login_recusado"):
+                    adaptador.consultar(_CNPJS[0])
+                assert len(visitas) == 1
+                assert len(reservas) == len(cliques) == 1
+            else:
+                motivos = {
+                    "vazio": "login_campo_vazio",
+                    "captcha": "login_captcha",
+                    "raiz": "navegador_sem_login",
+                    "reservado": "navegador_sem_login",
+                    "origem": "login_fora_do_portal",
+                }
+                with pytest.raises(vistoria.FalhaVistoria, match=motivos[modo]):
+                    adaptador.consultar(_CNPJS[0])
+                assert len(visitas) == (2 if modo == "origem" else 1)
+                assert len(reservas) == int(modo == "reservado")
+                assert not cliques
+        finally:
+            runner.run(recursos.aclose())

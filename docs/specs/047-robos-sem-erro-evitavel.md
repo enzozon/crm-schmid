@@ -72,7 +72,9 @@ do lote.
 - Função de conferência falha por erro interno → não dispara e mostra "não consegui conferir".
 
 ## Dados pessoais envolvidos
-Os já usados pelos robôs. Aviso, log e resposta da conferência levam só código e rótulo do campo.
+Os já usados pelos robôs. A resposta da conferência identifica a falta por código, rótulo e
+local. Em caso de indisponibilidade, o log registra o tipo da exceção, o robô e o ID do par.
+A mensagem da exceção e os valores dos campos ficam fora do log.
 
 ## Critérios de aceite
 - **Dado** um par sem um campo exigido **quando** disparo **então** ele não entra na fila e a tela diz o que falta e onde corrigir. Um teste por seguradora, com campo ausente, formato errado e documento ausente.
@@ -84,7 +86,7 @@ Os já usados pelos robôs. Aviso, log e resposta da conferência levam só cód
 - Prévia real, sem envio, em Excelsior, Suhai, Bradesco, Youse, Zurich e MAPFRE.
 
 ## Entregas
-1. **a:** conferência antes do disparo, na API e na tela (espera o ok do Enzo).
+1. **a:** conferência antes do disparo, na API e na tela.
 2. **b:** espera e retomada depois do login, aviso no Telegram (espera o ok: login).
 3. **c:** batimento durante a execução, nova tentativa da Zurich, aviso de versão e última prévia pronta.
 
