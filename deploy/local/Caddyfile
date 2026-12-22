@@ -103,10 +103,17 @@ http://:8080 {
 		}
 	}
 
+	handle /assets/* {
+		root * {$CRM_RAIZ}/current/www
+		@asset_existente file
+		header @asset_existente Cache-Control "public, max-age=31536000, immutable"
+		@asset_ausente not file
+		header @asset_ausente Cache-Control "no-store"
+		file_server
+	}
+
 	handle {
 		root * {$CRM_RAIZ}/current/www
-		@assets path /assets/*
-		header @assets Cache-Control "public, max-age=31536000, immutable"
 		header ?Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server

@@ -79,8 +79,9 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), _Eco)
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
     raiz = tmp_path_factory.mktemp("crm")
-    (raiz / "current" / "www").mkdir(parents=True)
+    (raiz / "current" / "www" / "assets").mkdir(parents=True)
     (raiz / "current" / "www" / "index.html").write_text("<p>SPA do CRM</p>")
+    (raiz / "current" / "www" / "assets" / "app-teste.js").write_text("console.log(1);")
     porta = _porta_livre()
     texto = CADDYFILE.read_text()
     for antigo, novo in (
@@ -213,3 +214,20 @@ def test_access_log_mascara_token_de_download(caddy: str) -> None:
     for caminho in ("/api/cadastros/documentos/baixar", "/api/c%61dastros/documentos/baixar"):
         assert _get(caddy, CRM, f"{caminho}/{token}").status_code == 200
     assert token not in _LOG[-1].read_text()
+
+
+def test_assets_inexistente_responde_404_sem_cache_longo(caddy: str) -> None:
+    ausente = _get(caddy, CRM, "/assets/nao-existe-123.js")
+    assert ausente.status_code == 404
+    assert "SPA do CRM" not in ausente.text
+    cache_ausente = ausente.headers.get("cache-control", "")
+    assert "immutable" not in cache_ausente
+    assert "max-age=31536000" not in cache_ausente
+
+    existente = _get(caddy, CRM, "/assets/app-teste.js")
+    assert existente.status_code == 200
+    assert existente.headers.get("cache-control") == "public, max-age=31536000, immutable"
+
+    spa = _get(caddy, CRM, "/qualquer")
+    assert spa.status_code == 200
+    assert spa.headers.get("cache-control") == "no-cache"
