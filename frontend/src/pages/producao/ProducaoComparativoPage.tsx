@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import type { ECElementEvent, EChartsCoreOption } from 'echarts/core';
+import { format, type ECElementEvent, type EChartsCoreOption } from 'echarts/core';
 import { ApiError } from '../../api/client';
 import {
   downloadComparativoCsv,
@@ -364,7 +364,7 @@ export function ProducaoComparativoPage() {
           const first = arr[0] as { dataIndex?: number } | undefined;
           const row = first?.dataIndex !== undefined ? altasQuedas[first.dataIndex] : undefined;
           if (!row) return '';
-          return `<b>${row.nome}</b><br>Atual: ${formatarMoeda(row.valor_atual)}<br>Base: ${formatarMoeda(row.valor_base)}${row.base_estimada ? ' (estimada)' : ''}<br>Diferença: <b>${formatarMoeda(row.diferenca)}</b>`;
+          return `<b>${format.encodeHTML(row.nome)}</b><br>Atual: ${formatarMoeda(row.valor_atual)}<br>Base: ${formatarMoeda(row.valor_base)}${row.base_estimada ? ' (estimada)' : ''}<br>Diferença: <b>${formatarMoeda(row.diferenca)}</b>`;
         },
       },
       xAxis: {

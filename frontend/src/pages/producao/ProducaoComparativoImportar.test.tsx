@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as echarts from 'echarts/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import {
@@ -527,5 +528,44 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     // 2ª confirmação: publica com sucesso
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar e publicar' }));
     expect(await screen.findByText('Publicado')).toBeInTheDocument();
+  });
+
+  it('escapa nome de corretora com HTML no tooltip de Maiores altas e quedas', async () => {
+    const nomeMalicioso = 'Corretora <img src=x onerror="window.__xss=1">';
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/producao/comparativo')) {
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          altas_quedas: [
+            {
+              corretor_id: 'corr-xss',
+              nome: nomeMalicioso,
+              valor_atual: 120000,
+              valor_base: 80000,
+              diferenca: 40000,
+              base_estimada: false,
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+
+    const variacaoEl = screen.getByRole('img', { name: 'Maiores altas e quedas em reais' });
+    const chart = echarts.getInstanceByDom(variacaoEl)!;
+    const fmt = (chart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+
+    const host = document.createElement('div');
+    host.innerHTML = fmt([{ dataIndex: 0 }]);
+
+    expect(host.querySelector('img')).toBeNull();
+    expect(host.innerHTML).toContain('&lt;img');
   });
 });
