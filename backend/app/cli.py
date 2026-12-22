@@ -78,6 +78,7 @@ from app.base_corretores.susep import corrigir_susep_uuid, cruzar_susep
 from app.cadastros import drive_legados, listas
 from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
+from app.cadastros.vincular_corretor import vincular_corretor_cli
 from app.cadastros.vistoria import vistoria_cli
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
@@ -1770,6 +1771,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")
+    vincular_corretor = comandos.add_parser(
+        "cadastros-vincular-corretor",
+        help="preenche corretor_id em pedidos importados sem vínculo pelo CNPJ (operador)",
+    )
+    vincular_corretor.add_argument("--tenant", required=True)
+    vincular_corretor.add_argument("--dry-run", action="store_true")
     cobertura = comandos.add_parser("regioes-cobertura")
     cobertura.add_argument("--tenant", required=True, type=UUID)
     args = parser.parse_args(argv)
@@ -1878,6 +1885,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.limite < 1 or not math.isfinite(args.pausa) or args.pausa < 0:
             parser.error("--limite deve ser positivo e --pausa deve ser finita e não negativa")
         return baixar_documentos_legados_cli(args.limite, args.pausa, navegador=args.navegador)
+    if args.comando == "cadastros-vincular-corretor":
+        return vincular_corretor_cli(
+            get_settings().migration_database_url, args.tenant, args.dry_run
+        )
     if args.comando == "cadastros" and args.acao == "conciliar-base":
         return conciliar_base(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "cadastros":
