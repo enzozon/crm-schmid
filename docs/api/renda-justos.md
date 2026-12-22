@@ -4,7 +4,7 @@ Implementação da [spec 045](../specs/045-renda-justos.md), [Issue #393](https:
 
 ## Fluxo operacional após aprovação e deploy da PR
 
-1. Aplicar as migrações 0082, 0083 e 0084 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
+1. Aplicar as migrações 0082 a 0085 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
 2. Concluir coleta/recuperação e snapshot financeiro completo no ambiente privado do bot. Executar a conciliação e o exportador:
 
 ```powershell
@@ -20,21 +20,24 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 
 ## Coleta automática
 
-[Spec 046](../specs/046-justos-coleta-automatica.md), entrega 2: grava uma posição por coleta e **não publica**. A atualização automática dos meses publicados é a entrega 3; `publicar_automatico` nasce falso e nada o usa.
+[Spec 046](../specs/046-justos-coleta-automatica.md), entregas 2 e 3: grava uma posição por coleta. A primeira publicação é do editor; depois dela, cada coleta atualiza sozinha os meses abertos já publicados.
 
 - **Quando roda:** no fim do comando `leitura-portais` (spec 043), com a mesma trava do Chrome, só no tenant com `ligada`. Não depende de `CRM_LEITURA_PORTAIS`. `--dry-run` não coleta; para conferir sem gravar, `python -m app.justos.coletor --conferir`. Com `--seguradora`, só roda se `justos` estiver na lista; se a lista de corretoras da Justos estiver desligada em `CRM_LEITURA_PORTAIS`, roda só a renda.
 - **Limites:** uma coleta concluída por dia, até duas tentativas, e um login por dia dividido com a lista de corretoras da Justos. Captcha, código ou senha recusada param até o dia seguinte. Pular por esses limites depois de uma falha mantém o batimento em falha e o comando termina com 1; pular porque já coletou no dia é sucesso.
-- **O que grava:** pacote v1 montado no servidor, `origem=portal`, `homologado` (a conferência da regra 6 já passou) e com `blockers` zerados. Conteúdo igual à posição vigente do titular, sem contar `generated_at`, não cria versão. O corte faz parte do conteúdo: um dia novo gera versão nova, que precisa ser publicada para o corte oficial avançar. Mês com os mesmos valores por dia da posição publicada não aparece em conferência nas Metas. A posição do portal substitui a vigente de qualquer titular anterior; o que já estava publicado continua valendo até despublicar.
-- **Falha:** nenhuma posição é gravada, a anterior fica como está, a leitura das outras seguradoras continua e sai aviso no Telegram só com o motivo. O comando termina com 1. A aba do portal volta à tela em que estava, salvo captcha ou código, que uma pessoa resolve ali.
+- **O que grava:** pacote v1 montado no servidor, `origem=portal`, `homologado` (a conferência da regra 6 já passou) e com `blockers` zerados. Conteúdo igual à posição vigente do titular, sem contar `generated_at`, não cria versão. O corte faz parte do conteúdo: um dia novo gera versão nova, que precisa ser publicada (pela automática ou pelo editor) para o corte oficial avançar. Mês com os mesmos valores por dia da posição publicada não aparece em conferência nas Metas. A posição do portal substitui a vigente de qualquer titular anterior; o que já estava publicado continua valendo até despublicar.
+- **Atualização automática:** publicar uma posição `origem=portal` do titular configurado, com a coleta ligada, liga `publicar_automatico`. A partir daí, cada coleta gravada publica, na mesma transação, os meses abertos já publicados para esse titular e o mês cujo anterior estava publicado para ele. Os demais meses abertos continuam pendentes para o editor. São as mesmas travas da publicação manual: mês fechado não muda, e mês com lançamento manual ou publicado para outro titular é pulado e aparece em `meses_pulados`, sem falhar a coleta.
+- **Suspensão:** despublicar uma posição do titular configurado, trocar o titular ou desligar a coleta suspende a automática. Religar a coleta não basta: o editor precisa publicar de novo, e pode publicar a mesma posição. Despublicar um titular anterior não suspende a do atual.
+- **Auditoria:** em `auditoria_metas`, a publicação automática tem `operador` `coleta-justos`; a de uma pessoa, `editor:<id>`. Em `justos_renda_competencias`, `publicado_por` da automática é quem configurou a coleta. Ligar (ao publicar) e suspender (ao despublicar) gravam `justos_automatica`; trocar o titular ou desligar aparece em `justos_coleta`.
+- **Falha:** se a coleta ou a publicação automática falhar, nenhuma posição é gravada nem publicada, a anterior fica como está, a leitura das outras seguradoras continua e sai aviso no Telegram só com o motivo. O comando termina com 1. A aba do portal volta à tela em que estava, salvo captcha ou código, que uma pessoa resolve ali.
 - **Uma fonte por vez:** com a coleta ligada, `POST /justos/renda` responde 409.
 
 ### GET /justos/coleta
 
-Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias}`. Sem configuração, `ligada` é falso e o resto é nulo. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram).
+Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias, publicar_automatico, suspensa_por, meses_pulados}`. Sem configuração, `ligada` e `publicar_automatico` são falsos, `meses_pulados` é vazio e o resto é nulo. `suspensa_por` é `despublicada`, `titular_trocado`, `coleta_desligada` ou nulo; nulo com `publicar_automatico` falso quer dizer que falta a primeira publicação do editor. `meses_pulados` traz `{competencia, motivo}` da última publicação do titular, com os motivos de `POST /justos/renda/{ident}/publicar`. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram).
 
 ### PUT /justos/coleta
 
-Editor. Recebe `{titular_id, ligada}` e devolve o mesmo corpo do GET. 422 se o titular não for comercial ativo do tenant; desligar com o mesmo titular vale mesmo inativo. Trocar o titular zera o resultado guardado, para o novo ser coletado na próxima leitura. Cada mudança fica em `auditoria_metas`.
+Editor. Recebe `{titular_id, ligada}` e devolve o mesmo corpo do GET. 422 se o titular não for comercial ativo do tenant; desligar com o mesmo titular vale mesmo inativo. Trocar o titular zera o resultado guardado, para o novo ser coletado na próxima leitura. Trocar o titular ou desligar suspende a atualização automática. Cada mudança fica em `auditoria_metas`.
 
 ## Contrato v1
 
@@ -92,7 +95,8 @@ Na importação por arquivo, agendamento, sessão/OTP do portal e configuração
 
 Segue o [rollback do deploy](../../deploy/README.md#rollback).
 
-- **Entrega da coleta (0084→0083):** desligar a coleta na tela antes. O código anterior funciona com o banco na 0084, mas aceita arquivo mesmo com a coleta ligada. A descida apaga a configuração e a coluna `origem`; recusa se a coleta estiver ligada ou se houver posição do portal, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
+- **Atualização automática (0085→0084):** o código anterior funciona com o banco na 0085 e não publica sozinho. A descida devolve as funções anteriores e zera `publicar_automatico`; o que já foi publicado fica. Depois de subir de novo, o editor precisa publicar para reativar.
+- **Entrega da coleta (0084→0083):** desligar a coleta na tela antes de descer a 0085: a tela nova não funciona com o banco na 0084. O código anterior funciona com o banco na 0084, mas aceita arquivo mesmo com a coleta ligada. A descida apaga a configuração e a coluna `origem`; recusa se a coleta estiver ligada ou se houver posição do portal, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 - **Só o código (caso normal):** voltar ao release anterior com o banco na 0083. O código da 0082 funciona, mas publica mês a mês sem dizer quais meses pulou, e a tela dele não exclui lançamento manual.
 - **Também o banco (0083→0082):** descer primeiro, com o release **novo** ainda instalado (só ele conhece a 0083), e trocar o código logo depois. Entre os dois passos, não publicar nem excluir pela tela: o código novo espera as funções da 0083. A descida tira a exclusão e devolve a publicação tudo ou nada, sem apagar dados.
 
