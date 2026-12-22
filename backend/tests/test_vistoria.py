@@ -696,7 +696,9 @@ def test_youse_captcha_sem_redirecionamento() -> None:
         vistoria.Youse(cast(Page, Captcha(login=False)), runner).consultar(_CNPJS[0])
 
 
-@pytest.mark.parametrize("modo", ["autofill", "vazio", "captcha", "raiz", "reservado"])
+@pytest.mark.parametrize(
+    "modo", ["autofill", "vazio", "captcha", "raiz", "reservado", "recusado", "origem"]
+)
 def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from playwright.async_api import Route, async_playwright
 
@@ -708,7 +710,8 @@ def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.Monk
     reservas: list[None] = []
     cliques: list[None] = []
     visitas: list[str] = []
-    marcar = "data-autofill" if modo in {"autofill", "reservado"} else ""
+    com_autofill = {"autofill", "reservado", "recusado", "origem"}
+    marcar = "data-autofill" if modo in com_autofill else ""
     captcha = "Confirme que não sou um robô" if modo == "captcha" else ""
     monkeypatch.setattr(vistoria, "_PORTAL", "https://youse-ficticia.invalid")
 
@@ -732,7 +735,7 @@ def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.Monk
 
         async def responder(rota: Route) -> None:
             url = rota.request.url
-            if url == vistoria._PORTAL + "/corretoras/cadastro":
+            if url in (vistoria._PORTAL + "/corretoras/cadastro", outra):
                 visitas.append(url)
                 if cliques:
                     await rota.fulfill(
@@ -756,7 +759,8 @@ def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.Monk
                     )
             elif url == vistoria._PORTAL + "/sessao" and rota.request.method == "POST":
                 cliques.append(None)
-                await rota.fulfill(body="<p>Bem-vindo</p>", content_type="text/html")
+                corpo = '<input type="password">' if modo == "recusado" else "<p>Bem-vindo</p>"
+                await rota.fulfill(body=corpo, content_type="text/html")
             elif url == vistoria._GRAPHQL:
                 await rota.fulfill(
                     json={"data": {"partnerDocumentAvailability": {"available": True}}}
@@ -768,6 +772,16 @@ def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.Monk
         return pagina
 
     monkeypatch.setattr(vistoria, "_GRAPHQL", vistoria._PORTAL + "/graphql")
+    outra = "https://outra-ficticia.invalid/"
+    if modo == "origem":
+        # A aba troca de origem entre achar o formulário e entrar.
+        async def entrar_em_outra_origem(
+            pagina: Page, portal: str, reservar_login: Callable[[], None]
+        ) -> None:
+            await pagina.goto(outra)
+            await listas.entrar_youse(pagina, portal, reservar_login)
+
+        monkeypatch.setattr(vistoria, "entrar_youse", entrar_em_outra_origem)
     with asyncio.Runner() as runner:
         recursos = AsyncExitStack()
         try:
@@ -781,16 +795,22 @@ def test_youse_login_na_raiz(chromium: None, modo: str, monkeypatch: pytest.Monk
                 assert adaptador.consultar(_CNPJS[0]) == "livre"
                 assert len(visitas) == 2
                 assert len(reservas) == len(cliques) == 1
+            elif modo == "recusado":
+                with pytest.raises(vistoria.FalhaVistoria, match="login_recusado"):
+                    adaptador.consultar(_CNPJS[0])
+                assert len(visitas) == 1
+                assert len(reservas) == len(cliques) == 1
             else:
                 motivos = {
                     "vazio": "login_campo_vazio",
                     "captcha": "login_captcha",
                     "raiz": "navegador_sem_login",
                     "reservado": "navegador_sem_login",
+                    "origem": "login_fora_do_portal",
                 }
                 with pytest.raises(vistoria.FalhaVistoria, match=motivos[modo]):
                     adaptador.consultar(_CNPJS[0])
-                assert len(visitas) == 1
+                assert len(visitas) == (2 if modo == "origem" else 1)
                 assert len(reservas) == int(modo == "reservado")
                 assert not cliques
         finally:

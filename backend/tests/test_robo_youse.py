@@ -122,6 +122,12 @@ class Manipulador(BaseHTTPRequestHandler):
         pedido = json.loads(corpo)
         self.server.operacoes.append(pedido["operationName"])
         dados = self._resolver(pedido["operationName"], pedido["variables"])
+        if pedido["operationName"] == "createBrokerEmployee" and self.server.modos.get(
+            "cai_no_envio"
+        ):
+            self.server.logada = False  # o cadastro já entrou; a resposta se perde com a sessão
+            self._responder(b"{}", "application/json", 401)
+            return
         self._responder(json.dumps({"data": dados}).encode(), "application/json")
 
     def _resolver(self, operacao: str, v: dict[str, Any]) -> Any:
@@ -842,6 +848,19 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
+
+
+@pytest.mark.navegador
+def test_sessao_que_cai_depois_do_cadastro_sair_nunca_reenvia(
+    aprovado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.modos["cai_no_envio"] = True
+    assert enviar(owner_engine, falsa) == "envio_indeterminado"
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["situacao"], exe["motivo"]) == ("envio_indeterminado", "envio_sem_confirmacao")
+    assert status(owner_engine) == "envio_indeterminado"
+    assert enviar(owner_engine, falsa) is None
+    assert len(falsa.criados) == 1 and falsa.operacoes.count("createBrokerEmployee") == 1
 
 
 @pytest.mark.navegador
