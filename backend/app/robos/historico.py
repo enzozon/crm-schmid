@@ -74,6 +74,11 @@ MOTIVOS: dict[str, tuple[str, str, str]] = {
         "A execução passou do prazo e outra rodada assumiu; o resultado desta foi descartado.",
         "Nada a fazer se a próxima rodada concluir; se repetir, veja se o computador está lento.",
     ),
+    "teste_restauracao_falhou": (
+        "Teste de restauração falhou",
+        "O ensaio semanal encontrou um problema na cópia ou na validação do banco.",
+        "Veja o journal do crm-teste-restauracao.service.",
+    ),
     "backup_falhou": (
         "Backup falhou",
         "O backup diário não terminou (banco, disco ou cópia para o Google Drive).",
