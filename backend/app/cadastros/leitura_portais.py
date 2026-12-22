@@ -56,8 +56,8 @@ def ligadas() -> set[str]:
     return {s.strip() for s in valor.split(",") if s.strip() in lp.SEGURADORAS}
 
 
-def coletar_youse(_: str) -> listas.Coleta:
-    with cliente_youse() as youse:
+def coletar_youse(reservar_login: Callable[[], None]) -> listas.Coleta:
+    with cliente_youse(reservar_login) as youse:
         youse.nossas()
         linhas = [
             (c.codigo, c.nome, cnpj, "Cadastrado") for cnpj, c in sorted(youse.registros.items())
@@ -67,7 +67,7 @@ def coletar_youse(_: str) -> listas.Coleta:
 
 def coletor(seguradora: str, reservar_login: Callable[[], None]) -> Callable[[str], listas.Coleta]:
     if seguradora == "youse":
-        return coletar_youse
+        return lambda _: coletar_youse(reservar_login)
     return lambda s: listas.coletar(s, reservar_login=reservar_login)
 
 
@@ -123,22 +123,6 @@ def _historico(engine: Engine, tenant: UUID, seguradora: str) -> list[tuple[str,
                 {"t": tenant, "s": seguradora},
             )
         ]
-
-
-def _reservar_login(engine: Engine, tenant: UUID, seguradora: str) -> None:
-    with engine.begin() as conn:
-        reservado = conn.execute(
-            text("""
-            INSERT INTO controle_leitura_portal (tenant_id, seguradora, dia_login)
-            VALUES (:t, :s, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
-            ON CONFLICT (tenant_id, seguradora) DO UPDATE SET dia_login = EXCLUDED.dia_login
-            WHERE controle_leitura_portal.dia_login IS DISTINCT FROM EXCLUDED.dia_login
-            RETURNING dia_login
-        """),
-            {"t": tenant, "s": seguradora},
-        ).first()
-        if reservado is None:
-            raise listas.FalhaLista("login_bloqueado")
 
 
 def _interromper_abandonadas(engine: Engine, tenant: UUID) -> None:
@@ -234,7 +218,7 @@ def ler_uma(
             tenant,
             dry_run,
             cruzar_arquivo,
-            coletor=coletor(seguradora, lambda: _reservar_login(engine, tenant, seguradora)),
+            coletor=coletor(seguradora, lambda: listas._reservar_login(engine, tenant, seguradora)),
             ensaio=lambda linhas: aplicar(registros_de(seguradora, linhas), None, True),
         )
     except (listas.FalhaLista, FalhaVistoria, lp.ListaDiferente) as falha:

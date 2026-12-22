@@ -19,8 +19,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.cadastros import listas
-from app.cadastros.leitura_portais import ROBO, _reservar_login, pular, situacao_da_falha
-from app.cadastros.listas import FalhaLista
+from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
+from app.cadastros.listas import FalhaLista, _reservar_login
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import texto_falha
 from app.justos.rotas import CONFIGURACAO_MUDOU, gravar
