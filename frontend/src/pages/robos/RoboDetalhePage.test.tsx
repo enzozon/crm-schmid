@@ -326,7 +326,7 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     expect(btnBackup).toHaveAccessibleDescription('Só roda de madrugada, fora do expediente.');
   });
 
-  it('mostra erro isolado em cada bloco com Tentar de novo; robô inexistente e comercial protegidos', async () => {
+  it('mostra erro isolado em cada bloco com Tentar de novo; robô inexistente protegido', async () => {
     api.falhas = {
       '/robos': 500,
       '/robos/excelsior/rodadas': 500,
@@ -347,15 +347,19 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     expect(await screen.findByRole('article', { name: 'Excelsior' })).toBeInTheDocument();
   });
 
-  it('robô desconhecido e papel comercial não consultam /robos', async () => {
+  it('robô desconhecido não consulta /robos', async () => {
     api.montar('gestor', '/robos/inexistente');
     expect(await screen.findByRole('heading', { name: 'Robô não encontrado' })).toBeInTheDocument();
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
   });
 
-  it('comercial vê acesso restrito em /robos/:robo', async () => {
+  it('comercial vê só o histórico com prints, sem estado, fila nem disparo', async () => {
     api.montar('comercial', '/robos/excelsior');
-    expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
-    expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
+    expect(
+      await screen.findByRole('button', { name: 'Ampliar print 1 de 2' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Disparar|Pausar/ })).toBeNull();
+    expect(api.total('/robos')).toBe(0);
+    expect(api.total('/robos/excelsior/fila')).toBe(0);
   });
 });

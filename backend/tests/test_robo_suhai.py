@@ -895,7 +895,7 @@ def test_preparar_feliz_preenche_tudo_e_nao_envia_nada(
         ids = {v["fieldId"] for v in corpo["variables"]["currentFieldValues"]}
         assert ids <= robo.GATILHOS
     adm = previa_de(equipe["administrativo"], disparado)
-    assert adm["prints"] is None
+    assert adm["prints"] == exe["prints"]  # #370: internos veem os prints
     assert EMAIL_ASSESSORIA not in json.dumps(adm["previa"])
 
 

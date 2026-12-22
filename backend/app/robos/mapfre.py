@@ -45,7 +45,7 @@ from app.robos import historico
 from app.robos import mapfre_email as me
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
-from app.robos.previa import caminho_print, previa_sha256, raiz_estado
+from app.robos.previa import caminho_print, caminhos_prints, previa_sha256, raiz_estado
 from app.robos.transporte import Transporte, TransporteErro, transporte_do_ambiente
 from app.settings import get_settings
 
@@ -332,6 +332,7 @@ def preparar_um(
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô mapfre %s: lease perdida, resultado descartado", execucao.id)
