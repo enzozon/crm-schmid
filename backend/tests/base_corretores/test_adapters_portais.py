@@ -139,7 +139,7 @@ def test_bradesco_cnpj_e_cpf(tmp_path: Path) -> None:
     pj, pf = bradesco_csv.ler(f)
     assert pj == RegistroFonte("700", "ALFA FICTICIA LTDA", C1, "Vinculado", None)
     codigo = "pf-" + hashlib.sha256(CPF_FICTICIO.encode()).hexdigest()[:12]
-    assert pf == RegistroFonte(codigo, "FULANO FICTICIO", None, "Vinculado", None)
+    assert pf == RegistroFonte(codigo, "FULANO FICTICIO", None, "Vinculado", None, cpf=CPF_FICTICIO)
     assert mapear_status_portal("Vinculado") == "cadastrado"
 
 

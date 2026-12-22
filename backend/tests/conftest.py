@@ -248,7 +248,10 @@ def migration_url() -> str:
 
 @pytest.fixture(scope="session")
 def owner_engine(migration_url: str) -> Iterator[Engine]:
-    engine = create_engine(sqlalchemy_url(migration_url), **POOL_TESTE)
+    # sem prepared statement: teste de downgrade recria enums, e o plano guardaria o OID antigo
+    engine = create_engine(
+        sqlalchemy_url(migration_url), connect_args={"prepare_threshold": None}, **POOL_TESTE
+    )
     yield engine
     engine.dispose()
 
