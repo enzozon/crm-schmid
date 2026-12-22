@@ -27,7 +27,7 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar para 
 | `producao_youse_mensal` | os 9 indicadores por coleta e competência, conferência, avisos e situação (`previa`, `ativo`, `substituido`); um ativo por competência | gestor e administrativo; comercial só o ativo | gestor |
 | `producao_youse_relatorios` | o CSV original, chave (tenant, SHA-256) | gestor | gestor |
 
-Todas com `ENABLE` e `FORCE` RLS por tenant. Migração 0083, reversível; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
+Todas com `ENABLE` e `FORCE` RLS por tenant. Migração 0084, reversível; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 
 ## Contrato da API
 | Método | Rota | Permissão | Resposta | Erros |
