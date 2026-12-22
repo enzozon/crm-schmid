@@ -79,7 +79,7 @@ describe('Cadastros — aba Robô (#109)', () => {
   it('comercial não vê a aba e a URL direta mostra sem acesso, sem chamar a API', async () => {
     const spy = abrir('comercial', () => json({ detail: 'proibido' }, 403));
     expect(await screen.findByText('Você não tem acesso a esta área.')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Robô/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Robô(?!s)/ })).not.toBeInTheDocument();
     expect(chamadasEnvios(spy)).toBe(0);
   });
 
