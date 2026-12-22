@@ -390,7 +390,9 @@ def test_comissao_da_assessoria_so_para_editor(time_a: Time) -> None:
     p["months"][-1] |= {"commission_csv_cents": 4321, "commission_panel_cents": 1234}
     publicada(editor, time_a, p)
     dono = {"usuario_id": str(time_a.ids["lia"])}
-    r = editor.get("/justos/renda", params=dono).json()
+    do_editor = editor.get("/justos/renda", params=dono)
+    assert ":1234" in do_editor.text
+    r = do_editor.json()
     assert r["comissao_visivel"] is True
     assert r["oficial"][0]["mes"]["commission_panel_cents"] == 1234
     resposta = time_a.cliente("lia").get("/justos/renda")
@@ -400,9 +402,8 @@ def test_comissao_da_assessoria_so_para_editor(time_a: Time) -> None:
         assert mes["premium_cents"] == 10000 and mes["movement_cents"] == 1000
         assert mes["commission_csv_cents"] is mes["commission_panel_cents"] is None
         assert mes["commission_provisional"] is False
-    assert "1234" not in resposta.text.replace(r["vigente"]["id"], "").replace(
-        r["oficial"][0]["importacao_id"], ""
-    )
+    # com ":" para não casar com horário nem com id
+    assert ":1234" not in resposta.text
 
 
 def test_editor_consulta_e_despublica_titular_desativado(time_a: Time, time_b: Time) -> None:
