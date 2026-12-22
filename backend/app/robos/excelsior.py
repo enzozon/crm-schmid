@@ -344,17 +344,20 @@ def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes,
     return linha.snap, bytes(linha.hash), linha.status
 
 
-def canario_falhou(engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior") -> bool:
+def canario_falhou(
+    engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior", *, so_fixtures: bool = False
+) -> bool:
     """Regra 13 (F4b): canário do tenant em falha recusa o preparar; nunca rodou não bloqueia."""
     with Session(engine) as s:
         return bool(
             s.execute(
                 text(
-                    "SELECT coalesce((SELECT situacao = 'falha' FROM robo_canario_execucoes"
+                    "SELECT coalesce((SELECT CASE WHEN :so_fixtures THEN NOT fixtures_ok"
+                    " ELSE situacao = 'falha' END FROM robo_canario_execucoes"
                     " WHERE tenant_id = :t AND seguradora = :s"
                     " ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
                 ),
-                {"t": tenant, "s": seguradora},
+                {"t": tenant, "s": seguradora, "so_fixtures": so_fixtures},
             ).scalar_one()
         )
 
