@@ -1,9 +1,10 @@
 """Conferência MetLife com sessão real e RLS; apenas dados sintéticos."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,11 +12,12 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.publico.aceite import sha256_aceite
+from app.publico.pedido import hash_token
 from app.robos.batimento import bater
 from app.robos.metlife_worker import preparar_um, processar_acao
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
-from tests.test_publico_documentos import interno
+from tests.test_publico_documentos import interno, remover
 from tests.test_publico_pedido import pedido
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
@@ -201,7 +203,7 @@ def test_acoes_locais_cancelamento_expiracao_e_bloqueio_portal(
 def test_migracao_metlife_sobe_desce_sobe(owner_engine: Engine, limpa_auth: None) -> None:
     from tests.test_cadastro_db import _alembic
 
-    descida = _alembic("downgrade", "0067")
+    descida = _alembic("downgrade", "0068")
     assert descida.returncode == 0, descida.stderr
     subida = _alembic("upgrade", "head")
     assert subida.returncode == 0, subida.stderr
@@ -218,7 +220,6 @@ def test_download_metlife_integridade_auditoria_e_tenant(
     equipe: dict[str, Pessoa],
 ) -> None:
     import hashlib
-    from uuid import uuid4
 
     from app.robos.metlife_executor import pasta_par
 
@@ -294,7 +295,7 @@ def test_download_metlife_integridade_auditoria_e_tenant(
     assert gestor.get(rota).status_code == 404
     from app.robos.metlife_retencao import expurgar
 
-    assert expurgar(owner_engine) == 1
+    assert expurgar(owner_engine, 6, 12) == 1
     assert not caminho.parent.exists()
 
 
@@ -566,7 +567,7 @@ def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
             )
 
     com_metlife = corpo()
-    assert _alembic("downgrade", "0067").returncode == 0
+    assert _alembic("downgrade", "0068").returncode == 0
     original = corpo()
     outro = original.replace("'youse')", "'youse', 'ficticia')")
     assert outro != original and "metlife" not in original
@@ -576,7 +577,7 @@ def test_seguradora_tem_robo_preserva_robos_de_outras_migracoes(
         subida = _alembic("upgrade", "head")
         assert subida.returncode == 0, subida.stderr
         assert "'ficticia'" in corpo() and "'metlife'" in corpo()
-        descida = _alembic("downgrade", "0067")
+        descida = _alembic("downgrade", "0068")
         assert descida.returncode == 0, descida.stderr
         assert corpo() == outro
     finally:
@@ -678,3 +679,221 @@ def test_edicao_com_acao_metlife_pendente_da_409(
     banco = {"banco_codigo": "001", "agencia": "1234", "conta": "12345", "digito": "6"}
     r = gestor.put(f"/cadastros/pedidos/{pedido_id}/bancarios", json=banco)
     assert (r.status_code, r.json()) == (409, {"detail": "robo_em_execucao"})
+
+
+def _documento(engine: Engine, tenant: UUID, pedido_id: UUID, excluir_em: str = "NULL") -> UUID:
+    with engine.begin() as conn:
+        return UUID(
+            str(
+                conn.scalar(
+                    text(
+                        "INSERT INTO pedido_documentos(tenant_id,pedido_id,tipo,storage_chave,"
+                        "sha256,tamanho,mime,situacao,excluir_em) VALUES(:t,:c,'contrato_social',"
+                        f":k,sha256('ficticio'),8,'application/pdf','ok',{excluir_em}) RETURNING id"
+                    ),
+                    {"t": tenant, "c": pedido_id, "k": f"{tenant}/{uuid4()}"},
+                )
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "meses", "sai"),
+    [
+        ("concluido", 13, True),
+        ("concluido", 11, False),
+        ("pendente", 7, True),
+        ("pendente", 5, False),
+        ("enviado", 13, False),
+    ],
+)
+def test_expurgo_diario_apaga_metlife_pelo_prazo_do_par_sem_worker(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    meses: int,
+    sai: bool,
+) -> None:
+    from app.cadastros.expurgo import expurgar_tudo
+
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.begin() as conn:
+        # Sem sócios nem documentos o pedido nunca recebe marca de expurgo.
+        conn.execute(text("DELETE FROM pedido_socios WHERE tenant_id=:t"), {"t": tenant})
+        conn.execute(
+            text(
+                "INSERT INTO metlife_dados(tenant_id,par_id,dados,atualizado_em) "
+                "VALUES(:t,:p,'{}',now()-make_interval(months=>:m))"
+            ),
+            {"t": tenant, "p": par, "m": meses},
+        )
+        conn.execute(
+            text(
+                "UPDATE pedido_seguradoras SET status=CAST(:s AS status_pedido_seguradora),"
+                "atualizado_em=now()-make_interval(months=>:m) WHERE id=:p"
+            ),
+            {"p": par, "s": status, "m": meses},
+        )
+    pasta = tmp_path / "metlife" / str(tenant) / str(par)
+    pasta.mkdir(parents=True)
+    (pasta / "snapshot-original.json").write_text("{}")
+
+    for _ in range(2):  # idempotente
+        expurgar_tudo(owner_engine)
+        with owner_engine.connect() as conn:
+            restou = conn.scalar(
+                text("SELECT count(*) FROM metlife_dados WHERE par_id=:p"), {"p": par}
+            )
+            assert not conn.scalar(
+                text(
+                    "SELECT bool_or(documentos_expurgados_em IS NOT NULL "
+                    "OR socios_expurgados_em IS NOT NULL) FROM pedidos_cadastro WHERE tenant_id=:t"
+                ),
+                {"t": tenant},
+            )
+        assert (restou, pasta.exists()) == ((0, False) if sai else (1, True))
+
+
+def test_acao_metlife_viva_so_trava_o_que_entra_no_snapshot(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.begin() as conn:
+        pedido_id, excelsior = conn.execute(
+            text(
+                "INSERT INTO pedido_seguradoras(tenant_id,pedido_id,seguradora,cnpj,status) "
+                "SELECT tenant_id,pedido_id,'excelsior',cnpj,'enviado' FROM pedido_seguradoras "
+                "WHERE id=:p RETURNING pedido_id,id"
+            ),
+            {"p": par},
+        ).one()
+    _acao(owner_engine, tenant, par, equipe["gestor"].id, "situacao", "'pendente'")
+    gestor = interno(equipe["gestor"])
+    r = gestor.post(f"/cadastros/pares/{excelsior}/status", json={"para": "concluido"})
+    assert r.status_code == 200, r.text
+    r = gestor.post(f"/cadastros/pedidos/{pedido_id}/link")
+    assert r.status_code == 201, r.text
+    with owner_engine.connect() as conn:
+        assert conn.scalar(
+            text(
+                "SELECT corretor_id IS NOT NULL AND token_hash IS NOT NULL "
+                "FROM pedidos_cadastro WHERE id=:c"
+            ),
+            {"c": pedido_id},
+        )
+        # A lista do gatilho acompanha o robo_snapshot: coluna nova esquecida cai aqui.
+        chaves = set(
+            conn.scalar(
+                text(
+                    "SELECT array(SELECT jsonb_object_keys(robo_snapshot(:t,:p)->'pedido')::text)"
+                ),
+                {"t": tenant, "p": par},
+            )
+        )
+        colunas = set(
+            conn.execute(
+                text(
+                    "SELECT attname::text FROM pg_attribute WHERE attnum>0 AND NOT attisdropped "
+                    "AND attrelid='pedidos_cadastro'::regclass"
+                )
+            ).scalars()
+        )
+        corpo = str(
+            conn.scalar(text("SELECT prosrc FROM pg_proc WHERE proname='metlife_congelar_edicao'"))
+        )
+    lista = set(re.findall(r"'(\w+)'", corpo.partition("ARRAY[")[2].partition("]")[0]))
+    assert lista == colunas - chaves | {"socios_expurgados_em", "documentos_expurgados_em"}
+    with pytest.raises(DBAPIError, match="robo_em_execucao"), owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedidos_cadastro SET susep='FICTICIA' WHERE id=:c"), {"c": pedido_id}
+        )
+
+
+def test_expurgo_passa_com_acao_metlife_viva(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.cadastros.expurgo import expurgar_tudo
+
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.begin() as conn:
+        pedido_id = conn.scalar(
+            text(
+                "UPDATE pedido_seguradoras SET status='cancelado',"
+                "atualizado_em=now()-interval '13 months' WHERE id=:p RETURNING pedido_id"
+            ),
+            {"p": par},
+        )
+        conn.execute(
+            text("INSERT INTO metlife_dados(tenant_id,par_id,dados) VALUES(:t,:p,'{}')"),
+            {"t": tenant, "p": par},
+        )
+    assert pedido_id is not None
+    _documento(owner_engine, tenant, pedido_id, "now()-interval '1 day'")
+    acao = _acao(owner_engine, tenant, par, equipe["gestor"].id, "situacao", "'pendente'")
+
+    def restam() -> tuple[Any, ...]:
+        with owner_engine.connect() as conn:
+            return tuple(
+                conn.execute(
+                    text(
+                        "SELECT (SELECT count(*) FROM pedido_documentos WHERE pedido_id=:c),"
+                        "(SELECT count(*) FROM pedido_socios WHERE pedido_id=:c),"
+                        "(SELECT count(*) FROM metlife_dados WHERE par_id=:p)"
+                    ),
+                    {"c": pedido_id, "p": par},
+                ).one()
+            )
+
+    assert restam()[1] > 0
+    assert expurgar_tudo(owner_engine)[0] == 1
+    assert restam() == (0, 0, 1)  # o complemento espera a ação viva terminar
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE metlife_acoes SET criado_em=now()-interval '25 hours' WHERE id=:a"),
+            {"a": acao},
+        )
+    expurgar_tudo(owner_engine)
+    assert restam() == (0, 0, 0)
+
+
+def test_portal_com_acao_metlife_viva_pede_para_repetir(
+    portal: TestClient,
+    tenant: UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    par = criar_metlife(portal, tenant, owner_engine)
+    token = "token-ficticio-" + "x" * 20
+    with owner_engine.begin() as conn:
+        pedido_id = conn.scalar(
+            text(
+                "UPDATE pedidos_cadastro SET token_hash=:h,token_revogado_em=NULL,"
+                "token_expira_em=now()+interval '1 day' WHERE id="
+                "(SELECT pedido_id FROM pedido_seguradoras WHERE id=:p) RETURNING id"
+            ),
+            {"h": hash_token(token), "p": par},
+        )
+    assert pedido_id is not None
+    documento = _documento(owner_engine, tenant, pedido_id)
+    acao = _acao(owner_engine, tenant, par, equipe["gestor"].id, "situacao", "'pendente'")
+    r = remover(portal, token, str(documento))
+    assert (r.status_code, r.json()) == (503, {"detail": "repetir"})
+    with owner_engine.begin() as conn:
+        assert conn.scalar(
+            text("SELECT count(*) FROM pedido_documentos WHERE id=:d"), {"d": documento}
+        )
+        conn.execute(text("UPDATE metlife_acoes SET situacao='cancelada' WHERE id=:a"), {"a": acao})
+    assert remover(portal, token, str(documento)).status_code == 204

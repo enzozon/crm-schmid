@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros import consultas
+from app.cadastros.expurgo import MESES_ABANDONO, MESES_RETENCAO
 from app.db import sqlalchemy_url
 from app.robos import excelsior as base
 from app.robos import historico
@@ -287,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         while True:
-            expurgar(engine)
+            expurgar(engine, MESES_ABANDONO, MESES_RETENCAO)
             bater(engine, "metlife", "ok")
             preparo = preparar_um(engine)
             acao = processar_acao(engine)

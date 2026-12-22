@@ -7,8 +7,8 @@ from sqlalchemy import text
 
 from alembic import op, util
 
-revision = "0068"
-down_revision = "0067"
+revision = "0069"
+down_revision = "0068"
 branch_labels = None
 depends_on = None
 m62 = util.load_python_file(str(Path(__file__).parent), "0062_robo_zurich.py")
@@ -87,7 +87,8 @@ BEGIN
   RAISE EXCEPTION 'par nao encontrado' USING ERRCODE='P0002'; END IF;
  RETURN s;
 END $$;
--- A conferência (gestor e administrativo) usa o complemento sem devolver os valores.
+-- Devolve os valores do complemento ao backend (gestor e administrativo); quem os esconde da
+-- resposta HTTP é a rota de conferência, que só expõe nomes de campos e pendências.
 CREATE FUNCTION metlife_dados_conferencia(p_par uuid) RETURNS jsonb LANGUAGE sql STABLE
 SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
  SELECT dados FROM public.metlife_dados
@@ -236,7 +237,18 @@ END $$;
 CREATE FUNCTION metlife_congelar_edicao() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE t uuid; pedido uuid;
+ -- Fora do robo_snapshot da MetLife (0063/0066), mais as marcas do expurgo.
+ fora text[]:=ARRAY['token_hash','token_expira_em','token_revogado_em','responsavel_id',
+  'corretor_id','relacao_youse','relacao_youse_tipo','relacao_youse_nome','relacao_youse_area',
+  'producao_zurich','linha_negocio_zurich','pep','regime_tributario','ranking_seguradoras',
+  'patrimonio_liquido','socios_expurgados_em','documentos_expurgados_em'];
 BEGIN
+ IF TG_TABLE_NAME='pedidos_cadastro' AND TG_OP='UPDATE'
+ AND to_jsonb(NEW)-fora=to_jsonb(OLD)-fora THEN RETURN NEW; END IF;
+ -- Prazo legal vence a ação local: só o DELETE do expurgo, em sessão do próprio dono (operador).
+ -- App e portal também apagam como dono via SECURITY DEFINER, mas a session_user deles é outra.
+ IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('pedido_documentos','pedido_socios')
+ AND session_user=current_user THEN RETURN OLD; END IF;
  t:=coalesce(to_jsonb(NEW)->>'tenant_id',to_jsonb(OLD)->>'tenant_id')::uuid;
  pedido:=CASE WHEN TG_TABLE_NAME='pedidos_cadastro'
  THEN coalesce(to_jsonb(NEW)->>'id',to_jsonb(OLD)->>'id')::uuid
@@ -254,7 +266,9 @@ BEGIN
  IF EXISTS(SELECT FROM metlife_acoes a JOIN pedido_seguradoras s
  ON (s.tenant_id,s.id)=(a.tenant_id,a.par_id)
  WHERE s.tenant_id=t AND s.pedido_id=pedido AND a.situacao IN ('pendente','rodando')) THEN
-  RAISE EXCEPTION 'robo_em_execucao' USING ERRCODE='P0001'; END IF;
+  -- As funções publico_* viram pedido_invalido qualquer erro fora da classe 40 (503 'repetir').
+  RAISE EXCEPTION 'robo_em_execucao' USING
+   ERRCODE=CASE WHEN session_user='crm_publico' THEN '40001' ELSE 'P0001' END; END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $$;
@@ -357,7 +371,7 @@ def _travar_edicao(descer: bool = False) -> None:
     if descer:
         de, para = para, de
     if corpo.count(de) != 1:
-        raise RuntimeError("cadastro_travar_pedido mudou; revisar a migração 0068")
+        raise RuntimeError("cadastro_travar_pedido mudou; revisar a migração 0069")
     op.execute(corpo.replace(de, para))
 
 

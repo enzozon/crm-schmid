@@ -194,7 +194,7 @@ def test_sql_da_migracao_nao_cria_bindparams_por_json() -> None:
     from alembic import util
 
     modulo = util.load_python_file(
-        str(Path(__file__).resolve().parents[1] / "alembic/versions"), "0068_robo_metlife.py"
+        str(Path(__file__).resolve().parents[1] / "alembic/versions"), "0069_robo_metlife.py"
     )
     assert text(modulo.DDL).compile().params == {}
     assert text(modulo.ADICIONAIS).compile().params == {}
@@ -204,7 +204,7 @@ def test_downgrade_remove_o_termo_metlife_sem_deixar_veto_para_upgrade() -> None
     from alembic import util
 
     modulo = util.load_python_file(
-        str(Path(__file__).resolve().parents[1] / "alembic/versions"), "0068_robo_metlife.py"
+        str(Path(__file__).resolve().parents[1] / "alembic/versions"), "0069_robo_metlife.py"
     )
     expressao = (
         "((robo = ANY (ARRAY['excelsior'::text, 'backup'::text])) "
