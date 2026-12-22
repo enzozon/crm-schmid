@@ -122,6 +122,9 @@ git --git-dir="$REPO" merge-base --is-ancestor "$sha" origin/main || falha "SHA 
 
 prepara_release "$sha"
 dir=$RELEASES/$sha
+# Também verifica o navegador quando o release já foi montado em outra tentativa.
+"$dir/backend/.venv/bin/python" -m playwright install chromium \
+  || falha "instalação do Chromium falhou para $sha"
 anterior=""
 [[ -L "$RAIZ/current" ]] && anterior=$(readlink -f "$RAIZ/current")
 
