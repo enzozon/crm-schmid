@@ -455,3 +455,17 @@ Consulte `journalctl --user -u crm-expurgo.service` e o batimento `expurgo`.
 Se houver falhas de disco, o comando retorna 1 e algumas linhas já podem ter sido
 apagadas. Confira permissões e espaço, corrija a causa e repita a simulação.
 Arquivos sem linha entram na reconciliação após uma hora.
+
+## Leitura dos portais (spec 043)
+
+O `instalar.sh` copia `crm-leitura-portais.timer`, mas não habilita. Antes de ligar uma
+seguradora, rode `leitura-portais --dry-run` nela e confira as contagens.
+
+1. Em `~/.config/secrets/crm-robo.env`, liste as seguradoras ligadas:
+   `CRM_LEITURA_PORTAIS=youse,suhai,justos,ezze,zurich`. Sem a linha, todas ficam desligadas.
+2. `systemctl --user enable --now crm-leitura-portais.timer`
+
+Roda em dias úteis às 07:30, com segunda chance às 10:30. O robô entra pelo login salvo no Chrome
+dos portais; captcha, código ou senha vencida param a leitura e geram aviso. Para desligar uma
+seguradora, tire-a da linha; para desligar tudo, `systemctl --user disable --now
+crm-leitura-portais.timer`.
