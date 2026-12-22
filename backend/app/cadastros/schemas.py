@@ -383,21 +383,24 @@ class CampoPrevia(BaseModel):
     nome: str | None = Field(default=None, description="Suhai: nome enviado do anexo")
 
 
+SituacaoPrevia = Literal[
+    "pendente",
+    "rodando",
+    "previa_pronta",
+    "ja_cadastrado",
+    "revisao_manual",
+    "bloqueado",
+    "erro",
+    "cancelada",
+]
+
+
 class ExecucaoRobo(BaseModel):
     """Spec 017i: última execução do robô no par; a prévia vem mascarada conforme o papel."""
 
     id: UUID
     etapa: Literal["preparar", "finalizar"]
-    situacao: Literal[
-        "pendente",
-        "rodando",
-        "previa_pronta",
-        "ja_cadastrado",
-        "revisao_manual",
-        "bloqueado",
-        "erro",
-        "cancelada",
-    ]
+    situacao: SituacaoPrevia
     motivo: str | None
     previa: list[CampoPrevia] | None
     previa_sha256: str | None
@@ -573,6 +576,27 @@ class Canario(BaseModel):
     seguradora: str
     saudavel: bool
     ultima_execucao: CanarioExecucao | None
+
+
+class ResumoPreviaRobo(BaseModel):
+    """Resumo da última preparação do par sem abrir a prévia nem gravar auditoria (P8, #390)."""
+
+    situacao: SituacaoPrevia
+    motivo: str | None = None
+    execucao_id: UUID | None = None
+    valida: bool | None = None
+
+
+class ResumoParRobo(BaseModel):
+    par_id: UUID
+    seguradora: str
+    previa: ResumoPreviaRobo | None = None
+    finalizacao: Finalizacao | None = None
+
+
+class ResumoRobosPedido(BaseModel):
+    pares: list[ResumoParRobo]
+    canarios: dict[str, Canario]
 
 
 class FiltrosDashboard(BaseModel):

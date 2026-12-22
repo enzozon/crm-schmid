@@ -137,11 +137,14 @@ interface Opcoes {
   revisar?: () => Response;
   previa?: () => Response;
   robo?: () => Response;
+  robos?: () => Response;
   finalizacao?: () => Response;
   canario?: unknown;
   confirmar?: () => Response;
   reconciliar?: () => Response;
 }
+
+const ROBOS_MOCK = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse']);
 
 function mockApi({
   papel,
@@ -159,11 +162,13 @@ function mockApi({
   revisar,
   previa,
   robo,
+  robos,
   finalizacao,
   canario,
   confirmar,
   reconciliar,
 }: Opcoes) {
+  let paresPedido = pedido(papel).pares;
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
@@ -279,8 +284,63 @@ function mockApi({
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/bancarios`)) {
       return bancarios ? bancarios() : json({}, 500);
     }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`) && method === 'GET') {
+      if (robos) return robos();
+      const respPrevia = previa ? previa() : json(null);
+      if (!respPrevia.ok) return respPrevia;
+      const previaBody = (await respPrevia.json()) as typeof EXECUCAO | null;
+      const respFin = finalizacao ? finalizacao() : json(null);
+      if (!respFin.ok) return respFin;
+      const finBody = (await respFin.json()) as typeof FINALIZACAO | null;
+      const paresRobo = paresPedido.filter((p) => ROBOS_MOCK.has(p.seguradora));
+      const canarios = Object.fromEntries(
+        [...new Set(paresRobo.map((p) => p.seguradora))].map((seg) => [
+          seg,
+          canario
+            ? { ...(canario as Record<string, unknown>), seguradora: seg }
+            : {
+                seguradora: seg,
+                saudavel: true,
+                ultima_execucao: {
+                  situacao: 'ok',
+                  etapa1_ok: true,
+                  fixtures_ok: true,
+                  seletores_falhos: [],
+                  executado_em: '2026-12-08T11:00:00Z',
+                },
+              },
+        ]),
+      );
+      return json({
+        pares: paresRobo.map((p) => ({
+          par_id: p.id,
+          seguradora: p.seguradora,
+          previa: previaBody
+            ? {
+                situacao: previaBody.situacao,
+                motivo: previaBody.motivo ?? null,
+                execucao_id:
+                  previaBody.situacao === 'pendente' || previaBody.situacao === 'rodando'
+                    ? null
+                    : previaBody.id,
+                valida:
+                  previaBody.situacao === 'previa_pronta'
+                    ? !previaBody.invalidada && !previaBody.expirada
+                    : null,
+              }
+            : null,
+          finalizacao: finBody,
+        })),
+        canarios,
+      });
+    }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
-      return detalhe ? detalhe() : json(pedido(papel));
+      const resp = detalhe ? detalhe() : json(pedido(papel));
+      if (resp.ok) {
+        const body = (await resp.clone().json()) as { pares?: typeof paresPedido };
+        if (Array.isArray(body.pares)) paresPedido = body.pares;
+      }
+      return resp;
     }
     if (url.endsWith(`/cadastros/documentos/${DOCUMENTO_ID}/link`) && method === 'POST') {
       return linkDocumento ? linkDocumento() : json({ caminho: CAMINHO_DOWNLOAD, expira_em_segundos: 300 });
@@ -990,15 +1050,20 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
       expect(await screen.findByText('Na fila')).toBeInTheDocument();
       const pedidos = () => spy.mock.calls.filter(([url]) => String(url).endsWith(`/pedidos/${PEDIDO_ID}`)).length;
+      const chamadasPrevia = () => spy.mock.calls.filter(([url]) => String(url).endsWith('/previa')).length;
       const pedidosAntes = pedidos();
+      expect(chamadasPrevia()).toBe(0);
       await vi.advanceTimersByTimeAsync(3000);
       expect(screen.getByText('Na fila')).toBeInTheDocument();
+      expect(chamadasPrevia()).toBe(0);
       await vi.advanceTimersByTimeAsync(6000);
       expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+      expect(chamadasPrevia()).toBe(1);
       await waitFor(() => expect(pedidos()).toBeGreaterThan(pedidosAntes));
       const total = leituras;
       await vi.advanceTimersByTimeAsync(60000);
       expect(leituras).toBe(total);
+      expect(chamadasPrevia()).toBe(1);
     } finally {
       vi.useRealTimers();
     }
@@ -1133,10 +1198,75 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(await screen.findByText(/serviço deste robô está desligado/)).toBeInTheDocument();
   });
 
-  it('comercial não vê o robô nem chama a prévia', async () => {
+  it('comercial não vê o robô nem chama a prévia ou o resumo', async () => {
     const spy = await abrirPedido({ papel: 'comercial', detalhe: pronto('comercial'), previa: () => json(EXECUCAO) });
     expect(screen.queryByText('Robô Excelsior')).toBeNull();
     expect(spy.mock.calls.some(([url]) => String(url).includes('/previa'))).toBe(false);
+    expect(spy.mock.calls.some(([url]) => String(url).endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`))).toBe(false);
+  });
+
+  it('P8: pedido com 6 robôs usa 1 chamada de resumo, só lê prévia ao abrir/mudar e pausa com aba escondida', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const segs = ['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse'] as const;
+      const pares6 = segs.map((s, idx) => par(`00000000-0000-4000-8000-00000000001${idx}`, s, 'pronto_para_envio'));
+      let fase: 'inicial' | 'pronta' = 'inicial';
+      const spy = await abrirPedido({
+        papel: 'gestor',
+        detalhe: () => json({ ...pedido('gestor'), pares: pares6 }),
+        robos: () =>
+          json({
+            pares: pares6.map((p, idx) => ({
+              par_id: p.id,
+              seguradora: p.seguradora,
+              previa:
+                idx === 0
+                  ? {
+                      situacao: fase === 'inicial' ? 'rodando' : 'previa_pronta',
+                      motivo: null,
+                      execucao_id: fase === 'inicial' ? null : EXECUCAO.id,
+                      valida: fase === 'inicial' ? null : true,
+                    }
+                  : null,
+              finalizacao: null,
+            })),
+            canarios: Object.fromEntries(
+              segs.map((s) => [s, { seguradora: s, saudavel: true, ultima_execucao: null }]),
+            ),
+          }),
+        previa: () => json(EXECUCAO),
+      });
+
+      expect(await screen.findByText('Preenchendo')).toBeInTheDocument();
+      const chamadas = (sufixo: string) =>
+        spy.mock.calls.filter(([url]) => String(url).endsWith(sufixo)).length;
+      expect(chamadas(`/cadastros/pedidos/${PEDIDO_ID}/robos`)).toBe(1);
+      expect(chamadas('/previa')).toBe(0);
+      expect(chamadas('/finalizacao')).toBe(0);
+      expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario'))).toBe(false);
+
+      // Aba escondida não consulta; ao voltar, atualiza na hora
+      let escondida = true;
+      const descOriginal = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => escondida });
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(chamadas(`/cadastros/pedidos/${PEDIDO_ID}/robos`)).toBe(1);
+
+        fase = 'pronta';
+        escondida = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(await screen.findByText('Prévia pronta')).toBeInTheDocument();
+        expect(chamadas(`/cadastros/pedidos/${PEDIDO_ID}/robos`)).toBe(2);
+        expect(chamadas('/previa')).toBe(1);
+      } finally {
+        if (descOriginal) Object.defineProperty(Document.prototype, 'hidden', descOriginal);
+        delete (document as unknown as { hidden?: boolean }).hidden;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -1490,7 +1620,8 @@ describe('Cadastros — robô MAPFRE (spec 025)', () => {
     const ficha = within(painel).getByRole('table', { name: /Ficha MAPFRE/ });
     expect(within(ficha).getByRole('rowheader', { name: 'CNPJ' })).toBeInTheDocument();
     expect(within(painel).getByRole('button', { name: 'Aprovar e enviar e-mail' })).toBeInTheDocument();
-    expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario?seguradora=mapfre'))).toBe(true);
+    expect(spy.mock.calls.some(([url]) => String(url).endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`))).toBe(true);
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario'))).toBe(false);
   });
 
   it('explica o motivo da revisão manual pelo catálogo da MAPFRE', async () => {
@@ -1555,7 +1686,8 @@ describe('Cadastros — robô Bradesco de cadastro (spec 028)', () => {
     expect(within(painel).getByText(/parou antes de "Validar"/)).toBeInTheDocument();
     expect(within(painel).getByRole('button', { name: 'Aprovar e enviar ao Bradesco' })).toBeInTheDocument();
     expect(screen.getByText('cadastro em andamento')).toBeInTheDocument();
-    expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario?seguradora=bradesco'))).toBe(true);
+    expect(spy.mock.calls.some(([url]) => String(url).endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`))).toBe(true);
+    expect(spy.mock.calls.some(([url]) => String(url).includes('/cadastros/robo/canario'))).toBe(false);
   });
 
   it('usa o catálogo bradesco_cadastro e mostra as sondagens do envio indeterminado', async () => {

@@ -29,7 +29,7 @@ import {
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
-import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
+import { RoboExcelsior, useRobosPedido, type SeguradoraRobo } from './RoboExcelsior';
 
 const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse']);
 const SEM_SOCIOS: SocioResumo[] = [];
@@ -43,9 +43,11 @@ const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', st
 import {
   baixarDocumento,
   obterPedido,
+  type Canario,
   type Documento,
   type ParDetalhado,
   type Pedido,
+  type ResumoParRobo,
   type SocioResumo,
 } from './api';
 
@@ -128,6 +130,23 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     setEstado('carregando');
     setReloadKey((k) => k + 1);
   }, []);
+
+  const temRobos = Boolean(podeEditar && pedido?.pares.some((p) => ROBOS.has(p.seguradora)));
+  const {
+    resumo: resumoRobos,
+    carregando: carregandoRobos,
+    erro: erroRobos,
+    recarregar: recarregarRobos,
+  } = useRobosPedido(temRobos && pedido ? pedido.id : null, {
+    ativo: temRobos,
+    onUnauthorized: handleUnauthorized,
+    onTerminar: recarregar,
+  });
+
+  const recarregarTudo = useCallback(() => {
+    recarregar();
+    recarregarRobos();
+  }, [recarregar, recarregarRobos]);
 
   useEffect(() => {
     let active = true;
@@ -278,6 +297,11 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               key={par.id}
               par={par}
               podeEditar={podeEditar}
+              resumoPar={resumoRobos?.pares.find((p) => p.par_id === par.id)}
+              canarioResumo={resumoRobos?.canarios[par.seguradora]}
+              carregandoResumo={carregandoRobos}
+              erroResumo={erroRobos}
+              onRecarregarResumo={recarregarRobos}
               onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
@@ -341,7 +365,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                 podeEditar={podeEditar}
                 documentos={pedido.documentos ?? []}
                 socios={pedido.socios ?? SEM_SOCIOS}
-                onRecarregar={recarregar}
+                onRecarregar={recarregarTudo}
                 onUnauthorized={handleUnauthorized}
               />
             </>
@@ -465,7 +489,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -474,7 +498,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -482,7 +506,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <EditarPedidoDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -490,7 +514,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <PerguntasDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -498,7 +522,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <SociosDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -646,6 +670,11 @@ function DocumentosPedido({
 function ParCard({
   par,
   podeEditar,
+  resumoPar,
+  canarioResumo,
+  carregandoResumo,
+  erroResumo,
+  onRecarregarResumo,
   onUnauthorized,
   onStatus,
   onAviso,
@@ -653,6 +682,11 @@ function ParCard({
 }: {
   par: ParDetalhado;
   podeEditar: boolean;
+  resumoPar?: ResumoParRobo;
+  canarioResumo?: Canario | null;
+  carregandoResumo?: boolean;
+  erroResumo?: boolean;
+  onRecarregarResumo?: () => void;
   onUnauthorized: () => void;
   onStatus: () => void;
   onAviso: () => void;
@@ -712,7 +746,13 @@ function ParCard({
         <RoboExcelsior
           seguradora={par.seguradora as SeguradoraRobo}
           parId={par.id}
+          pedidoId={par.pedido_id}
           status={par.status}
+          resumoPar={resumoPar}
+          canarioResumo={canarioResumo}
+          carregandoResumo={carregandoResumo}
+          erroResumo={erroResumo}
+          onRecarregarResumo={onRecarregarResumo}
           onUnauthorized={onUnauthorized}
           onRecarregar={onRecarregar}
         />

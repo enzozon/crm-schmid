@@ -464,7 +464,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
   });
 
-  it('atualiza a cada 30 s e acelera para 5 s enquanto há disparo em andamento', async () => {
+  it('atualiza a cada 30 s, acelera para 5 s com disparo, pausa com aba escondida e atualiza ao voltar', async () => {
     vi.useFakeTimers();
     mudar('suhai', {
       etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 },
@@ -473,11 +473,31 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
 
     api.montar('gestor');
     await avancar(50);
-    expect(api.total('/robos')).toBe(1);
+    expect(api.total('/robos/visao')).toBe(1);
+    expect(api.total('/robos')).toBe(0);
+    expect(api.chamadas.some((c) => /\/robos\/[^/]+\/(fila|rodadas)/.test(c))).toBe(false);
     await avancar(29_000);
-    expect(api.total('/robos')).toBe(1);
+    expect(api.total('/robos/visao')).toBe(1);
     await avancar(1_000);
-    expect(api.total('/robos')).toBe(2);
+    expect(api.total('/robos/visao')).toBe(2);
+
+    // Aba escondida: não consulta durante os ciclos; ao voltar, atualiza na hora
+    let escondida = true;
+    const descOriginal = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => escondida });
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await avancar(60_000);
+      expect(api.total('/robos/visao')).toBe(2);
+
+      escondida = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await avancar(50);
+      expect(api.total('/robos/visao')).toBe(3);
+    } finally {
+      if (descOriginal) Object.defineProperty(Document.prototype, 'hidden', descOriginal);
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
 
     api.disparar = () => {
       api.filas.suhai = [itemFila({ par_id: 'p-1', etapa: 'pronto', situacao: 'rodando' })];
@@ -491,9 +511,9 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar disparo (1)' }));
     await avancar(50);
 
-    const antes = api.total('/robos');
+    const antes = api.total('/robos/visao');
     await avancar(5_000);
-    expect(api.total('/robos')).toBe(antes + 1);
+    expect(api.total('/robos/visao')).toBe(antes + 1);
   });
 });
 

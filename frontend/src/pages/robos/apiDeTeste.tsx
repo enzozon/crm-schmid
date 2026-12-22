@@ -228,6 +228,26 @@ export class ApiDeTeste {
         });
       }
       if (url.endsWith('/robos')) return json(this.cartoes);
+      if (url.endsWith('/robos/visao')) {
+        if (this.falhas['/robos']) return new Response(null, { status: this.falhas['/robos'] });
+        const rodadas = Object.fromEntries(
+          ROBOS.map((r) => [r, this.falhas[`/robos/${r}/rodadas`] ? null : (this.rodadas[r] ?? [])]),
+        );
+        if (papel === 'comercial') {
+          return json({ cartoes: null, filas: null, rodadas });
+        }
+        const filas = Object.fromEntries(
+          ROBOS.map((r) => [
+            r,
+            this.falhas[`/robos/${r}/fila`]
+              ? null
+              : SEGURADORAS.includes(r)
+                ? (this.filas[r] ?? [])
+                : [],
+          ]),
+        );
+        return json({ cartoes: this.cartoes, filas, rodadas });
+      }
       if (url.endsWith('/robos/motivos')) return json({});
       if (url.endsWith('/robos/catalogo')) return json(this.catalogo);
       if (url.endsWith('/robos/seletores-propostos')) {
