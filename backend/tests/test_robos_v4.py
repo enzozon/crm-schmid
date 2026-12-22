@@ -438,3 +438,25 @@ def test_0061_pausa_e_auditoria_no_downgrade(
         )
         if revisao == "0060":
             assert confirmacao() == anterior
+
+
+def test_detalhe_do_canario_aceita_campos_de_outras_seguradoras(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    campos = [
+        "#documento",
+        "listaSucursais.json",
+        "cadastro_completo",
+        "continuar",
+        "Inclua um Sócio",
+    ]
+    id_ = _owner(
+        owner_engine,
+        "SELECT robo_registrar_canario(:t, 'bradesco', 'falha', true, false, :c, NULL)",
+        t=equipe["gestor"].tenant,
+        c=[*campos, "ficticio@example.invalid", "<script>", "MARCADOR PRIVADO", "000.000.000-00"],
+    ).scalar_one()
+    resposta = interno(equipe["gestor"]).get(f"/robos/erros/canario/{id_}")
+
+    assert resposta.status_code == 200
+    assert resposta.json()["seletores_falhos"] == campos
