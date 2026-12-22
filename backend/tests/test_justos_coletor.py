@@ -332,7 +332,8 @@ class Api:
     def responder(self, rota: Route) -> None:
         url = urlsplit(rota.request.url)
         if url.hostname == "assessorias.justos.com.br":
-            rota.fulfill(content_type="text/html", body="<p>Produção</p>")
+            senha = '<input type="password">' if url.path == "/login" else ""
+            rota.fulfill(content_type="text/html", body=f"<p>Produção</p>{senha}")
             return
         if url.hostname != "api.justos.com.br":
             rota.abort()
@@ -433,6 +434,34 @@ def test_falhas_da_leitura(pagina: Page, api: Api) -> None:
     assert motivo() == "navegador_sem_login"
     pagina.evaluate("localStorage.clear()")
     assert motivo() == "navegador_sem_login"
+
+
+def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.itens = []
+    api.status = 401
+    logins: list[str] = []
+
+    def ler_na_aba(seguradora: str, leitor: Any, *, reservar_login: Any) -> Any:
+        return listas._ler(pagina, leitor, reservar_login, listas._TELA_LOGIN[seguradora])
+
+    def entrar(pg: Page) -> None:
+        logins.append(pg.url)
+        api.status = 200
+        pg.goto("https://assessorias.justos.com.br/inicio")
+
+    monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
+    monkeypatch.setattr(listas, "entrar", entrar)
+    monkeypatch.setattr(coleta, "_reservar_login", lambda *_: logins.append("reserva"))
+    extratos = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30))
+    assert [e.mes for e in extratos] == [date(2025, 4, 1)]
+    assert logins == ["reserva", "https://assessorias.justos.com.br/login"]
+    assert pagina.url == "https://assessorias.justos.com.br/producao"
 
 
 # --- comando ---

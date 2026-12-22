@@ -6,6 +6,7 @@ ligada e aplica as regras de base_corretores.leitura_portal.
 - No máximo 2 leituras por seguradora por dia (o timer chama de novo; quem já leu no dia é
   pulado). Captcha, código, senha vencida ou campo vazio no login bloqueiam o resto do dia.
 - Uma linha em leituras_portal por leitura; o aviso pelo Telegram leva só contagens.
+- Com a coleta da renda Justos ligada no CRM (spec 046), ela roda no fim, na mesma trava.
 - A saída do comando só tem códigos e contagens: nada de documento ou nome.
 """
 
@@ -294,14 +295,22 @@ def leitura_portais_cli(
     if not dry_run and desligadas:
         print(f"seguradora desligada ({CHAVE}): {','.join(desligadas)}", file=sys.stderr)
         return 2
-    if not alvos:
+    com_justos = not dry_run and (not seguradoras or "justos" in seguradoras)
+    if not alvos and not com_justos:
         print("nenhuma seguradora ligada")
         return 0
+    from app.justos import coleta as justos_coleta
+
+    justos_ok = True
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     resultados: dict[str, tuple[str, Counter[str]]] = {}
     try:
         with engine.begin() as conn:
             tenant_id = _tenant(conn, tenant)
+        com_justos = com_justos and justos_coleta.ligada(engine, tenant_id)
+        if not alvos and not com_justos:
+            print("nenhuma seguradora ligada")
+            return 0
         with listas.trava_chrome(), httpx.Client(timeout=30) as http:
             _interromper_abandonadas(engine, tenant_id)
             consultas = Consultas(http)
@@ -320,13 +329,16 @@ def leitura_portais_cli(
                     _concluir(engine, tenant_id, leitura, situacao, motivo_falha, total, contagem)
                 resultados[seguradora] = (situacao, contagem)
                 print(f"{seguradora}: {situacao} {motivo_falha or ''} {lp.payload_log(contagem)}")
+            if com_justos:
+                justos_ok = justos_coleta.rodar(engine, tenant_id)
         if not dry_run:
             from app.robos.batimento import bater, proxima_do_timer
 
-            ok = all(s in ("concluida", "freio") for s, _ in resultados.values())
+            ok = justos_ok and all(s in ("concluida", "freio") for s, _ in resultados.values())
             bater(engine, ROBO, "ok" if ok else "falha", proxima_do_timer(TIMER))
             _avisar(engine, tenant_id, resultados)
-            _revincular_producao(engine, tenant_id)
+            if alvos:
+                _revincular_producao(engine, tenant_id)
     except (listas.FalhaLista, FalhaVistoria) as falha:
         print(str(falha), file=sys.stderr)
         return 1
@@ -335,4 +347,5 @@ def leitura_portais_cli(
         return 1
     finally:
         engine.dispose()
-    return 0 if all(s in ("concluida", "freio") for s, _ in resultados.values()) else 1
+    lidas = all(s in ("concluida", "freio") for s, _ in resultados.values())
+    return 0 if justos_ok and lidas else 1

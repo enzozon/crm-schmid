@@ -1,9 +1,9 @@
-"""Importação e consulta de posições do bot externo, sem acessar o portal da seguradora."""
+"""Importação e consulta das posições da Justos, sem acessar o portal da seguradora."""
 
 import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,8 +31,9 @@ router = APIRouter(
     tags=["renda-justos"],
     dependencies=[Depends(exige_papel("gestor", "administrativo", "comercial"))],
 )
-CAMPOS = "id,usuario_id,importado_em,ativa,payload AS pacote"
+CAMPOS = "id,usuario_id,origem,importado_em,ativa,payload AS pacote"
 TOLERANCIA_RELOGIO = timedelta(minutes=5)
+CONFIGURACAO_MUDOU = "A configuração da coleta mudou"
 
 
 def _abertura(ctx: Contexto) -> date:
@@ -139,8 +140,101 @@ def consultar(ctx: Ctx, usuario_id: UUID | None = None) -> ConsultaJustos:
     return ConsultaJustos(comissao_visivel=ctx.editor, vigente=vigente, oficial=oficial)
 
 
+def gravar(
+    ctx: Contexto, usuario: UUID, p: PacoteJustos, origem: Literal["arquivo", "portal"]
+) -> UUID:
+    """Grava a posição e devolve o id, ou o da repetida. O filtro por tenant é explícito porque a
+    coleta do portal roda como crm_owner, que a RLS não limita."""
+    corpo = p.model_dump(mode="json")
+    body = json.dumps(corpo, sort_keys=True, separators=(",", ":"))
+    sha = hashlib.sha256(body.encode()).hexdigest()
+    ctx.sql("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))", k=f"justos:{ctx.tenant}")
+    config = ctx.sql(
+        "SELECT titular_id,ligada FROM justos_coleta_config WHERE tenant_id=:t", t=ctx.tenant
+    ).first()
+    coleta_de = config.titular_id if config and config.ligada else None
+    if origem == "arquivo" and coleta_de:
+        raise HTTPException(
+            409, "A coleta automática da Justos está ligada. Desligue-a para importar arquivo"
+        )
+    if origem == "portal" and coleta_de != usuario:
+        raise HTTPException(409, CONFIGURACAO_MUDOU)
+    repetida = ctx.sql(
+        "SELECT id,ativa FROM justos_renda_importacoes "
+        "WHERE tenant_id=:t AND usuario_id=:u AND arquivo_sha256=:s",
+        t=ctx.tenant,
+        u=usuario,
+        s=sha,
+    ).first()
+    # O pacote é da conta inteira: a coleta mais recente vale entre todos os titulares.
+    vigentes = ctx.sql(
+        "SELECT id,usuario_id,arquivo_sha256,inicio,fim,gerado_em,payload "
+        "FROM justos_renda_importacoes WHERE tenant_id=:t AND ativa",
+        t=ctx.tenant,
+    ).all()
+    anterior = next((v for v in vigentes if v.usuario_id == usuario), None)
+    if repetida and (repetida.ativa or anterior):
+        return UUID(str(repetida.id))
+    if (
+        origem == "portal"
+        and anterior
+        and anterior.payload | {"generated_at": None} == corpo | {"generated_at": None}
+    ):
+        return UUID(str(anterior.id))
+    if any(v.gerado_em > p.generated_at for v in vigentes):
+        raise HTTPException(409, "Coleta mais antiga que a posição vigente")
+    if anterior and (p.start > anterior.inicio or p.end < anterior.fim):
+        raise HTTPException(409, "Posição anterior ou cobertura reduzida")
+    # Titular errado: o mesmo arquivo passa ao titular certo depois de despublicado.
+    outra = next((v for v in vigentes if v.arquivo_sha256 == sha), None)
+    if (
+        outra
+        and ctx.sql(
+            "SELECT 1 FROM justos_renda_competencias "
+            "WHERE tenant_id=:t AND importacao_id=:i AND competencia>=:a LIMIT 1",
+            t=ctx.tenant,
+            i=outra.id,
+            a=_abertura(ctx),
+        ).first()
+    ):
+        raise HTTPException(409, "Arquivo publicado para outro titular; despublique antes")
+    # A coleta do portal tem um titular só: substitui também a vigente de quem era antes.
+    ctx.sql(
+        "UPDATE justos_renda_importacoes SET ativa=false "
+        "WHERE tenant_id=:t AND ativa AND (:todas OR usuario_id=:u OR arquivo_sha256=:s)",
+        t=ctx.tenant,
+        todas=origem == "portal",
+        u=usuario,
+        s=sha,
+    )
+    if repetida:
+        ctx.sql("UPDATE justos_renda_importacoes SET ativa=true WHERE id=:i", i=repetida.id)
+        return UUID(str(repetida.id))
+    # O crm_app não grava estas colunas: pela API valem os padrões da tabela.
+    extras = (
+        {"tenant_id": ctx.tenant, "importado_por": ctx.usuario, "origem": origem}
+        if origem == "portal"
+        else {}
+    )
+    ident = ctx.sql(
+        f"""INSERT INTO justos_renda_importacoes
+        ({"".join(f"{c}," for c in extras)}usuario_id,arquivo_sha256,gerado_em,inicio,fim,payload)
+        VALUES({"".join(f":{c}," for c in extras)}:u,:s,:g,:a,:b,CAST(:p AS jsonb))
+        RETURNING id""",
+        u=usuario,
+        s=sha,
+        g=p.generated_at,
+        a=p.start,
+        b=p.end,
+        p=body,
+        **extras,
+    ).scalar_one()
+    return UUID(str(ident))
+
+
 @router.post("", max_body_size=2 * 1024 * 1024, responses={413: {}})
 def importar(entrada: ImportarJustos, ctx: Ctx) -> PosicaoJustos:
+    """Importa o arquivo do bot. Com a coleta automática ligada, 409."""
     ctx.exige_editor()
     ctx.titular(entrada.usuario_id)
     p = entrada.pacote
@@ -148,63 +242,8 @@ def importar(entrada: ImportarJustos, ctx: Ctx) -> PosicaoJustos:
         raise HTTPException(422, "Corte posterior à data atual")
     if p.generated_at > datetime.now(UTC) + TOLERANCIA_RELOGIO:
         raise HTTPException(422, "Coleta com data futura")
-    body = json.dumps(p.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-    sha = hashlib.sha256(body.encode()).hexdigest()
     with erros_de_negocio():
-        ctx.sql(
-            "SELECT pg_advisory_xact_lock(hashtextextended(:k,0))",
-            k=f"justos:{ctx.tenant}",
-        )
-        repetida = ctx.sql(
-            "SELECT id,ativa FROM justos_renda_importacoes "
-            "WHERE usuario_id=:u AND arquivo_sha256=:s",
-            u=entrada.usuario_id,
-            s=sha,
-        ).first()
-        # O pacote é da conta inteira: a coleta mais recente vale entre todos os titulares.
-        vigentes = ctx.sql(
-            "SELECT id,usuario_id,arquivo_sha256,inicio,fim,gerado_em "
-            "FROM justos_renda_importacoes WHERE ativa"
-        ).all()
-        anterior = next((v for v in vigentes if v.usuario_id == entrada.usuario_id), None)
-        if repetida and (repetida.ativa or anterior):
-            return _posicao(ctx, repetida.id)
-        if any(v.gerado_em > p.generated_at for v in vigentes):
-            raise HTTPException(409, "Coleta mais antiga que a posição vigente")
-        if anterior and (p.start > anterior.inicio or p.end < anterior.fim):
-            raise HTTPException(409, "Posição anterior ou cobertura reduzida")
-        # Titular errado: o mesmo arquivo passa ao titular certo depois de despublicado.
-        outra = next((v for v in vigentes if v.arquivo_sha256 == sha), None)
-        if (
-            outra
-            and ctx.sql(
-                "SELECT 1 FROM justos_renda_competencias "
-                "WHERE importacao_id=:i AND competencia>=:a LIMIT 1",
-                i=outra.id,
-                a=_abertura(ctx),
-            ).first()
-        ):
-            raise HTTPException(409, "Arquivo publicado para outro titular; despublique antes")
-        ctx.sql(
-            "UPDATE justos_renda_importacoes SET ativa=false "
-            "WHERE ativa AND (usuario_id=:u OR arquivo_sha256=:s)",
-            u=entrada.usuario_id,
-            s=sha,
-        )
-        if repetida:
-            ctx.sql("UPDATE justos_renda_importacoes SET ativa=true WHERE id=:i", i=repetida.id)
-            return _posicao(ctx, repetida.id)
-        ident = ctx.sql(
-            """INSERT INTO justos_renda_importacoes
-        (usuario_id,arquivo_sha256,gerado_em,inicio,fim,payload)
-        VALUES(:u,:s,:g,:a,:b,CAST(:p AS jsonb)) RETURNING id""",
-            u=entrada.usuario_id,
-            s=sha,
-            g=p.generated_at,
-            a=p.start,
-            b=p.end,
-            p=body,
-        ).scalar_one()
+        ident = gravar(ctx, entrada.usuario_id, p, "arquivo")
     return _posicao(ctx, ident)
 
 

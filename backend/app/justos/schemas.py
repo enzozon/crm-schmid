@@ -132,9 +132,34 @@ class ImportarJustos(Estrito):
     pacote: PacoteJustos
 
 
+class ConfigurarColetaJustos(Estrito):
+    titular_id: UUID
+    ligada: bool = Field(strict=True)
+
+
+class PendenciasJustos(BaseModel):
+    """Só contagens: não bloqueiam a publicação (spec 046, regra 7)."""
+
+    anuais_sem_parcela_1: int
+    mensais_sem_cobranca: int
+    mensais_com_duas_cobrancas: int
+    dia_fora_do_extrato: int
+    provisorios_antigos: int  # meses provisórios anteriores ao mês passado
+
+
+class ColetaJustos(BaseModel):
+    titular_id: UUID | None = None
+    ligada: bool = False
+    ultima_coleta_em: datetime | None = None
+    ultima_tentativa_em: datetime | None = None
+    falha: str | None = None  # motivo da última tentativa, em português
+    pendencias: PendenciasJustos | None = None
+
+
 class PosicaoJustos(BaseModel):
     id: UUID
     usuario_id: UUID
+    origem: Literal["arquivo", "portal"]
     importado_em: datetime
     ativa: bool
     competencias_publicadas: list[date]

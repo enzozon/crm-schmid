@@ -474,6 +474,7 @@ def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
         "justos_renda_despublicar",
         "justos_renda_eventos",
         "justos_manual_excluir",
+        "justos_coleta_configurar",
     }
     assert set(funcoes) == chamadas | {"justos_renda_sem_mistura"}
     for nome, f in funcoes.items():

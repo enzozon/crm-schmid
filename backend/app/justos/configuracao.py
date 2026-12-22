@@ -1,0 +1,82 @@
+"""Configuração da coleta automática da Justos (spec 046): titular, chave e último resultado."""
+
+from fastapi import APIRouter, Depends
+
+from app.auth.deps import erros_de_negocio, exige_papel
+from app.justos.schemas import ColetaJustos, ConfigurarColetaJustos
+from app.metas.contexto import Ctx
+
+router = APIRouter(
+    prefix="/justos/coleta",
+    tags=["renda-justos"],
+    dependencies=[Depends(exige_papel("gestor", "administrativo", "comercial"))],
+)
+
+_ENTRAR = "Entre no portal da Justos pelo Chrome dos robôs."
+FALHAS = {
+    "navegador_sem_login": f"A sessão do portal venceu e o login não abriu. {_ENTRAR}",
+    "login_recusado": f"O portal não aceitou o login. {_ENTRAR}",
+    "login_bloqueado": f"O login automático de hoje já foi usado. {_ENTRAR}",
+    "login_captcha": f"O portal pediu captcha no login. {_ENTRAR}",
+    "captcha_no_portal": f"O portal mostrou um captcha. {_ENTRAR}",
+    "login_codigo": f"O portal pediu um código de acesso. {_ENTRAR}",
+    "login_senha": f"O portal recusou a senha ou pediu a troca dela. {_ENTRAR}",
+    "login_campo_vazio": f"O Chrome dos robôs não preencheu o login salvo. {_ENTRAR}",
+    "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
+    "tela_inesperada_ou_incompleta": "A tela do portal não respondeu como esperado.",
+    "erro_portal": "O portal da Justos está fora do ar ou respondeu com erro.",
+    "formato_novo": "O portal mudou o formato dos dados. A coleta precisa de ajuste.",
+    "data_sem_fuso": "O portal mudou o formato das datas. A coleta precisa de ajuste.",
+    "paginacao_incompleta": "O portal não entregou todas as páginas do extrato.",
+    "mes_faltando": "O portal não entregou todos os meses do extrato.",
+    "total_de_linhas_diverge": "O número de linhas não bate com o total do portal",
+    "linha_repetida": "O portal entregou uma linha repetida",
+    "premio_diverge_do_resumo": "A soma dos prêmios não bate com o resumo do portal",
+    "comissao_vazia": "O portal deixou comissão vazia em mês fechado ou em parte das linhas",
+    "comissao_diverge_do_resumo": "A soma das comissões não bate com o resumo do portal",
+    "apolice_anual_e_mensal": "Uma apólice aparece como anual e mensal.",
+    "parcela_1_repetida": "Uma apólice anual aparece com a parcela 1 repetida.",
+    "parcela_1_sem_premio": "Uma apólice anual aparece com a parcela 1 sem prêmio.",
+    "emissao_futura": "Uma emissão aparece com data futura.",
+    "valor_fora_do_limite": "Um valor passou do limite aceito pelo CRM.",
+    "titular_inativo": "O titular da coleta não está mais ativo nas Metas. Escolha outro.",
+    "configuracao_mudou": "A configuração mudou durante a coleta.",
+    "posicao_recusada": "A coleta é mais antiga ou cobre menos meses que a posição atual.",
+    "interrompida": "A última tentativa ainda está em andamento ou foi interrompida.",
+    "falha_banco": "O banco de dados não respondeu.",
+}
+
+
+def texto_falha(codigo: str) -> str:
+    """O código traz, no máximo, o mês (AAAA-MM) ou o campo que mudou: nunca dado da apólice."""
+    motivo, _, detalhe = codigo.partition(" ")
+    texto = FALHAS.get(motivo, "A coleta falhou por um motivo não previsto.")
+    return texto if texto.endswith(".") else f"{texto} em {detalhe}."
+
+
+@router.get("")
+def ler(ctx: Ctx) -> ColetaJustos:
+    """Configuração, última coleta e pendências (só contagens). Sem configuração, desligada."""
+    ctx.exige_editor()
+    r = (
+        ctx.sql(
+            """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias
+            FROM justos_coleta_config"""
+        )
+        .mappings()
+        .first()
+    )
+    if r is None:
+        return ColetaJustos()
+    return ColetaJustos.model_validate(
+        dict(r) | {"falha": texto_falha(r["falha"]) if r["falha"] else None}
+    )
+
+
+@router.put("")
+def configurar(entrada: ConfigurarColetaJustos, ctx: Ctx) -> ColetaJustos:
+    """Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada."""
+    ctx.exige_editor()
+    with erros_de_negocio():
+        ctx.sql("SELECT justos_coleta_configurar(:t,:l)", t=entrada.titular_id, l=entrada.ligada)
+    return ler(ctx)
