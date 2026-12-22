@@ -250,3 +250,19 @@ def test_contraste_paleta() -> None:
         for fundo in ("#232933", "#FFFFFF"):
             a, b = sorted([luminancia(cor), luminancia(fundo)])
             assert (b + 0.05) / (a + 0.05) >= 3, cor
+
+
+def test_cobertura_parcial_aparece_com_producao_negativa() -> None:
+    """100 com objetivo e -20 sem: a cobertura fica abaixo de 1 e a tela avisa que é parcial."""
+    from app.producao.regioes.calculo import Linha, linha, regiao
+
+    def entrada(realizado: int, objetivo: int | None) -> Linha:
+        return linha(
+            None,
+            [dict(produto="auto", realizado=realizado, objetivo=objetivo, pct_cresc_real=None)],
+            {},
+        )
+
+    parcial = regiao("Teste", [entrada(100, 100), entrada(-20, None)])
+    assert parcial.objetivo_cobertura == 0.833333
+    assert regiao("Teste", [entrada(100, 100), entrada(-20, 10)]).objetivo_cobertura == 1

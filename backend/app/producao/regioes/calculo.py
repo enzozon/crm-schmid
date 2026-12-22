@@ -168,6 +168,9 @@ def regiao(nome: str, ls: list[Linha]) -> s.RegiaoProducao:
     cobertos = [entrada for entrada in ls if entrada.objetivo is not None]
     obj = sum((entrada.objetivo or ZERO for entrada in cobertos), ZERO) if cobertos else None
     parcial = soma(cobertos)
+    # em módulo: produção negativa sem objetivo não pode levar a cobertura a 1 e esconder o aviso
+    bruto = sum((abs(entrada.valor) for entrada in ls), ZERO)
+    bruto_coberto = sum((abs(entrada.valor) for entrada in cobertos), ZERO)
     cresc, cobertura = crescimento(ls)
     return s.RegiaoProducao(
         codigo=normalizar(nome).replace(" ", "-"),
@@ -175,8 +178,8 @@ def regiao(nome: str, ls: list[Linha]) -> s.RegiaoProducao:
         realizado=float(valor),
         objetivo=float(obj) if obj is not None else None,
         pct_real_obj=percentual(parcial, obj),
-        objetivo_cobertura=round(float(parcial / valor), 6)
-        if valor
+        objetivo_cobertura=round(float(bruto_coberto / bruto), 6)
+        if bruto
         else float(len(cobertos) == len(ls)),
         cresc=cresc,
         cobertura_cresc=cobertura,

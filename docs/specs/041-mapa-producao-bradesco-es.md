@@ -102,7 +102,7 @@ Para `comercial`, o filtro `responsavel_id` de outro usuário devolve tudo vazio
 - `regioes[]`:
   - `codigo`: slug fixo por região, como `metropolitana` ou `cachoeiro-de-itapemirim`. É a mesma chave do GeoJSON da Entrega 2.
   - `nome`, `realizado`, `objetivo?`, `pct_real_obj?`, `objetivo_cobertura`, `cresc?`, `cobertura_cresc`, `n_corretores`.
-    - `objetivo_cobertura` é a fração do realizado coberta por corretores com objetivo; abaixo de 1, o % da região é parcial e a tela avisa.
+    - `objetivo_cobertura` é a fração do realizado, somado em módulo, coberta por corretores com objetivo; abaixo de 1, o % da região é parcial e a tela avisa.
   - `por_responsavel[]` com `{responsavel_id, nome, cor, realizado}`;
   - `top[]`: até 5 `CorretorRegiao`.
 - `corretores[]` (`CorretorRegiao`):
