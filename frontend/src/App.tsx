@@ -62,6 +62,9 @@ const ImportarVendasPage = lazyPage(() =>
   import('./pages/metas/ImportarVendasPage').then((m) => m.ImportarVendasPage),
 );
 const InvitePage = lazyPage(() => import('./pages/InvitePage').then((m) => m.InvitePage));
+const JustosPage = lazyPage(() =>
+  import('./pages/producao/JustosPage').then((m) => m.JustosPage),
+);
 const LoginPage = lazyPage(() => import('./pages/LoginPage').then((m) => m.LoginPage));
 const MetasConfigPage = lazyPage(() =>
   import('./pages/metas/MetasConfigPage').then((m) => m.MetasConfigPage),
@@ -199,6 +202,7 @@ function AppRoutes() {
     return <RoboDetalhePage key={decodedRobo} robo={decodedRobo} />;
   }
   if (alertasPath === '/ponto') return <PontoPage />;
+  if (alertasPath === '/producao/justos') return <JustosPage />;
   if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
   if (alertasPath === '/metas') return <MetasPage key="minhas" visao="minhas" />;
   if (alertasPath === '/metas/equipe') return <MetasPage key="equipe" visao="equipe" />;

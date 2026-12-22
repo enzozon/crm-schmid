@@ -9109,6 +9109,146 @@
         }
       }
     },
+    "/justos/renda": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Consultar",
+        "operationId": "consultar_justos_renda_get",
+        "parameters": [
+          {
+            "name": "usuario_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Usuario Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PosicaoJustos"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Consultar Justos Renda Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Importar",
+        "operationId": "importar_justos_renda_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportarJustos"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosicaoJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/renda/{ident}/publicar": {
+      "post": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Publicar",
+        "operationId": "publicar_justos_renda__ident__publicar_post",
+        "parameters": [
+          {
+            "name": "ident",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ident"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosicaoJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metas/configuracao": {
       "get": {
         "tags": [
@@ -13005,6 +13145,43 @@
         ],
         "title": "Banco"
       },
+      "BloqueiosJustos": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Documents"
+          },
+          "unlinked_movements": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Unlinked Movements"
+          },
+          "source_absences": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Source Absences"
+          },
+          "technical_errors": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Technical Errors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "documents",
+          "unlinked_movements",
+          "source_absences",
+          "technical_errors"
+        ],
+        "title": "BloqueiosJustos"
+      },
       "Body_carregar_producao_importacoes_post": {
         "properties": {
           "arquivo": {
@@ -15436,6 +15613,36 @@
         ],
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
+      },
+      "ConferenciaJustos": {
+        "properties": {
+          "importacao_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Importacao Id"
+          },
+          "corte": {
+            "type": "string",
+            "format": "date",
+            "title": "Corte"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          },
+          "bloqueios": {
+            "type": "integer",
+            "title": "Bloqueios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "importacao_id",
+          "corte",
+          "valor_centavos",
+          "bloqueios"
+        ],
+        "title": "ConferenciaJustos"
       },
       "ConferenciaMetlife": {
         "properties": {
@@ -18988,6 +19195,42 @@
           "segundos"
         ],
         "title": "Dia"
+      },
+      "DiaJustos": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "premium_cents": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Premium Cents"
+          },
+          "adjustment_cents": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Adjustment Cents"
+          },
+          "documents": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Documents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date",
+          "premium_cents",
+          "adjustment_cents",
+          "documents"
+        ],
+        "title": "DiaJustos"
       },
       "DiaSemBatida": {
         "properties": {
@@ -22711,6 +22954,25 @@
         "type": "object",
         "title": "ImportacaoResumo"
       },
+      "ImportarJustos": {
+        "properties": {
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "pacote": {
+            "$ref": "#/components/schemas/PacoteJustos"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "usuario_id",
+          "pacote"
+        ],
+        "title": "ImportarJustos"
+      },
       "InativacaoDecisao": {
         "properties": {
           "decisao": {
@@ -24130,6 +24392,16 @@
             },
             "type": "array",
             "title": "Recorrencias"
+          },
+          "justos_conferencia": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConferenciaJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -24912,6 +25184,89 @@
         ],
         "title": "MeOut"
       },
+      "MesJustos": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month"
+          },
+          "premium_cents": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Premium Cents"
+          },
+          "adjustment_cents": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Adjustment Cents"
+          },
+          "documents": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Documents"
+          },
+          "movement_cents": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": -9007199254740991.0,
+            "title": "Movement Cents"
+          },
+          "movement_rows": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Movement Rows"
+          },
+          "commission_csv_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9007199254740991.0,
+                "minimum": -9007199254740991.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission Csv Cents"
+          },
+          "commission_panel_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9007199254740991.0,
+                "minimum": -9007199254740991.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission Panel Cents"
+          },
+          "commission_provisional": {
+            "type": "boolean",
+            "title": "Commission Provisional"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "month",
+          "premium_cents",
+          "adjustment_cents",
+          "documents",
+          "movement_cents",
+          "movement_rows",
+          "commission_csv_cents",
+          "commission_panel_cents",
+          "commission_provisional"
+        ],
+        "title": "MesJustos"
+      },
       "Meta": {
         "properties": {
           "usuario_id": {
@@ -25304,6 +25659,104 @@
           "como_corrigir"
         ],
         "title": "Orientacao"
+      },
+      "PacoteJustos": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "insurer": {
+            "type": "string",
+            "const": "justos",
+            "title": "Insurer"
+          },
+          "unit": {
+            "type": "string",
+            "const": "BRL_cent",
+            "title": "Unit"
+          },
+          "concept": {
+            "type": "string",
+            "const": "premio_liquido_por_emissao",
+            "title": "Concept"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Manifest Sha256"
+          },
+          "financial_snapshot_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Financial Snapshot Sha256"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "conferencia",
+              "homologado"
+            ],
+            "title": "State"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "nao_homologada",
+              "homologada"
+            ],
+            "title": "Coverage"
+          },
+          "blockers": {
+            "$ref": "#/components/schemas/BloqueiosJustos"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DiaJustos"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Days"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MesJustos"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "insurer",
+          "unit",
+          "concept",
+          "start",
+          "end",
+          "manifest_sha256",
+          "financial_snapshot_sha256",
+          "state",
+          "coverage",
+          "blockers",
+          "days",
+          "months"
+        ],
+        "title": "PacoteJustos"
       },
       "PaginaAuditoria": {
         "properties": {
@@ -27633,6 +28086,46 @@
           "motivo"
         ],
         "title": "PontoRobo"
+      },
+      "PosicaoJustos": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          },
+          "ativa": {
+            "type": "boolean",
+            "title": "Ativa"
+          },
+          "publicada": {
+            "type": "boolean",
+            "title": "Publicada"
+          },
+          "pacote": {
+            "$ref": "#/components/schemas/PacoteJustos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "usuario_id",
+          "importado_em",
+          "ativa",
+          "publicada",
+          "pacote"
+        ],
+        "title": "PosicaoJustos"
       },
       "Presenca": {
         "properties": {

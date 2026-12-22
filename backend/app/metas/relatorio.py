@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.justos.schemas import ConferenciaJustos
 from app.metas.contexto import Contexto, Ctx, router
 from app.metas.motor import (
     alvo_recorrente,
@@ -60,6 +61,7 @@ class Linha(BaseModel):
     desafios: list[Progresso]
     atividades_periodo: dict[str, int]
     recorrencias: list[Recorrencia]
+    justos_conferencia: ConferenciaJustos | None = None
 
 
 class Relatorio(BaseModel):
@@ -146,6 +148,9 @@ def _linha(
             fim=fim_mes,
         )
     ]
+    from app.justos.rotas import conferencia, eventos_publicados
+
+    eventos.extend(eventos_publicados(ctx, u, desde, fim_mes))
     cortes: defaultdict[tuple[str, date], list[tuple[date, dict[str, int]]]] = defaultdict(list)
     for s, d, ps in ctx.sql(
         """SELECT seguradora_codigo,data,produtos FROM metas_acumulados
@@ -240,6 +245,9 @@ def _linha(
         )
     }
     return Linha(
+        justos_conferencia=conferencia(ctx, u, mes, dia, periodo)
+        if seg in (None, "justos")
+        else None,
         atividades_periodo=atividades,
         usuario_id=u,
         nome=nome,
@@ -270,7 +278,9 @@ def _relatorio(
         ON m.usuario_id=u.id
         AND m.tenant_id=u.tenant_id WHERE m.codigo_comercial IS NOT NULL
         AND (m.comercial_ativo OR EXISTS(SELECT 1 FROM metas_vendas v WHERE v.usuario_id=u.id)
-        OR EXISTS(SELECT 1 FROM metas_acumulados a WHERE a.usuario_id=u.id))
+        OR EXISTS(SELECT 1 FROM metas_acumulados a WHERE a.usuario_id=u.id)
+        OR EXISTS(SELECT 1 FROM justos_renda_importacoes j WHERE j.usuario_id=u.id)
+        OR EXISTS(SELECT 1 FROM justos_renda_eventos(u.id,DATE '2026-01-01',CURRENT_DATE)))
         ORDER BY u.nome,u.id""")
     estado = (
         "Aberto"
