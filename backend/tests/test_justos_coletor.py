@@ -18,6 +18,7 @@ from app.justos import coletor
 from app.justos.coletor import Apuracao, apurar, extrato, meses_ate
 
 HOJE = date(2026, 6, 15)
+CNPJ = "11111111000191"  # fictício
 
 
 def linha(
@@ -26,6 +27,7 @@ def linha(
     quando: str,
     parcela: tuple[int, int] | None = None,
     comissao: str | None = "1.00",
+    corretora: str | None = CNPJ,
 ) -> dict[str, Any]:
     return {
         "tipo": "annual" if parcela else "monthly",
@@ -34,6 +36,7 @@ def linha(
         "comissao": comissao,
         "movido_em": quando if "T" in quando else f"{quando}T12:00:00-03:00",
         "parcela": [str(parcela[0]), str(parcela[1])] if parcela else None,
+        "corretora": corretora,
     }
 
 
@@ -301,7 +304,7 @@ def test_data_sem_fuso_e_resumo_de_outro_mes() -> None:
 
 # --- leitura na página (Chromium real, API simulada, sem rede) ---
 
-SEGREDOS = ("Segurado Fictício", "ABC1D23", "00000000191", "token-ficticio")
+SEGREDOS = ("Segurado Fictício", "ABC1D23", "00000000191", "token-ficticio", "Corretora Fictícia")
 
 
 def _item(n: int) -> dict[str, Any]:
@@ -312,6 +315,7 @@ def _item(n: int) -> dict[str, Any]:
         "commission": 1.01,
         "moved_at": "2025-04-04T12:00:00Z",
         "installment": {"current": 1, "total": 10},
+        "partner": {"slug": "x", "legal_name": SEGREDOS[4], "cpf_cnpj": CNPJ},
         "insured_name": SEGREDOS[0],
         "plate": SEGREDOS[1],
         "document": SEGREDOS[2],
@@ -399,6 +403,7 @@ def test_le_todas_as_paginas_sem_nome_placa_documento_nem_token(pagina: Page, ap
         "comissao": "1.01",
         "movido_em": "2025-04-04T12:00:00Z",
         "parcela": ["1", "10"],
+        "corretora": CNPJ,
     }
     assert not [s for s in SEGREDOS if s in json.dumps(dados, ensure_ascii=False)]
     assert api.pedidos == [
@@ -408,6 +413,27 @@ def test_le_todas_as_paginas_sem_nome_placa_documento_nem_token(pagina: Page, ap
     extratos = coletor.ler_extratos(pagina, abril)
     assert apurar(extratos, date(2025, 4, 30)).meses == []
     assert "uuid-" not in repr(extratos)
+
+
+@pytest.mark.parametrize(
+    ("partner", "esperado"),
+    [
+        ({"cpf_cnpj": SEGREDOS[2]}, "pf"),  # o CPF não sai da página
+        ({"cpf_cnpj": "11.111.111/0001-91"}, None),
+        ({"cpf_cnpj": None}, None),
+        ({"cpf_cnpj": 11111111000191}, None),
+        (None, None),
+    ],
+)
+def test_corretora_cpf_ou_formato_estranho(
+    pagina: Page, api: Api, partner: Any, esperado: str | None
+) -> None:
+    api.itens = [_item(0) | {"partner": partner}]
+    dados = pagina.evaluate(coletor._LER_MES, "2025-04")
+    assert dados["linhas"][0]["corretora"] == esperado
+    assert SEGREDOS[2] not in json.dumps(dados)
+    [e] = coletor.ler_extratos(pagina, date(2025, 4, 1))  # a coleta total segue
+    assert e.linhas[0].corretora == esperado
 
 
 def test_mes_sem_linhas(pagina: Page, api: Api) -> None:
