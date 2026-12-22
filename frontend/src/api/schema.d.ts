@@ -2558,6 +2558,7 @@ export interface paths {
         /**
          * Excluir Manual
          * @description Apaga venda ou acumulado manual Justos de qualquer comercial, só em mês aberto (auditado).
+         *     `data` e `valor_centavos` são os que o editor viu na lista: se mudaram, 409.
          */
         delete: operations["excluir_manual_justos_renda_manuais__tipo___ident__delete"];
         options?: never;
@@ -17617,7 +17618,10 @@ export interface operations {
     };
     excluir_manual_justos_renda_manuais__tipo___ident__delete: {
         parameters: {
-            query?: never;
+            query: {
+                data: string;
+                valor_centavos: number;
+            };
             header?: never;
             path: {
                 tipo: "venda" | "acumulado";

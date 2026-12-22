@@ -31,6 +31,11 @@ describe('Justos renda', () => {
     expect(screen.getAllByText(/100,00/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/10,00/).length).toBeGreaterThan(0);
   });
+  it('publicada em parte separa os meses publicados dos que faltam', () => {
+    render(<JustosResumo posicao={{ ...posicao, competencias_publicadas: ['2026-01-01'], competencias_pendentes: ['2026-02-01'] }} comissaoVisivel />);
+    expect(screen.getByRole('heading', { name: /Publicada em parte/ })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/publicados nas Metas: 2026-01\. Faltam: 2026-02\. Só os valores dos meses que faltam/);
+  });
   it('mantém comissão desconhecida e provisória visíveis', () => {
     render(<JustosResumo posicao={posicao} comissaoVisivel />);
     expect(screen.getAllByText(/provisória/i).length).toBeGreaterThan(0);
@@ -52,7 +57,7 @@ describe('página da Justos', () => {
   const envios: string[] = [];
 
   function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
-    manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204 } = {}) {
+    manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false } = {}) {
     let leituras = 0;
     envios.length = 0;
     let consulta: Consulta = {
@@ -66,10 +71,10 @@ describe('página da Justos', () => {
       const url = String(entrada);
       if (opcoes?.method === 'POST') envios.push(url);
       if (opcoes?.method === 'DELETE') {
-        manuais = manuais.filter((m) => !url.endsWith(`/manuais/${m.tipo}/${m.id}`));
+        manuais = manuais.filter((m) => !url.includes(`/manuais/${m.tipo}/${m.id}?`));
         return exclusao === 204 ? new Response(null, { status: 204 }) : json({ detail: 'Competência fechada' }, exclusao);
       }
-      if (url.endsWith('/manuais')) return json(manuais);
+      if (url.endsWith('/manuais')) return manuaisFalham ? json({}, 500) : json(manuais);
       if (url.endsWith('/auth/me')) return json({ id: 'owner', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel: 'gestor' });
       if (url.includes('/metas/configuracao')) return json({
         editor, codigo_comercial: 'C01', vigencias: [], aliases: [], datas: [], seguradoras: [],
@@ -156,14 +161,16 @@ describe('página da Justos', () => {
     const confirmar = vi.fn(() => false);
     vi.stubGlobal('confirm', confirmar);
     fireEvent.click(botao);
-    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/venda.*Outra Pessoa em 2026-02.*123,45/));
+    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/venda.*Outra Pessoa de 2026-02-03.*123,45.*O valor sai das Metas/));
     expect(exclusoes()).toEqual([]);
     confirmar.mockReturnValue(true);
     fireEvent.click(botao);
     expect(await screen.findByText(/^Lançamento excluído: venda/)).toBeInTheDocument();
-    expect(exclusoes()).toEqual([expect.stringMatching(/\/justos\/renda\/manuais\/venda\/m1$/)]);
+    expect(exclusoes()).toEqual([expect.stringMatching(/\/justos\/renda\/manuais\/venda\/m1\?data=2026-02-03&valor_centavos=12345$/)]);
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Excluir venda/ })).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: /^Excluir acumulado/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Excluir acumulado/ }));
+    expect(confirmar).toHaveBeenLastCalledWith(expect.stringMatching(/acumulado.*Outra Pessoa de 2026-02-03.*123,45.*volta ao corte anterior, se houver/));
+    expect(await screen.findByText(/^Lançamento excluído: acumulado/)).toBeInTheDocument();
   });
 
   it('mostra o motivo quando a exclusão é recusada', async () => {
@@ -171,6 +178,14 @@ describe('página da Justos', () => {
     vi.stubGlobal('confirm', () => true);
     fireEvent.click(await screen.findByRole('button', { name: /^Excluir venda/ }));
     expect(await screen.findByText('Competência fechada')).toBeInTheDocument();
+  });
+
+  it('falha ao ler os manuais tem aviso próprio, que fica ao trocar de titular', async () => {
+    abrir(true, { manuaisFalham: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Não foi possível ler os lançamentos manuais/);
+    await escolher();
+    expect(await screen.findByRole('button', { name: 'Publicar nas Metas' })).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Não foi possível ler os lançamentos manuais/);
   });
 
   it('comercial não pede nem vê os lançamentos manuais', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
 import { useAuth } from '../../auth/AuthContext';
@@ -55,6 +55,7 @@ export function JustosOficial({ consulta }: { consulta: Consulta }) {
 
 export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; comissaoVisivel: boolean }) {
   const publicada = posicao.competencias_publicadas.length > 0 && posicao.competencias_pendentes.length === 0;
+  const emParte = posicao.competencias_publicadas.length > 0 && !publicada;
   const p = posicao.pacote;
   const [ano, setAno] = useState(p.end.slice(0, 4));
   const anos = [...new Set(p.months.map((m) => m.month.slice(0, 4)))].sort();
@@ -65,9 +66,10 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
     ? null : meses.reduce((s, m) => s + (m.commission_panel_cents ?? 0), 0);
   const provisoria = meses.some((m) => m.commission_provisional);
   return <section className="surface-card" aria-label="Resultado Justos">
-    <h2>Justos · {publicada ? 'Publicada nas Metas' : 'Em conferência'}</h2>
+    <h2>Justos · {publicada ? 'Publicada nas Metas' : emParte ? 'Publicada em parte' : 'Em conferência'}</h2>
     <p>Corte: {p.start} a {p.end}. Prêmio líquido integral dos PDFs por emissão.</p>
-    {!publicada && <p role="status">Valores conhecidos em conferência, separados do realizado oficial das Metas.</p>}
+    {emParte && <p role="status">Meses publicados nas Metas: {listaMeses(posicao.competencias_publicadas)}. Faltam: {listaMeses(posicao.competencias_pendentes)}. Só os valores dos meses que faltam estão em conferência, separados do realizado oficial das Metas.</p>}
+    {!publicada && !emParte && <p role="status">Valores conhecidos em conferência, separados do realizado oficial das Metas.</p>}
     {posicao.competencias_fora.length > 0 && <p>Meses fechados que esta posição não altera: {listaMeses(posicao.competencias_fora)}. O realizado, a comissão e os desafios deles ficam como estão nas Metas.</p>}
     <label>Ano <select aria-label="Ano Justos" value={ano} onChange={(e) => setAno(e.target.value)}>
       {anos.map((a) => <option key={a}>{a}</option>)}
@@ -121,23 +123,28 @@ async function consultar(owner: string, signal?: AbortSignal): Promise<Consulta>
   return await r.json() as Consulta;
 }
 
-async function lerManuais(signal?: AbortSignal): Promise<Manual[]> {
-  const r = await apiFetch('/justos/renda/manuais', { signal });
-  return await r.json() as Manual[];
-}
-
 export function JustosPage() {
   useDocumentTitle('Produção · Justos');
   const { user } = useAuth();
   const [cfg, setCfg] = useState<Configuracao | null>(null);
   const [titulares, setTitulares] = useState<Titular[]>([]);
   const [manuais, setManuais] = useState<Manual[]>([]);
+  const [erroManuais, setErroManuais] = useState('');
   const [owner, setOwner] = useState('');
   const [consulta, setConsulta] = useState<Consulta | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [estado, setEstado] = useState('Selecione o titular para consultar a Justos.');
   const [erroLeitura, setErroLeitura] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const lerManuais = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const r = await apiFetch('/justos/renda/manuais', { signal });
+      setManuais(await r.json() as Manual[]);
+      setErroManuais('');
+    } catch {
+      if (!signal?.aborted) setErroManuais('Não foi possível ler os lançamentos manuais. A lista pode estar incompleta ou desatualizada; recarregue a página.');
+    }
+  }, []);
   useEffect(() => {
     const c = new AbortController();
     lerConfiguracao(c.signal).then(async (r) => {
@@ -146,12 +153,12 @@ export function JustosPage() {
         if (user) setOwner(user.id);
         return;
       }
+      void lerManuais(c.signal);
       const lista = await apiFetch('/justos/renda/titulares', { signal: c.signal });
       setTitulares(await lista.json() as Titular[]);
-      setManuais(await lerManuais(c.signal));
     }).catch((e: unknown) => { if (!c.signal.aborted) setEstado(erro(e)); });
     return () => c.abort();
-  }, [user]);
+  }, [user, lerManuais]);
   useEffect(() => {
     if (!owner) return;
     const c = new AbortController();
@@ -174,11 +181,11 @@ export function JustosPage() {
     }
     try {
       if (reler) {
-        setManuais(await lerManuais());
+        await lerManuais();
         if (owner) setConsulta(await consultar(owner));
       }
     } catch {
-      setErroLeitura('Não foi possível reler a tela. Os dados abaixo podem estar desatualizados; recarregue a página.');
+      setErroLeitura('Não foi possível reler a posição. Os dados abaixo podem estar desatualizados; recarregue a página.');
     } finally { setOcupado(false); }
   };
   const importar = async (e: FormEvent) => {
@@ -209,10 +216,12 @@ export function JustosPage() {
     });
   };
   const excluirManual = (m: Manual) => {
-    const alvo = `${TIPO[m.tipo].toLowerCase()} manual Justos de ${m.titular} em ${m.data.slice(0, 7)}, no valor de ${reais(m.valor_centavos)}`;
-    if (!window.confirm(`Excluir ${alvo}? O valor sai das Metas e não dá para desfazer.`)) return;
+    const alvo = `${TIPO[m.tipo].toLowerCase()} manual Justos de ${m.titular} de ${m.data}, no valor de ${reais(m.valor_centavos)}`;
+    const efeito = m.tipo === 'venda' ? 'O valor sai das Metas'
+      : 'O total do mês volta ao corte anterior, se houver,';
+    if (!window.confirm(`Excluir ${alvo}? ${efeito} e não dá para desfazer.`)) return;
     void executar(async () => {
-      await apiFetch(`/justos/renda/manuais/${m.tipo}/${m.id}`, { method: 'DELETE' });
+      await apiFetch(`/justos/renda/manuais/${m.tipo}/${m.id}?data=${m.data}&valor_centavos=${m.valor_centavos}`, { method: 'DELETE' });
       return `Lançamento excluído: ${alvo}.`;
     });
   };
@@ -236,6 +245,7 @@ export function JustosPage() {
         <button className="btn btn-primary" disabled={ocupado || !owner || !file || inativo}>Importar posição</button>
       </form>
     </section>}
+    {erroManuais && <p role="alert">{erroManuais}</p>}
     {cfg?.editor && manuais.length > 0 && <JustosManuais manuais={manuais} ocupado={ocupado} excluir={excluirManual} />}
     {estado && <p role="status">{estado}</p>}
     {erroLeitura && <p role="alert">{erroLeitura}</p>}
