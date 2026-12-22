@@ -1,4 +1,4 @@
-"""Coleta automática da Justos gravada no CRM (spec 046, entrega 2), sem publicar.
+"""Coleta automática da Justos gravada no CRM (spec 046) e atualização dos meses já publicados.
 
 Roda no comando leitura-portais, com a trava do Chrome já nas mãos do chamador. Banco, registro e
 aviso levam só somas, contagens e código do motivo.
@@ -158,34 +158,52 @@ def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, pacote: PacoteJustos,
     contagens: PendenciasJustos,
-) -> None:  # fmt: skip
+) -> int:  # fmt: skip
+    """Grava e, com a automática ativa, publica: tudo ou nada. Devolve quantos meses pulou."""
     with Session(engine) as db, db.begin():
         try:
-            gravar(Contexto(db, tenant, por, None, True, pacote.end), titular, pacote, "portal")
+            ident = gravar(
+                Contexto(db, tenant, por, None, True, pacote.end), titular, pacote, "portal"
+            )
         except HTTPException as recusa:
             mudou = recusa.detail == CONFIGURACAO_MUDOU
             raise FalhaLista("configuracao_mudou" if mudou else "posicao_recusada") from None
+        try:
+            puladas = db.scalar(
+                text("SELECT justos_renda_publicar_meses(:t,:u,:i,true)"),
+                {"t": tenant, "u": por, "i": ident},
+            )
+        except SQLAlchemyError:
+            raise FalhaLista("publicacao_falhou") from None
         db.execute(
             text(
                 "UPDATE justos_coleta_config SET ultima_coleta_em=now(), falha=NULL,"
-                " pendencias=CAST(:p AS jsonb) WHERE tenant_id=:t"
+                " pendencias=CAST(:p AS jsonb), meses_pulados=CAST(:m AS jsonb)"
+                " WHERE tenant_id=:t"
             ),
-            {"t": tenant, "p": contagens.model_dump_json()},
+            {
+                "t": tenant,
+                "p": contagens.model_dump_json(),
+                "m": None if puladas is None else json.dumps(puladas),
+            },
         )
+    return len(puladas or {})
 
 
-def _coletar(engine: Engine, tenant: UUID, titular: UUID, por: UUID) -> PendenciasJustos:
+def _coletar(
+    engine: Engine, tenant: UUID, titular: UUID, por: UUID
+) -> tuple[PendenciasJustos, int]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
     apuracao = apurar(_ler_portal(engine, tenant, hoje), hoje)
     contagens = pendencias(apuracao, hoje)
-    _gravar(engine, tenant, titular, por, montar_pacote(apuracao, hoje, agora), contagens)
-    return contagens
+    pacote = montar_pacote(apuracao, hoje, agora)
+    return contagens, _gravar(engine, tenant, titular, por, pacote, contagens)
 
 
 def rodar(engine: Engine, tenant: UUID) -> bool:
-    """Coleta e grava uma versão. Falha não grava posição, avisa e nunca levanta: devolve False,
-    também quando pula o resto do dia por causa dela."""
+    """Coleta, grava uma versão e atualiza os meses já publicados. Falha não grava nem publica,
+    avisa e nunca levanta: devolve False, também quando pula o resto do dia por causa dela."""
     try:
         inicio = _iniciar(engine, tenant)
         if isinstance(inicio, str):
@@ -195,7 +213,7 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens = _coletar(engine, tenant, titular, por)
+            contagens, pulados = _coletar(engine, tenant, titular, por)
         except FalhaLista as erro:
             falha = str(erro)
         except SQLAlchemyError:
@@ -204,6 +222,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             falha = "falha_na_coleta"
         else:
             print(f"justos_renda: concluida {contagens.model_dump_json()}")
+            if pulados:
+                print(f"justos_renda: meses pulados na publicação {pulados}")
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True

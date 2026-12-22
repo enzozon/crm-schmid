@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 
 from app.auth.deps import erros_de_negocio, exige_papel
-from app.justos.schemas import ColetaJustos, ConfigurarColetaJustos
+from app.justos.schemas import ColetaJustos, CompetenciaPulada, ConfigurarColetaJustos
 from app.metas.contexto import Ctx
 
 router = APIRouter(
@@ -42,6 +42,8 @@ FALHAS = {
     "titular_inativo": "O titular da coleta não está mais ativo nas Metas. Escolha outro.",
     "configuracao_mudou": "A configuração mudou durante a coleta.",
     "posicao_recusada": "A coleta é mais antiga ou cobre menos meses que a posição atual.",
+    "publicacao_falhou": "A coleta foi conferida, mas a atualização das Metas falhou. "
+    "Nada mudou nas Metas.",
     "interrompida": "A última tentativa ainda está em andamento ou foi interrompida.",
     "falha_banco": "O banco de dados não respondeu.",
 }
@@ -54,13 +56,21 @@ def texto_falha(codigo: str) -> str:
     return texto if texto.endswith(".") else f"{texto} em {detalhe}."
 
 
+def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
+    return [
+        CompetenciaPulada.model_validate({"competencia": mes, "motivo": motivo})
+        for mes, motivo in sorted((meses or {}).items())
+    ]
+
+
 @router.get("")
 def ler(ctx: Ctx) -> ColetaJustos:
     """Configuração, última coleta e pendências (só contagens). Sem configuração, desligada."""
     ctx.exige_editor()
     r = (
         ctx.sql(
-            """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias
+            """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
+            publicar_automatico,suspensa_por,meses_pulados
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -69,13 +79,18 @@ def ler(ctx: Ctx) -> ColetaJustos:
     if r is None:
         return ColetaJustos()
     return ColetaJustos.model_validate(
-        dict(r) | {"falha": texto_falha(r["falha"]) if r["falha"] else None}
+        dict(r)
+        | {
+            "falha": texto_falha(r["falha"]) if r["falha"] else None,
+            "meses_pulados": pulados(r["meses_pulados"]),
+        }
     )
 
 
 @router.put("")
 def configurar(entrada: ConfigurarColetaJustos, ctx: Ctx) -> ColetaJustos:
-    """Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada."""
+    """Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada, e qualquer
+    mudança suspende a atualização automática até o editor publicar de novo."""
     ctx.exige_editor()
     with erros_de_negocio():
         ctx.sql("SELECT justos_coleta_configurar(:t,:l)", t=entrada.titular_id, l=entrada.ligada)

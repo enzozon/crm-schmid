@@ -199,13 +199,15 @@ def test_dois_tenants_ligados_so_muda_o_da_coleta(
     time_a: Time, time_b: Time, owner_engine: Engine, portal: Any
 ) -> None:
     for time in (time_a, time_b):
-        configurar(time)
+        resposta = configurar(time)
+        assert resposta.status_code == 200 and resposta.json()["ligada"], resposta.text
         portal(extratos())
         assert coleta.rodar(owner_engine, time.tenant)
     outro_dia(owner_engine)
     consulta = "SELECT * FROM justos_coleta_config WHERE tenant_id=:t"
     config_b = sql(owner_engine, consulta, t=time_b.tenant)
     antes_b = posicoes(owner_engine, time_b.tenant)
+    assert len(antes_b) == 1 and antes_b[0].ativa
     portal(extratos("200.00"))
     assert coleta.rodar(owner_engine, time_a.tenant)
     assert [p.ativa for p in posicoes(owner_engine, time_a.tenant)] == [False, True]
@@ -494,6 +496,7 @@ def test_migracao_desce_e_sobe(
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     recusa = alembic("downgrade", "0083")
     assert recusa.returncode != 0 and "0084 recusado" in recusa.stderr
+    assert alembic("upgrade", "head").returncode == 0  # a 0085 já tinha descido
     configurar(time_a, ligada=False)
     try:
         assert alembic("downgrade", "0083").returncode == 0

@@ -153,6 +153,11 @@ class PendenciasJustos(BaseModel):
     provisorios_antigos: int  # meses provisórios anteriores ao mês passado
 
 
+class CompetenciaPulada(BaseModel):
+    competencia: date
+    motivo: Literal["lancamento_manual", "outro_titular"]
+
+
 class ColetaJustos(BaseModel):
     titular_id: UUID | None = None
     ligada: bool = False
@@ -160,6 +165,10 @@ class ColetaJustos(BaseModel):
     ultima_tentativa_em: datetime | None = None
     falha: str | None = None  # motivo da última tentativa, em português
     pendencias: PendenciasJustos | None = None
+    publicar_automatico: bool = False
+    # Vazio com a automática inativa: falta a primeira publicação do editor.
+    suspensa_por: Literal["despublicada", "titular_trocado", "coleta_desligada"] | None = None
+    meses_pulados: list[CompetenciaPulada] = []  # na última publicação do titular
 
 
 class PosicaoJustos(BaseModel):
@@ -172,11 +181,6 @@ class PosicaoJustos(BaseModel):
     competencias_pendentes: list[date]  # abertas, ainda sem esta posição
     competencias_fora: list[date]  # fechadas nas Metas: esta posição nunca as altera
     pacote: PacoteLido
-
-
-class CompetenciaPulada(BaseModel):
-    competencia: date
-    motivo: Literal["lancamento_manual", "outro_titular"]
 
 
 class PublicacaoJustos(PosicaoJustos):

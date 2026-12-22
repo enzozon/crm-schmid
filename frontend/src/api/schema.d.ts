@@ -2584,7 +2584,8 @@ export interface paths {
         get: operations["ler_justos_coleta_get"];
         /**
          * Configurar
-         * @description Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada.
+         * @description Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada, e qualquer
+         *     mudança suspende a atualização automática até o editor publicar de novo.
          */
         put: operations["configurar_justos_coleta_put"];
         post?: never;
@@ -4125,6 +4126,18 @@ export interface components {
             /** Falha */
             falha?: string | null;
             pendencias?: components["schemas"]["PendenciasJustos"] | null;
+            /**
+             * Publicar Automatico
+             * @default false
+             */
+            publicar_automatico: boolean;
+            /** Suspensa Por */
+            suspensa_por?: ("despublicada" | "titular_trocado" | "coleta_desligada") | null;
+            /**
+             * Meses Pulados
+             * @default []
+             */
+            meses_pulados: components["schemas"]["CompetenciaPulada"][];
         };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {

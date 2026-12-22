@@ -514,7 +514,10 @@ def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
         "justos_manual_excluir",
         "justos_coleta_configurar",
     }
-    assert set(funcoes) == chamadas | {"justos_renda_sem_mistura"}
+    assert set(funcoes) == chamadas | {
+        "justos_renda_sem_mistura",
+        "justos_renda_publicar_meses",
+    }
     for nome, f in funcoes.items():
         assert f.proconfig == ["search_path=pg_catalog, public, pg_temp"], nome
         assert f.prosecdef is f.app is (nome in chamadas), nome

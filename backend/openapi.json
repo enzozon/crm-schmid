@@ -9438,7 +9438,7 @@
           "renda-justos"
         ],
         "summary": "Configurar",
-        "description": "Escolhe o titular e liga ou desliga a coleta (auditado). N\u00e3o publica nada.",
+        "description": "Escolhe o titular e liga ou desliga a coleta (auditado). N\u00e3o publica nada, e qualquer\nmudan\u00e7a suspende a atualiza\u00e7\u00e3o autom\u00e1tica at\u00e9 o editor publicar de novo.",
         "operationId": "configurar_justos_coleta_put",
         "requestBody": {
           "content": {
@@ -14611,6 +14611,35 @@
                 "type": "null"
               }
             ]
+          },
+          "publicar_automatico": {
+            "type": "boolean",
+            "title": "Publicar Automatico",
+            "default": false
+          },
+          "suspensa_por": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "despublicada",
+                  "titular_trocado",
+                  "coleta_desligada"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspensa Por"
+          },
+          "meses_pulados": {
+            "items": {
+              "$ref": "#/components/schemas/CompetenciaPulada"
+            },
+            "type": "array",
+            "title": "Meses Pulados",
+            "default": []
           }
         },
         "type": "object",
