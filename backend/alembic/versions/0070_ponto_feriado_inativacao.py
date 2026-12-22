@@ -1,7 +1,7 @@
 """Ponto: feriado nacional sem hora devida e dia sem batida a justificar; aprovação de inativação
 (specs 021c e 011, #388)
 
-Revision ID: 0072
+Revision ID: 0070
 Revises: 0069
 Create Date: 2026-12-22
 
@@ -21,7 +21,7 @@ Create Date: 2026-12-22
 from alembic import op
 from app.base_corretores.dias_uteis import feriados_nacionais
 
-revision = "0072"
+revision = "0070"
 down_revision = "0069"
 branch_labels = None
 depends_on = None
