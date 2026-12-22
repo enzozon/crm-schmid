@@ -14236,6 +14236,10 @@
             "type": "boolean",
             "title": "Pedido Pendente"
           },
+          "rodando": {
+            "type": "boolean",
+            "title": "Rodando"
+          },
           "ultima_rodada": {
             "anyOf": [
               {
@@ -14265,6 +14269,7 @@
           "bloqueio",
           "acionavel",
           "pedido_pendente",
+          "rodando",
           "ultima_rodada"
         ],
         "title": "Cartao"
@@ -23132,6 +23137,104 @@
         ],
         "title": "Finalizacao",
         "description": "\u00daltima execu\u00e7\u00e3o 'finalizar' do par (sem dados do pedido)."
+      },
+      "Fonte": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "grupo": {
+            "type": "string",
+            "enum": [
+              "coleta",
+              "leitura"
+            ],
+            "title": "Grupo"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "rodando",
+              "ok",
+              "ressalva",
+              "falha",
+              "sem_registro",
+              "desligado",
+              "restrito"
+            ],
+            "title": "Situacao"
+          },
+          "ultima_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Em"
+          },
+          "resultado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultado"
+          },
+          "proxima_execucao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxima Execucao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "orientacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orientacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "grupo",
+          "seguradora",
+          "situacao"
+        ],
+        "title": "Fonte"
       },
       "ForaES": {
         "properties": {
@@ -34230,6 +34333,20 @@
             },
             "type": "object",
             "title": "Rodadas"
+          },
+          "fontes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Fonte"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fontes"
           }
         },
         "type": "object",
