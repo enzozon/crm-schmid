@@ -1,0 +1,9 @@
+[Unit]
+Description=CRM Schmid expurgo LGPD diário
+
+[Timer]
+OnCalendar=*-*-* 03:40
+Persistent=true
+
+[Install]
+WantedBy=timers.target

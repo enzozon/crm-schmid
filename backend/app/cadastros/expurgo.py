@@ -7,7 +7,8 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
    funil sem retomada há 90 dias (spec 020, regra 11: não convertido apagado, convertido
    anonimizado, link "continuar" vigente espera); cadastro_expurgar_socios(6, 12): sócios do
    pedido abandonado ou com os pares finais há 12 meses, com os documentos deles (spec 026);
-   commit;
+   trata também a retenção MetLife e o histórico. Com --dry-run, desfaz a transação
+   e apenas conta os caminhos. Na execução real faz commit;
 2. apaga os arquivos dessas linhas;
 3. reconcilia o disco: arquivo sem linha e resto da quarentena com mais de 1 hora saem.
 4. apaga os prints da prévia do robô com mais de 24 h (spec 024), mesmo com o worker parado.
@@ -16,18 +17,19 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
 """
 
+import argparse
 import shutil
 import sys
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
 from app.robos import metlife_retencao
-from app.robos.previa import limpar_prints, raiz_estado
+from app.robos.previa import pastas_vencidas, raiz_estado
 from app.settings import get_settings
 
 MESES_ABANDONO = 6  # D9
@@ -43,79 +45,144 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
 
 def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int, int]:
     """(documentos apagados, arquivos órfãos removidos, leads do funil expurgados)."""
-    with Session(engine) as session, session.begin():
+    r = executar(engine)
+    if r.falhas:
+        raise OSError(f"Falhas no expurgo: {r.falhas}")
+    return r.documentos, r.orfaos, r.leads
+
+
+@dataclass
+class Contagens:
+    documentos: int = 0
+    arquivos: int = 0
+    socios: int = 0
+    execucoes: int = 0
+    leads: int = 0
+    orfaos: int = 0
+    pares_metlife: int = 0
+    rodadas: int = 0
+    pastas_prints: int = 0
+    pastas_historico: int = 0
+    falhas: int = 0
+
+
+def executar(engine: Engine, agora: float | None = None, *, dry_run: bool = False) -> Contagens:
+    r = Contagens()
+    agora = time.time() if agora is None else agora
+    corte = agora - IDADE_ORFAO
+    with engine.connect() as conn:
         chaves = list(
-            session.execute(
+            conn.execute(
                 text("SELECT cadastro_expurgar_documentos(:m)"), {"m": MESES_ABANDONO}
             ).scalars()
         )
-        session.execute(text("SELECT robo_expurgar_execucoes(:m)"), {"m": MESES_RETENCAO})
-        leads = int(
-            session.execute(text("SELECT funil_expurgar_leads(:d)"), {"d": DIAS_LEADS}).scalar_one()
+        r.execucoes = conn.execute(
+            text("SELECT robo_expurgar_execucoes(:m)"), {"m": MESES_RETENCAO}
+        ).scalar_one()
+        r.leads = int(
+            conn.execute(text("SELECT funil_expurgar_leads(:d)"), {"d": DIAS_LEADS}).scalar_one()
         )
-        chaves += session.execute(
+        chaves += conn.execute(
             text("SELECT cadastro_expurgar_socios(:a, :r)"),
             {"a": MESES_ABANDONO, "r": MESES_RETENCAO},
         ).scalars()
-    for chave in chaves:
-        caminho_da_chave(chave).unlink(missing_ok=True)
-    with Session(engine) as session:
-        vivas = set(session.execute(text("SELECT storage_chave FROM pedido_documentos")).scalars())
-    corte = (time.time() if agora is None else agora) - IDADE_ORFAO
-    orfaos = 0
-    raiz = raiz_uploads()
-    for arquivo in raiz.glob("*/*") if raiz.is_dir() else []:
-        if f"{arquivo.parent.name}/{arquivo.name}" not in vivas:
-            orfaos += _remover_velho(arquivo, corte)
-    for arquivo in raiz.glob(f"*/{QUARENTENA}/*") if raiz.is_dir() else []:
-        orfaos += _remover_velho(arquivo, corte)
-    limpar_prints(agora)
-    metlife_retencao.expurgar(engine, MESES_ABANDONO, MESES_RETENCAO)
-    # histórico dos robôs (spec 031): pasta sem linha no banco; a idade protege a rodada que
-    # está sendo gravada (copia antes de inserir)
-    with Session(engine) as session, session.begin():
-        # teto de 30 dias também para robô parado (a poda da função só roda em rodada nova)
-        session.execute(
-            text("DELETE FROM robo_rodadas WHERE terminada_em < now() - interval '30 days'")
+        r.documentos = len(chaves)
+        # A função devolve só chaves. As estatísticas desta transação incluem sócios sem anexo.
+        r.socios = conn.execute(
+            text(
+                "SELECT n_tup_del FROM pg_stat_xact_user_tables "
+                "WHERE relid='pedido_socios'::regclass"
+            )
+        ).scalar_one()
+        r.pares_metlife, r.falhas = metlife_retencao.expurgar_na_transacao(
+            conn, MESES_ABANDONO, MESES_RETENCAO, dry_run=dry_run, tolerar_falhas=True
         )
-        rodadas = {str(i) for i in session.execute(text("SELECT id FROM robo_rodadas")).scalars()}
-    for pasta in raiz_estado().glob("robo-historico/*/*"):
-        try:  # a poda de outra rodada pode apagar a pasta entre o glob e o stat
-            orfa = pasta.name not in rodadas and pasta.stat().st_mtime < corte
+        r.rodadas = conn.execute(
+            text("DELETE FROM robo_rodadas WHERE terminada_em < now() - interval '30 days'")
+        ).rowcount
+        rodadas = {str(i) for i in conn.execute(text("SELECT id FROM robo_rodadas")).scalars()}
+        vivas = set(conn.execute(text("SELECT storage_chave FROM pedido_documentos")).scalars())
+        if dry_run:
+            conn.rollback()
+        else:
+            conn.commit()
+
+    for chave in chaves:
+        try:
+            arquivo = caminho_da_chave(chave)
+            if arquivo.exists():
+                if not dry_run:
+                    arquivo.unlink()
+                r.arquivos += 1
+        except (OSError, ValueError):
+            r.falhas += 1
+
+    # Na simulação e em caso de falha o arquivo ainda existe. Não contar duas vezes.
+    vivas.update(chaves)
+    raiz = raiz_uploads()
+    for padrao in ("*/*", f"*/{QUARENTENA}/*"):
+        for arquivo in raiz.glob(padrao):
+            if str(arquivo.relative_to(raiz)) not in vivas:
+                try:
+                    r.orfaos += _remover_velho(arquivo, corte, dry_run)
+                except OSError:
+                    r.falhas += 1
+
+    historico = raiz_estado() / "robo-historico"
+    pastas: set[Path] = set()
+    try:
+        pastas.update(pastas_vencidas(agora))
+    except OSError:
+        r.falhas += 1
+    for pasta in historico.glob("*/*"):
+        try:
+            if pasta.name not in rodadas and pasta.stat().st_mtime < corte:
+                pastas.add(pasta)
         except FileNotFoundError:
             continue
-        if orfa:
-            shutil.rmtree(pasta, ignore_errors=True)
-    return len(chaves), orfaos, leads
+        except OSError:
+            r.falhas += 1
+    for pasta in pastas:
+        try:
+            if not dry_run:
+                shutil.rmtree(pasta)
+            if pasta.is_relative_to(historico):
+                r.pastas_historico += 1
+            else:
+                r.pastas_prints += 1
+        except OSError:
+            r.falhas += 1
+    return r
 
 
-def _remover_velho(arquivo: Path, corte: float) -> int:
+def _remover_velho(arquivo: Path, corte: float, dry_run: bool = False) -> int:
     try:
         velho = arquivo.is_file() and arquivo.stat().st_mtime < corte
     except FileNotFoundError:
         return 1
     if velho:
-        arquivo.unlink(missing_ok=True)
+        if not dry_run:
+            arquivo.unlink(missing_ok=True)
         return 1
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
-        linhas, orfaos, leads = expurgar_tudo(engine)
+        r = executar(engine, dry_run=args.dry_run)
     finally:
         engine.dispose()
-    print(
-        f"Documentos expurgados: {linhas}; arquivos órfãos removidos: {orfaos};"
-        f" leads do funil expurgados: {leads}."
-    )
-    return 0
+    print(" ".join(f"{k}={v}" for k, v in asdict(r).items()))
+    return int(bool(r.falhas))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

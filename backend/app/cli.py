@@ -1674,7 +1674,7 @@ def main(argv: list[str] | None = None) -> int:
     catalogo = comandos.add_parser("catalogo", help="consulta a orientação para um código")
     catalogo.add_argument("codigo", choices=CATALOGO)
     batimento = comandos.add_parser("robo-bater", help="registra o fim de um ciclo do timer")
-    batimento.add_argument("robo", choices=["bradesco", "backup"])
+    batimento.add_argument("robo", choices=["bradesco", "backup", "expurgo"])
     batimento.add_argument("--etapa", choices=["sessao"], help="keep-alive do Bradesco")
     batimento.add_argument(
         "resultado", choices=["ok", "erro", *(c for c in CATALOGO if "." not in c)]

@@ -742,6 +742,14 @@ def test_expurgo_diario_apaga_metlife_pelo_prazo_do_par_sem_worker(
     pasta.mkdir(parents=True)
     (pasta / "snapshot-original.json").write_text("{}")
 
+    from app.cadastros.expurgo import executar
+
+    assert executar(owner_engine, dry_run=True).pares_metlife == int(sai)
+    assert (pasta / "snapshot-original.json").exists()
+    with owner_engine.connect() as conn:
+        assert (
+            conn.scalar(text("SELECT count(*) FROM metlife_dados WHERE par_id=:p"), {"p": par}) == 1
+        )
     for _ in range(2):  # idempotente
         expurgar_tudo(owner_engine)
         with owner_engine.connect() as conn:

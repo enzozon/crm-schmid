@@ -10,7 +10,7 @@ import re
 import shutil
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -197,8 +197,15 @@ def caminhos_prints(execucao_id: uuid.UUID, prints: Sequence[str]) -> list[Path]
 def limpar_prints(agora: float | None = None) -> int:
     """Apaga os prints de prévia com mais de 24 h e os do histórico (spec 031) com mais de 30
     dias; devolve quantas pastas saíram."""
-    agora = agora if agora is not None else time.time()
     apagadas = 0
+    for pasta in pastas_vencidas(agora):
+        shutil.rmtree(pasta, ignore_errors=True)
+        apagadas += 1
+    return apagadas
+
+
+def pastas_vencidas(agora: float | None = None) -> Iterator[Path]:
+    agora = agora if agora is not None else time.time()
     for raiz, padrao, validade in (
         (raiz_prints(), "*", VALIDADE_PRINTS_SEGUNDOS),
         (raiz_estado() / "robo-historico", "*/*", VALIDADE_HISTORICO_SEGUNDOS),
@@ -209,6 +216,4 @@ def limpar_prints(agora: float | None = None) -> int:
             except FileNotFoundError:
                 continue
             if velha:
-                shutil.rmtree(pasta, ignore_errors=True)
-                apagadas += 1
-    return apagadas
+                yield pasta
