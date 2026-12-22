@@ -706,12 +706,21 @@ def test_mapfre_sem_seletor_falha_sem_clicar_em_nada(navegador, tela: str) -> No
 
 @pytest.mark.parametrize(
     ("tela", "destino"),
-    [("<input type='password'>", ""), ("<p>entre</p>", "/acesso")],
+    [
+        ("<input type='password'>", ""),
+        ("<p>entre</p>", "/acesso"),
+        # o portal fica na mesma tela, só com a janela de sessão expirada
+        (
+            "<ion-modal class='session-expired-modal'><ion-button>Entrar</ion-button></ion-modal>",
+            "",
+        ),
+    ],
 )
 def test_mapfre_sessao_caida(navegador, tela: str, destino: str) -> None:  # type: ignore[no-untyped-def]
     pg, _ = _portal_mapfre(navegador, tela, destino=destino)
     with pytest.raises(listas.FalhaLista, match="navegador_sem_login"):
         listas.ler_mapfre(pg)
+    assert pg.evaluate("window.proibidos.length") == 0
     pg.close()
 
 

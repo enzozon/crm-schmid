@@ -45,6 +45,7 @@ _HOSTS = {
 _TELA_LOGIN = {
     "suhai": "https://suhaiseguradoracotacao.com.br/login",
     "justos": "https://assessorias.justos.com.br/login",
+    "mapfre": "https://negocios.mapfre.com.br/acesso",
 }
 CAMPO_SENHA = 'input[type="password"]:visible'
 _CAPTCHA_VISIVEL = (
@@ -480,6 +481,7 @@ def ler_justos(pagina: Page) -> Coleta:
 # seletor de corretora do robô antigo de consulta (scripts/mapfre_cnpj.py)
 _MAPFRE_TELA = "https://negocios.mapfre.com.br/tela-principal"
 _MAPFRE_ABRIR = "rounded-select-whith-filter.broker-select-with-icon ion-item"
+_MAPFRE_EXPIROU = "ion-modal.session-expired-modal"
 _MAPFRE_ITENS = "lib-rounded-select-filter-popover ion-list.select-filter__list ion-item"
 
 
@@ -504,6 +506,9 @@ def ler_mapfre(pagina: Page) -> Coleta:
             pagina.wait_for_timeout(1000)
         except PlaywrightError:
             _sessao_mapfre(pagina)
+            # só depois de recarregar: antes disso a janela pode ser de uma sessão já renovada
+            if pagina.locator(_MAPFRE_EXPIROU).count():
+                raise FalhaLista("navegador_sem_login") from None
             raise FalhaLista("tela_inesperada_ou_incompleta") from None
     nomes = [n.replace("\u200b", "").strip() for n in itens.all_text_contents()]
     if abriu:
