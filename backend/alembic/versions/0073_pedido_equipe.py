@@ -19,10 +19,11 @@ migração falha em vez de desfazer o trabalho de outra.
 """
 
 import os
+from pathlib import Path
 
 from sqlalchemy import Connection, text
 
-from alembic import op
+from alembic import op, util
 
 revision = "0073"
 down_revision = "0067"
@@ -274,6 +275,14 @@ DO_APP = (
     "cadastro_conferir_divergencia(uuid,text,bytea)",
 )
 DO_PUBLICO = ("publico_completar_equipe(bytea)", "publico_completar_apontar(bytea,text)")
+
+# o inventário do crm_publico passa a listar as duas funções do link (a lista da 0063 + elas)
+_0063 = util.load_python_file(str(Path(__file__).parent), "0063_perguntas_formulario.py")
+_ITEM = "'public.publico_completar_perguntas(bytea, jsonb)'::regprocedure::text"
+assert _0063.INVENTARIO.count(_ITEM) == 1, "inventário da 0063 mudou: ajuste a 0073"
+INVENTARIO = _0063.INVENTARIO.replace(
+    _ITEM, _ITEM + "".join(f", 'public.{f}'::regprocedure::text" for f in DO_PUBLICO)
+)
 
 TABELAS = """
 ALTER TABLE pedido_seguradoras ADD COLUMN enviado_por_fora_em date,
@@ -760,6 +769,7 @@ def upgrade() -> None:
     for f in DO_PUBLICO:
         op.execute(f"GRANT EXECUTE ON FUNCTION {f} TO crm_publico")
     _aplicar(conn, descer=False)
+    op.execute(INVENTARIO)
 
 
 def downgrade() -> None:
@@ -798,3 +808,4 @@ def downgrade() -> None:
     """)
     op.execute(f"DELETE FROM auditoria_cadastro WHERE {ACOES_NOVAS}")
     _restricoes(conn, descer=True)
+    op.execute(_0063.INVENTARIO)

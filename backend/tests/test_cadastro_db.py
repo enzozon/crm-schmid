@@ -114,6 +114,10 @@ FUNCOES = (
     "cadastro_conferir_divergencia(uuid, text, bytea)",
     "publico_completar_equipe(bytea)",
     "publico_completar_apontar(bytea, text)",
+    "cadastro_trava_equipe(uuid, uuid, text, date)",
+    "cadastro_aguardam_aceite(uuid, uuid)",
+    "cadastro_ia_liberada_equipe(uuid, uuid)",
+    "cadastro_mascarar_palavras(text)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)
@@ -608,9 +612,9 @@ def test_par_vencedor_finalizado_durante_a_espera_nao_deixa_pedido_orfao(
 
 
 def _migracao_inventario() -> Any:
-    """A última migração que redefine o inventário do crm_publico (0063)."""
-    caminho = BACKEND / "alembic" / "versions" / "0063_perguntas_formulario.py"
-    spec = importlib.util.spec_from_file_location("migracao_0063", caminho)
+    """A última migração que redefine o inventário do crm_publico (0073)."""
+    caminho = BACKEND / "alembic" / "versions" / "0073_pedido_equipe.py"
+    spec = importlib.util.spec_from_file_location("migracao_0073", caminho)
     assert spec is not None and spec.loader is not None
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
