@@ -240,3 +240,29 @@ describe('AppShell — grupo Metas e ponto recolhível', () => {
     expect(await screen.findByRole('button', { name: 'Metas e ponto' })).toHaveAttribute('aria-expanded', 'true');
   });
 });
+
+it.each([
+  ['comercial', true],
+  ['corretor', false],
+])('menu do papel %s: link "Robôs" visível = %s', async (papel, visivel) => {
+  window.history.replaceState(null, '', '/');
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.endsWith('/auth/me')) {
+      return jsonResponse({ id: 'u-2', nome: 'Caio Teste', email: 'caio@exemplo.test', papel });
+    }
+    return new Response(null, { status: 404 });
+  });
+  render(
+    <RouterProvider>
+      <AuthProvider>
+        <AppShell sectionTitle="Teste">
+          <h1>Conteúdo</h1>
+        </AppShell>
+      </AuthProvider>
+    </RouterProvider>,
+  );
+  await screen.findByRole('heading', { name: 'Conteúdo' });
+  expect(screen.queryAllByRole('link', { name: 'Robôs' })).toHaveLength(visivel ? 1 : 0);
+  expect(screen.queryByRole('link', { name: 'Auditoria' })).not.toBeInTheDocument();
+});

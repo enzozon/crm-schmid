@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { naFilaDePrints } from '../../api/filaPrints';
 import { ModalDialog } from '../../components/ModalDialog';
 import { lerPrint } from './api';
 
@@ -37,7 +38,7 @@ export function PrintsPrevia({
     const controller = new AbortController();
     const criadas: string[] = [];
     Array.from({ length: total }, (_, i) =>
-      lerPrint(execucaoId, i + 1, controller.signal)
+      naFilaDePrints(() => lerPrint(execucaoId, i + 1, controller.signal), controller.signal)
         .then((blob) => {
           if (controller.signal.aborted) return null; // desmontou: nada a revogar depois
           const url = URL.createObjectURL(blob);

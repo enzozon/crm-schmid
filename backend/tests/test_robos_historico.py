@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import Engine, text
@@ -14,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.cadastros.expurgo import expurgar_tudo
 from app.cli import main as cli
-from app.robos import canario
+from app.robos import canario, rotas
 from app.robos.historico import (
     fotografar_final,
     pasta_rodada,
@@ -399,3 +400,12 @@ def test_cli_robo_rodada(owner_engine: Engine, tenant: uuid.UUID, png: Path) -> 
     with owner_engine.connect() as conn:  # sem --tenant: global, sem print
         r = conn.execute(text("SELECT * FROM robo_rodadas WHERE robo = 'canario'")).one()
     assert (r.tenant_id, r.prints) == (None, [])
+
+
+def test_print_nao_sai_se_o_registro_de_quem_abriu_falhar(tmp_path: Path) -> None:
+    png = tmp_path / "1.png"
+    png.write_bytes(b"png")
+    db = Mock()
+    db.commit.side_effect = RuntimeError("banco fora")
+    with pytest.raises(RuntimeError, match="banco fora"):
+        rotas._entregar_print(db, True, png)

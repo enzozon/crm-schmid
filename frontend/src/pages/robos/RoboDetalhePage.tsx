@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
+import { naFilaDePrints } from '../../api/filaPrints';
 import { isPapelInterno, podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -146,7 +147,10 @@ function GaleriaPrints({
     const controller = new AbortController();
     const criadas: string[] = [];
     Array.from({ length: total }, (_, i) =>
-      lerPrintRodada(robo, rodadaId, i + 1, controller.signal)
+      naFilaDePrints(
+        () => lerPrintRodada(robo, rodadaId, i + 1, controller.signal),
+        controller.signal,
+      )
         .then((blob) => {
           if (controller.signal.aborted) return null;
           const url = URL.createObjectURL(blob);
