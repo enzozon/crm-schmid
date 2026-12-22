@@ -543,3 +543,98 @@ class ColetaBradesco(BaseModel):
     iniciado_em: datetime | None
     concluido_em: datetime | None
     resumo: ResumoColeta | None
+
+
+class CorretorRegiao(BaseModel):
+    fora_es: bool = Field(default=False, exclude=True)
+    id: UUID | None
+    nome: str
+    municipio: str | None
+    codigo_ibge: int | None
+    microrregiao: str | None
+    intermediaria: str | None
+    lat: float | None
+    lng: float | None
+    responsavel_id: UUID | None
+    responsavel_nome: str | None
+    cor: str | None
+    realizado: float
+    objetivo: float | None
+    pct_real_obj: float | None
+    cresc: float | None
+    alerta: Literal["queda", "sem_producao"] | None
+
+
+class ResponsavelRegiao(BaseModel):
+    id: UUID
+    nome: str
+    cor: str
+    realizado: float
+    n_corretores: int
+
+
+class ParcelaResponsavel(BaseModel):
+    responsavel_id: UUID
+    nome: str
+    cor: str
+    realizado: float
+
+
+class CoberturaCrescimento(BaseModel):
+    com_base: int
+    total: int
+
+
+class RegiaoProducao(BaseModel):
+    codigo: str
+    nome: str
+    realizado: float
+    objetivo: float | None
+    pct_real_obj: float | None
+    objetivo_cobertura: float
+    cresc: float | None
+    cobertura_cresc: CoberturaCrescimento
+    n_corretores: int
+    por_responsavel: list[ParcelaResponsavel]
+    top: list[CorretorRegiao]
+
+
+class ForaES(BaseModel):
+    realizado: float
+    n_corretores: int
+
+
+class SemLocalizacao(BaseModel):
+    nao_vinculado: float
+    sem_municipio: float
+    n_corretores: int
+    cidades_nao_reconhecidas: list[str]
+
+
+class FaixasRegioes(BaseModel):
+    fora_es: ForaES
+    sem_localizacao: SemLocalizacao
+    diferenca_nao_discriminada: float | None
+
+
+class KpisRegioes(BaseModel):
+    total: ValorComFonte | None
+    variacao_mes_anterior: float | None
+    corretores_ativos: int
+    regiao_lider: str | None
+    cresc_total: float | None
+    cobertura_cresc: CoberturaCrescimento | None
+
+
+class RegioesProducao(BaseModel):
+    responsavel_id: UUID | None = Field(default=None, exclude=True)
+    referencia: date | None
+    periodo: PeriodoProducao
+    produto: ProdutoProducao | None
+    divisao: Literal["micro", "intermediaria"]
+    escopo: EscopoProducao
+    kpis: KpisRegioes
+    regioes: list[RegiaoProducao]
+    corretores: list[CorretorRegiao]
+    responsaveis: list[ResponsavelRegiao]
+    faixas: FaixasRegioes

@@ -178,6 +178,20 @@ function pedidoEquipe(papel: Papel) {
   };
 }
 
+function resumoRobosPedido(segs: string[] = ['excelsior']) {
+  return {
+    pares: segs.map((seg) => ({
+      par_id: seg === 'excelsior' ? PAR_AGUARDANDO : PAR_POR_FORA,
+      seguradora: seg,
+      previa: null,
+      finalizacao: null,
+    })),
+    canarios: Object.fromEntries(
+      segs.map((seg) => [seg, { seguradora: seg, saudavel: true, ultima_execucao: null }]),
+    ),
+  };
+}
+
 function cardDe(nome: string) {
   return screen.getByRole('heading', { name: nome }).closest('section')!;
 }
@@ -211,9 +225,9 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
         return json([]);
       }
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`) && method === 'GET') {
+        return json(resumoRobosPedido());
+      }
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/link`) && method === 'POST') {
         return json({ link: 'https://portal.exemplo.test/cadastro/completar#tok-123', expira_em: '2026-12-28T12:00:00Z' }, 201);
       }
@@ -267,9 +281,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) return json(pedidoEquipe('gestor'));
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.endsWith(`/cadastros/pares/${PAR_AGUARDANDO}/status`) && method === 'POST') {
         return json({ codigo }, 409);
       }
@@ -325,9 +337,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       }
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/ler-documento/${DOC_CARTAO}`) && method === 'POST') {
         lerCalls += 1;
         return json({
@@ -383,9 +393,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) return json(pedidoEquipe('gestor'));
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.includes('/ler-documento/') && method === 'POST') return json({ detail: codigo }, 422);
       return new Response(null, { status: 404 });
     });
@@ -407,9 +415,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       if (url.endsWith('/auth/me')) return json({ id: 'u-1', nome: 'Eva Adm', email: 'eva@exemplo.test', papel: 'administrativo' });
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) return json(pedidoEquipe('administrativo'));
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
         return json([
           {
@@ -552,11 +558,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
         );
       }
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) {
-        return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
-      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/documentos/${DOC_CARTAO}`) && method === 'DELETE') {
         removido = true;
         return new Response(null, { status: 204 });
@@ -605,9 +607,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) return json(pedidoEquipe('gestor'));
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.includes(`/cadastros/pedidos/${PEDIDO_ID}/documentos/`) && method === 'DELETE') {
         return json({ detail }, status);
       }
@@ -633,9 +633,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       }
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       return new Response(null, { status: 404 });
     });
 
@@ -664,9 +662,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
         });
       }
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
-      if (url.endsWith('/previa')) return json(null);
-      if (url.endsWith('/finalizacao')) return json(null);
-      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
         if (falharDivergencias) return json({ detail: 'ocupado' }, 503);
         return json([

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from app.robos.fila import (
     Selecao,
     itens,
     preparar_lote,
+    todas_filas,
 )
 from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
 from app.robos.previa import caminho_print
@@ -38,6 +39,7 @@ LIMITES: dict[Robo, timedelta] = {
     "suhai": timedelta(minutes=5),
     "bradesco_cadastro": timedelta(minutes=5),
     "zurich": timedelta(minutes=5),
+    "metlife": timedelta(minutes=5),
     "youse": timedelta(minutes=5),
     "bradesco": timedelta(hours=26),
     "canario": timedelta(hours=26),
@@ -173,6 +175,14 @@ class Erros(BaseModel):
     proximo: str | None
 
 
+class VisaoRobos(BaseModel):
+    """P3 (#390): estado, filas e rodadas numa chamada; comercial recebe só rodadas."""
+
+    cartoes: list[Cartao] | None = None
+    filas: dict[Robo, list[ItemFila]] | None = None
+    rodadas: dict[Robo, list[Rodada]]
+
+
 def orientacao(codigo: str, robo: Robo) -> Orientacao:
     guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)
     return guia or Orientacao(
@@ -203,9 +213,9 @@ def taxas(db: Session, dias: int) -> dict[str, float]:
     return {robo: 100 * ok / total for robo, (ok, total) in contagens.items()}
 
 
-@router.get("")
-def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
-    db.execute(text("SELECT robo_expirar()"))
+def quadro_saude(
+    db: Session,
+) -> tuple[dict[Robo, Estado], dict[str, Row[Any]], dict[str, Row[Any]]]:
     agora = db.execute(text("SELECT now()")).scalar_one()
     batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
     ultimas = {
@@ -217,6 +227,31 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
     """)
         )
     }
+    estados: dict[Robo, Estado] = {}
+    for robo, limite in LIMITES.items():
+        b = batidas.get(robo)
+        ultima = ultimas.get(robo)
+        estado: Estado = "sem_dados"
+        if b:
+            prazo = b.ultimo_em + limite
+            if robo == "canario" and b.proxima_em:
+                prazo = b.proxima_em + timedelta(minutes=10)
+            if agora >= prazo:
+                estado = "parado"
+            elif (robo in ("backup", "excelsior") and b.resultado == "erro") or (
+                ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico"
+            ):
+                estado = "com_erro"
+            else:
+                estado = "no_ar"
+        estados[robo] = estado
+    return estados, batidas, ultimas
+
+
+@router.get("")
+def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
+    db.execute(text("SELECT robo_expirar()"))
+    estados, batidas, ultimas = quadro_saude(db)
     falhas = {
         r.robo: UltimoErro(
             codigo=r.codigo, em=r.em, resolvida=r.resolvida, campos=ler_campos(r.diagnostico)
@@ -275,30 +310,19 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     cartoes = []
-    for robo, limite in LIMITES.items():
+    for robo, estado in estados.items():
         seguradora = SEGURADORAS.get(robo)
         config = configs.get(seguradora or "")
         b = batidas.get(robo)
         rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
-        estado: Estado = "sem_dados"
-        if b:
-            prazo = b.ultimo_em + limite
-            if robo == "canario" and b.proxima_em:
-                prazo = b.proxima_em + timedelta(minutes=10)
-            if agora >= prazo:
-                estado = "parado"
-            elif (robo in ("backup", "excelsior") and b.resultado == "erro") or (
-                ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico"
-            ):
-                estado = "com_erro"
-            else:
-                estado = "no_ar"
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
-        elif robo in ("zurich", "youse") and estado in ("sem_dados", "parado"):
-            bloqueio = f"Serviço da {robo.capitalize()} desligado"
+        elif robo in {"zurich", "metlife", "youse"} and estado in ("sem_dados", "parado"):
+            bloqueio = {"metlife": "Serviço da MetLife desligado"}.get(
+                robo, f"Serviço da {robo.capitalize()} desligado"
+            )
         elif robo not in SEGURADORAS:
             if usuario.papel != "gestor":
                 bloqueio = "Somente o gestor pode disparar esta rotina"
@@ -327,7 +351,9 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 sete_dias=totais.get(robo, SeteDias()) if seguradora else None,
                 envio_real=(
                     bool(
-                        config and config.envio_real_ativo and seguradora not in ("zurich", "youse")
+                        config
+                        and config.envio_real_ativo
+                        and seguradora not in {"zurich", "metlife", "youse"}
                     )
                     if seguradora
                     else None
@@ -593,6 +619,64 @@ def _robo(robo: str) -> Robo:
     return robo
 
 
+def _montar_rodada(nome: Robo, r: Any) -> Rodada:
+    info = motivo_info(nome, r.motivo)
+    if r.motivo and info is None:
+        info = (r.motivo, "Sem explicação cadastrada.", "Sem explicação cadastrada.")
+    return Rodada(
+        id=r.id,
+        robo=nome,
+        iniciada_em=r.iniciada_em,
+        terminada_em=r.terminada_em,
+        duracao_s=(r.terminada_em - r.iniciada_em).total_seconds(),
+        resultado=r.resultado,
+        resumo=r.resumo,
+        motivo=r.motivo,
+        motivo_info=MotivoInfo(titulo=info[0], explicacao=info[1], acao=info[2]) if info else None,
+        detalhe=r.detalhe,
+        campos=ler_campos(r.detalhe),
+        o_que_aconteceu=r.detalhe.get("o_que_aconteceu") or (info[1] if info else r.resumo),
+        prints=r.prints,
+    )
+
+
+def _todas_rodadas(db: Session, tenant_id: UUID) -> dict[Robo, list[Rodada]]:
+    resultado: dict[Robo, list[Rodada]] = {robo: [] for robo in LIMITES}
+    rows = db.execute(
+        text("""
+        SELECT robo, id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe,
+               cardinality(prints) AS prints
+        FROM (
+            SELECT robo, id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe, prints,
+                   row_number() OVER (PARTITION BY robo ORDER BY terminada_em DESC, id DESC) AS rn
+            FROM robo_rodadas
+            WHERE (tenant_id IS NULL OR tenant_id = :t)
+              AND terminada_em > now() - interval '30 days'
+        ) r
+        WHERE rn <= 3
+        ORDER BY robo, terminada_em DESC, id DESC
+    """),
+        {"t": tenant_id},
+    )
+    for r in rows:
+        if r.robo in resultado:
+            resultado[r.robo].append(_montar_rodada(r.robo, r))
+    return resultado
+
+
+@router.get("/visao")
+def visao(db: DbDep, usuario: Interno) -> VisaoRobos:
+    """P3 (#390): cartões, filas e rodadas numa chamada com as mesmas permissões por papel."""
+    rodadas_por_robo = _todas_rodadas(db, usuario.tenant_id)
+    if usuario.papel not in ("gestor", "administrativo"):
+        return VisaoRobos(rodadas=rodadas_por_robo)
+    return VisaoRobos(
+        cartoes=saude(db, usuario),
+        filas=todas_filas(db, LIMITES),
+        rodadas=rodadas_por_robo,
+    )
+
+
 @router.get("/{robo}/rodadas", responses={404: {}})
 def rodadas(robo: str, db: DbDep, usuario: Interno) -> list[Rodada]:
     """Spec 031: as 3 últimas rodadas, a mais nova primeiro."""
@@ -608,31 +692,7 @@ def rodadas(robo: str, db: DbDep, usuario: Interno) -> list[Rodada]:
     """),
         {"robo": nome, "t": usuario.tenant_id},
     )
-    itens = []
-    for r in rows:
-        info = motivo_info(nome, r.motivo)
-        if r.motivo and info is None:
-            info = (r.motivo, "Sem explicação cadastrada.", "Sem explicação cadastrada.")
-        itens.append(
-            Rodada(
-                id=r.id,
-                robo=nome,
-                iniciada_em=r.iniciada_em,
-                terminada_em=r.terminada_em,
-                duracao_s=(r.terminada_em - r.iniciada_em).total_seconds(),
-                resultado=r.resultado,
-                resumo=r.resumo,
-                motivo=r.motivo,
-                motivo_info=MotivoInfo(titulo=info[0], explicacao=info[1], acao=info[2])
-                if info
-                else None,
-                detalhe=r.detalhe,
-                campos=ler_campos(r.detalhe),
-                o_que_aconteceu=r.detalhe.get("o_que_aconteceu") or (info[1] if info else r.resumo),
-                prints=r.prints,
-            )
-        )
-    return itens
+    return [_montar_rodada(nome, r) for r in rows]
 
 
 @router.get(

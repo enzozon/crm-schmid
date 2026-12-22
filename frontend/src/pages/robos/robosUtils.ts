@@ -17,6 +17,7 @@ import type {
 export const NOME: Record<NomeRobo, string> = {
   youse: 'Youse',
   zurich: 'Zurich',
+  metlife: 'MetLife',
   excelsior: 'Excelsior',
   suhai: 'Suhai',
   bradesco_cadastro: 'Bradesco',
@@ -27,6 +28,7 @@ export const NOME: Record<NomeRobo, string> = {
 };
 
 export const FUNCAO: Record<NomeRobo, string> = {
+  metlife: 'Prepara os dados e as ações locais MetLife; portal aguardando homologação.',
   youse: 'Preenche o cadastro da corretora no portal da Youse para conferência.',
   zurich: 'Confere dados e documentos para cadastro na Zurich, sem envio ao portal.',
   excelsior: 'Preenche a ficha e anexa documentos das corretoras no portal da Excelsior.',
@@ -39,6 +41,8 @@ export const FUNCAO: Record<NomeRobo, string> = {
 };
 
 export const PASSOS_ROBO: Record<NomeRobo, readonly string[]> = {
+  metlife: ['Recebe pedidos prontos na fila.', 'Confere complementos e documentos no CRM.',
+    'Controla assinaturas e cria rascunho de provisionamento.', 'Geração e envio aguardam homologação.'],
   youse: [
     'Consulta a disponibilidade do CNPJ na Youse.',
     'Preenche os dados do pedido e confere os campos na página.',

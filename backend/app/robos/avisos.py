@@ -33,6 +33,7 @@ NOMES = {
     "suhai": "Suhai",
     "bradesco_cadastro": "Bradesco (cadastro)",
     "zurich": "Zurich",
+    "metlife": "MetLife",
     "youse": "Youse",
     "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
 }

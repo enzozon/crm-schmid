@@ -19,7 +19,9 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.cadastros import leitura_pdf, vistoria
-from app.robos import avisos, bradesco_cadastro
+from app.publico.aceite import sha256_aceite
+from app.robos import avisos, bradesco_cadastro, metlife_worker
+from app.robos.batimento import bater
 from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
 from tests.test_ia_extracao import VALIDA, Falso, resposta, rodar
@@ -974,6 +976,183 @@ def test_aviso_de_30_dias_sai_uma_vez_por_pedido(
     assert avisos.verificar(owner_engine, cliente) == 0
 
 
+def _config_metlife(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    sql(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " VALUES (:t, 'metlife', CAST(:r AS jsonb))",
+        t=tenant,
+        r=json.dumps(
+            {
+                "campos": [],
+                "documentos": [{"tipo": "cartao_cnpj", "max": 3}],
+            }
+        ),
+    )
+
+
+def test_leitura_documento_passa_com_acao_metlife_viva(
+    adm: TestClient,
+    portal: TestClient,
+    corretor: str,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+) -> None:
+    _config_metlife(owner_engine, tenant)
+    pedido_id = criar(adm, corretor, seguradoras=["metlife"])
+    doc = anexar(adm, owner_engine, pedido_id, cartao(cnpj=OUTRO_CNPJ))
+    aceitar(
+        portal,
+        link(adm, pedido_id),
+        ["metlife"],
+        aceite=aceite(["metlife"], texto_sha256=sha256_aceite(["MetLife"])),
+    )
+    par = pares(adm, pedido_id)["metlife"]["id"]
+    fonte = sql(
+        owner_engine,
+        "SELECT encode(robo_dados_sha256(:t, :p), 'hex')",
+        t=tenant,
+        p=par,
+    )[0][0]
+    sql(
+        owner_engine,
+        "INSERT INTO metlife_acoes (tenant_id, par_id, usuario_id, acao, fonte, parametros)"
+        " VALUES (:t, :p, :u, 'validar_documentos', :f, '{}')",
+        t=tenant,
+        p=par,
+        u=equipe["gestor"].id,
+        f=fonte,
+    )
+    r = ler(adm, pedido_id, doc)
+    assert r.status_code == 200, r.text
+    assert _logado(owner_engine) == [("lido", ["cnpj"])]
+    # O congelamento continua valendo para outras alterações enquanto a ação MetLife estiver viva.
+    with pytest.raises(DBAPIError, match="robo_em_execucao"):
+        sql(
+            owner_engine,
+            "UPDATE pedido_documentos SET tipo = 'contrato_social' WHERE id = :d",
+            d=doc,
+        )
+
+
+def test_worker_metlife_respeita_trava_equipe(
+    adm: TestClient,
+    portal: TestClient,
+    corretor: str,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+) -> None:
+    _config_metlife(owner_engine, tenant)
+    bater(owner_engine, "metlife", "ok")
+
+    def forcar_fila(par_id: str) -> None:
+        sql(
+            owner_engine,
+            "INSERT INTO robo_execucoes (tenant_id, par_id, etapa, situacao)"
+            " VALUES (:t, :p, 'preparar', 'pendente')",
+            t=tenant,
+            p=par_id,
+        )
+
+    def pedir_acao(par_id: str) -> uuid.UUID:
+        fonte = sql(
+            owner_engine,
+            "SELECT encode(robo_dados_sha256(:t, :p), 'hex')",
+            t=tenant,
+            p=par_id,
+        )[0][0]
+        return uuid.UUID(
+            str(
+                sql(
+                    owner_engine,
+                    "INSERT INTO metlife_acoes"
+                    " (tenant_id, par_id, usuario_id, acao, fonte, parametros)"
+                    " VALUES (:t, :p, :u, 'validar_documentos', :f, '{}') RETURNING id",
+                    t=tenant,
+                    p=par_id,
+                    u=equipe["gestor"].id,
+                    f=fonte,
+                )[0][0]
+            )
+        )
+
+    # 1. sem_aceite (em_analise não tem ciência ainda; trava bloqueia antes de rodar)
+    pedido_id = criar(adm, corretor, seguradoras=["metlife", "excelsior"])
+    par_ml = pares(adm, pedido_id)["metlife"]["id"]
+    r_analise = adm.post(f"/cadastros/pares/{par_ml}/status", json={"para": "em_analise"})
+    assert r_analise.status_code == 200
+    forcar_fila(par_ml)
+    assert metlife_worker.preparar_um(owner_engine) == "bloqueado"
+    assert sql(owner_engine, "SELECT motivo FROM robo_execucoes WHERE par_id = :p", p=par_ml) == [
+        ("sem_aceite",)
+    ]
+    acao_sem = pedir_acao(par_ml)
+    assert metlife_worker.processar_acao(owner_engine) == "bloqueada"
+    assert sql(owner_engine, "SELECT motivo FROM metlife_acoes WHERE id = :a", a=acao_sem) == [
+        ("sem_aceite",)
+    ]
+
+    # 2. aceite parcial em dois passos (metlife no 1o, excelsior no 2o) libera e nao perde a ciencia
+    tok = link(adm, pedido_id)
+    assert (
+        aceitar(
+            portal,
+            tok,
+            ["metlife"],
+            aceite=aceite(["metlife"], texto_sha256=sha256_aceite(["MetLife"])),
+        ).status_code
+        == 204
+    )
+    assert aceitar(portal, tok, ["excelsior"]).status_code == 204
+    conf = adm.get(f"/cadastros/pedidos/{pedido_id}/metlife/conferencia")
+    assert conf.status_code == 200 and "sem_aceite" not in conf.json()["bloqueios"]
+
+    # 3. divergencia_bloqueia (cartao com outro CNPJ lido depois de liberar)
+    r_pronto = adm.post(f"/cadastros/pares/{par_ml}/status", json={"para": "pronto_para_envio"})
+    assert r_pronto.status_code == 200
+    doc_errado = anexar(adm, owner_engine, pedido_id, cartao(cnpj=OUTRO_CNPJ))
+    assert ler(adm, pedido_id, doc_errado).status_code == 200
+    forcar_fila(par_ml)
+    assert metlife_worker.preparar_um(owner_engine) == "bloqueado"
+    assert sql(
+        owner_engine,
+        "SELECT motivo FROM robo_execucoes WHERE par_id = :p ORDER BY criado_em DESC LIMIT 1",
+        p=par_ml,
+    ) == [("divergencia_bloqueia",)]
+    acao_div = pedir_acao(par_ml)
+    assert metlife_worker.processar_acao(owner_engine) == "bloqueada"
+    assert sql(owner_engine, "SELECT motivo FROM metlife_acoes WHERE id = :a", a=acao_div) == [
+        ("divergencia_bloqueia",)
+    ]
+
+    # 4. enviado_por_fora
+    for seg_id in pares(adm, pedido_id).values():
+        sql(
+            owner_engine,
+            "UPDATE pedido_seguradoras SET status = 'cancelado' WHERE id = :p",
+            p=seg_id["id"],
+        )
+    pedido_fora = criar(
+        adm,
+        corretor,
+        seguradoras=[],
+        enviadas=[{"seguradora": "metlife", "protocolo": "PROT-ML-1", "data": "2026-01-02"}],
+    )
+    par_fora = pares(adm, pedido_fora)["metlife"]["id"]
+    forcar_fila(par_fora)
+    assert metlife_worker.preparar_um(owner_engine) == "bloqueado"
+    assert sql(owner_engine, "SELECT motivo FROM robo_execucoes WHERE par_id = :p", p=par_fora) == [
+        ("enviado_por_fora",)
+    ]
+    acao_fora = pedir_acao(par_fora)
+    assert metlife_worker.processar_acao(owner_engine) == "bloqueada"
+    assert sql(owner_engine, "SELECT motivo FROM metlife_acoes WHERE id = :a", a=acao_fora) == [
+        ("enviado_por_fora",)
+    ]
+
+
 # --- migração ---
 
 
@@ -992,7 +1171,7 @@ def test_downgrade_da_cadeia(
         )
 
     def recusa(motivo: str) -> None:
-        r = _alembic("downgrade", "0066")
+        r = _alembic("downgrade", "0070")
         assert r.returncode != 0 and motivo in r.stdout + r.stderr
 
     head = corpo()
@@ -1012,7 +1191,7 @@ def test_downgrade_da_cadeia(
     assert sql(owner_engine, trilha) == [("conferir_divergencia",), ("criar_pedido_equipe",)]
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        desce = _alembic("downgrade", "0066")
+        desce = _alembic("downgrade", "0070")
         assert desce.returncode == 0, desce.stderr
         assert sql(owner_engine, trilha) == []
         assert sql(owner_engine, "SELECT to_regclass('pedido_divergencias_conferidas')") == [

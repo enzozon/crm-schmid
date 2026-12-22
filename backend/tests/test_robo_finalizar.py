@@ -173,6 +173,38 @@ def test_fluxo_feliz_finaliza_com_protocolo(
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
+@pytest.mark.parametrize("falha", ["consulta_abortada", "etapa1_travada"])
+def test_finalizar_recupera_etapa1_e_clica_uma_vez(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    falha: str,
+) -> None:
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    ligar(owner_engine)
+    assert (
+        confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado)).status_code
+        == 202
+    )
+    falsa.chamadas.clear()
+    if falha == "consulta_abortada":
+        falsa.consultas_abortadas = 1
+    else:
+        monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+        falsa.travas = 1
+
+    site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert finalizar.processar_um(owner_engine, site) is None
+    assert falsa.chamadas.count("existe-cnpj") == 2
+    assert falsa.chamadas.count("submit") == 1
+    assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
 @pytest.mark.parametrize("cenario", ["timeout", "erro"])
 def test_sem_protocolo_vira_indeterminado_e_nao_reenvia(
     disparado: str,

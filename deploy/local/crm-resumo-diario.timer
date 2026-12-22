@@ -1,0 +1,10 @@
+[Unit]
+Description=CRM Schmid resumo diário do gestor (dias úteis)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:05:00 America/Sao_Paulo
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

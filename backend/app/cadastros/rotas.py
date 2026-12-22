@@ -29,6 +29,9 @@ from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
 from app.robos.campos import ler_campos
+from app.robos.fila import SEGURADORAS as ROBO_SEGURADORAS
+from app.robos.metlife import ConferenciaMetlife, conferir
+from app.robos.metlife_fluxo import Complemento
 from app.robos.previa import fixos_bradesco_validos, previa_para
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -571,7 +574,7 @@ def alterar_robo(
 ) -> s.RoboAtivacao | JSONResponse:
     """Liga/desliga o envio real; desligar cancela na hora a fila sem intenção de clique."""
     # spec 036: sem homologação não há envio para ligar; desligar continua possível
-    if seguradora in ("zurich", "youse") and dados.envio_real_ativo:
+    if seguradora in {"zurich", "metlife", "youse"} and dados.envio_real_ativo:
         return JSONResponse(
             status_code=409, content={"detail": f"homologacao_{seguradora}_pendente"}
         )
@@ -598,8 +601,166 @@ def canario(
             .mappings()
             .one()
         )
+    return _canario_de_linha(seguradora, linha)
+
+
+def _canario_de_linha(seguradora: str, linha: Any) -> s.Canario:
     ultima = None if linha["situacao"] is None else s.CanarioExecucao.model_validate(linha)
     return s.Canario(seguradora=seguradora, saudavel=linha["saudavel"], ultima_execucao=ultima)
+
+
+_SEGURADORAS_ROBO = tuple(ROBO_SEGURADORAS.values())
+
+
+@router.get("/pedidos/{id}/robos", dependencies=[Depends(_edita_par)], responses={404: {}})
+def robos_do_pedido(id: UUID, db: DbDep) -> s.ResumoRobosPedido:
+    """P8 (#390): resumo da situação dos robôs do pedido sem abrir a prévia nem auditar."""
+    with erros_cadastro():
+        existe = db.scalar(text("SELECT 1 FROM pedidos_cadastro WHERE id = :id"), {"id": id})
+        if existe is None:
+            raise HTTPException(404, detail="Pedido não encontrado")
+        pares_rows = (
+            db.execute(
+                text("""
+                    SELECT s.id, s.seguradora, s.status,
+                           f.id AS fin_id, f.situacao AS fin_situacao, f.motivo AS fin_motivo,
+                           f.aprovada_em AS fin_aprovada_em,
+                           f.aprovada_por_nome AS fin_aprovada_por_nome,
+                           f.intencao_clique_em AS fin_intencao_clique_em,
+                           f.protocolo_seguradora AS fin_protocolo_seguradora,
+                           f.reconciliada_em AS fin_reconciliada_em,
+                           f.criado_em AS fin_criado_em, f.concluido_em AS fin_concluido_em,
+                           f.reconciliacao_busca AS fin_reconciliacao_busca
+                    FROM pedido_seguradoras s
+                    LEFT JOIN LATERAL cadastro_ler_finalizacao(s.id) f ON true
+                    WHERE s.pedido_id = :id AND s.seguradora = ANY(:segs)
+                      AND s.enviado_por_fora_em IS NULL
+                    ORDER BY s.seguradora
+                """),
+                {"id": id, "segs": list(_SEGURADORAS_ROBO)},
+            )
+            .mappings()
+            .all()
+        )
+        if not pares_rows:
+            return s.ResumoRobosPedido(pares=[], canarios={})
+
+        segs = sorted({str(r["seguradora"]) for r in pares_rows})
+        canarios = {
+            str(r["seg"]): _canario_de_linha(str(r["seg"]), r)
+            for r in db.execute(
+                text("""
+                    SELECT seg, c.*
+                    FROM unnest(CAST(:segs AS text[])) AS seg
+                    CROSS JOIN LATERAL cadastro_canario(seg) c
+                """),
+                {"segs": segs},
+            ).mappings()
+        }
+        pedidos_robo = {
+            r["par_id"]: r
+            for r in db.execute(
+                text("""
+                    SELECT par_id, situacao, preparo_situacao, preparo_motivo
+                    FROM robos_pedidos(NULL)
+                    WHERE pedido_id = :id
+                """),
+                {"id": id},
+            ).mappings()
+        }
+        par_ids = [r["id"] for r in pares_rows]
+        eventos_preparo = {
+            r["par_id"]: r
+            for r in db.execute(
+                text("""
+                    WITH envios AS MATERIALIZED (SELECT id::text FROM cadastro_envios_robo())
+                    SELECT DISTINCT ON (e.par_id)
+                           e.par_id, e.id::uuid AS execucao_id, e.codigo, e.sucesso
+                    FROM robos_eventos() e
+                    WHERE e.origem = 'execucao'
+                      AND e.par_id = ANY(:par_ids)
+                      AND NOT EXISTS (SELECT 1 FROM envios v WHERE v.id = e.id)
+                    ORDER BY e.par_id, e.em DESC, e.id DESC
+                """),
+                {"par_ids": par_ids},
+            ).mappings()
+        }
+        pares: list[s.ResumoParRobo] = []
+        for row in pares_rows:
+            par_id = row["id"]
+            final = (
+                None
+                if row["fin_id"] is None
+                else s.Finalizacao(
+                    id=row["fin_id"],
+                    situacao=row["fin_situacao"],
+                    motivo=row["fin_motivo"],
+                    aprovada_em=row["fin_aprovada_em"],
+                    aprovada_por_nome=row["fin_aprovada_por_nome"],
+                    intencao_clique_em=row["fin_intencao_clique_em"],
+                    protocolo_seguradora=row["fin_protocolo_seguradora"],
+                    reconciliada_em=row["fin_reconciliada_em"],
+                    criado_em=row["fin_criado_em"],
+                    concluido_em=row["fin_concluido_em"],
+                    reconciliacao_busca=row["fin_reconciliacao_busca"],
+                )
+            )
+            ev = eventos_preparo.get(par_id)
+            rp = pedidos_robo.get(par_id)
+            previa: s.ResumoPreviaRobo | None = None
+            if rp is not None:
+                sit = rp["preparo_situacao"]
+                if sit is not None:
+                    previa = s.ResumoPreviaRobo(
+                        situacao=sit,
+                        motivo=rp["preparo_motivo"],
+                        execucao_id=(
+                            ev["execucao_id"]
+                            if ev is not None and sit not in ("pendente", "rodando")
+                            else None
+                        ),
+                        valida=(
+                            rp["situacao"] == "previa_pronta"
+                            if sit == "previa_pronta" and row["status"] == "pronto_para_envio"
+                            else None
+                        ),
+                    )
+            elif ev is not None:
+                if ev["sucesso"]:
+                    previa = s.ResumoPreviaRobo(
+                        situacao="previa_pronta",
+                        motivo=ev["codigo"],
+                        execucao_id=ev["execucao_id"],
+                        valida=False,
+                    )
+                else:
+                    ponto = (
+                        db.scalar(
+                            text("SELECT cadastro_ponto_robo(:id)"),
+                            {"id": par_id},
+                        )
+                        if final is None
+                        else None
+                    )
+                    sit_fechado = (
+                        ponto.get("situacao", "erro") if isinstance(ponto, dict) else "erro"
+                    )
+                    previa = s.ResumoPreviaRobo.model_validate(
+                        {
+                            "situacao": sit_fechado,
+                            "motivo": ev["codigo"],
+                            "execucao_id": ev["execucao_id"],
+                        }
+                    )
+            pares.append(
+                s.ResumoParRobo(
+                    par_id=par_id,
+                    seguradora=str(row["seguradora"]),
+                    previa=previa,
+                    finalizacao=final,
+                )
+            )
+    return s.ResumoRobosPedido(pares=pares, canarios=canarios)
 
 
 @router.get("/robo/envios", dependencies=[Depends(_edita_par)], responses={422: {}})
@@ -952,3 +1113,31 @@ def conferir_divergencia(
             text("SELECT cadastro_conferir_divergencia(:id, :campo, :h)"),
             {"id": id, "campo": campo, "h": atual[1]},
         )
+
+
+@router.get(
+    "/pedidos/{id}/metlife/conferencia", response_model=ConferenciaMetlife, responses={404: {}}
+)
+def conferencia_metlife(
+    id: UUID, db: DbDep, usuario: Annotated[UsuarioAtual, Depends(_edita_par)]
+) -> JSONResponse:
+    """Leitura sob a sessão/RLS existente; não abre navegador nem altera o pedido."""
+
+    pedido = q.detalhe(db, id, pode_ver_aceite=True)
+
+    if pedido is None:
+        raise indisponivel()
+
+    par = next((p for p in pedido.pares if p.seguradora == "metlife"), None)
+    dados = (
+        db.scalar(text("SELECT metlife_dados_conferencia(:p)"), {"p": par.id})
+        if par is not None
+        else None
+    )
+    try:
+        resultado = conferir(pedido, usuario.tenant_id, Complemento.model_validate(dados or {}))
+
+    except ValueError:
+        raise indisponivel() from None
+
+    return JSONResponse(resultado.model_dump(mode="json"), headers={"Cache-Control": "no-store"})

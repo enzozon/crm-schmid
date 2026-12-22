@@ -26,6 +26,11 @@ const BaseCorretoresRevisaoPage = lazyPage(() =>
     (m) => m.BaseCorretoresRevisaoPage,
   ),
 );
+const InativacoesPage = lazyPage(() =>
+  import('./pages/baseCorretores/InativacoesPage').then(
+    (m) => m.InativacoesPage,
+  ),
+);
 const CadastroPedidoPage = lazyPage(() =>
   import('./pages/cadastros/CadastroPedidoPage').then((m) => m.CadastroPedidoPage),
 );
@@ -94,6 +99,9 @@ const ProducaoRamosInternosPage = lazyPage(() =>
   import('./pages/producao/ProducaoRamosInternosPage').then(
     (m) => m.ProducaoRamosInternosPage,
   ),
+);
+const ProducaoRegioesPage = lazyPage(() =>
+  import('./pages/producao/ProducaoRegioesPage').then((m) => m.ProducaoRegioesPage),
 );
 const ProducaoVisaoGeralPage = lazyPage(() =>
   import('./pages/producao/ProducaoVisaoGeralPage').then((m) => m.ProducaoVisaoGeralPage),
@@ -224,6 +232,10 @@ function AppRoutes() {
     return <BaseCorretoresRevisaoPage />;
   }
 
+  if (location.pathname.replace(/\/$/, '') === '/base-corretores/inativacoes') {
+    return <InativacoesPage />;
+  }
+
   if (
     location.pathname === '/base-corretores/nova' ||
     location.pathname === '/base-corretores/nova/'
@@ -297,6 +309,10 @@ function AppRoutes() {
     location.pathname === '/producao/corretoras/'
   ) {
     return <ProducaoCorretorasPage />;
+  }
+
+  if (location.pathname === '/producao/regioes' || location.pathname === '/producao/regioes/') {
+    return <ProducaoRegioesPage />;
   }
 
   const producaoFichaMatch = PRODUCAO_FICHA_RE.exec(location.pathname);

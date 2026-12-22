@@ -36,7 +36,8 @@ import {
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
-import { RoboExcelsior, type SeguradoraRobo } from './RoboExcelsior';
+import { MetlifeFluxo } from './MetlifeFluxo';
+import { RoboExcelsior, useRobosPedido, type SeguradoraRobo } from './RoboExcelsior';
 
 const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse']);
 const SEM_SOCIOS: SocioResumo[] = [];
@@ -51,9 +52,11 @@ import {
   baixarDocumento,
   obterPedido,
   removerDocumentoPedido,
+  type Canario,
   type Documento,
   type ParDetalhado,
   type Pedido,
+  type ResumoParRobo,
   type SocioResumo,
 } from './api';
 
@@ -144,6 +147,29 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     setEstado('carregando');
     setReloadKey((k) => k + 1);
   }, []);
+
+  const temRobos = Boolean(
+    podeEditar &&
+      pedido?.pares.some(
+        (p) =>
+          ROBOS.has(p.seguradora) && !p.enviado_por_fora_em && p.trava !== 'enviado_por_fora',
+      ),
+  );
+  const {
+    resumo: resumoRobos,
+    carregando: carregandoRobos,
+    erro: erroRobos,
+    recarregar: recarregarRobos,
+  } = useRobosPedido(temRobos && pedido ? pedido.id : null, {
+    ativo: temRobos,
+    onUnauthorized: handleUnauthorized,
+    onTerminar: recarregar,
+  });
+
+  const recarregarTudo = useCallback(() => {
+    recarregar();
+    recarregarRobos();
+  }, [recarregar, recarregarRobos]);
 
   useEffect(() => {
     let active = true;
@@ -294,7 +320,15 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               key={par.id}
               par={par}
               origem={pedido.origem}
+              documentos={pedido.documentos ?? []}
+              gestor={user?.papel === 'gestor'}
+              revisao={reloadKey}
               podeEditar={podeEditar}
+              resumoPar={resumoRobos?.pares.find((p) => p.par_id === par.id)}
+              canarioResumo={resumoRobos?.canarios[par.seguradora]}
+              carregandoResumo={carregandoRobos}
+              erroResumo={erroRobos}
+              onRecarregarResumo={recarregarRobos}
               onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
@@ -375,7 +409,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                 documentos={pedido.documentos ?? []}
                 socios={pedido.socios ?? SEM_SOCIOS}
                 onAbrirSocios={() => setDialogo({ tipo: 'socios' })}
-                onRecarregar={recarregar}
+                onRecarregar={recarregarTudo}
                 onUnauthorized={handleUnauthorized}
               />
             </>
@@ -499,7 +533,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -508,7 +542,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -516,7 +550,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <EditarPedidoDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -524,7 +558,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <PerguntasDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -532,7 +566,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
         <SociosDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
-          onRecarregar={recarregar}
+          onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
@@ -959,7 +993,15 @@ function DocumentosPedido({
 function ParCard({
   par,
   origem,
+  documentos,
+  gestor,
+  revisao,
   podeEditar,
+  resumoPar,
+  canarioResumo,
+  carregandoResumo,
+  erroResumo,
+  onRecarregarResumo,
   onUnauthorized,
   onStatus,
   onAviso,
@@ -967,7 +1009,15 @@ function ParCard({
 }: {
   par: ParDetalhado;
   origem: Pedido['origem'];
+  documentos: Documento[];
+  gestor: boolean;
+  revisao: number;
   podeEditar: boolean;
+  resumoPar?: ResumoParRobo;
+  canarioResumo?: Canario | null;
+  carregandoResumo?: boolean;
+  erroResumo?: boolean;
+  onRecarregarResumo?: () => void;
   onUnauthorized: () => void;
   onStatus: () => void;
   onAviso: () => void;
@@ -1051,12 +1101,28 @@ function ParCard({
         </p>
       ) : null}
 
+      {podeEditar && par.seguradora === 'metlife' && !enviadoPorFora ? (
+        <MetlifeFluxo
+          key={`${par.id}:${revisao}`}
+          parId={par.id}
+          documentos={documentos}
+          gestor={gestor}
+          onUnauthorized={onUnauthorized}
+        />
+      ) : null}
+
       {podeEditar && ROBOS.has(par.seguradora) && !enviadoPorFora ? (
         <RoboExcelsior
           seguradora={par.seguradora as SeguradoraRobo}
           parId={par.id}
+          pedidoId={par.pedido_id}
           status={par.status}
           origem={origem}
+          resumoPar={resumoPar}
+          canarioResumo={canarioResumo}
+          carregandoResumo={carregandoResumo}
+          erroResumo={erroResumo}
+          onRecarregarResumo={onRecarregarResumo}
           onUnauthorized={onUnauthorized}
           onRecarregar={onRecarregar}
         />

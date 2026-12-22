@@ -12,11 +12,17 @@ Lista as jornadas do período (`de` e `ate`; por padrão, do dia 1 do mês até 
 
 ### GET /ponto/banco
 
-Banco de horas encadeado por semana ISO (segunda a domingo) até `ate`. Cada semana traz `trabalhado`, `esperado` (8h24 por dia útil vigente a partir de `max(início do ponto, active_from)`, sem débito fora da vigência), `delta`, `saldo_abertura` e `saldo_final`, com os dias e os dias úteis vazios. O saldo de abertura soma a âncora consolidada e todos os deltas anteriores. Jornadas abertas e jornadas de referência não entram no cálculo.
+Banco de horas encadeado por semana ISO (segunda a domingo) até `ate`. Cada semana traz `trabalhado`, `esperado` (8h24 por dia útil vigente a partir de `max(início do ponto, active_from)`, sem débito fora da vigência, em feriado nacional ou em dia sem batida ainda não decidido como falta), `delta`, `saldo_abertura` e `saldo_final`, com os dias e os dias úteis vazios. O saldo de abertura soma a âncora consolidada e todos os deltas anteriores. Jornadas abertas e jornadas de referência não entram no cálculo. `sem_batida` lista os dias úteis sem jornada desde o início do ponto até ontem, com `decisao` (`abonado`, `falta` ou nulo) e `motivo`; `a_justificar` conta os que ainda não têm decisão.
 
 ### GET /ponto/participantes
 
-O editor recebe os participantes ativos e os ex-participantes dos últimos 5 anos, com `pendentes` (alerta de jornada estourada). Os demais usuários recebem só a própria linha, se participarem do ponto.
+O editor recebe os participantes ativos e os ex-participantes dos últimos 5 anos, com `pendentes` (alerta de jornada estourada) e `a_justificar` (dias sem batida à espera de decisão). Os demais usuários recebem só a própria linha, se participarem do ponto.
+
+### GET /ponto/jornadas-longas
+
+Somente o editor. Lista as jornadas fechadas com mais de 16 h de toda a equipe, das mais recentes para as mais antigas. É só um aviso: nenhum horário é alterado.
+
+**Erros.** `403` sem editor.
 
 ### GET /ponto/eventos
 
@@ -43,6 +49,19 @@ Somente o editor. Sem `jornada_id`, lança um dia manual; com `jornada_id` e `ve
 - `422` · Horário no futuro, sequência impossível, mais de 16 h, almoço incompleto, correção sem mudança ou troca da data de trabalho.
 
 **Efeitos.** Marca como pendentes de nova revisão o espelho já emitido do mês da data e, se a semana terminar no mês seguinte, também o desse mês. As revisões anteriores e os meses posteriores não mudam.
+
+### POST /ponto/dias-sem-batida
+
+Somente o editor. Decide um dia útil sem batida: `abonado` não gera hora devida; `falta` desconta 8h24. O corpo leva `membro_id`, `data`, `decisao` e `motivo` (1 a 500 caracteres). Cada decisão é gravada como linha nova, com autor e horário, e vale a última. Repetir o mesmo pedido não grava de novo.
+
+**Resposta.** `200` · `DiaSemBatida` (`data`, `decisao`, `motivo`).
+
+**Erros.**
+- `403` · Sem editor.
+- `404` · Membro inexistente ou oculto.
+- `422` · A data não é um dia útil vigente já encerrado e sem jornada, ou falta o motivo.
+
+**Efeitos.** Marcar ou desmarcar uma falta reabre os espelhos já emitidos do mês da data e do mês do domingo da semana.
 
 ### GET /ponto/exportacao
 

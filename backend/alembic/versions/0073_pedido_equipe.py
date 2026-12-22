@@ -26,7 +26,7 @@ from sqlalchemy import Connection, text
 from alembic import op, util
 
 revision = "0073"
-down_revision = "0067"
+down_revision = "0070"
 branch_labels = None
 depends_on = None
 
@@ -223,6 +223,21 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "     CASE WHEN p.trava='divergencia_bloqueia' THEN 'divergencia' END,\n"
                 "     CASE WHEN p.sem_relacao THEN 'relacionamento' END,\n",
             ),
+        ],
+    ),
+    (
+        # leitura de PDF grava só leitura/bloqueios (não entram no robo_snapshot da MetLife)
+        "metlife_congelar_edicao()",
+        [
+            (
+                " IF TG_TABLE_NAME='pedidos_cadastro' AND TG_OP='UPDATE'\n"
+                " AND to_jsonb(NEW)-fora=to_jsonb(OLD)-fora THEN RETURN NEW; END IF;\n",
+                " IF TG_TABLE_NAME='pedidos_cadastro' AND TG_OP='UPDATE'\n"
+                " AND to_jsonb(NEW)-fora=to_jsonb(OLD)-fora THEN RETURN NEW; END IF;\n"
+                " IF TG_TABLE_NAME='pedido_documentos' AND TG_OP='UPDATE'\n"
+                " AND to_jsonb(NEW)-'leitura'-'bloqueios'=to_jsonb(OLD)-'leitura'-'bloqueios'\n"
+                " THEN RETURN NEW; END IF;\n",
+            )
         ],
     ),
 ]

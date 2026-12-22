@@ -1523,6 +1523,64 @@ def baixar_documentos_legados_cli(limite: int, pausa: float, *, navegador: bool 
     return int(bool(resultado.falhas))
 
 
+def regioes_cobertura(tenant: UUID) -> int:
+    """O dono abre a sessão temporária. As contagens usam crm_app sob RLS."""
+    from app.db import tenant_session
+    from app.producao import consultas as q
+    from app.producao.regioes.calculo import FiltrosRegioes, carteira, endereco
+    from app.producao.regioes.municipios import carregar_municipios, normalizar_cidade
+
+    url = get_settings().migration_database_url
+    if not url:
+        return 2
+    dono = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    token = secrets.token_bytes(32)
+    try:
+        with dono.begin() as conn:
+            gestor = conn.execute(
+                text("""
+              INSERT INTO sessoes(token_hash,tenant_id,usuario_id)
+              SELECT :h,tenant_id,id FROM usuarios WHERE tenant_id=:t AND papel='gestor'
+                AND ativo AND NOT pendente AND NOT sistema AND senha_hash IS NOT NULL
+              ORDER BY id LIMIT 1 RETURNING usuario_id
+            """),
+                {"h": token, "t": tenant},
+            ).scalar_one_or_none()
+        if gestor is None:
+            print("É necessário um gestor ativo no tenant.", file=sys.stderr)
+            return 2
+        with tenant_session(tenant) as db:
+            db.execute(text("SELECT set_config('app.sessao', :s, true)"), {"s": token.hex()})
+            municipios = carregar_municipios(db)
+            locais = [endereco(c) for c in carteira(db, None, FiltrosRegioes()).values()]
+            no_es = sum(uf == "ES" for _, uf in locais)
+            fora = sum(bool(uf) and uf != "ES" for _, uf in locais)
+            casados = sum(
+                uf == "ES" and normalizar_cidade(nome) in municipios for nome, uf in locais
+            )
+            ref = q.contexto(db, None, None)[0]
+            livres = sum(k[0] is None for k in q.agrupar(q.pel(db, ref, "mes")))
+            print(
+                json.dumps(
+                    dict(
+                        total=len(locais),
+                        no_es=no_es,
+                        localizados=casados,
+                        sem_municipio=len(locais) - fora - casados,
+                        fora_es=fora,
+                        nao_vinculados=livres,
+                    )
+                )
+            )
+        return 0
+    finally:
+        try:
+            with dono.begin() as conn:
+                conn.execute(text("DELETE FROM sessoes WHERE token_hash=:h"), {"h": token})
+        finally:
+            dono.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     comandos = parser.add_subparsers(dest="comando", required=True)
@@ -1585,6 +1643,9 @@ def main(argv: list[str] | None = None) -> int:
     alertas = comandos.add_parser("alertas-gerar", help="recalcula alertas comerciais")
     alertas.add_argument("--tenant", required=True, type=UUID)
     alertas.add_argument("--competencia", metavar="AAAA-MM")
+    resumo = comandos.add_parser("resumo-diario", help="envia o resumo diário ao gestor")
+    resumo.add_argument("--tenant", type=UUID, help="padrão: o único inquilino do banco")
+    resumo.add_argument("--dry-run", action="store_true")
     iniciar = comandos.add_parser("coleta-iniciar", help="assume um pedido de coleta Bradesco")
     iniciar.add_argument("--tenant", required=True, type=UUID)
     iniciar.add_argument("--agenda", action="store_true")
@@ -1709,7 +1770,37 @@ def main(argv: list[str] | None = None) -> int:
     )
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")
+    cobertura = comandos.add_parser("regioes-cobertura")
+    cobertura.add_argument("--tenant", required=True, type=UUID)
     args = parser.parse_args(argv)
+    if args.comando == "regioes-cobertura":
+        return regioes_cobertura(args.tenant)
+    if args.comando == "resumo-diario":
+        from app.robos.resumo_diario import enviar_resumo
+
+        config = get_settings()
+        if not (config.database_url and config.migration_database_url):
+            print("Defina DATABASE_URL e MIGRATION_DATABASE_URL.", file=sys.stderr)
+            return 2
+        aplicacao = make_app_engine(config.database_url, pool_size=1, max_overflow=0)
+        operador = create_engine(
+            sqlalchemy_url(config.migration_database_url), hide_parameters=True
+        )
+        try:
+            tenant = args.tenant
+            if tenant is None:
+                with operador.connect() as conn:
+                    tenants = (
+                        conn.execute(text("SELECT id FROM inquilinos LIMIT 2")).scalars().all()
+                    )
+                if len(tenants) != 1:
+                    print("Informe --tenant: o banco não tem um único inquilino.", file=sys.stderr)
+                    return 2
+                tenant = tenants[0]
+            return enviar_resumo(aplicacao, operador, tenant, dry_run=args.dry_run)
+        finally:
+            aplicacao.dispose()
+            operador.dispose()
     if args.comando == "telegram-teste":
         from app.robos.avisos import testar
 
