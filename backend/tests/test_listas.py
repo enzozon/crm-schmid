@@ -541,6 +541,7 @@ def test_piso_nao_cai_com_duas_leituras(tmp_path: Path, coletar: MagicMock) -> N
 
 def test_entrar_confere_autofill_dos_dois_campos_sem_ler_valor() -> None:
     pg = MagicMock(spec=Page)
+    pg.url = "https://portal.exemplo.test/login"
     form, usuario, senha, submit, vazio, corpo = (MagicMock() for _ in range(6))
     vazio.count.return_value = 0
     corpo.inner_text.return_value = "Entrar"
@@ -688,43 +689,78 @@ def test_mapfre_abre_o_seletor_com_um_clique_e_fecha(navegador) -> None:  # type
     pg.close()
 
 
-@pytest.mark.parametrize(
-    ("nome", "fecha", "motivo", "cliques"),
-    [
-        ("123 — Schmíd  Assessoria Ltda.", True, None, ["codigo", "salvar"]),
-        ("Outra assessoria", True, "codigo_interno_nao_encontrado", []),
-        ("Schmid Assessoria", False, "codigo_interno_nao_salvo", ["codigo", "salvar"]),
-    ],
-)
-def test_mapfre_codigo_interno(
-    navegador: Browser, nome: str, fecha: bool, motivo: str | None, cliques: list[str]
-) -> None:
+def test_mapfre_le_na_janela_do_codigo_sem_salvar(navegador) -> None:  # type: ignore[no-untyped-def]
     lista = _seletor_mapfre("TODOS", "Alfa Ficticia").replace("'", "")
     janela = (
-        "<button id='fora'>Salvar</button>"
         "<ion-modal class='broker-internal-code-modal' "
         "style='position:fixed;inset:0;display:block;background:white'>"
-        "<ion-item id='outro'>999 — Outra corretora</ion-item>"
-        f"<ion-item id='codigo'>{nome}</ion-item>"
-        "<ion-button id='salvar'>Salvar</ion-button>"
-        "<ion-button id='continuar'>Continuar</ion-button></ion-modal>"
+        "<select-whith-filter><ion-input id='campo'>Corretora</ion-input></select-whith-filter>"
+        "<ion-button id='salvar'>Salvar</ion-button></ion-modal><script>campo.onclick=()=>"
+        f'document.body.insertAdjacentHTML("beforeend", "{lista}")</script>'
     )
-    if fecha:
-        janela += (
-            "<script>salvar.onclick=()=>{if(cliquesCodigo.includes('codigo')) "
-            "setTimeout(()=>salvar.closest('ion-modal').remove(), 100)}</script>"
-        )
     pg, _ = _portal_mapfre(navegador, _abridor(lista) + janela)
-    if motivo:
-        with pytest.raises(listas.FalhaLista, match=motivo):
-            listas.ler_mapfre(pg)
-        assert pg.evaluate("window.cliques || 0") == 0
-    else:
-        assert listas.ler_mapfre(pg)[1] == 1
-        assert pg.evaluate("[window.cliques, window.fechou]") == [1, True]
-    assert pg.evaluate("window.cliquesCodigo") == cliques
-    assert pg.evaluate("window.proibidos") == []
+    assert listas.ler_mapfre(pg)[1] == 1
+    assert pg.evaluate("[window.cliques || 0, window.fechou]") == [0, True]
+    assert pg.evaluate("window.cliquesCodigo") == []  # nem item nem Salvar
     pg.close()
+
+
+def test_mapfre_janela_que_nao_carrega_e_sessao_vencida(navegador) -> None:  # type: ignore[no-untyped-def]
+    janela = (
+        "<ion-modal class='broker-internal-code-modal' "
+        "style='position:fixed;inset:0;display:block;background:white'>carregando</ion-modal>"
+    )
+    pg, _ = _portal_mapfre(navegador, _abridor("") + janela)
+    with pytest.raises(listas.FalhaLista, match="navegador_sem_login"):
+        listas.ler_mapfre(pg)
+    assert pg.evaluate("window.cliques || 0") == 0
+    pg.close()
+
+
+def test_mapfre_sai_da_sessao_morta_antes_do_login(
+    navegador: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pg, _ = _portal_mapfre(
+        navegador,
+        "<ion-modal class='confirm-modal'><ion-button id='sair'>Sair</ion-button></ion-modal>"
+        "<script>sair.onclick=()=>setTimeout(()=>{document.body.innerHTML="
+        "'<form><input type=password></form>'},200)</script>",
+    )
+    entrar = MagicMock(side_effect=lambda p: p.goto("about:blank"))
+    monkeypatch.setattr(listas, "entrar", entrar)
+    leitor = MagicMock(side_effect=[listas.FalhaLista("navegador_sem_login"), ([], 7)])
+    reservar = MagicMock()
+    assert listas._ler(pg, leitor, reservar, listas._TELA_LOGIN["mapfre"]) == ([], 7)
+    reservar.assert_called_once_with()
+    entrar.assert_called_once_with(pg)
+    pg.close()
+
+
+@pytest.mark.parametrize(("usuario_ok", "senha_ok"), [(True, True), (False, True), (True, False)])
+def test_mapfre_entra_com_o_cpf_mascarado_so_se_o_chrome_pos_a_senha(
+    usuario_ok: bool, senha_ok: bool
+) -> None:
+    pg = MagicMock(spec=Page)
+    pg.url = "https://negocios.mapfre.com.br/acesso"
+    form, usuario, senha, submit = (MagicMock() for _ in range(4))
+    pg.locator.return_value.count.return_value = 0
+    pg.locator.return_value.inner_text.return_value = "Entrar"
+    vazio = pg.locator.return_value
+    pg.locator.side_effect = lambda sel: form if sel == listas._FORMULARIO else vazio
+    for campo in (form, usuario, senha):
+        campo.count.return_value = 1
+    usuario.evaluate.side_effect = lambda js: usuario_ok and js != listas._AUTOFILL
+    senha.evaluate.return_value = senha_ok
+    form.locator.side_effect = lambda sel: (
+        submit if sel.startswith(":scope") else senha if sel == listas.CAMPO_SENHA else usuario
+    )
+    if usuario_ok and senha_ok:
+        listas.entrar(pg)
+        submit.press.assert_called_once_with("Enter")
+    else:
+        with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+            listas.entrar(pg)
+        submit.press.assert_not_called()
 
 
 @pytest.mark.parametrize(
