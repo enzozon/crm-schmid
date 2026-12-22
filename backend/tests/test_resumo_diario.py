@@ -94,7 +94,7 @@ def test_texto_completo(
         "Cadastros: parados há 30 dias ou mais: 1 · aguardando conclusão no Bradesco: 1",
         "Meta do mês: R$ 420,00 realizados · R$ 727,27 esperados até hoje · 42,0% da meta",
         "Robôs: 1 bem · parados: Canário · sem dado: MAPFRE, Suhai, Bradesco (cadastro), "
-        "Zurich, Youse, Bradesco",
+        "Zurich, MetLife, Youse, Bradesco",
         "Backup: último batimento há 8,0 h",
         avisos.LINK,
     ]
