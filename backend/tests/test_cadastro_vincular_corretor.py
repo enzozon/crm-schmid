@@ -161,6 +161,7 @@ def test_vincular_corretor_dry_run_idempotente_isolamento_e_gatilhos(
         "vinculados": 1,
         "sem_corretor": 1,
         "ambiguos": 0,
+        "pedidos": [str(ped_a)],
     }
     with owner_engine.connect() as conn:
         assert (
@@ -183,6 +184,7 @@ def test_vincular_corretor_dry_run_idempotente_isolamento_e_gatilhos(
         "vinculados": 1,
         "sem_corretor": 1,
         "ambiguos": 0,
+        "pedidos": [str(ped_a)],
     }
 
     with owner_engine.connect() as conn:
@@ -243,12 +245,12 @@ def test_vincular_corretor_dry_run_idempotente_isolamento_e_gatilhos(
 
         auditorias = conn.execute(
             text("""
-                SELECT tenant_id, acao, contagem
+                SELECT tenant_id, acao, pedido_id
                   FROM auditoria_cadastro
                  WHERE acao = 'vincular_corretor'
             """)
         ).all()
-        assert [tuple(a) for a in auditorias] == [(t, "vincular_corretor", 1)]
+        assert [tuple(a) for a in auditorias] == [(t, "vincular_corretor", ped_a)]
 
     # Idempotente: reexecutar não altera nada nem gera nova linha de auditoria.
     segundo = _rodar(t, capsys)
@@ -258,6 +260,7 @@ def test_vincular_corretor_dry_run_idempotente_isolamento_e_gatilhos(
         "vinculados": 0,
         "sem_corretor": 1,
         "ambiguos": 0,
+        "pedidos": [],
     }
     with owner_engine.connect() as conn:
         assert (

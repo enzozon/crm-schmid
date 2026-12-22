@@ -68,6 +68,7 @@ VINCULAR = text("""
      WHERE p.tenant_id = :t
        AND p.id = a.id
        AND p.corretor_id IS NULL
+    RETURNING p.id
 """)
 
 
@@ -90,27 +91,25 @@ def vincular_corretores(conn: Connection, tenant: str, dry_run: bool) -> dict[st
     conn.execute(TRAVAR_PEDIDOS, {"t": tenant_id}).all()
     linhas = conn.execute(CANDIDATOS, {"t": tenant_id}).all()
 
-    sem_vinculo = len(linhas)
-    vinculados = sum(1 for linha in linhas if linha.corretor_id is not None)
-    sem_corretor = sum(1 for linha in linhas if linha.candidatos == 0)
-    ambiguos = sum(1 for linha in linhas if linha.candidatos > 1)
-
-    if not dry_run and vinculados > 0:
-        conn.execute(VINCULAR, {"t": tenant_id})
+    pedidos = [linha.id for linha in linhas if linha.corretor_id is not None]
+    if not dry_run and pedidos:
+        pedidos = sorted(conn.execute(VINCULAR, {"t": tenant_id}).scalars())
+        # uma linha por pedido: o corretor era nulo antes, então a lista basta para desfazer
         conn.execute(
             text("""
-                INSERT INTO auditoria_cadastro (tenant_id, acao, contagem)
-                VALUES (:t, 'vincular_corretor', :contagem)
+                INSERT INTO auditoria_cadastro (tenant_id, acao, pedido_id)
+                VALUES (:t, 'vincular_corretor', :pedido)
             """),
-            {"t": tenant_id, "contagem": vinculados},
+            [{"t": tenant_id, "pedido": pedido} for pedido in pedidos],
         )
 
     return {
         "dry_run": dry_run,
-        "sem_vinculo": sem_vinculo,
-        "vinculados": vinculados,
-        "sem_corretor": sem_corretor,
-        "ambiguos": ambiguos,
+        "sem_vinculo": len(linhas),
+        "vinculados": len(pedidos),
+        "sem_corretor": sum(1 for linha in linhas if linha.candidatos == 0),
+        "ambiguos": sum(1 for linha in linhas if linha.candidatos > 1),
+        "pedidos": [str(pedido) for pedido in pedidos],
     }
 
 
