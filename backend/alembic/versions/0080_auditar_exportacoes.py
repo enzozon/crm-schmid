@@ -1,7 +1,7 @@
 """Exportar a base de corretores e a produção deixa registro: quem, com que filtro, quantas linhas
 
-Revision ID: 0077
-Revises: 0076
+Revision ID: 0080
+Revises: 0079
 Create Date: 2026-12-22
 
 - exportacao_auditar(alvo, filtros, linhas): base em auditoria_revisao, produção em
@@ -16,8 +16,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "0077"
-down_revision = "0076"
+revision = "0080"
+down_revision = "0079"
 branch_labels = None
 depends_on = None
 
@@ -89,7 +89,7 @@ def downgrade() -> None:
     )
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0077 recusado: apagaria o registro de quem exportou "
+            "Downgrade da 0080 recusado: apagaria o registro de quem exportou "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     op.execute(f"DROP FUNCTION {FUNCAO}")

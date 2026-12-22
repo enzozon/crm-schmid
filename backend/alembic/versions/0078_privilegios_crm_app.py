@@ -1,7 +1,7 @@
 """Privilégios do crm_app: visões de produção e alembic_version só leitura; tabela nova sem escrita
 
-Revision ID: 0075
-Revises: 0071
+Revision ID: 0078
+Revises: 0077
 Create Date: 2026-12-22
 
 - importacoes_producao_ativas roda com os direitos do dono: escrever por ela contornava a proibição
@@ -12,8 +12,8 @@ Create Date: 2026-12-22
 
 from alembic import op
 
-revision = "0075"
-down_revision = "0071"
+revision = "0078"
+down_revision = "0077"
 branch_labels = None
 depends_on = None
 

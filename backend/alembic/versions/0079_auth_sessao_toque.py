@@ -1,7 +1,7 @@
 """auth_sessao: grava ultimo_uso no máximo uma vez por minuto
 
-Revision ID: 0076
-Revises: 0075
+Revision ID: 0079
+Revises: 0078
 Create Date: 2026-12-22
 
 - Cada requisição fazia UPDATE (e commit em disco) na mesma linha de sessoes. Com ultimo_uso nos
@@ -13,8 +13,8 @@ Create Date: 2026-12-22
 
 from alembic import op
 
-revision = "0076"
-down_revision = "0075"
+revision = "0079"
+down_revision = "0078"
 branch_labels = None
 depends_on = None
 
