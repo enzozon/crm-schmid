@@ -439,7 +439,7 @@ confira quem lê o chat e só então rode `systemctl --user enable --now crm-res
 ## Expurgo diário LGPD
 
 O instalador copia as unidades sem habilitar o timer. Depois de atualizar o backend
-e aplicar a migração 0075, rode a simulação como usuário do serviço.
+e aplicar a migração 0081, rode a simulação como usuário do serviço.
 
 ```bash
 ~/.local/state/crm/deploy/expurgo.sh --dry-run

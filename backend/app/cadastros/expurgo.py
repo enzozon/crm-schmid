@@ -45,7 +45,7 @@ def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
 
 def expurgar_tudo(engine: Engine, agora: float | None = None) -> tuple[int, int, int]:
     """(documentos apagados, arquivos órfãos removidos, leads do funil expurgados)."""
-    r = executar(engine)
+    r = executar(engine, agora)
     if r.falhas:
         raise OSError(f"Falhas no expurgo: {r.falhas}")
     return r.documentos, r.orfaos, r.leads
