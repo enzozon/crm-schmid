@@ -86,6 +86,7 @@ http://:8080 {
 		# sem includeSubDomains: nunca afetar o apex nem o e-mail (Titan)
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
@@ -114,6 +115,7 @@ http://:8080 {
 
 	handle {
 		root * {$CRM_RAIZ}/current/www
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-2MoF6/cBzblPOQnE4Dpfjp4Rhje1UI+pE7eBHUw3Wbo='; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 		header ?Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server

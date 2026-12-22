@@ -5,8 +5,11 @@ upstream falso que devolve o que recebeu. Prova: o host público só alcança /a
 do CRM não alcança /api/publico e o IP que chega ao backend é o que o Caddy reescreveu.
 """
 
+import base64
+import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -231,3 +234,27 @@ def test_assets_inexistente_responde_404_sem_cache_longo(caddy: str) -> None:
     spa = _get(caddy, CRM, "/qualquer")
     assert spa.status_code == 200
     assert spa.headers.get("cache-control") == "no-cache"
+
+
+def test_tela_crm_envia_csp_com_hash_do_tema_sem_tocar_api(caddy: str) -> None:
+    index_html = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_text()
+    match = re.search(r"<script>(.*?)</script>", index_html, re.S)
+    assert match is not None
+    digest = hashlib.sha256(match.group(1).encode()).digest()
+    hash_tema = "sha256-" + base64.b64encode(digest).decode()
+
+    r = _get(caddy, CRM, "/")
+    assert r.status_code == 200
+    assert r.headers.get("x-frame-options") == "DENY"
+    csp = r.headers.get("content-security-policy", "")
+    assert "default-src 'self'" in csp
+    assert f"script-src 'self' '{hash_tema}'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "object-src 'none'" in csp
+    assert "base-uri 'self'" in csp
+    assert "worker-src 'self'" in csp
+    assert "blob:" not in csp.split("worker-src", 1)[1].split(";", 1)[0]
+
+    api = _get(caddy, CRM, "/api/health")
+    assert api.status_code == 200
+    assert "content-security-policy" not in api.headers
