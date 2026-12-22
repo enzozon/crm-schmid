@@ -117,6 +117,13 @@ class Manipulador(SimpleHTTPRequestHandler):
                   fetch('/api/formulario-novo', {method: 'POST', body: new FormData()})
                     .catch(() => {});
                 </script>"""
+            if self.server.cenario == "medicao_cloudflare":
+                html += """<script>
+                  const medicao = new XMLHttpRequest();
+                  medicao.open('POST', '/cdn-cgi/rum');
+                  medicao.setRequestHeader('Content-Type', 'application/json');
+                  medicao.send('{}');
+                </script>"""
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -840,6 +847,17 @@ def test_preparo_barra_post_desconhecido_sem_repetir(
     assert caplog.text.count("preparo barrou requisição de formulário inesperada") == 1
     assert len(linha["tempos"]) == 1
     assert "formulario-novo" not in falsa.chamadas and "submit" not in falsa.chamadas
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_medicao_do_cloudflare_nao_derruba_o_preparo(
+    disparado: str, falsa: Falsa, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    falsa.cenario = "medicao_cloudflare"
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert "formulário inesperada" not in caplog.text
+    assert not [c for c in falsa.chamadas if "rum" in c]
 
 
 # mensagens no formato do Playwright, só para o classificador (nenhuma sai da API)

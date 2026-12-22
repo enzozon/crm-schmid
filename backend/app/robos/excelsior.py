@@ -1084,7 +1084,10 @@ def instalar_guarda(
         destino = route.request.url
         partes = urlparse(destino)
         mesmo_site = (partes.scheme, partes.netloc) == (site.scheme, site.netloc)
-        if not pode_requisitar(destino, app_env) or rastreador(destino, site.hostname):
+        if mesmo_site and partes.path == "/cdn-cgi/rum":
+            # medição do Cloudflare: abortar viraria falha de rede do site
+            route.fulfill(status=204)
+        elif not pode_requisitar(destino, app_env) or rastreador(destino, site.hostname):
             route.abort()
         elif preparo and route.request.method not in {"GET", "HEAD", "OPTIONS"}:
             sessao = partes.path in sessoes
