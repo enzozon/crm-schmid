@@ -142,6 +142,7 @@ export class ApiDeTeste {
   requisicoes: RequisicaoCapturada[] = [];
   cartoes: unknown[] = ROBOS.map((r) => cartao(r));
   catalogo: Catalogo = { ...CATALOGO_PADRAO };
+  leiturasPortal: unknown[] = [];
   filas: Partial<Record<NomeRobo, unknown[]>> = {};
   rodadas: Partial<Record<NomeRobo, Rodada[]>> = {};
   diagnostico: Record<string, unknown> | null = null;
@@ -229,6 +230,7 @@ export class ApiDeTeste {
       }
       if (url.endsWith('/robos')) return json(this.cartoes);
       if (url.endsWith('/robos/motivos')) return json({});
+      if (url.endsWith('/robos/leituras-portal')) return json(this.leiturasPortal);
       if (url.endsWith('/robos/catalogo')) return json(this.catalogo);
       if (url.endsWith('/robos/seletores-propostos')) {
         return json([

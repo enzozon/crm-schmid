@@ -5,6 +5,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link } from '../../router';
 import { ROTINAS, SEGURADORAS, type Cartao, type LeituraRobo, type NomeRobo } from './api';
 import { CartaoRobo } from './CartaoRobo';
+import { LeiturasPortal } from './LeiturasPortal';
 import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { situacaoDe } from './disparo';
 import { AlternadorVisao } from './NavegacaoRobos';
@@ -183,6 +184,8 @@ function RobosConteudo() {
                   </div>
                 )}
               </section>
+
+              <LeiturasPortal />
             </>
           )}
         </div>
