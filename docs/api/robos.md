@@ -29,6 +29,9 @@ Devolve o print n (a partir de 1) da prévia do robô Excelsior (spec 024), em `
 
 Gestor e administrativo consultam os pares abertos da seguradora do tenant. Cada item informa etapa, identificação do pedido, data, situação, motivo, última preparação e os códigos em `faltas`. Na Youse, `relacionamento` indica que falta a declaração sobre funcionários da Youse ou da CNP. O motivo `faltam_documentos` indica que o cadastro existe e faltam anexos: o disparo do par é aceito e só anexa o que falta.
 
+### GET /robos/leituras-portal
+Gestor e administrativo (a RLS de `leituras_portal` também recusa os demais). Última leitura automática de cada seguradora (spec 043): `seguradora`, `situacao` (`rodando`, `concluida`, `falha`, `precisa_login`, `freio`), `motivo` (código curto), `iniciada_em`, `concluida_em`, `total_portal`, `novos`, `revisao`, `saidas`. Só contagens: nenhum nome ou documento.
+
 ### PUT /robos/{robo}/pausa
 
 O gestor envia `motivo` com 3 a 200 caracteres para pausar ou nulo para retomar. Retorna 204. A pausa recusa novos disparos e a aprovação do envio (409, `robo_pausado`). Robô desconhecido, rotina ou seguradora sem configuração no tenant recebem 404.

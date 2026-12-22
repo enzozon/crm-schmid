@@ -25,7 +25,7 @@ from app.corretores.schemas import so_digitos
 from app.logs import OMITIDO, mascarar_valor
 
 # trocar:<corretor_id> só faz sentido onde a decisão escolhe corretor
-TROCA_POR_CORRETOR = {"match_nome", "contato_sem_corretor"}
+TROCA_POR_CORRETOR = {"match_nome", "contato_sem_corretor", "novo_no_portal"}
 
 
 def seguradoras(db: Session) -> list[s.Seguradora]:
@@ -220,6 +220,16 @@ _CAMPOS_RESUMO = {
         "protocolo",
     ),
     "atribuir_responsavel": ("seguradora", "motivo"),
+    # spec 043: documento sai mascarado (ajuste 10)
+    "novo_no_portal": (
+        "seguradora",
+        "codigo",
+        "nome_na_seguradora",
+        "motivo",
+        "documento",
+        "susep",
+    ),
+    "saiu_do_portal": ("seguradora", "codigo", "desde"),
 }
 
 
@@ -227,6 +237,8 @@ def _texto_fila(campo: str, valor: object) -> str:
     # spec 011b P2 (decisão do controlador): papéis internos leem a fila sem máscara
     if not isinstance(valor, (str, int, float)) or not valor:
         return ""
+    if campo == "documento":  # CPF/CNPJ do portal (spec 043)
+        return str(mascarar_valor(valor, campo))
     return str(valor)
 
 
@@ -364,12 +376,14 @@ def _decisao(db: Session, tipo: str, payload: dict[str, Any], e: s.DecisaoEntrad
     for n, c in enumerate(payload.get("candidatos") or [], 1):
         if (c["corretor_id"] if isinstance(c, dict) else c) == cid:
             return Decisao("aprovar", str(n))  # candidato listado (vale PF também)
-    documento = db.execute(
-        text("SELECT documento FROM corretores WHERE id = :c AND tipo = 'pj'"), {"c": cid}
-    ).scalar()
-    if documento is None:
+    achado = db.execute(
+        text("SELECT tipo::text, documento FROM corretores WHERE id = :c"), {"c": cid}
+    ).first()
+    if achado is not None and achado.tipo == "pf" and tipo == "novo_no_portal":
+        return Decisao("trocar", cid)  # o CPF não entra no texto da decisão
+    if achado is None or achado.tipo != "pj" or achado.documento is None:
         raise ErroDecisao("corretor_indisponivel")
-    return Decisao("trocar", documento)
+    return Decisao("trocar", achado.documento)
 
 
 def decidir(

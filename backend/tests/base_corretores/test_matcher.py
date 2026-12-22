@@ -30,6 +30,11 @@ def test_cnpj_auto() -> None:
 
 def test_alias_auto() -> None:
     assert casar([reg(codigo="116549")], BASE, {"116549": ID1})[0].status == "auto"
+    inferido = RegistroFonte("116549", "OUTRA", "11444777000161", None, None, origem_cnpj="unica")
+    assert casar([inferido], BASE, {"116549": ID1})[0].status == "auto"
+    divergente = reg(codigo="116549", cnpj="11444777000161")
+    r = casar([divergente], BASE, {"116549": ID1})[0]
+    assert (r.metodo, r.status, r.corretor_id) == ("alias", "pendente", None)
 
 
 def test_nome_nunca_auto() -> None:
