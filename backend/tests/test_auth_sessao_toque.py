@@ -138,3 +138,19 @@ def test_revogacao_pela_api_vale_na_requisicao_seguinte(
             r = gestor.post(f"/usuarios/{alvo}/redefinir-acesso")
         assert r.is_success, r.text
         assert cliente.get("/auth/me").status_code == 401
+
+
+def test_troca_de_papel_vale_na_requisicao_seguinte(owner_engine: Engine, sessao: str) -> None:
+    with _logado(sessao) as cliente:
+        assert cliente.get("/usuarios").status_code == 200
+        antes = _usada_ha(owner_engine, sessao, "5 seconds")
+        # direto no banco: a API poderia revogar a sessão e esconder um papel em cache
+        _sql(
+            owner_engine,
+            "UPDATE usuarios SET papel = 'comercial'"
+            " WHERE id = (SELECT usuario_id FROM sessoes WHERE token_hash = :h)",
+            sessao,
+        )
+        assert cliente.get("/usuarios").status_code == 403
+        assert cliente.get("/auth/me").json()["papel"] == "comercial"
+        assert _ultimo_uso(owner_engine, sessao) == antes
