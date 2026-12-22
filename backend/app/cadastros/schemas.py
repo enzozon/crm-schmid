@@ -986,6 +986,8 @@ class ValorFonte(BaseModel):
 class Divergencia(BaseModel):
     campo: CampoDivergencia
     valores: list[ValorFonte]
-    bloqueia: bool = Field(description="Impede o preparo e não pode ser marcada como conferida")
+    bloqueia: bool = Field(
+        description="Impede o preparo. CNPJ e situação de pedido `equipe` nunca são conferíveis"
+    )
     conferida_por: str | None
     conferida_em: datetime | None

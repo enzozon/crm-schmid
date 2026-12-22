@@ -7,18 +7,25 @@
   gatilho próprio, que exige o item ia_anthropic.
 - O link "completar" aceita só os pares do pedido que aguardam aceite; não adiciona seguradora,
   não vê nem apaga documento anexado pela equipe.
+- A equipe pode remover um documento do pedido `equipe` enquanto ele não valeu para um par liberado.
 - Comercial não lê pedido `equipe` (políticas RESTRICTIVE).
+
+Downgrade: recusa se houver pedido `equipe` ou divergência conferida; recusa também se a
+trilha tiver ação nova, porque o CHECK anterior não a aceita (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1
+apaga essas linhas, como na 0067).
 
 As funções vigentes são alteradas por troca exata de trechos (como na 0066): se a base mudou, a
 migração falha em vez de desfazer o trabalho de outra.
 """
+
+import os
 
 from sqlalchemy import Connection, text
 
 from alembic import op
 
 revision = "0073"
-down_revision = "0066"
+down_revision = "0067"
 branch_labels = None
 depends_on = None
 
@@ -179,6 +186,44 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
             )
         ],
     ),
+    (
+        "robos_pedidos(text)",
+        [
+            (
+                "     (SELECT s.seguradora=ANY(a.seguradoras_ciencia)",
+                "     CASE WHEN c.origem='equipe' THEN cadastro_trava_equipe(\n"
+                "       s.tenant_id,s.pedido_id,s.seguradora,s.enviado_por_fora_em) END AS trava,\n"
+                "     (SELECT s.seguradora=ANY(a.seguradoras_ciencia)",
+            ),
+            (
+                "      ORDER BY a.aceito_em DESC,a.id DESC LIMIT 1) AS aceite,\n",
+                "      ORDER BY (c.origem='equipe'"
+                " AND s.seguradora=ANY(a.seguradoras_ciencia)) DESC,\n"
+                "        a.aceito_em DESC,a.id DESC LIMIT 1) AS aceite,\n",
+            ),
+            (
+                "   WHERE s.tenant_id=app_current_tenant()",
+                "   WHERE s.enviado_por_fora_em IS NULL AND s.tenant_id=app_current_tenant()",
+            ),
+            (
+                "OR NOT coalesce(aceite,false) OR sem_relacao THEN 'falta_dado'",
+                "OR NOT coalesce(aceite,false) OR sem_relacao\n"
+                "               OR trava IS NOT NULL THEN 'falta_dado'",
+            ),
+            (
+                "          CASE WHEN coalesce(p.aceite,false) THEN 'sem_relacionamento'"
+                " ELSE 'sem_aceite' END END,\n",
+                "          CASE WHEN p.trava IS NOT NULL THEN p.trava\n"
+                "               WHEN coalesce(p.aceite,false) THEN 'sem_relacionamento'"
+                " ELSE 'sem_aceite' END END,\n",
+            ),
+            (
+                "     CASE WHEN p.sem_relacao THEN 'relacionamento' END,\n",
+                "     CASE WHEN p.trava='divergencia_bloqueia' THEN 'divergencia' END,\n"
+                "     CASE WHEN p.sem_relacao THEN 'relacionamento' END,\n",
+            ),
+        ],
+    ),
 ]
 
 # (tabela, restrição, antes, depois) sobre a definição vigente
@@ -193,7 +238,8 @@ RESTRICOES = (
         "auditoria_cadastro",
         "auditoria_cadastro_acao_check",
         "'pedido_gerar_link'::text",
-        "'pedido_gerar_link'::text, 'criar_pedido_equipe'::text, 'conferir_divergencia'::text",
+        "'pedido_gerar_link'::text, 'criar_pedido_equipe'::text, 'conferir_divergencia'::text,"
+        " 'remover_documento'::text",
     ),
     (
         "robo_avisos",
@@ -203,13 +249,16 @@ RESTRICOES = (
     ),
 )
 
+ACOES_NOVAS = "acao IN ('criar_pedido_equipe', 'conferir_divergencia', 'remover_documento')"
+
 FUNCOES = (
     "cadastro_trava_equipe(uuid,uuid,text,date)",
     "cadastro_aguardam_aceite(uuid,uuid)",
     "cadastro_ia_liberada_equipe(uuid,uuid)",
     "cadastro_mascarar_palavras(text)",
     "cadastro_criar_pedido_equipe(jsonb)",
-    "cadastro_registrar_leitura(uuid,text[])",
+    "cadastro_registrar_leitura(uuid,bytea,text,text[])",
+    "cadastro_remover_documento(uuid,uuid)",
     "cadastro_conferir_divergencia(uuid,text,bytea)",
     "publico_completar_equipe(bytea)",
     "publico_completar_apontar(bytea,text)",
@@ -220,7 +269,8 @@ FUNCOES = (
 DO_APP = (
     "cadastro_trava_equipe(uuid,uuid,text,date)",
     "cadastro_criar_pedido_equipe(jsonb)",
-    "cadastro_registrar_leitura(uuid,text[])",
+    "cadastro_registrar_leitura(uuid,bytea,text,text[])",
+    "cadastro_remover_documento(uuid,uuid)",
     "cadastro_conferir_divergencia(uuid,text,bytea)",
 )
 DO_PUBLICO = ("publico_completar_equipe(bytea)", "publico_completar_apontar(bytea,text)")
@@ -231,8 +281,10 @@ ALTER TABLE pedido_seguradoras ADD COLUMN enviado_por_fora_em date,
         OR btrim(coalesce(protocolo_seguradora, '')) <> '');
 COMMENT ON COLUMN pedido_seguradoras.enviado_por_fora_em IS
     'spec 044: envio feito fora do CRM; o par nunca entra na fila do robô';
--- bloqueios: NULL = documento ainda não lido; só os códigos, nunca o valor lido
+-- leitura: NULL = ninguém tentou ler; bloqueios: só os códigos, nunca o valor lido
 ALTER TABLE pedido_documentos ADD COLUMN da_equipe boolean NOT NULL DEFAULT false,
+    ADD COLUMN leitura text
+    CONSTRAINT pedido_documentos_leitura CHECK (leitura IN ('lido', 'sem_texto', 'ilegivel')),
     ADD COLUMN bloqueios text[]
     CONSTRAINT pedido_documentos_bloqueios CHECK (bloqueios <@ ARRAY['cnpj', 'situacao']);
 
@@ -507,17 +559,62 @@ EXCEPTION
         RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = v_campo;
 END $f$;
 
-CREATE FUNCTION cadastro_registrar_leitura(p_documento uuid, p_bloqueios text[])
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER {_SP} AS $f$
+-- false = o documento saiu ou mudou enquanto era lido: nada é gravado
+CREATE FUNCTION cadastro_registrar_leitura(p_documento uuid, p_sha256 bytea, p_leitura text,
+                                           p_bloqueios text[])
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER {_SP} AS $f$
 BEGIN
     IF (public.app_current_papel() IN ('gestor', 'administrativo')) IS NOT TRUE THEN
         RAISE EXCEPTION 'sem permissão para documentos' USING ERRCODE = '42501';
     END IF;
-    UPDATE public.pedido_documentos d SET bloqueios = coalesce(p_bloqueios, '{{}}')
-     WHERE d.tenant_id = public.app_current_tenant() AND d.id = p_documento;
+    -- falha de leitura não apaga o resultado de uma leitura que deu certo
+    UPDATE public.pedido_documentos d
+       SET leitura = CASE WHEN d.leitura = 'lido' THEN d.leitura ELSE p_leitura END,
+           bloqueios = CASE WHEN p_leitura = 'lido' THEN coalesce(p_bloqueios, '{{}}')
+                            ELSE d.bloqueios END
+     WHERE d.tenant_id = public.app_current_tenant() AND d.id = p_documento
+       AND d.sha256 = p_sha256 AND d.situacao = 'ok';
+    RETURN FOUND;
+END $f$;
+
+CREATE FUNCTION cadastro_remover_documento(p_pedido uuid, p_documento uuid)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER {_SP} AS $f$
+DECLARE
+    v_usuario uuid := public.app_current_usuario();
+    v_tenant uuid;
+    v_doc public.pedido_documentos;
+BEGIN
+    -- papel, tenant, robô em execução e a trava dos pares: a liberação não corre junto
+    v_tenant := public.cadastro_travar_pedido(p_pedido, v_usuario);
+    SELECT d.* INTO v_doc FROM public.pedido_documentos d
+      JOIN public.pedidos_cadastro c ON c.tenant_id = d.tenant_id AND c.id = d.pedido_id
+     WHERE d.tenant_id = v_tenant AND d.pedido_id = p_pedido AND d.id = p_documento
+       AND d.situacao = 'ok' AND c.origem = 'equipe';
     IF NOT FOUND THEN
         RAISE EXCEPTION 'documento não encontrado' USING ERRCODE = 'P0002';
     END IF;
+    -- anexado depois da liberação não valeu para ela: pode sair, senão travaria os outros pares
+    IF EXISTS (SELECT 1 FROM public.pedido_seguradoras s
+                WHERE s.tenant_id = v_tenant AND s.pedido_id = p_pedido
+                  AND s.status IN ('pronto_para_envio', 'enviado', 'envio_indeterminado',
+                                   'concluido', 'recusado')
+                  AND EXISTS (SELECT 1 FROM public.pedido_historico h
+                               WHERE h.tenant_id = s.tenant_id AND h.par_id = s.id
+                                 AND h.para = 'pronto_para_envio'
+                                 AND h.de IS DISTINCT FROM h.para
+                                 AND h.criado_em >= v_doc.criado_em)) THEN
+        RAISE EXCEPTION 'par_liberado' USING ERRCODE = 'P0001';
+    END IF;
+    DELETE FROM public.pedido_documentos d WHERE d.tenant_id = v_tenant AND d.id = p_documento;
+    INSERT INTO public.pedido_historico
+        (tenant_id, par_id, de, para, usuario_id, origem, observacao)
+    SELECT s.tenant_id, s.id, s.status, s.status, v_usuario, 'interno',
+           'documento removido: ' || v_doc.tipo
+      FROM public.pedido_seguradoras s
+     WHERE s.tenant_id = v_tenant AND s.pedido_id = p_pedido;
+    INSERT INTO public.auditoria_cadastro (tenant_id, usuario_id, acao, pedido_id, campos)
+    VALUES (v_tenant, v_usuario, 'remover_documento', p_pedido, ARRAY[v_doc.tipo]);
+    RETURN v_doc.storage_chave;
 END $f$;
 
 CREATE FUNCTION cadastro_conferir_divergencia(p_pedido uuid, p_campo text, p_sha256 bytea)
@@ -612,6 +709,9 @@ BEGIN
       FROM public.pedido_seguradoras s
      WHERE s.tenant_id = v_tenant AND s.pedido_id = v_pedido
        AND s.status NOT IN ('concluido', 'recusado', 'cancelado');
+    IF NOT FOUND THEN  -- pedido encerrado: ninguém leria o recado
+        RAISE EXCEPTION 'pedido_invalido' USING ERRCODE = 'P0001', DETAIL = 'erro_apontado';
+    END IF;
 END $f$;
 """
 
@@ -642,11 +742,9 @@ def _restricoes(conn: Connection, *, descer: bool) -> None:
         de, para = (depois, antes) if descer else (antes, depois)
         if corpo.count(de) != 1:
             raise RuntimeError(f"{nome} mudou; revisar a migração 0073")
-        # a trilha das ações novas sobrevive à descida (mesmo padrão da 0061)
-        sufixo = " NOT VALID" if descer and tabela == "auditoria_cadastro" else ""
         op.execute(
             f"ALTER TABLE {tabela} DROP CONSTRAINT {nome},"
-            f" ADD CONSTRAINT {nome} {corpo.replace(de, para)}{sufixo}"
+            f" ADD CONSTRAINT {nome} {corpo.replace(de, para)}"
         )
 
 
@@ -666,10 +764,20 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     conn = op.get_bind()
-    if conn.execute(
-        text("SELECT EXISTS (SELECT 1 FROM pedidos_cadastro WHERE origem = 'equipe')")
-    ).scalar_one():
-        raise RuntimeError("há pedido criado pela equipe (spec 044): a descida apagaria dados")
+    for tabela, onde, motivo in (
+        ("pedidos_cadastro", "origem = 'equipe'", "há pedido criado pela equipe"),
+        ("pedido_divergencias_conferidas", "true", "há divergência conferida"),
+    ):
+        if conn.scalar(text(f"SELECT EXISTS (SELECT 1 FROM {tabela} WHERE {onde})")):
+            raise RuntimeError(f"Downgrade da 0073 recusado: {motivo} e a descida apagaria dados")
+    if (
+        conn.scalar(text(f"SELECT EXISTS (SELECT 1 FROM auditoria_cadastro WHERE {ACOES_NOVAS})"))
+        and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1"
+    ):
+        raise RuntimeError(
+            "Downgrade da 0073 recusado: apagaria a trilha das ações da spec 044 "
+            "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
+        )
     _aplicar(conn, descer=True)
     op.execute("""
         DROP TRIGGER auditoria_historico_equipe ON auditoria_cadastro;
@@ -683,16 +791,10 @@ def downgrade() -> None:
         op.execute(f"DROP FUNCTION {f}")
     op.execute("""
         DROP TABLE pedido_divergencias_conferidas;
-        ALTER TABLE pedido_documentos DROP COLUMN da_equipe, DROP COLUMN bloqueios;
+        ALTER TABLE pedido_documentos DROP COLUMN da_equipe, DROP COLUMN leitura,
+            DROP COLUMN bloqueios;
         ALTER TABLE pedido_seguradoras DROP COLUMN enviado_por_fora_em;
         DELETE FROM robo_avisos WHERE robo = 'cadastro';
     """)
+    op.execute(f"DELETE FROM auditoria_cadastro WHERE {ACOES_NOVAS}")
     _restricoes(conn, descer=True)
-    op.execute("""
-        DO $$ BEGIN
-          IF NOT EXISTS (SELECT FROM auditoria_cadastro
-                         WHERE acao IN ('criar_pedido_equipe', 'conferir_divergencia')) THEN
-            ALTER TABLE auditoria_cadastro VALIDATE CONSTRAINT auditoria_cadastro_acao_check;
-          END IF;
-        END $$
-    """)

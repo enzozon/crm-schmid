@@ -1,7 +1,8 @@
 """Rotas internas de cadastro nas seguradoras, sob sessão e RLS."""
 
+import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from json import dumps
@@ -21,7 +22,7 @@ from app.cadastros import schemas as s
 from app.cadastros.disparo import recusa_robo
 from app.cadastros.documentos import LINKS
 from app.cadastros.leitura_pdf import TIPOS as TIPOS_LEGIVEIS
-from app.cadastros.leitura_pdf import Ilegivel, SemTexto
+from app.cadastros.leitura_pdf import Ilegivel, Ocupado, SemTexto
 from app.publico import cep as consulta_cep
 from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
@@ -35,6 +36,7 @@ InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
 _edita_par = exige_papel("gestor", "administrativo")
 _gestor = exige_papel("gestor")
 EMAIL_SIMPLES = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_log = logging.getLogger(__name__)
 TRAVAS = ("sem_aceite", "enviado_por_fora", "divergencia_bloqueia")  # spec 044
 router = APIRouter(
     prefix="/cadastros",
@@ -53,6 +55,8 @@ def erros_cadastro(*, campo: str | None = None, config: bool = False) -> Iterato
     # O DETAIL do PostgreSQL pode conter dados bancários ou valores de configuração.
     try:
         yield
+    except Ocupado:
+        raise HTTPException(503, detail="ocupado", headers={"Retry-After": "5"}) from None
     except DBAPIError as erro:
         estado = getattr(erro.orig, "sqlstate", None)
         if estado == "42501":
@@ -64,6 +68,14 @@ def erros_cadastro(*, campo: str | None = None, config: bool = False) -> Iterato
         if campo is not None and estado in {"22023", "22007", "22008", "22P02"}:
             raise HTTPException(422, detail={"campo": campo}) from None
         raise
+
+
+def _identidade(request: Request, db: DbDep) -> Callable[[], UsuarioAtual]:
+    return lambda: usuario_atual(request, db)
+
+
+# confirma a transação e refixa a identidade: a leitura de PDF (spec 044) roda sem transação aberta
+IdentidadeDep = Annotated[Callable[[], UsuarioAtual], Depends(_identidade)]
 
 
 @router.get("/pares")
@@ -110,7 +122,12 @@ def erros_edicao() -> Iterator[None]:
             codigo = getattr(diag, "message_primary", None)
             if getattr(erro.orig, "sqlstate", None) != "P0001":
                 raise
-            if codigo in ("pedido_encerrado", "pedido_aberto", "divergencia_bloqueia"):
+            if codigo in (
+                "pedido_encerrado",
+                "pedido_aberto",
+                "divergencia_bloqueia",
+                "par_liberado",
+            ):
                 raise HTTPException(409, detail=codigo) from None
             if codigo == "robo_em_execucao":
                 raise HTTPException(409, detail="robo_em_execucao") from None
@@ -209,9 +226,11 @@ async def consultar_cep(
     "/pares/{id}/status",
     dependencies=[Depends(_edita_par)],
     response_model=s.StatusAlterado,
-    responses={404: {}, 409: {"model": s.TransicaoInvalida}},
+    responses={404: {}, 409: {"model": s.TransicaoInvalida}, 503: {}},
 )
-def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterado | JSONResponse:
+def mudar_status(
+    id: UUID, dados: s.AlterarStatus, db: DbDep, identidade: IdentidadeDep
+) -> s.StatusAlterado | JSONResponse:
     if dados.para == "recusado":
         if dados.motivo_recusa is None:
             raise HTTPException(422, detail={"campo": "motivo_recusa"})
@@ -225,9 +244,9 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
     # A função rejeita estados exclusivos do robô antes de resolver o par.
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
-    if dados.para == "pronto_para_envio":
-        equipe.ler_pendentes(db, id)
     with erros_cadastro():
+        if dados.para == "pronto_para_envio":
+            equipe.ler_pendentes(db, id, identidade)
         try:
             db.execute(
                 text(
@@ -399,12 +418,12 @@ def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
     dependencies=[Depends(_edita_par)],
     status_code=201,
     response_model=s.RoboDisparado,
-    responses={404: {}, 409: {"model": s.RoboRecusado}},
+    responses={404: {}, 409: {"model": s.RoboRecusado}, 503: {}},
 )
-def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
+def disparar_robo(id: UUID, db: DbDep, identidade: IdentidadeDep) -> s.RoboDisparado | JSONResponse:
     """Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403."""
-    equipe.ler_pendentes(db, id)
     with erros_cadastro():
+        equipe.ler_pendentes(db, id, identidade)
         try:
             execucao = db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": id})
         except DBAPIError as erro:
@@ -843,9 +862,11 @@ def criar_pedido_equipe(dados: s.CriarPedidoEquipe, db: DbDep) -> s.PedidoEquipe
 @router.post(
     "/pedidos/{id}/ler-documento/{documento}",
     dependencies=[Depends(_edita_par)],
-    responses={404: {}, 422: {}},
+    responses={404: {}, 422: {}, 503: {}},
 )
-def ler_documento_pedido(id: UUID, documento: UUID, db: DbDep) -> s.DocumentoLido:
+def ler_documento_pedido(
+    id: UUID, documento: UUID, db: DbDep, identidade: IdentidadeDep
+) -> s.DocumentoLido:
     """Leitura local do PDF, sem IA. Foto ou digitalização: 422 `sem_texto`; cifrado, corrompido
     ou acima do limite: 422 `documento_ilegivel`."""
     pedido = db.execute(
@@ -862,7 +883,7 @@ def ler_documento_pedido(id: UUID, documento: UUID, db: DbDep) -> s.DocumentoLid
         raise HTTPException(422, detail="tipo_nao_lido")
     with erros_cadastro():
         try:
-            lidos = equipe.ler_documento(db, documento, pedido.cnpj)
+            lidos = equipe.ler_documento(db, documento, pedido.cnpj, identidade)
         except SemTexto:
             raise HTTPException(422, detail="sem_texto") from None
         except Ilegivel:
@@ -873,11 +894,35 @@ def ler_documento_pedido(id: UUID, documento: UUID, db: DbDep) -> s.DocumentoLid
     return s.DocumentoLido.model_validate({"campos": [lido._asdict() for lido in lidos]})
 
 
-@router.get("/pedidos/{id}/divergencias", dependencies=[Depends(_edita_par)], responses={404: {}})
-def listar_divergencias(id: UUID, db: DbDep) -> list[s.Divergencia]:
+@router.delete(
+    "/pedidos/{id}/documentos/{documento}",
+    status_code=204,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}},
+)
+def remover_documento(id: UUID, documento: UUID, db: DbDep) -> None:
+    """Só em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`
+    se já valeu para um par liberado; 409 `robo_em_execucao` com o robô rodando."""
+    with erros_edicao():
+        chave = db.execute(
+            text("SELECT cadastro_remover_documento(:p, :d)"), {"p": id, "d": documento}
+        ).scalar_one()
+    db.commit()  # o arquivo só sai do armazenamento depois do banco
+    try:
+        caminho_da_chave(chave).unlink(missing_ok=True)
+    except (OSError, ValueError):
+        _log.warning("falha ao apagar arquivo do documento %s", documento)
+
+
+@router.get(
+    "/pedidos/{id}/divergencias",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 503: {}},
+)
+def listar_divergencias(id: UUID, db: DbDep, identidade: IdentidadeDep) -> list[s.Divergencia]:
     """Compara documentos legíveis, ficha, pedido e os dados da Receita já gravados na ficha."""
     with erros_cadastro():
-        itens = equipe.divergencias(db, id)
+        itens = equipe.divergencias(db, id, identidade)
     if itens is None:
         raise indisponivel()
     db.commit()  # a auditoria da leitura vale antes de o dado sair
@@ -888,14 +933,16 @@ def listar_divergencias(id: UUID, db: DbDep) -> list[s.Divergencia]:
     "/pedidos/{id}/divergencias/{campo}/conferir",
     status_code=204,
     dependencies=[Depends(_edita_par)],
-    responses={404: {}, 409: {}},
+    responses={404: {}, 409: {}, 503: {}},
 )
-def conferir_divergencia(id: UUID, campo: Annotated[str, Path(max_length=40)], db: DbDep) -> None:
+def conferir_divergencia(
+    id: UUID, campo: Annotated[str, Path(max_length=40)], db: DbDep, identidade: IdentidadeDep
+) -> None:
     """Vale para os valores vistos agora: se um deles mudar, a divergência reabre."""
     if campo not in s.CAMPOS_DIVERGENCIA:
         raise indisponivel()
     with erros_edicao():
-        itens = equipe.divergencias(db, id)
+        itens = equipe.divergencias(db, id, identidade)
         if itens is None:
             raise indisponivel()
         atual = next(((d, h) for d, h in itens if d.campo == campo), None)

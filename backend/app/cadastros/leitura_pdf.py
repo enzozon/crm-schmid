@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterable
-from functools import lru_cache
 from pathlib import Path
 from threading import BoundedSemaphore
 from typing import NamedTuple
@@ -20,6 +19,7 @@ from app.corretores.schemas import cnpj_valido
 
 TIPOS = ("cartao_cnpj", "comprovante_susep", "contrato_social")
 PRAZO = 15.0
+PRAZO_VAGA = 10.0
 _FILHO = Path(__file__).with_name("pdf_texto.py")
 _vagas = BoundedSemaphore(2)  # 2 leituras por vez: o notebook tem 8 GB
 
@@ -32,17 +32,23 @@ class SemTexto(Exception):
     """Foto ou digitalização: não há texto para ler."""
 
 
+class Ocupado(Exception):
+    """As vagas de leitura não abriram no prazo; não diz nada sobre o arquivo."""
+
+
 class Lido(NamedTuple):
     campo: str
     valor: str
     trecho: str
     pagina: int
+    firme: bool = False  # o rótulo é da própria empresa: só este valor pode bloquear
 
 
-@lru_cache(maxsize=64)
-def _paginas(caminho: str, sha256: bytes) -> tuple[str, ...]:
+def _paginas(caminho: Path) -> list[str]:
+    if not _vagas.acquire(timeout=PRAZO_VAGA):
+        raise Ocupado
     try:
-        with _vagas, open(caminho, "rb") as arquivo:
+        with caminho.open("rb") as arquivo:
             saida = subprocess.run(
                 [sys.executable, "-I", str(_FILHO)],
                 stdin=arquivo,
@@ -51,17 +57,19 @@ def _paginas(caminho: str, sha256: bytes) -> tuple[str, ...]:
                 env={},
                 check=True,
             ).stdout
-        paginas = tuple(str(p) for p in json.loads(saida))
+        paginas = [str(p) for p in json.loads(saida)]
     except (subprocess.SubprocessError, ValueError):
         # sem encadear: o stderr do filho pode citar o conteúdo do arquivo
         raise Ilegivel from None
+    finally:
+        _vagas.release()
     if len(re.sub(r"\W", "", "".join(paginas))) < 20:
         raise SemTexto
     return paginas
 
 
-def ler(caminho: Path, sha256: bytes, tipo: str) -> list[Lido]:
-    return extrair(tipo, _paginas(str(caminho), sha256))
+def ler(caminho: Path, tipo: str) -> list[Lido]:
+    return extrair(tipo, _paginas(caminho))
 
 
 # --- extração (texto puro, sem arquivo) ---
@@ -157,15 +165,39 @@ def _por_prosa(texto: str, pagina: int) -> Iterable[Lido]:
                 yield Lido(campo, valor, corrido[max(0, m.start() - 40) : m.end() + 40], pagina)
 
 
+# Rótulo que, abrindo a linha, só pode ser da própria empresa. A certidão cita o CNPJ do órgão e a
+# situação de cada produto; o contrato cita sócias. Fora daqui a divergência aparece sem bloquear.
+_FIRMES = {
+    ("cartao_cnpj", "cnpj"): "numero de inscricao",
+    ("cartao_cnpj", "situacao"): "situacao cadastral",
+    ("comprovante_susep", "situacao"): "situacao",
+}
+
+
+def _escolher(tipo: str, vistos: list[Lido], texto: str) -> Lido:
+    """O valor sob o rótulo da empresa, se houver; firme só quando nada no documento o contradiz."""
+    campo = vistos[0].campo
+    rotulo = _FIRMES.get((tipo, campo))
+    proprios = [x for x in vistos if rotulo and sem_acento(x.trecho).startswith(rotulo)]
+    if not proprios:
+        return vistos[0]
+    unico = len({comparavel(campo, x.valor) for x in vistos}) == 1
+    if tipo == "comprovante_susep":  # qualquer outra menção pode ser a situação da empresa
+        unico = unico and len(re.findall(r"\bsituacao\b", texto)) == 1
+    return proprios[0]._replace(firme=unico)
+
+
 def extrair(tipo: str, paginas: Iterable[str]) -> list[Lido]:
     """No máximo uma proposta por campo, com o trecho e a página de onde saiu."""
+    paginas = list(paginas)
+    texto = sem_acento("\n".join(paginas))
     contrato = tipo == "contrato_social"
     candidatos: dict[str, list[Lido]] = {}
-    for n, texto in enumerate(paginas, 1):
-        for lido in (_por_prosa if contrato else _por_rotulo)(texto, n):
+    for n, pagina in enumerate(paginas, 1):
+        for lido in (_por_prosa if contrato else _por_rotulo)(pagina, n):
             candidatos.setdefault(lido.campo, []).append(lido)
     return [
-        candidatos[c][0]
+        _escolher(tipo, candidatos[c], texto)
         for c in _ROTULOS
         if c in candidatos
         # contrato cita também sócios e filiais: valor ambíguo não é proposto (nem bloqueia)
@@ -191,6 +223,9 @@ def bloqueios(lidos: Iterable[Lido], cnpj: str) -> list[str]:
     return sorted(
         x.campo
         for x in lidos
-        if (x.campo == "cnpj" and x.valor != cnpj)
-        or (x.campo == "situacao" and comparavel("situacao", x.valor) != "ativa")
+        if x.firme
+        and (
+            (x.campo == "cnpj" and x.valor != cnpj)
+            or (x.campo == "situacao" and comparavel("situacao", x.valor) != "ativa")
+        )
     )

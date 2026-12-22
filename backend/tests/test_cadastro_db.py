@@ -109,7 +109,8 @@ FUNCOES = (
     "cadastro_anexar_documento(uuid, text, text, text, bigint, bytea, uuid)",
     "cadastro_pedido_gerar_link(uuid, bytea)",  # 0061 (spec 035)
     "cadastro_criar_pedido_equipe(jsonb)",  # 0073 (spec 044)
-    "cadastro_registrar_leitura(uuid, text[])",
+    "cadastro_registrar_leitura(uuid, bytea, text, text[])",
+    "cadastro_remover_documento(uuid, uuid)",
     "cadastro_conferir_divergencia(uuid, text, bytea)",
     "publico_completar_equipe(bytea)",
     "publico_completar_apontar(bytea, text)",

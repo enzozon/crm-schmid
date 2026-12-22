@@ -367,6 +367,11 @@ def test_corretora_aponta_erro_em_texto_livre(
     par = pares(adm, pedido_id)["mapfre"]
     assert par["historico"][-1]["observacao"] == "erro apontado pela corretora: o bairro mudou"
     assert par["trava"] == "sem_aceite"
+    for p in pares(adm, pedido_id).values():
+        r = adm.post(f"/cadastros/pares/{p['id']}/status", json={"para": "cancelado"})
+        assert r.status_code == 200
+    r = portal.post("/publico/completar", json=so_texto)
+    assert (r.status_code, r.json()) == (422, {"detail": {"campo": "erro_apontado"}})
     vazio = portal.post("/publico/completar", json={"token": token})
     assert vazio.json() == {"detail": {"campo": "seguradoras"}}
     do_portal = portal.post("/publico/pedidos", json=pedido()).json()["token"]
@@ -637,7 +642,161 @@ def test_leitura_lenta_e_interrompida(tmp_path: Path, monkeypatch: pytest.Monkey
     arquivo = tmp_path / "a.pdf"
     arquivo.write_bytes(cartao())
     with pytest.raises(leitura_pdf.Ilegivel):
-        leitura_pdf.ler(arquivo, b"lento", "cartao_cnpj")
+        leitura_pdf.ler(arquivo, "cartao_cnpj")
+    # a vaga volta mesmo com a falha; sem vaga no prazo, desiste em vez de prender o servidor
+    monkeypatch.setattr(leitura_pdf, "PRAZO_VAGA", 0.05)
+    with leitura_pdf._vagas, leitura_pdf._vagas, pytest.raises(leitura_pdf.Ocupado):
+        leitura_pdf.ler(arquivo, "cartao_cnpj")
+
+
+def _logado(owner: Engine) -> list[tuple[str | None, list[str] | None]]:
+    return [tuple(x) for x in sql(owner, "SELECT leitura, bloqueios FROM pedido_documentos")]
+
+
+def test_pdf_e_lido_sem_transacao_e_o_desfecho_fica_gravado(
+    adm: TestClient, corretor: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedido_id = criar(adm, corretor)
+    documento = anexar(adm, owner_engine, pedido_id, pdf())
+    paginas, leituras = leitura_pdf._paginas, []
+
+    def espia(caminho: Path) -> list[str]:
+        abertas = sql(
+            owner_engine,
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+            " AND usename = 'crm_app' AND state LIKE 'idle in transaction%'",
+        )
+        leituras.append(abertas[0][0])
+        return paginas(caminho)
+
+    monkeypatch.setattr(leitura_pdf, "_paginas", espia)
+    rota = f"/cadastros/pedidos/{pedido_id}/divergencias"
+    assert adm.get(rota).json() == [] == adm.get(rota).json()
+    assert leituras == [0]  # sem texto: não relê a cada chamada
+    assert _logado(owner_engine) == [("sem_texto", None)]
+    # a pessoa pode insistir; a falha não apaga o que uma leitura boa já gravou
+    assert ler(adm, pedido_id, documento).status_code == 422
+    assert leituras == [0, 0]
+    sql(owner_engine, "UPDATE pedido_documentos SET leitura = 'lido', bloqueios = '{cnpj}'")
+    assert ler(adm, pedido_id, documento).status_code == 422
+    assert _logado(owner_engine) == [("lido", ["cnpj"])]
+
+
+def test_sem_vaga_vira_503_e_nao_libera(
+    adm: TestClient,
+    portal: TestClient,
+    corretor: str,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pedido_id = criar(adm, corretor)
+    documento = anexar(adm, owner_engine, pedido_id, cartao(cnpj=OUTRO_CNPJ))
+    aceitar(portal, link(adm, pedido_id), TODAS)
+    monkeypatch.setattr(leitura_pdf, "PRAZO_VAGA", 0.05)
+    par = pares(adm, pedido_id)["excelsior"]["id"]
+    with leitura_pdf._vagas, leitura_pdf._vagas:
+        for r in (preparar(adm, par), ler(adm, pedido_id, documento)):
+            assert (r.status_code, r.json()) == (503, {"detail": "ocupado"})
+    assert _logado(owner_engine) == [(None, None)]
+    assert pares(adm, pedido_id)["excelsior"]["status"] == "em_analise"
+
+
+def test_documento_removido_durante_a_leitura_nao_grava(
+    adm: TestClient, corretor: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedido_id = criar(adm, corretor)
+    documento = anexar(adm, owner_engine, pedido_id, cartao())
+
+    def some(caminho: Path) -> list[str]:
+        r = adm.delete(f"/cadastros/pedidos/{pedido_id}/documentos/{documento}")
+        assert r.status_code == 204
+        return ["CNPJ: " + CNPJ]
+
+    monkeypatch.setattr(leitura_pdf, "_paginas", some)
+    assert ler(adm, pedido_id, documento).status_code == 404
+
+
+def test_equipe_remove_documento_errado(
+    adm: TestClient,
+    portal: TestClient,
+    corretor: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    raiz: Path,
+) -> None:
+    pedido_id = criar(adm, corretor, seguradoras=["excelsior", "mapfre"])
+    errado = anexar(adm, owner_engine, pedido_id, cartao(cnpj=OUTRO_CNPJ))
+    aceitar(portal, link(adm, pedido_id), ["excelsior", "mapfre"])
+    p = pares(adm, pedido_id)
+    assert preparar(adm, p["excelsior"]["id"]).json() == {"codigo": "divergencia_bloqueia"}
+    # a recusa não desfaz o bloqueio lido nem a auditoria da leitura
+    assert _logado(owner_engine) == [("lido", ["cnpj"])]
+    conta = "SELECT count(*) FROM auditoria_cadastro WHERE acao = :a"
+    assert sql(owner_engine, conta, a="ler_documento") == [(1,)]
+
+    rota = f"/cadastros/pedidos/{pedido_id}/documentos"
+    assert interno(equipe["comercial"]).delete(f"{rota}/{errado}").status_code == 403
+    assert interno(equipe["gestor_t2"]).delete(f"{rota}/{errado}").status_code == 404
+    assert adm.delete(f"{rota}/{uuid.uuid4()}").status_code == 404
+    assert [f for f in raiz.rglob("*") if f.is_file()] != []
+    assert adm.delete(f"{rota}/{errado}").status_code == 204
+    assert [f for f in raiz.rglob("*") if f.is_file()] == []
+    trilha = "SELECT campos FROM auditoria_cadastro WHERE acao = 'remover_documento'"
+    assert sql(owner_engine, trilha) == [(["cartao_cnpj"],)]
+    p = pares(adm, pedido_id)
+    assert p["mapfre"]["trava"] is None
+    assert p["mapfre"]["historico"][-1]["observacao"] == "documento removido: cartao_cnpj"
+
+    # liberado: o que valeu para a liberação fica; o anexado depois ainda pode sair
+    certo = anexar(adm, owner_engine, pedido_id, cartao())
+    excelsior = f"/cadastros/pares/{p['excelsior']['id']}/status"
+    assert adm.post(excelsior, json={"para": "pronto_para_envio"}).status_code == 200
+    r = adm.delete(f"{rota}/{certo}")
+    assert (r.status_code, r.json()) == (409, {"detail": "par_liberado"})
+    outro = anexar(adm, owner_engine, pedido_id, cartao(cnpj=OUTRO_CNPJ))
+    assert adm.delete(f"{rota}/{outro}").status_code == 204
+
+
+def test_remocao_so_no_pedido_da_equipe(
+    adm: TestClient, corretor: str, owner_engine: Engine
+) -> None:
+    pedido_id = criar(adm, corretor)
+    documento = anexar(adm, owner_engine, pedido_id, cartao())
+    sql(owner_engine, "UPDATE pedidos_cadastro SET origem = 'portal'")
+    r = adm.delete(f"/cadastros/pedidos/{pedido_id}/documentos/{documento}")
+    assert r.status_code == 404
+
+
+def test_robos_seguem_a_trava(
+    adm: TestClient,
+    portal: TestClient,
+    corretor: str,
+    owner_engine: Engine,
+    app_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    enviadas = [{"seguradora": "bradesco", "protocolo": "PROT-9", "data": "2026-01-02"}]
+    pedido_id = criar(adm, corretor, seguradoras=["excelsior", "mapfre"], enviadas=enviadas)
+
+    def fila() -> dict[str, Any]:
+        with app_engine.begin() as conn:
+            contexto(conn, equipe["gestor"].tenant, equipe["gestor"].token)
+            return {
+                x.seguradora: x for x in conn.execute(text("SELECT * FROM robos_pedidos(NULL)"))
+            }
+
+    assert set(fila()) == {"excelsior", "mapfre"}  # o enviado por fora não é do robô
+    token = link(adm, pedido_id)
+    aceitar(portal, token, ["excelsior"])
+    aceitar(portal, token, ["mapfre"])  # o último aceite não cobre a excelsior
+    assert not any("aceite" in x.faltas for x in fila().values())
+    assert preparar(adm, pares(adm, pedido_id)["excelsior"]["id"]).status_code == 200
+    assert (fila()["excelsior"].etapa, fila()["excelsior"].situacao) == ("pronto", "esperando")
+    # bloqueio que aparece depois da liberação tira o par da fila
+    ler(adm, pedido_id, anexar(adm, owner_engine, pedido_id, cartao(cnpj=OUTRO_CNPJ)))
+    x = fila()["excelsior"]
+    assert (x.etapa, x.situacao, x.motivo) == ("falta_dado", "bloqueado", "divergencia_bloqueia")
+    assert "divergencia" in x.faltas
 
 
 def test_documento_de_outro_pedido_ou_tipo(
@@ -678,6 +837,45 @@ def test_contrato_social_nao_propoe_valor_ambiguo() -> None:
     socia = f"Sócia pessoa jurídica inscrita no CNPJ {OUTRO_CNPJ}, CEP 01001-000"
     campos = {x.campo for x in leitura_pdf.extrair("contrato_social", [texto, socia])}
     assert not campos & {"cnpj", "cep"}
+
+
+ORGAO = gerar_cnpj("112223330001")
+
+
+@pytest.mark.parametrize(
+    ("tipo", "texto", "esperado"),
+    [
+        ("contrato_social", f"Sócia pessoa jurídica inscrita no CNPJ {OUTRO_CNPJ}.", []),
+        ("comprovante_susep", f"CNPJ: {ORGAO}\nCorretora\nCNPJ: {CNPJ}\nSituação: Ativo", []),
+        ("comprovante_susep", "Produto Vida Situação: Cancelado\nSituação: Ativo", []),
+        ("comprovante_susep", "Produto Vida\nSituação: Cancelado\nSituação: Ativo", []),
+        ("comprovante_susep", "Produto Vida Situação: Cancelado", []),
+        ("comprovante_susep", "Corretora\nSituação: Cancelado", ["situacao"]),
+        ("cartao_cnpj", f"CNPJ: {OUTRO_CNPJ}", []),
+        (
+            "cartao_cnpj",
+            f"NÚMERO DE INSCRIÇÃO\n{OUTRO_CNPJ}\nSITUAÇÃO CADASTRAL\nBAIXADA",
+            ["cnpj", "situacao"],
+        ),
+    ],
+)
+def test_so_rotulo_da_propria_empresa_bloqueia(tipo: str, texto: str, esperado: list[str]) -> None:
+    lidos = leitura_pdf.extrair(tipo, [texto])
+    assert leitura_pdf.bloqueios(lidos, CNPJ) == esperado
+    if "Vida Situação: Cancelado\nSituação: Ativo" in texto:  # a proposta é a da empresa
+        assert {x.valor for x in lidos if x.campo == "situacao"} == {"ATIVO"}
+
+
+def test_divergencia_duvidosa_aparece_sem_bloquear(
+    adm: TestClient, portal: TestClient, corretor: str, owner_engine: Engine
+) -> None:
+    pedido_id = criar(adm, corretor)
+    contrato = pdf(f"Socia pessoa juridica inscrita no CNPJ {OUTRO_CNPJ}, com sede propria.")
+    anexar(adm, owner_engine, pedido_id, contrato, "contrato_social")
+    aceitar(portal, link(adm, pedido_id), TODAS)
+    itens = adm.get(f"/cadastros/pedidos/{pedido_id}/divergencias").json()
+    assert {d["campo"]: d["bloqueia"] for d in itens} == {"cnpj": False}
+    assert preparar(adm, pares(adm, pedido_id)["excelsior"]["id"]).status_code == 200
 
 
 # --- IA, vistoria e aviso ---
@@ -754,27 +952,47 @@ def test_aviso_de_30_dias_sai_uma_vez_por_pedido(
 # --- migração ---
 
 
-def test_downgrade_recusa_pedido_da_equipe_e_restaura(
-    adm: TestClient, corretor: str, owner_engine: Engine
+def test_downgrade_da_cadeia(
+    adm: TestClient, corretor: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def corpo() -> Any:
         return sql(
             owner_engine,
             "SELECT p.proname, md5(pg_get_functiondef(p.oid)), p.proacl::text FROM pg_proc p"
             " WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' ORDER BY 1, 2",
+        ) + sql(
+            owner_engine,
+            "SELECT conrelid::regclass::text, pg_get_constraintdef(oid) FROM pg_constraint"
+            " WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2",
         )
+
+    def recusa(motivo: str) -> None:
+        r = _alembic("downgrade", "0066")
+        assert r.returncode != 0 and motivo in r.stdout + r.stderr
 
     head = corpo()
     pedido_id = criar(adm, corretor)
-    recusa = _alembic("downgrade", "0066")
-    assert recusa.returncode != 0 and "pedido criado pela equipe" in recusa.stderr
-    assert adm.get(f"/cadastros/pedidos/{pedido_id}").status_code == 200
-    sql(owner_engine, "TRUNCATE pedidos_cadastro CASCADE")
+    # dado da equipe nunca cai, nem com a confirmação; conferência conta em qualquer origem
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    recusa("pedido criado pela equipe")
+    sql(owner_engine, "UPDATE pedidos_cadastro SET origem = 'portal', cidade = 'Serra'")
+    rota = f"/cadastros/pedidos/{pedido_id}/divergencias/cidade/conferir"
+    assert adm.post(rota).status_code == 204
+    recusa("divergência conferida")
+    sql(owner_engine, "DELETE FROM pedido_divergencias_conferidas")
+    # a trilha só sai com a confirmação
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS")
+    recusa("0073 recusado")
+    trilha = "SELECT acao FROM auditoria_cadastro ORDER BY acao"
+    assert sql(owner_engine, trilha) == [("conferir_divergencia",), ("criar_pedido_equipe",)]
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        # a trilha 'criar_pedido_equipe' não impede a descida
-        assert _alembic("downgrade", "0066").returncode == 0
-        with pytest.raises(DBAPIError):
-            sql(owner_engine, "SELECT 'x' FROM pedido_divergencias_conferidas")
+        desce = _alembic("downgrade", "0066")
+        assert desce.returncode == 0, desce.stderr
+        assert sql(owner_engine, trilha) == []
+        assert sql(owner_engine, "SELECT to_regclass('pedido_divergencias_conferidas')") == [
+            (None,)
+        ]
     finally:
         assert _alembic("upgrade", "head").returncode == 0
     assert corpo() == head
