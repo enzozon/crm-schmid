@@ -7,12 +7,13 @@ import { JustosResumo } from './JustosPage';
 type Posicao = components['schemas']['PosicaoJustos'];
 type Consulta = components['schemas']['ConsultaJustos'];
 type Manual = components['schemas']['LancamentoManualJustos'];
+type Coleta = components['schemas']['ColetaJustos'];
 type Puladas = components['schemas']['PublicacaoJustos']['competencias_puladas'];
 const MES = { month: '2026-01-01', premium_cents: 10000, adjustment_cents: 0, documents: 1,
       movement_cents: 1000, movement_rows: 1, commission_csv_cents: null,
       commission_panel_cents: 50, commission_provisional: true };
 const posicao = {
-  id: 'fake', usuario_id: 'owner', importado_em: '2026-01-31T12:00:00Z', ativa: true,
+  id: 'fake', usuario_id: 'owner', origem: 'arquivo', importado_em: '2026-01-31T12:00:00Z', ativa: true,
   competencias_publicadas: [], competencias_pendentes: ['2026-01-01'], competencias_fora: [],
   pacote: {
     schema_version: 1, insurer: 'justos', unit: 'BRL_cent', concept: 'premio_liquido_por_emissao',
@@ -55,9 +56,11 @@ describe('página da Justos', () => {
   };
 
   const envios: string[] = [];
+  const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null };
 
   function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
-    manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false } = {}) {
+    manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false,
+    coleta = DESLIGADA, coletaFalha = false } = {}) {
     let leituras = 0;
     envios.length = 0;
     let consulta: Consulta = {
@@ -73,6 +76,10 @@ describe('página da Justos', () => {
       if (opcoes?.method === 'DELETE') {
         manuais = manuais.filter((m) => !url.includes(`/manuais/${m.tipo}/${m.id}?`));
         return exclusao === 204 ? new Response(null, { status: 204 }) : json({ detail: 'Competência fechada' }, exclusao);
+      }
+      if (url.endsWith('/justos/coleta')) {
+        if (opcoes?.method === 'PUT') coleta = { ...coleta, ...JSON.parse(String(opcoes.body)) as Partial<Coleta> };
+        return coletaFalha ? json({}, 500) : json(coleta);
       }
       if (url.endsWith('/manuais')) return manuaisFalham ? json({}, 500) : json(manuais);
       if (url.endsWith('/auth/me')) return json({ id: 'owner', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel: 'gestor' });
@@ -128,7 +135,7 @@ describe('página da Justos', () => {
   });
 
   async function escolher() {
-    await screen.findByRole('option', { name: /Pessoa Teste/ });
+    await within(await screen.findByLabelText('Titular das Metas')).findByRole('option', { name: /Pessoa Teste/ });
     fireEvent.change(screen.getByLabelText('Titular das Metas'), { target: { value: 'owner' } });
   }
   const leituras = (f: ReturnType<typeof abrir>) =>
@@ -201,6 +208,50 @@ describe('página da Justos', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Publicar nas Metas' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Não foi possível reler/);
     expect(screen.getByText(/^Publicada nas Metas: 2026-02/)).toBeInTheDocument();
+  });
+
+  it('liga a coleta com o titular escolhido e esconde o envio de arquivo', async () => {
+    const f = abrir(true);
+    const regiao = await screen.findByRole('region', { name: 'Coleta automática Justos' });
+    expect(screen.getByLabelText(/Arquivo agregado/)).toBeInTheDocument();
+    expect(within(regiao).getByRole('button', { name: 'Salvar coleta' })).toBeDisabled();
+    await within(regiao).findByRole('option', { name: /Pessoa Teste/ });
+    fireEvent.change(within(regiao).getByLabelText('Titular da coleta'), { target: { value: 'owner' } });
+    fireEvent.click(within(regiao).getByLabelText('Coletar automaticamente'));
+    fireEvent.click(within(regiao).getByRole('button', { name: 'Salvar coleta' }));
+    expect(await screen.findByText(/^Coleta automática ligada\./)).toBeInTheDocument();
+    const put = f.mock.calls.find(([, o]) => o?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ titular_id: 'owner', ligada: true });
+    await waitFor(() => expect(screen.queryByLabelText(/Arquivo agregado/)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: /Coleta automática · Ligada/ })).toBeInTheDocument();
+  });
+
+  it('mostra última coleta, pendências e motivo da falha', async () => {
+    abrir(true, { coleta: {
+      titular_id: 'owner', ligada: true, ultima_coleta_em: '2026-02-01T12:00:00Z', ultima_tentativa_em: '2026-02-02T12:00:00Z',
+      falha: 'O portal da Justos está fora do ar ou respondeu com erro.',
+      pendencias: { anuais_sem_parcela_1: 3, mensais_sem_cobranca: 0, mensais_com_duas_cobrancas: 0, dia_fora_do_extrato: 0, provisorios_antigos: 1 },
+    } });
+    const regiao = await screen.findByRole('region', { name: 'Coleta automática Justos' });
+    expect(regiao).toHaveTextContent(/Última coleta: 01\/02\/2026/);
+    expect(within(regiao).getByRole('alert')).toHaveTextContent(/02\/02\/2026.*fora do ar.*última posição foi mantida/);
+    expect(within(regiao).getAllByRole('listitem').map((l) => l.textContent)).toEqual([
+      expect.stringMatching(/sem a parcela 1.*: 3$/), expect.stringMatching(/ainda provisória no portal: 1$/),
+    ]);
+    expect(screen.queryByLabelText(/Arquivo agregado/)).not.toBeInTheDocument();
+  });
+
+  it('sem conseguir ler a coleta, avisa e não oferece o envio', async () => {
+    abrir(true, { coletaFalha: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Não foi possível ler a coleta automática/);
+    expect(screen.queryByLabelText(/Arquivo agregado/)).not.toBeInTheDocument();
+  });
+
+  it('comercial titular não pede nem vê a coleta', async () => {
+    const f = abrir(false);
+    await screen.findByRole('region', { name: 'Posição oficial Justos' });
+    expect(f.mock.calls.some(([u]) => String(u).endsWith('/justos/coleta'))).toBe(false);
+    expect(screen.queryByRole('region', { name: 'Coleta automática Justos' })).not.toBeInTheDocument();
   });
 
   it('explica arquivo grande e JSON inválido sem chamar a API', async () => {
