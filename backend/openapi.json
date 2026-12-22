@@ -6425,6 +6425,22 @@
               ],
               "title": "Grupo"
             }
+          },
+          {
+            "name": "ja_cadastrado",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ja Cadastrado"
+            }
           }
         ],
         "responses": {
@@ -11677,6 +11693,13 @@
             },
             "type": "array",
             "title": "Comerciais"
+          },
+          "ja_cadastrados": {
+            "items": {
+              "$ref": "#/components/schemas/ItemJaCadastrado"
+            },
+            "type": "array",
+            "title": "Ja Cadastrados"
           }
         },
         "type": "object",
@@ -21906,6 +21929,78 @@
           "campos"
         ],
         "title": "ItemFila"
+      },
+      "ItemJaCadastrado": {
+        "properties": {
+          "par_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Par Id"
+          },
+          "pedido_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pedido Id"
+          },
+          "protocolo": {
+            "type": "string",
+            "title": "Protocolo"
+          },
+          "razao_social": {
+            "type": "string",
+            "title": "Razao Social"
+          },
+          "cnpj": {
+            "type": "string",
+            "title": "Cnpj"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pendente",
+              "solicitado",
+              "documentacao_incompleta",
+              "em_analise",
+              "pronto_para_envio",
+              "enviado",
+              "envio_indeterminado",
+              "concluido",
+              "recusado",
+              "cancelado"
+            ],
+            "title": "Status"
+          },
+          "origem_sinal": {
+            "type": "string",
+            "enum": [
+              "sondagem",
+              "robo"
+            ],
+            "title": "Origem Sinal"
+          },
+          "detectado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Detectado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "par_id",
+          "pedido_id",
+          "protocolo",
+          "razao_social",
+          "cnpj",
+          "seguradora",
+          "status",
+          "origem_sinal",
+          "detectado_em"
+        ],
+        "title": "ItemJaCadastrado"
       },
       "ItemLead": {
         "properties": {
