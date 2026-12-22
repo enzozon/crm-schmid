@@ -3,15 +3,17 @@ fictícios."""
 
 import csv
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
 
 from app.cadastros import leitura_portais as lt
-from app.cadastros.listas import FalhaLista
+from app.cadastros.listas import FalhaLista, _reservar_login
 from app.robos.avisos import montar
 from tests.base_corretores.test_leitura_portal import NOVA, Falsas
 from tests.test_producao_db import Pessoa, entrar
@@ -235,3 +237,24 @@ def test_reserva_login_uma_vez_inclusive_dry_run_e_recupera_abandono(
     assert (sit1, mot1) == ("precisa_login", "login_recusado")
     assert (sit2, mot2) == ("precisa_login", "login_bloqueado")
     assert lt.pular([("precisa_login", "login_recusado")]) == "login_bloqueado"
+
+
+def test_reserva_youse_da_leitura_bloqueia_outro_tenant(
+    owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.conftest import criar_inquilino
+
+    outro = criar_inquilino(owner_engine, "Outro inquilino fictício")
+    reservas: list[Callable[[], None]] = []
+
+    @contextmanager
+    def cliente(reservar: Callable[[], None]) -> Iterator[Any]:
+        reservas.append(reservar)
+        yield SimpleNamespace(nossas=reservar, registros={})
+
+    monkeypatch.setattr(lt, "cliente_youse", cliente)
+    coletar = lt.coletor("youse", lambda: _reservar_login(owner_engine, tenant, "youse"))
+    assert coletar("youse") == ([], 0)
+    assert len(reservas) == 1
+    with pytest.raises(FalhaLista, match="login_bloqueado"):
+        _reservar_login(owner_engine, outro, "youse")

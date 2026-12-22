@@ -56,7 +56,8 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
-from app.cadastros.vistoria import _PORTAL, sem_login
+from app.cadastros.listas import CAMPO_SENHA, sem_login
+from app.cadastros.vistoria import _PORTAL
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import configurar_logs, historico
@@ -510,8 +511,12 @@ def aba_logada() -> Iterator[Page]:
             page.close()
 
 
+def _tela_login(page: Page) -> bool:
+    return sem_login(page.url) or (not page.is_closed() and page.locator(CAMPO_SENHA).count() > 0)
+
+
 def _conferir_login(page: Page) -> None:
-    if sem_login(page.url) or page.locator('input[type="password"]:visible').count() > 0:
+    if _tela_login(page):
         raise base.Parada("bloqueado", "sem_login")
 
 
@@ -549,6 +554,24 @@ def _uma_caixa(page: Page, campo: Campo) -> Locator:
 def abrir(page: Page, portal: str) -> None:
     _ir(page, portal + CADASTRO)
     _esperar(page, _caixa(page, POR_CAMPO["cnpj"]))
+
+
+def _abrir_para_preencher(page: Page, portal: str) -> None:
+    try:
+        abrir(page, portal)
+    except base.Parada as erro:
+        if erro.motivo == "sem_login":
+            # O endpoint de login não foi confirmado. A guarda continua fechada.
+            log.warning("robô youse: login automático bloqueado (login_endpoint_desconhecido)")
+        raise
+
+
+def _fotografar_final(page: Page) -> None:
+    try:
+        if not page.is_closed() and not _tela_login(page):
+            historico.fotografar_final(page)
+    except PlaywrightError:
+        pass
 
 
 def _dados(resposta: Response, campo: str) -> Any:
@@ -689,6 +712,7 @@ def preencher_pagina(
             ("relacionamento", "relacionamento"),
         ):
             _caixa(page, POR_CAMPO[primeiro]).first.scroll_into_view_if_needed()
+            _conferir_login(page)
             fotografar(nome)
     conferir_leitura(previa, valores)
     return previa
@@ -718,7 +742,7 @@ def _guardar_retrato(
     """O retrato vai para a IA: nenhum nome de pessoa ou corretora. Sem os sócios no snapshot
     (ou depois de expurgados) não há o que filtrar, e nenhum texto da página entra."""
     motivo = base._motivo(erro)
-    if motivo not in ("formulario_mudou", "seletor", "tela"):
+    if motivo not in ("formulario_mudou", "seletor", "tela") or _tela_login(page):
         return
     snap = snap or {}
     pedido = snap.get("pedido") or {}
@@ -749,13 +773,14 @@ def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Pr
             passos = base.Cronometro()
             try:
                 passos.append("abrir")
-                abrir(page, portal)
+                _abrir_para_preencher(page, portal)
                 previa = preencher_pagina(
                     page, valores, passos, lambda n: base.fotografar_previa(page, n)
                 )
                 base._anotar_tempos(passos, None)
                 return previa
             except (base.Parada, PlaywrightError) as erro:
+                _conferir_login(page)
                 motivo = base._motivo(erro)
                 base._anotar_tempos(passos, motivo)
                 if not isinstance(erro, base.Parada) or erro.situacao == "revisao_manual":
@@ -763,7 +788,7 @@ def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Pr
                     _guardar_retrato(page, snap, passos[-1], erro)
                 raise
             finally:
-                historico.fotografar_final(page)
+                _fotografar_final(page)
 
     return lambda valores, snap: base.com_retentativas(
         lambda _n: tentar(valores, snap), base.ESPERAS_RETENTATIVA
@@ -1088,8 +1113,14 @@ def procurar(page: Page, portal: str, cnpj: str) -> str | None:
                     return str(item["id"])
             paginas = int(dados["pageInfo"]["totalPages"])
             numero += 1
+    except PlaywrightTimeout:
+        _conferir_login(page)
+        log.warning("robô youse: lista não conferida (timeout)")
+    except base.Parada as erro:
+        if erro.motivo == "sem_login":
+            raise
+        log.warning("robô youse: lista não conferida (%s)", erro.motivo)
     except (
-        base.Parada,
         PlaywrightError,
         AttributeError,
         KeyError,
@@ -1103,10 +1134,17 @@ def procurar(page: Page, portal: str, cnpj: str) -> str | None:
 def _atividades(page: Page, portal: str, corretora: str) -> dict[str, int]:
     """fileName -> quantos arquivos ainda cabem, na ordem em que a página mostra."""
     page.goto("about:blank")  # o site vai sozinho para esta tela depois de criar: uma visita só
-    with page.expect_response(_da_operacao("GetDocumentTabs"), timeout=ESPERA_PAGINA_MS) as evento:
-        _ir(page, f"{portal}{CADASTRO}/{corretora}")
+    try:
+        with page.expect_response(
+            _da_operacao("GetDocumentTabs"), timeout=ESPERA_PAGINA_MS
+        ) as evento:
+            _ir(page, f"{portal}{CADASTRO}/{corretora}")
+        resposta = evento.value
+    except PlaywrightTimeout:
+        _conferir_login(page)
+        raise
     achadas: dict[str, int] = {}
-    for item in _dados(evento.value, "partnerActivities") or []:
+    for item in _dados(resposta, "partnerActivities") or []:
         dados = item.get("data") or {}
         achadas[str(dados.get("fileName"))] = int(dados.get("maxFiles") or 0) - len(
             item.get("childrenActivities") or []
@@ -1226,7 +1264,7 @@ def enviar_no_navegador(
                 try:
                     if corretora is None:
                         assert valores is not None
-                        abrir(page, portal)
+                        _abrir_para_preencher(page, portal)
                         passos.conferir(preencher_pagina(page, valores, etapas))
                         etapas.append("enviar")
                         corretora = _criar(page, portal, str(valores["cnpj"]), envio, passos)
@@ -1236,10 +1274,11 @@ def enviar_no_navegador(
                     return corretora
                 except (base.Parada, PlaywrightError) as erro:
                     envio.armado = False
+                    _conferir_login(page)
                     _guardar_retrato(page, snap, etapas[-1], erro)
                     raise
                 finally:
-                    historico.fotografar_final(page)
+                    _fotografar_final(page)
 
         return enviar
 

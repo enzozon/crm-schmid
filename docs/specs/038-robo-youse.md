@@ -39,7 +39,7 @@ Levantado em 2026-12-16 no código público da página, sem preencher nem enviar
 4. Resposta incerta: `envio_indeterminado`. O robô consulta a disponibilidade do CNPJ e a lista; nunca reenvia sozinho.
 5. CNPJ já cadastrado, suspenso ou inexistente na SUSEP: para com o motivo na tela, sem prévia.
 6. O robô marca e confere as caixas de aceite do site (`term` e `policy`), registrando na prévia (a corretora já deu a Ciência da Youse no pedido). Qualquer outro termo desconhecido continua parando em `termo_na_tela`. Captcha nunca é resolvido e envio real segue bloqueado até homologação.
-7. Sem login na Youse: avisa "Entre no portal da Youse" e não gasta tentativa. O robô nunca digita senha nem lida com captcha.
+7. Antes do preenchimento, o login segue a regra 4 da spec 043 e depende da confirmação do endpoint pela guarda de rede. Sem sessão durante o preenchimento ou o envio, o robô para com `sem_login` e avisa "Entre no portal da Youse".
 8. **Canário** diário, como nos outros: abre a página, confere campos e sessão; não digita nem clica.
 9. **Pendências:** os pares abertos da Youse entram na tela assim que o robô existir. O que tem dado faltando cai em "Falta dado", com a lista do que falta e o link para a corretora completar. Nenhum disparo é automático.
 
@@ -65,4 +65,4 @@ Mesmas regras dos outros robôs: logs só com id, situação, motivo e passo. Pr
 3. **Relacionamento com funcionário da Youse ou da CNP:** pergunta nova no formulário, para todas as corretoras; com "sim", pede tipo de relacionamento, nome e área do funcionário. Nos pedidos já abertos, a equipe confirma na página do pedido. Sem resposta, o pedido fica em "Falta dado"; o robô nunca supõe "não".
 
 ## Fora do escopo
-Login automático, transferência entre assessorias, cadastro de funcionários da corretora, envio real ligado.
+Transferência entre assessorias, cadastro de funcionários da corretora, envio real ligado.
