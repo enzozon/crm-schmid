@@ -12,6 +12,8 @@ type Consulta = components['schemas']['ConsultaJustos'];
 type Titular = components['schemas']['TitularJustos'];
 type Publicacao = components['schemas']['PublicacaoJustos'];
 type Manual = components['schemas']['LancamentoManualJustos'];
+type Coleta = components['schemas']['ColetaJustos'];
+type Pendencias = components['schemas']['PendenciasJustos'];
 
 const LIMITE = 2 * 1024 * 1024;
 const SEM_VOLTA = 'Mês em fechamento que ficar zerado não volta depois do dia 1.';
@@ -23,6 +25,15 @@ const MOTIVO = {
 } satisfies Record<Publicacao['competencias_puladas'][number]['motivo'], string>;
 const TIPO = { venda: 'Venda', acumulado: 'Acumulado' } satisfies Record<Manual['tipo'], string>;
 
+const PENDENCIA = {
+  anuais_sem_parcela_1: 'Anuais de 2026 sem a parcela 1 (fora das Metas)',
+  mensais_sem_cobranca: 'Mensais sem cobrança no primeiro mês (fora das Metas)',
+  mensais_com_duas_cobrancas: 'Mensais com mais de uma cobrança no primeiro mês (só a primeira conta)',
+  dia_fora_do_extrato: 'Emissões com data fora do mês do extrato',
+  provisorios_antigos: 'Meses anteriores ao mês passado com comissão ainda provisória no portal',
+} satisfies Record<keyof Pendencias, string>;
+
+const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const listaMeses = (meses: string[]) => meses.map((m) => m.slice(0, 7)).join(', ');
 
 function fimDoMes(mes: string): string {
@@ -67,7 +78,7 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
   const provisoria = meses.some((m) => m.commission_provisional);
   return <section className="surface-card" aria-label="Resultado Justos">
     <h2>Justos · {publicada ? 'Publicada nas Metas' : emParte ? 'Publicada em parte' : 'Em conferência'}</h2>
-    <p>Corte: {p.start} a {p.end}. Prêmio líquido integral dos PDFs por emissão.</p>
+    <p>Corte: {p.start} a {p.end}. {posicao.origem === 'portal' ? 'Prêmio cheio na emissão, lido do portal da Justos.' : 'Prêmio líquido integral dos PDFs por emissão.'}</p>
     {emParte && <p role="status">Meses publicados nas Metas: {listaMeses(posicao.competencias_publicadas)}. Faltam: {listaMeses(posicao.competencias_pendentes)}. Só os valores dos meses que faltam estão em conferência, separados do realizado oficial das Metas.</p>}
     {!publicada && !emParte && <p role="status">Valores conhecidos em conferência, separados do realizado oficial das Metas.</p>}
     {posicao.competencias_fora.length > 0 && <p>Meses fechados que esta posição não altera: {listaMeses(posicao.competencias_fora)}. O realizado, a comissão e os desafios deles ficam como estão nas Metas.</p>}
@@ -82,8 +93,8 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
       {comissaoVisivel && <div><dt>Comissão do painel{provisoria ? ' (provisória)' : ''}</dt><dd>{comissao === null ? 'Não informada' : reais(comissao)}</dd></div>}
     </dl>
     <p>{comissaoVisivel ? 'Movimentação e comissão são indicadores separados' : 'A movimentação é um indicador separado'} do prêmio integral por emissão.</p>
-    <p>Pendências documentais: {p.blockers.documents}. Movimentos sem vínculo: {p.blockers.unlinked_movements}.
-      {' '}Ausências na fonte: {p.blockers.source_absences}. Erros técnicos: {p.blockers.technical_errors}.</p>
+    {posicao.origem === 'arquivo' && <p>Pendências documentais: {p.blockers.documents}. Movimentos sem vínculo: {p.blockers.unlinked_movements}.
+      {' '}Ausências na fonte: {p.blockers.source_absences}. Erros técnicos: {p.blockers.technical_errors}.</p>}
     <div className="table-wrap"><table className="data-table">
       <caption>Produção Justos mensal em {ano}</caption>
       <thead><tr><th>Mês</th><th>Prêmio por emissão</th><th>Ajustes</th><th>Movimentação</th>{comissaoVisivel && <th>Comissão do painel</th>}</tr></thead>
@@ -94,6 +105,36 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
       </tr>)}</tbody>
     </table></div>
     {comissaoVisivel && meses.some((m) => m.commission_csv_cents === null) && <p>Detalhamento de comissão não informado em uma ou mais competências; o agregado do painel tem origem própria.</p>}
+  </section>;
+}
+
+/** Titular e chave da coleta automática, com o resultado da última tentativa. Só para o editor. */
+function JustosColeta({ coleta, titulares, ocupado, salvar }: {
+  coleta: Coleta; titulares: Titular[]; ocupado: boolean; salvar: (titular: string, ligada: boolean) => void;
+}) {
+  const [titular, setTitular] = useState(coleta.titular_id ?? '');
+  const [ligada, setLigada] = useState(coleta.ligada);
+  const mudou = titular !== (coleta.titular_id ?? '') || ligada !== coleta.ligada;
+  const pendencias = (Object.keys(PENDENCIA) as (keyof Pendencias)[])
+    .filter((k) => (coleta.pendencias?.[k] ?? 0) > 0);
+  return <section className="surface-card" aria-label="Coleta automática Justos">
+    <h2>Coleta automática · {coleta.ligada ? 'Ligada' : 'Desligada'}</h2>
+    <p>Lê o portal da Justos nos dias úteis e guarda uma posição para conferência. Publicar nas Metas continua manual.</p>
+    <form onSubmit={(e) => { e.preventDefault(); salvar(titular, ligada); }}>
+      <label>Titular da coleta <select value={titular} onChange={(e) => setTitular(e.target.value)} disabled={ocupado} required>
+        <option value="">Selecione o titular</option>
+        {titulares.filter((t) => t.ativo || t.id === coleta.titular_id).map((t) => <option value={t.id} key={t.id}>{t.nome} · {t.codigo_comercial}{t.ativo ? '' : ' (inativo)'}</option>)}
+      </select></label>
+      <label><input type="checkbox" checked={ligada} onChange={(e) => setLigada(e.target.checked)} disabled={ocupado} /> Coletar automaticamente</label>
+      <button className="btn btn-primary" disabled={ocupado || !titular || !mudou}>Salvar coleta</button>
+    </form>
+    <p>Última coleta: {coleta.ultima_coleta_em ? quando(coleta.ultima_coleta_em) : 'nenhuma ainda'}.</p>
+    {coleta.falha && <p role="alert">{coleta.ultima_tentativa_em ? `Tentativa de ${quando(coleta.ultima_tentativa_em)}: ` : ''}{coleta.falha} A última posição foi mantida.</p>}
+    {coleta.pendencias && (pendencias.length === 0 ? <p>Nenhuma pendência na última coleta.</p> : <>
+      <p>Pendências da última coleta (não impedem publicar):</p>
+      <ul>{pendencias.map((k) => <li key={k}>{PENDENCIA[k]}: {coleta.pendencias?.[k]}</li>)}</ul>
+    </>)}
+    {coleta.ligada && <p>Com a coleta ligada, o envio de arquivo fica desativado. Para enviar um arquivo, desligue a coleta.</p>}
   </section>;
 }
 
@@ -130,6 +171,8 @@ export function JustosPage() {
   const [titulares, setTitulares] = useState<Titular[]>([]);
   const [manuais, setManuais] = useState<Manual[]>([]);
   const [erroManuais, setErroManuais] = useState('');
+  const [coleta, setColeta] = useState<Coleta | null>(null);
+  const [erroColeta, setErroColeta] = useState('');
   const [owner, setOwner] = useState('');
   const [consulta, setConsulta] = useState<Consulta | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -145,6 +188,15 @@ export function JustosPage() {
       if (!signal?.aborted) setErroManuais('Não foi possível ler os lançamentos manuais. A lista pode estar incompleta ou desatualizada; recarregue a página.');
     }
   }, []);
+  const lerColeta = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const r = await apiFetch('/justos/coleta', { signal });
+      setColeta(await r.json() as Coleta);
+      setErroColeta('');
+    } catch {
+      if (!signal?.aborted) setErroColeta('Não foi possível ler a coleta automática. Recarregue a página.');
+    }
+  }, []);
   useEffect(() => {
     const c = new AbortController();
     lerConfiguracao(c.signal).then(async (r) => {
@@ -154,11 +206,12 @@ export function JustosPage() {
         return;
       }
       void lerManuais(c.signal);
+      void lerColeta(c.signal);
       const lista = await apiFetch('/justos/renda/titulares', { signal: c.signal });
       setTitulares(await lista.json() as Titular[]);
     }).catch((e: unknown) => { if (!c.signal.aborted) setEstado(erro(e)); });
     return () => c.abort();
-  }, [user, lerManuais]);
+  }, [user, lerManuais, lerColeta]);
   useEffect(() => {
     if (!owner) return;
     const c = new AbortController();
@@ -181,7 +234,7 @@ export function JustosPage() {
     }
     try {
       if (reler) {
-        await lerManuais();
+        await Promise.all([lerManuais(), lerColeta()]);
         if (owner) setConsulta(await consultar(owner));
       }
     } catch {
@@ -201,6 +254,10 @@ export function JustosPage() {
         : 'Este arquivo já foi importado e substituído. A posição atual foi preservada.';
     });
   };
+  const salvarColeta = (titular: string, ligada: boolean) => void executar(async () => {
+    await apiFetch('/justos/coleta', { method: 'PUT', body: { titular_id: titular, ligada } });
+    return ligada ? 'Coleta automática ligada. A próxima leitura dos portais já inclui a Justos.' : 'Coleta automática desligada.';
+  });
   const publicar = (id: string) => void executar(async () => {
     const p = await (await apiFetch(`/justos/renda/${id}/publicar`, { method: 'POST' })).json() as Publicacao;
     const puladas = p.competencias_puladas.map((c) => `${c.competencia.slice(0, 7)} (${MOTIVO[c.motivo]})`).join(', ');
@@ -240,11 +297,13 @@ export function JustosPage() {
         {titulares.map((t) => <option value={t.id} key={t.id}>{t.nome} · {t.codigo_comercial}{t.ativo ? '' : ' (inativo)'}</option>)}
       </select></label>
       {inativo && <p>Titular inativo nas Metas: dá para consultar e despublicar, não para importar nem publicar.</p>}
-      <form onSubmit={(e) => { void importar(e); }}>
+      {coleta && !coleta.ligada && <form onSubmit={(e) => { void importar(e); }}>
         <label>Arquivo agregado Justos (.json) <input type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={ocupado} /></label>
         <button className="btn btn-primary" disabled={ocupado || !owner || !file || inativo}>Importar posição</button>
-      </form>
+      </form>}
     </section>}
+    {erroColeta && <p role="alert">{erroColeta}</p>}
+    {cfg?.editor && coleta && <JustosColeta key={`${coleta.titular_id}-${coleta.ligada}`} coleta={coleta} titulares={titulares} ocupado={ocupado} salvar={salvarColeta} />}
     {erroManuais && <p role="alert">{erroManuais}</p>}
     {cfg?.editor && manuais.length > 0 && <JustosManuais manuais={manuais} ocupado={ocupado} excluir={excluirManual} />}
     {estado && <p role="status">{estado}</p>}
@@ -256,7 +315,7 @@ export function JustosPage() {
     </section>}
     {consulta && vigente && <JustosResumo key={vigente.id} posicao={vigente} comissaoVisivel={consulta.comissao_visivel} />}
     {cfg?.editor && vigente && vigente.competencias_pendentes.length > 0 && <section className="surface-card">
-      <p>Publicação exige posição homologada sem bloqueios documentais. Meses com lançamento manual Justos, de qualquer comercial, ou publicados para outro titular ficam de fora; os demais são publicados. Meses abertos pendentes: {listaMeses(vigente.competencias_pendentes)}.</p>
+      <p>{vigente.origem === 'arquivo' && 'Publicação exige posição homologada sem bloqueios documentais. '}Meses com lançamento manual Justos, de qualquer comercial, ou publicados para outro titular ficam de fora; os demais são publicados. Meses abertos pendentes: {listaMeses(vigente.competencias_pendentes)}.</p>
       <button type="button" className="btn btn-primary" disabled={ocupado || inativo || vigente.pacote.state !== 'homologado'} onClick={() => publicar(vigente.id)}>Publicar nas Metas</button>
     </section>}
   </AppShell>;
