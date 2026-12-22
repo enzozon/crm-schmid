@@ -228,7 +228,7 @@ export function buildCorretorasCsvPath(params: ListCorretorasProducaoParams = {}
   return qs ? `/producao/corretoras.csv?${qs}` : '/producao/corretoras.csv';
 }
 
-function triggerCsvDownload(blob: Blob, fallbackFilename: string, disposition: string | null): void {
+function triggerDownload(blob: Blob, fallbackFilename: string, disposition: string | null): void {
   let filename = fallbackFilename;
   if (disposition) {
     const match = /filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i.exec(disposition);
@@ -256,7 +256,33 @@ export async function downloadCorretorasCsv(
   const res = await producaoFetch(buildCorretorasCsvPath(params), { method: 'GET' });
   const blob = await res.blob();
   const fallback = `corretoras_${params.periodo ?? 'mes'}_${params.referencia ?? 'atual'}.csv`;
-  triggerCsvDownload(blob, fallback, res.headers.get('Content-Disposition'));
+  triggerDownload(blob, fallback, res.headers.get('Content-Disposition'));
+}
+
+export type RegioesProducao = Schemas['RegioesProducao'];
+export type RegioesParams = NonNullable<
+  operations['regioes_producao_regioes_get']['parameters']['query']
+>;
+
+function regioesQuery(params: RegioesParams): string {
+  const query = buildComunsQuery(params);
+  if (params.divisao) query.set('divisao', params.divisao);
+  if (params.responsavel_id) query.set('responsavel_id', params.responsavel_id);
+  return query.toString();
+}
+
+export async function getRegioesProducao(
+  params: RegioesParams,
+  signal?: AbortSignal,
+): Promise<RegioesProducao> {
+  const res = await producaoFetch(`/producao/regioes?${regioesQuery(params)}`, { signal });
+  return (await res.json()) as RegioesProducao;
+}
+
+export async function downloadRegioesXlsx(params: RegioesParams): Promise<void> {
+  const res = await producaoFetch(`/producao/regioes.xlsx?${regioesQuery(params)}`);
+  const nome = `producao-regioes-${params.referencia ?? 'atual'}-${params.periodo ?? 'mes'}.xlsx`;
+  triggerDownload(await res.blob(), nome, res.headers.get('Content-Disposition'));
 }
 
 export async function getFichaCorretoraProducao(
@@ -330,7 +356,7 @@ export async function downloadComparativoCsv(
 ): Promise<void> {
   const res = await producaoFetch(buildComparativoCsvPath(params), { method: 'GET' });
   const blob = await res.blob();
-  triggerCsvDownload(blob, 'comparativo_2025_2026.csv', res.headers.get('Content-Disposition'));
+  triggerDownload(blob, 'comparativo_2025_2026.csv', res.headers.get('Content-Disposition'));
 }
 
 export async function uploadImportacaoProducao(

@@ -1,17 +1,18 @@
 # ci.yml — check obrigatório para merge ("ci"). Copie para .github/workflows/ci.yml.
 # Backend (backend/pyproject.toml): ruff, mypy, pytest com Postgres 16 + pgvector de serviço.
-# Frontend (frontend/package.json): pnpm lint, typecheck, test.
+# Frontend (frontend/package.json): pnpm gen:api, lint, typecheck, test, build.
 # Portal (portal/package.json): pnpm lint, tsc --noEmit, test (vitest), build (export estático).
 # Cada parte só roda se a pasta existir e tiver mudado; o job "ci" agrega tudo e é o único check exigido na proteção da main.
 name: ci
-# Sem push na main: o código já passou no CI do PR (a main só recebe merge de PR). Economia de minutos.
 on:
   pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   detectar:
@@ -24,7 +25,7 @@ jobs:
       frontend: ${{ steps.d.outputs.frontend }}
       portal: ${{ steps.d.outputs.portal }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - id: d
@@ -38,7 +39,7 @@ jobs:
             tudo=true
           fi
           # pastas fora da parte que os testes dela leem (backend: Caddyfile/backup em deploy/, swaggers do 008)
-          caminhos() { case "$1" in backend) echo "backend/ bots/zurich/ bots/metlife/ deploy/ docs/specs/008-apis-bradesco/";; *) echo "$1/";; esac; }
+          caminhos() { case "$1" in backend) echo "backend/ bots/zurich/ bots/metlife/ deploy/ docs/specs/008-apis-bradesco/";; frontend) echo "frontend/ docs/api/ backend/openapi.json";; *) echo "$1/";; esac; }
           for parte in backend frontend portal; do
             arq=$([ "$parte" = backend ] && echo pyproject.toml || echo package.json)
             if [ ! -f "$parte/$arq" ]; then r=false
@@ -57,10 +58,10 @@ jobs:
     needs: detectar
     if: needs.detectar.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    defaults:
+    defaults: &backend_defaults
       run:
         working-directory: backend
-    services:
+    services: &backend_services
       postgres:
         image: pgvector/pgvector:pg16
         env:
@@ -70,7 +71,7 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
+    env: &backend_env
       # papéis de teste iguais aos de dev: app sem dono/superusuário (RLS vale), migrações como dono
       DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/app_test
       MIGRATION_DATABASE_URL: postgresql://crm_owner:crm_owner@localhost:5432/app_test
@@ -87,15 +88,21 @@ jobs:
       # pytest-xdist (#251): superusuário só para criar/apagar os bancos app_test_gwN dos workers
       TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - &backend_checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - &backend_uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
-      - name: papéis e extensão
+      - &backend_papeis
+        name: papéis e extensão
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d app_test -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          SELECT pg_reload_conf();
           CREATE ROLE crm_owner LOGIN PASSWORD 'crm_owner' NOSUPERUSER NOBYPASSRLS;
           CREATE ROLE crm_app   LOGIN PASSWORD 'crm_app'   NOSUPERUSER NOBYPASSRLS;
           CREATE EXTENSION IF NOT EXISTS vector;
@@ -106,7 +113,8 @@ jobs:
           ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO crm_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO crm_app;
           SQL
-      - run: uv sync --locked
+      - &backend_sync
+        run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy .
@@ -130,7 +138,8 @@ jobs:
           grep -q "Papel 'crm_auth' não existe no cluster" saida.log
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic current | grep -q "0004"
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
-      - name: papéis crm_auth e crm_publico e TEMP (specs 009 e 017a)
+      - &backend_papeis_publicos
+        name: papéis crm_auth e crm_publico e TEMP (specs 009 e 017a)
         env:
           PGPASSWORD: postgres
         run: |
@@ -156,7 +165,7 @@ jobs:
           tar -xzf "caddy_${v}_linux_amd64.tar.gz" caddy
           echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
       # 4 workers, cada um com banco próprio copiado do app_test migrado (tests/conftest.py)
-      - run: uv run pytest -q -n 4 --dist loadfile
+      - run: uv run pytest -q --durations=30 -n 4 --dist loadfile -m "not navegador"
       - name: testes do deploy local (bradesco.sh e coletor, com fakes; sem portal real)
         working-directory: deploy/local
         run: |
@@ -164,6 +173,24 @@ jobs:
             --with pytest-timeout python -m pytest -q -p no:cacheprovider --timeout 300 \
             --timeout-method signal testes/test_bradesco_coletar.py
           bash testes/test_bradesco.sh
+          bash testes/test_atualizar.sh
+
+  navegador:
+    needs: detectar
+    if: needs.detectar.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    defaults: *backend_defaults
+    services: *backend_services
+    env: *backend_env
+    steps:
+      - *backend_checkout
+      - *backend_uv
+      - *backend_papeis
+      - *backend_papeis_publicos
+      - *backend_sync
+      - run: uv run alembic upgrade head
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run pytest -q --durations=30 -m navegador
 
   frontend:
     needs: detectar
@@ -173,20 +200,23 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           # versão do pnpm vem do campo packageManager do frontend/package.json
           package_json_file: frontend/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: lts/*
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm gen:api
+      - run: git diff --exit-code
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm build
 
   portal:
     # site institucional (Next.js, export estático para o Cloudflare Pages)
@@ -197,11 +227,11 @@ jobs:
       run:
         working-directory: portal
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           package_json_file: portal/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: portal/.nvmrc
           cache: pnpm
@@ -219,7 +249,7 @@ jobs:
     # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok.
     # !cancelled() em vez de always(): execução cancelada por um push mais novo não vira um "ci" vermelho falso.
     if: ${{ !cancelled() }}
-    needs: [detectar, backend, frontend, portal]
+    needs: [detectar, backend, navegador, frontend, portal]
     runs-on: ubuntu-24.04
     steps:
       - run: |

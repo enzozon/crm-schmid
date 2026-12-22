@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
@@ -1014,6 +1014,22 @@ def test_sondagem_tres_estados_e_fase_assistida(par: str, owner_engine: Engine) 
     assert status_par(owner_engine, par)[0] == "concluido"
 
 
+def test_sondagem_olha_em_analise_e_avisa_so_quando_muda(
+    par: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enviado(owner_engine)
+    _owner(owner_engine, "UPDATE pedido_seguradoras SET status = 'em_analise' RETURNING 1")
+    avisos: list[str] = []
+    monkeypatch.setattr(robo, "_avisar", lambda _e, _t, motivo, _c: avisos.append(motivo))
+    dias = [DIA_UTIL_10H + timedelta(days=n) for n in range(4)]
+    for dia, resultado in zip(
+        dias, ("em_andamento", "ja_cadastrado", "ja_cadastrado", "livre"), strict=True
+    ):
+        assert robo.sondar_um(owner_engine, {"11222333000181": resultado}.__getitem__, dia)
+    assert avisos == ["cadastro_encontrado", "cadastro_livre"]
+    assert status_par(owner_engine, par)[0] == "em_analise"
+
+
 def _ids(owner_engine: Engine) -> tuple[uuid.UUID, uuid.UUID]:
     linha = _owner(owner_engine, "SELECT tenant_id, id FROM pedido_seguradoras").one()
     return linha.tenant_id, linha.id
@@ -1175,6 +1191,11 @@ def test_lease_renovada_entre_passos(disparado: str, owner_engine: Engine) -> No
         _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() + interval '5 s'")
         robo.renovar()
         assert trava().total_seconds() > robo.LEASE_PREPARAR_SEGUNDOS - 60
+        assert _owner(
+            owner_engine,
+            "SELECT ultimo_em >= now() - interval '1 min' FROM robo_batimentos"
+            " WHERE robo = 'bradesco_cadastro'",
+        ).scalar_one()
         return stub(valores)
 
     assert robo.preparar_um(owner_engine, renova) == "previa_pronta"
