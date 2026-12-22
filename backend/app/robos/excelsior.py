@@ -1060,6 +1060,10 @@ def instalar_guarda(
 
     def marcar_bloqueio() -> None:
         nonlocal bloqueada
+        if not bloqueada:
+            log.warning(
+                "robô %s: preparo barrou requisição de formulário inesperada", _EXECUCAO.get()
+            )
         bloqueada = True
 
     def guarda(route: Route) -> None:
@@ -1086,7 +1090,7 @@ def instalar_guarda(
 
     def conferir() -> None:
         if bloqueada:
-            raise Parada("revisao_manual", "suhai.requisicao_inesperada")
+            raise Parada("revisao_manual", "tela")
 
     contexto.route("**/*", guarda)
     return conferir

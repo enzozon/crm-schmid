@@ -225,4 +225,5 @@ os preenche. A prévia ganha `contato_tipo`, `whatsapp`, `outras_seguradoras`, `
 
 A guarda libera os POSTs de consulta `existe-cnpj`, `cartao-cnpj`, `susep-cnpj` e
 a abertura de sessão `login` nos caminhos da API do site. Formulário desconhecido
-ou redirecionamento de uma consulta leva à revisão manual em uma única tentativa.
+ou redirecionamento de uma consulta leva à revisão manual com o motivo `tela`
+em uma única tentativa. O log identifica o bloqueio sem dados da requisição.

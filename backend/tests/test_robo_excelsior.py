@@ -831,12 +831,13 @@ def test_erro_de_rede_na_consulta_do_documento_e_site_fora(
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_preparo_barra_post_desconhecido_sem_repetir(
-    disparado: str, falsa: Falsa, owner_engine: Engine
+    disparado: str, falsa: Falsa, owner_engine: Engine, caplog: pytest.LogCaptureFixture
 ) -> None:
     falsa.cenario = "formulario_inesperado"
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     linha = execucao(owner_engine)
-    assert linha["motivo"] == "suhai.requisicao_inesperada"
+    assert linha["motivo"] == "tela"
+    assert caplog.text.count("preparo barrou requisição de formulário inesperada") == 1
     assert len(linha["tempos"]) == 1
     assert "formulario-novo" not in falsa.chamadas and "submit" not in falsa.chamadas
 
