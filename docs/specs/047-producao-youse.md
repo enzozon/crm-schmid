@@ -6,41 +6,42 @@
 - **Data:** 2026-12-22
 
 ## Objetivo
-Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar para sempre cada coleta com os relatórios que a sustentam.
+Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar cada coleta com os relatórios que a sustentam.
 
 ## Regras de negócio
 1. **Origem.** O pacote `bots/youse` (repositório e revisão em `origem.json`) entra no portal, lê os 9 indicadores de cada mês, baixa os relatórios de vendas e de cancelamentos e grava um ZIP por coleta. Só leitura no portal.
 2. **Granularidade.** Total da assessoria por mês, sem quebra por corretora. O número publicado é o do indicador do portal; os relatórios servem para conferir.
 3. **O CRM não confia no pacote.** Confere nomes, tamanhos e SHA-256 e refaz a conferência de cada mês. Diferença recusa o pacote inteiro, sem gravar nada. Também recusa relatório fora do formato conhecido, que poderia trazer dado pessoal; mês fechado que não vai até o último dia; período posterior à coleta; e valor fora dos limites do banco.
-4. **Mês que confere** vira o ativo da competência e substitui o anterior, que fica no histórico. **Mês que não confere** entra como prévia, o ativo continua valendo e gestor e administrativo veem o motivo.
+4. **Mês que confere** vira o ativo da competência e substitui o anterior, que fica no histórico. **Mês que não confere** entra como prévia, o ativo continua valendo e a tela mostra o motivo.
 5. **Ordem.** Coleta mais antiga que a ativa é catalogada, mas não substitui. Coleta com data futura é recusada.
 6. **Repetição.** O mesmo lote importado de novo não grava nada.
 7. **Conta errada.** Pacote de assessoria diferente da já importada é recusado.
-8. **Guarda permanente.** Nenhuma coleta, mês ou relatório é apagado: o portal só devolve cerca de seis meses. O banco recusa `DELETE` nas três tabelas, inclusive do dono, e o expurgo não as alcança.
+8. **Guarda.** O portal só devolve cerca de seis meses. Os relatórios originais ficam guardados por 5 anos a partir da coleta. Antes disso o banco recusa a exclusão, inclusive do dono. Depois, ela é permitida e registrada na própria linha: quando e quem, ou qual papel do banco, sem o conteúdo apagado. Indicadores e catálogo não têm prazo, e o banco recusa `DELETE` nas três tabelas. Nada é excluído sozinho: não há rotina de exclusão nesta entrega.
+9. **Só gestor.** Os números são da assessoria inteira, sem divisão por corretora. Tela, API e RLS ficam fechadas para comercial e administrativo.
 9. **Ano.** Soma dos meses ativos. Apólices ativas é estoque: vale o último mês.
 10. **Metas.** Estes números não entram em Metas nem em comissão.
 
 ## Modelo de dados
 | Tabela | Conteúdo | Quem lê | Quem grava |
 |---|---|---|---|
-| `producao_youse_coletas` | uma linha por lote: SHA-256, data da coleta, assessoria, quem importou | gestor, administrativo | gestor |
-| `producao_youse_mensal` | os 9 indicadores por coleta e competência, conferência, avisos e situação (`previa`, `ativo`, `substituido`); um ativo por competência | gestor e administrativo; comercial só o ativo | gestor |
-| `producao_youse_relatorios` | o CSV original, chave (tenant, SHA-256) | gestor | gestor |
+| `producao_youse_coletas` | uma linha por lote: SHA-256, data da coleta, assessoria, quem importou | gestor | gestor |
+| `producao_youse_mensal` | os 9 indicadores por coleta e competência, conferência, avisos e situação (`previa`, `ativo`, `substituido`); um ativo por competência | gestor | gestor |
+| `producao_youse_relatorios` | o CSV original, chave (tenant, coleta, SHA-256), e o registro da exclusão | gestor | gestor |
 
 Todas com `ENABLE` e `FORCE` RLS por tenant. Migração 0084, reversível; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 
 ## Contrato da API
 | Método | Rota | Permissão | Resposta | Erros |
 |---|---|---|---|---|
-| GET | `/producao/youse` | gestor, administrativo, comercial | meses ativos, acumulado por ano, prévias pendentes (vazio para comercial) | — |
+| GET | `/producao/youse` | gestor | meses ativos, acumulado por ano, prévias pendentes | — |
 | POST | `/producao/youse/coletas` | gestor | resultado por mês | 409 assessoria diferente; 413; 422 pacote inválido |
-| GET | `/producao/youse/coletas` | gestor, administrativo | catálogo de coletas | — |
-| GET | `/producao/youse/meses/{id}/{tipo}.csv` | gestor | relatório original; auditado | 404 |
+| GET | `/producao/youse/coletas` | gestor | catálogo de coletas | — |
+| GET | `/producao/youse/meses/{id}/{tipo}.csv` | gestor | relatório original; auditado | 404 inexistente ou já excluído |
 
 Operador: `python -m app.cli importar-youse PACOTE.zip --tenant T`. Sai 0 (publicado), 5 (repetido), 6 (algum mês em prévia), 1 (recusado) ou 2 (configuração).
 
 ## Telas
-- **Produção → Youse:** indicadores do ano, gráfico mensal, tabela por mês e data dos dados. Gestor importa o pacote e baixa os relatórios; gestor e administrativo veem o catálogo e os meses que não conferem.
+- **Produção → Youse:** indicadores do ano, gráfico mensal, tabela por mês e data dos dados. Traz também a importação do pacote, os relatórios, o catálogo e os meses que não conferem. Os outros papéis não veem o link e recebem "Acesso restrito".
 
 ## Casos de borda
 - Mês sem venda → publica zeros.
@@ -57,7 +58,9 @@ Os indicadores são agregados. Os relatórios têm número de apólice, sem nome
 - **Dado** um mês que não confere **então** o ativo anterior continua e o motivo aparece.
 - **Dado** um relatório alterado **então** o pacote é recusado e nada é gravado.
 - **Dado** outro tenant ou um corretor **então** não vê nada.
-- **Dado** qualquer papel, inclusive o dono do banco, **quando** tenta apagar **então** o banco recusa.
+- **Dado** qualquer papel, inclusive o dono do banco, **quando** tenta apagar uma linha, ou um relatório com menos de 5 anos, **então** o banco recusa.
+- **Dado** um relatório com mais de 5 anos **quando** é excluído **então** a linha guarda quando e quem, e os números do painel continuam.
+- **Dado** comercial ou administrativo **quando** abre a tela ou a API **então** o acesso é negado.
 
 ## A decidir
 - **Login do coletor.** O bot lê a senha de um arquivo de segredos e a digita. As specs 016 e 043 proíbem isso nos robôs do CRM. A proposta é rodar na sessão da Youse que a vistoria e o cadastro já mantêm (specs 030 e 038, mesmo portal), com a mesma trava do Chrome. Falta confirmar que essa conta vê os relatórios da assessoria.

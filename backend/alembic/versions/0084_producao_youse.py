@@ -5,10 +5,12 @@ Revises: 0083
 Create Date: 2026-12-22
 
 - producao_youse_coletas: uma linha por lote coletado.
-- producao_youse_relatorios: o CSV original, uma vez por conteúdo.
+- producao_youse_relatorios: os CSVs originais de cada coleta.
 - producao_youse_mensal: os 9 indicadores por coleta e competência; um ativo por competência.
-- Guarda permanente: o portal só devolve cerca de seis meses. Um gatilho recusa DELETE nas três,
-  inclusive do dono, para nenhum expurgo alcançá-las.
+- Só gestor lê e grava: o total é da assessoria, sem divisão por carteira.
+- Guarda: o portal só devolve cerca de seis meses. Gatilhos recusam DELETE nas três tabelas,
+  inclusive do dono. O conteúdo de um relatório pode ser excluído (vira NULL) a partir de 5 anos da
+  coleta; o próprio gatilho registra na linha quando e quem, ou qual papel do banco.
 - exportacao_auditar aceita o alvo 'youse' (baixar o relatório original deixa registro).
 - A descida recusa se houver coleta (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 confirma).
 """
@@ -27,7 +29,6 @@ depends_on = None
 TABELAS = "producao_youse_coletas, producao_youse_relatorios, producao_youse_mensal"
 TENANT = "tenant_id = (SELECT app_current_tenant())"
 GESTOR = "(SELECT app_current_papel()) = 'gestor'"
-ADM = "(SELECT app_current_papel()) IN ('gestor', 'administrativo')"
 SHA = "~ '^[a-f0-9]{64}$'"
 
 DDL = f"""
@@ -44,10 +45,18 @@ CREATE TABLE producao_youse_coletas (
     UNIQUE (tenant_id, lote_sha256)
 );
 CREATE TABLE producao_youse_relatorios (
-    tenant_id uuid NOT NULL DEFAULT app_current_tenant() REFERENCES inquilinos (id),
-    sha256 text NOT NULL CHECK (sha256 = encode(sha256(conteudo), 'hex')),
-    conteudo bytea NOT NULL,
-    PRIMARY KEY (tenant_id, sha256)
+    tenant_id uuid NOT NULL DEFAULT app_current_tenant(),
+    coleta_id uuid NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 {SHA}),
+    conteudo bytea CHECK (sha256 = encode(sha256(conteudo), 'hex')),
+    excluido_em timestamptz,
+    excluido_por uuid,
+    excluido_rotina text,
+    CHECK ((conteudo IS NULL) = (excluido_em IS NOT NULL)),
+    CHECK ((excluido_em IS NULL) = (excluido_rotina IS NULL)),
+    FOREIGN KEY (tenant_id, coleta_id) REFERENCES producao_youse_coletas (tenant_id, id),
+    FOREIGN KEY (tenant_id, excluido_por) REFERENCES usuarios (tenant_id, id),
+    PRIMARY KEY (tenant_id, coleta_id, sha256)
 );
 CREATE TABLE producao_youse_mensal (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -74,10 +83,10 @@ CREATE TABLE producao_youse_mensal (
     situacao text NOT NULL CHECK (situacao IN ('previa', 'ativo', 'substituido')),
     CHECK ((situacao = 'previa') = (jsonb_array_length(regras_falhas) > 0)),
     FOREIGN KEY (tenant_id, coleta_id) REFERENCES producao_youse_coletas (tenant_id, id),
-    FOREIGN KEY (tenant_id, vendas_sha256)
-        REFERENCES producao_youse_relatorios (tenant_id, sha256),
-    FOREIGN KEY (tenant_id, cancelamentos_sha256)
-        REFERENCES producao_youse_relatorios (tenant_id, sha256),
+    FOREIGN KEY (tenant_id, coleta_id, vendas_sha256)
+        REFERENCES producao_youse_relatorios (tenant_id, coleta_id, sha256),
+    FOREIGN KEY (tenant_id, coleta_id, cancelamentos_sha256)
+        REFERENCES producao_youse_relatorios (tenant_id, coleta_id, sha256),
     UNIQUE (tenant_id, coleta_id, competencia)
 );
 CREATE UNIQUE INDEX producao_youse_mensal_ativo
@@ -93,12 +102,11 @@ CREATE POLICY operador ON producao_youse_coletas TO crm_owner USING (true) WITH 
 CREATE POLICY operador ON producao_youse_relatorios TO crm_owner USING (true) WITH CHECK (true);
 CREATE POLICY operador ON producao_youse_mensal TO crm_owner USING (true) WITH CHECK (true);
 CREATE POLICY leitura ON producao_youse_coletas FOR SELECT TO crm_app
-    USING ({TENANT} AND {ADM});
+    USING ({TENANT} AND {GESTOR});
 CREATE POLICY leitura ON producao_youse_relatorios FOR SELECT TO crm_app
     USING ({TENANT} AND {GESTOR});
 CREATE POLICY leitura ON producao_youse_mensal FOR SELECT TO crm_app
-    USING ({TENANT} AND ({ADM}
-        OR (situacao = 'ativo' AND (SELECT app_current_papel()) = 'comercial')));
+    USING ({TENANT} AND {GESTOR});
 CREATE POLICY inserir ON producao_youse_coletas FOR INSERT TO crm_app
     WITH CHECK ({TENANT} AND {GESTOR});
 CREATE POLICY inserir ON producao_youse_relatorios FOR INSERT TO crm_app
@@ -108,20 +116,43 @@ CREATE POLICY inserir ON producao_youse_mensal FOR INSERT TO crm_app
 CREATE POLICY substituir ON producao_youse_mensal FOR UPDATE TO crm_app
     USING ({TENANT} AND {GESTOR}) WITH CHECK ({TENANT} AND {GESTOR});
 REVOKE ALL ON {TABELAS} FROM PUBLIC, crm_app, crm_auth, crm_publico;
-GRANT SELECT, INSERT ON {TABELAS} TO crm_app;
+GRANT SELECT ON {TABELAS} TO crm_app;
+GRANT INSERT ON producao_youse_coletas, producao_youse_mensal TO crm_app;
+GRANT INSERT (tenant_id, coleta_id, sha256, conteudo) ON producao_youse_relatorios TO crm_app;
 GRANT UPDATE (situacao) ON producao_youse_mensal TO crm_app;
 
 CREATE FUNCTION public.producao_youse_nao_apaga() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-    RAISE EXCEPTION 'Produção Youse tem guarda permanente' USING ERRCODE = 'CR409';
+    RAISE EXCEPTION 'linha de % não pode ser %', TG_TABLE_NAME,
+        CASE TG_OP WHEN 'DELETE' THEN 'apagada' ELSE 'alterada' END USING ERRCODE = 'CR409';
 END $$;
-REVOKE ALL ON FUNCTION public.producao_youse_nao_apaga()
+CREATE FUNCTION public.producao_youse_excluir_relatorio() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF OLD.conteudo IS NULL OR NEW.conteudo IS NOT NULL
+       OR (NEW.tenant_id, NEW.coleta_id, NEW.sha256)
+          IS DISTINCT FROM (OLD.tenant_id, OLD.coleta_id, OLD.sha256) THEN
+        RAISE EXCEPTION 'relatório não pode ser alterado' USING ERRCODE = 'CR409';
+    END IF;
+    IF (SELECT c.coletado_em + interval '5 years' <= now() FROM public.producao_youse_coletas c
+         WHERE (c.tenant_id, c.id) = (OLD.tenant_id, OLD.coleta_id)) IS NOT TRUE THEN
+        RAISE EXCEPTION 'relatório guardado por 5 anos a partir da coleta'
+            USING ERRCODE = 'CR409';
+    END IF;
+    NEW.excluido_em := clock_timestamp();
+    NEW.excluido_por := public.app_current_usuario();
+    NEW.excluido_rotina := session_user;
+    RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.producao_youse_nao_apaga(), public.producao_youse_excluir_relatorio()
     FROM PUBLIC, crm_app, crm_auth, crm_publico;
-CREATE TRIGGER nao_apaga BEFORE DELETE ON producao_youse_coletas
+CREATE TRIGGER nao_apaga BEFORE DELETE OR UPDATE ON producao_youse_coletas
     FOR EACH ROW EXECUTE FUNCTION producao_youse_nao_apaga();
 CREATE TRIGGER nao_apaga BEFORE DELETE ON producao_youse_relatorios
     FOR EACH ROW EXECUTE FUNCTION producao_youse_nao_apaga();
+CREATE TRIGGER excluir BEFORE UPDATE ON producao_youse_relatorios
+    FOR EACH ROW EXECUTE FUNCTION producao_youse_excluir_relatorio();
 CREATE TRIGGER nao_apaga BEFORE DELETE ON producao_youse_mensal
     FOR EACH ROW EXECUTE FUNCTION producao_youse_nao_apaga();
 """
@@ -153,5 +184,6 @@ def downgrade() -> None:
     _trocar_alvos(ALVOS_YOUSE, ALVOS)
     op.execute(
         "DROP TABLE producao_youse_mensal, producao_youse_relatorios, producao_youse_coletas;"
-        " DROP FUNCTION public.producao_youse_nao_apaga()"
+        " DROP FUNCTION public.producao_youse_nao_apaga(),"
+        " public.producao_youse_excluir_relatorio()"
     )

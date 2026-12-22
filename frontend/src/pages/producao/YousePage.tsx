@@ -6,13 +6,13 @@ import type { components } from '../../api/schema';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { EChart } from '../../components/producao/EChart';
-import { ProducaoErro, ProducaoSkeleton, ProducaoVazio } from '../../components/producao/ProducaoStates';
+import { ProducaoAcessoRestrito, ProducaoErro, ProducaoSkeleton, ProducaoVazio } from '../../components/producao/ProducaoStates';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import { buildAxisStyle, buildTooltipStyle, getChartPalette } from '../../components/producao/chartTheme';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { formatarData, formatarDataHora } from '../../utils/documentos';
 import {
-  formatarCompetencia, formatarEixoCurto, formatarInteiro, formatarMoeda, formatarMoeda2,
+  formatarCompetencia, formatarEixoCurto, formatarInteiro, formatarMoeda, formatarMoeda2, podeVerYouse,
 } from '../../utils/producaoFormat';
 
 type Producao = components['schemas']['ProducaoYouse'];
@@ -65,12 +65,10 @@ function textoImportacao(r: Importacao): string {
 const textoErro = (e: unknown) =>
   e instanceof ApiError ? e.detail ?? e.message : 'Não foi possível concluir a operação.';
 
-async function ler(veCatalogo: boolean, signal?: AbortSignal): Promise<[Producao, Coleta[]]> {
+async function ler(signal?: AbortSignal): Promise<[Producao, Coleta[]]> {
   return Promise.all([
     apiFetch('/producao/youse', { signal }).then((r) => r.json() as Promise<Producao>),
-    veCatalogo
-      ? apiFetch('/producao/youse/coletas', { signal }).then((r) => r.json() as Promise<Coleta[]>)
-      : [],
+    apiFetch('/producao/youse/coletas', { signal }).then((r) => r.json() as Promise<Coleta[]>),
   ]);
 }
 
@@ -119,7 +117,7 @@ function Grafico({ meses, ano }: { meses: Mes[]; ano: number }) {
 }
 
 function TabelaMeses({ meses, ano, onBaixar }: {
-  meses: Mes[]; ano: number; onBaixar?: (mes: Mes, tipo: (typeof RELATORIOS)[number]) => void;
+  meses: Mes[]; ano: number; onBaixar: (mes: Mes, tipo: (typeof RELATORIOS)[number]) => void;
 }) {
   return (
     <section className="surface-card" style={{ marginBottom: '16px' }}>
@@ -130,7 +128,7 @@ function TabelaMeses({ meses, ano, onBaixar }: {
             <tr>
               <th scope="col">Mês</th>
               {INDICADORES.map((i) => <th scope="col" key={i.chave}>{i.rotulo}</th>)}
-              {onBaixar ? <th scope="col">Relatórios</th> : null}
+              <th scope="col">Relatórios</th>
             </tr>
           </thead>
           <tbody>
@@ -143,19 +141,17 @@ function TabelaMeses({ meses, ano, onBaixar }: {
                 {INDICADORES.map((i) => (
                   <td key={i.chave}>{i.dinheiro ? formatarMoeda2(m[i.chave]) : formatarInteiro(m[i.chave])}</td>
                 ))}
-                {onBaixar ? (
-                  <td>
-                    <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
-                      {RELATORIOS.map((tipo) => (
-                        <button key={tipo} type="button" className="btn btn-secondary btn-sm"
-                          aria-label={`Baixar ${tipo} de ${formatarCompetencia(m.competencia)}`}
-                          onClick={() => onBaixar(m, tipo)}>
-                          {tipo === 'vendas' ? 'Vendas' : 'Cancelamentos'}
-                        </button>
-                      ))}
-                    </div>
-                  </td>
-                ) : null}
+                <td>
+                  <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
+                    {RELATORIOS.map((tipo) => (
+                      <button key={tipo} type="button" className="btn btn-secondary btn-sm"
+                        aria-label={`Baixar ${tipo} de ${formatarCompetencia(m.competencia)}`}
+                        onClick={() => onBaixar(m, tipo)}>
+                        {tipo === 'vendas' ? 'Vendas' : 'Cancelamentos'}
+                      </button>
+                    ))}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -169,7 +165,7 @@ function Catalogo({ coletas }: { coletas: Coleta[] }) {
   return (
     <section className="surface-card" aria-labelledby="youse-coletas">
       <h2 id="youse-coletas">Coletas guardadas</h2>
-      <p>Toda coleta importada fica guardada com os relatórios originais. Nada é apagado.</p>
+      <p>Os números ficam guardados sem prazo. Os relatórios originais, por pelo menos 5 anos a partir da coleta.</p>
       <div className="table-wrap">
         <table className="data-table">
           <thead><tr><th scope="col">Coletada em</th><th scope="col">Importada em</th><th scope="col">Por</th><th scope="col">Meses</th></tr></thead>
@@ -200,9 +196,7 @@ function Catalogo({ coletas }: { coletas: Coleta[] }) {
 export function YousePage() {
   useDocumentTitle('Produção · Youse');
   const { user } = useAuth();
-  const papel = user?.papel;
-  const gestor = papel === 'gestor';
-  const veCatalogo = gestor || papel === 'administrativo';
+  const gestor = podeVerYouse(user?.papel);
   const [dados, setDados] = useState<Producao | null>(null);
   const [coletas, setColetas] = useState<Coleta[]>([]);
   const [anoEscolhido, setAnoEscolhido] = useState<number | null>(null);
@@ -217,16 +211,16 @@ export function YousePage() {
     setColetas(catalogo);
     setErroLeitura('');
   };
-  const carregar = () => ler(veCatalogo).then(mostrar).catch((e: unknown) => setErroLeitura(textoErro(e)));
+  const carregar = () => ler().then(mostrar).catch((e: unknown) => setErroLeitura(textoErro(e)));
 
   useEffect(() => {
-    if (!papel) return;
+    if (!gestor) return;
     const c = new AbortController();
-    ler(veCatalogo, c.signal)
+    ler(c.signal)
       .then((r) => { if (!c.signal.aborted) mostrar(r); })
       .catch((e: unknown) => { if (!c.signal.aborted) setErroLeitura(textoErro(e)); });
     return () => c.abort();
-  }, [papel, veCatalogo]);
+  }, [gestor]);
 
   const importar = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -267,6 +261,15 @@ export function YousePage() {
   );
   const avisos = meses.flatMap((m) => m.avisos.map((a) => textoAviso(m, a)));
 
+  if (user && !gestor) {
+    return (
+      <AppShell sectionTitle="Produção">
+        <ProducaoSubnav />
+        <ProducaoAcessoRestrito mensagem="Esta área está disponível apenas para o perfil gestor." />
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell sectionTitle="Produção" wide>
       <div className="page-header">
@@ -275,17 +278,15 @@ export function YousePage() {
       </div>
       <ProducaoSubnav atualizadoAte={dados ? meses.at(-1)?.periodo_fim ?? null : undefined} />
 
-      {gestor ? (
-        <form className="surface-card" style={{ marginBottom: '16px' }} onSubmit={(e) => { void importar(e); }}>
-          <label>Pacote da Youse (.zip){' '}
-            <input type="file" accept=".zip,application/zip" disabled={ocupado}
-              onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
-          </label>
-          <button className="btn btn-primary" style={{ width: 'fit-content' }} disabled={ocupado || !arquivo}>
-            {ocupado ? 'Importando…' : 'Importar pacote'}
-          </button>
-        </form>
-      ) : null}
+      <form className="surface-card" style={{ marginBottom: '16px' }} onSubmit={(e) => { void importar(e); }}>
+        <label>Pacote da Youse (.zip){' '}
+          <input type="file" accept=".zip,application/zip" disabled={ocupado}
+            onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
+        </label>
+        <button className="btn btn-primary" style={{ width: 'fit-content' }} disabled={ocupado || !arquivo}>
+          {ocupado ? 'Importando…' : 'Importar pacote'}
+        </button>
+      </form>
       {aviso ? <div className="alert alert-success" role="status" style={{ marginBottom: '16px' }}>{aviso}</div> : null}
       {erroAcao ? <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>{erroAcao}</div> : null}
       {erroLeitura ? <ProducaoErro mensagem={erroLeitura} onRetry={() => void carregar()} /> : null}
@@ -301,7 +302,7 @@ export function YousePage() {
       ))}
       {dados && !ano ? (
         <ProducaoVazio titulo="Nenhum mês importado"
-          descricao={gestor ? 'Importe o pacote gerado pelo coletor da Youse.' : 'Os números aparecem depois da primeira importação.'} />
+          descricao="Importe o pacote gerado pelo coletor da Youse." />
       ) : null}
 
       {dados && ano ? (
@@ -325,7 +326,7 @@ export function YousePage() {
             ))}
           </section>
           <Grafico meses={meses} ano={ano.ano} />
-          <TabelaMeses meses={meses} ano={ano.ano} onBaixar={gestor ? (m, t) => void baixar(m, t) : undefined} />
+          <TabelaMeses meses={meses} ano={ano.ano} onBaixar={(m, t) => void baixar(m, t)} />
           {avisos.length > 0 ? (
             <section className="surface-card" aria-label="Observações" style={{ marginBottom: '16px' }}>
               <h2>Observações</h2>
@@ -334,7 +335,7 @@ export function YousePage() {
           ) : null}
         </>
       ) : null}
-      {veCatalogo && coletas.length > 0 ? <Catalogo coletas={coletas} /> : null}
+      {coletas.length > 0 ? <Catalogo coletas={coletas} /> : null}
     </AppShell>
   );
 }

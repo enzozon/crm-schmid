@@ -24,8 +24,6 @@ router = APIRouter(prefix="/youse")
 MAX_PACOTE = 10 * 1024 * 1024
 TOLERANCIA_RELOGIO = timedelta(minutes=5)
 ESTOQUE = "apolices_ativas"  # não soma entre meses
-InternoDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo", "comercial"))]
-AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
 GestorDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor"))]
 SituacaoYouse = Literal["previa", "ativo", "substituido"]
 MOTIVOS = {
@@ -177,10 +175,10 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
     for conteudo in pacote.relatorios.values():
         db.execute(
             text(
-                "INSERT INTO producao_youse_relatorios (tenant_id, sha256, conteudo)"
-                " VALUES (:t, :s, :c) ON CONFLICT DO NOTHING"
+                "INSERT INTO producao_youse_relatorios (tenant_id, coleta_id, sha256, conteudo)"
+                " VALUES (:t, :i, :s, :c) ON CONFLICT DO NOTHING"
             ),
-            {"t": tenant, "s": hashlib.sha256(conteudo).hexdigest(), "c": conteudo},
+            {"t": tenant, "i": coleta, "s": hashlib.sha256(conteudo).hexdigest(), "c": conteudo},
         )
     ativos = {
         r["competencia"]: r["coletado_em"]
@@ -238,7 +236,7 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
 
 
 @router.get("")
-def consultar(db: DbDep, usuario: InternoDep) -> ProducaoYouse:
+def consultar(db: DbDep, usuario: GestorDep) -> ProducaoYouse:
     """Meses ativos, acumulado por ano e os meses que não conferiram depois do ativo."""
     meses = _linhas(
         db,
@@ -251,7 +249,6 @@ def consultar(db: DbDep, usuario: InternoDep) -> ProducaoYouse:
         do_ano = [m for m in meses if m["competencia"].year == ano]
         soma = {c: sum(m[c] for m in do_ano) for c in CARDS} | {ESTOQUE: do_ano[-1][ESTOQUE]}
         anos.append(AnoProducaoYouse.model_validate({"ano": ano, "meses": len(do_ano)} | soma))
-    # A RLS só entrega prévia a gestor e administrativo.
     previas = _linhas(
         db,
         """SELECT DISTINCT ON (p.competencia) p.id, p.competencia, p.periodo_fim, p.coletado_em,
@@ -273,7 +270,7 @@ def consultar(db: DbDep, usuario: InternoDep) -> ProducaoYouse:
 
 
 @router.get("/coletas")
-def coletas(db: DbDep, usuario: AdmDep) -> list[ColetaYouse]:
+def coletas(db: DbDep, usuario: GestorDep) -> list[ColetaYouse]:
     """Catálogo: toda coleta importada, da mais nova para a mais antiga."""
     itens = _linhas(
         db,
@@ -318,13 +315,16 @@ def relatorio(
         text(
             f"""SELECT m.competencia, r.conteudo FROM producao_youse_mensal m
                   JOIN producao_youse_relatorios r
-                    ON (r.tenant_id, r.sha256) = (m.tenant_id, m.{tipo}_sha256)
+                    ON (r.tenant_id, r.coleta_id, r.sha256)
+                     = (m.tenant_id, m.coleta_id, m.{tipo}_sha256)
                  WHERE m.tenant_id = :t AND m.id = :i"""
         ),
         {"t": usuario.tenant_id, "i": ident},
     ).first()
     if linha is None:
         raise HTTPException(404, "Relatório não encontrado")
+    if linha.conteudo is None:
+        raise HTTPException(404, "Relatório excluído após o prazo de guarda")
     conteudo = bytes(linha.conteudo)
     mes = f"{linha.competencia:%Y-%m}"
     linhas_do_csv = max(0, len(conteudo.splitlines()) - 1)

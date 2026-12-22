@@ -62,25 +62,29 @@ describe('Produção Youse', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('mostra o ano, os meses, o mês parcial e o aviso de contagem', async () => {
-    abrir('comercial', COM_DADOS);
+    abrir('gestor', COM_DADOS);
     const kpis = await screen.findByRole('region', { name: 'Indicadores de 2026' });
     expect(within(kpis).getAllByRole('article')).toHaveLength(9);
     expect(within(kpis).getByText(/3\.000/)).toBeInTheDocument();
     const tabela = screen.getByRole('table', { name: /Produção Youse por mês em 2026/ });
     expect(within(tabela).getByRole('row', { name: /dez\/26.*parcial até 20\/12\/2026/ })).toBeInTheDocument();
     expect(screen.getByText(/nov\/26: o portal contou 1 linha a menos que o relatório de vendas/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Pacote da Youse/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Coletas guardadas')).not.toBeInTheDocument();
   });
 
   it('avisa sobre o mês que não conferiu', async () => {
-    abrir('administrativo', { ...COM_DADOS, previas: [{
+    abrir('gestor', { ...COM_DADOS, previas: [{
       id: 'p', competencia: '2026-10-01', periodo_fim: '2026-10-31', coletado_em: '2026-12-21T20:09:04Z',
       regras_falhas: ['renovacoes_x_csv'],
     }] });
     expect(await screen.findByText(/out\/26 não conferiu/)).toHaveTextContent('renovacoes_x_csv');
     expect(await screen.findByText('Coletas guardadas')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Baixar/ })).not.toBeInTheDocument();
+  });
+
+  it.each(['comercial', 'administrativo'])('fecha a tela para %s sem consultar a API', async (papel) => {
+    const chamadas = abrir(papel, COM_DADOS);
+    expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Youse' })).not.toBeInTheDocument();
+    expect(chamadas.filter((c) => c.includes('youse'))).toEqual([]);
   });
 
   it('gestor importa o pacote e a tela se atualiza', async () => {

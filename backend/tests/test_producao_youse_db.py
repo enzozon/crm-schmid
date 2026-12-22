@@ -7,6 +7,7 @@ import os
 import subprocess
 import zipfile
 from collections.abc import Callable
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -57,7 +58,7 @@ def test_importa_mostra_meses_e_acumulado(time_a: Time) -> None:
     assert r["repetida"] is False
     assert [m["situacao"] for m in r["meses"]] == ["ativo", "ativo"]
 
-    p = painel(time_a.cliente("davi"))
+    p = painel(gestor)
     assert [m["competencia"] for m in p["meses"]] == ["2026-10-01", "2026-11-01"]
     assert p["meses"][1]["premio_emitido"] == 2000
     ano = p["anos"][0]
@@ -103,7 +104,6 @@ def test_mes_que_nao_confere_fica_em_previa(time_a: Time) -> None:
     p = painel(gestor)
     assert [m["premio_emitido"] for m in p["meses"]] == [1000]
     assert p["previas"][0]["regras_falhas"] == ["renovacoes_x_csv"]
-    assert painel(time_a.cliente("davi"))["previas"] == []
 
     importado(gestor, pacote(mes(NOV, 1100), idade=10))
     assert painel(gestor)["previas"] == []  # coleta boa mais nova resolve a pendência
@@ -222,38 +222,118 @@ def test_relatorio_original_so_para_gestor_e_com_auditoria(
     assert time_b.cliente("gestor").get(rota).status_code == 404
 
 
-def test_permissoes_e_isolamento(time_a: Time, time_b: Time) -> None:
+@pytest.mark.parametrize("quem", ["davi", "adm"])
+def test_so_gestor_acessa(
+    time_a: Time, owner_engine: Engine, app_engine: Engine, quem: str
+) -> None:
+    """O total é da assessoria inteira, sem divisão por carteira."""
     importado(time_a.cliente("gestor"), pacote(mes(NOV)))
-    davi = time_a.cliente("davi")
-    assert importar(davi, pacote(mes(OUT))).status_code == 403
-    assert davi.get("/producao/youse/coletas").status_code == 403
+    if quem == "adm":
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
+                {"u": time_a.ids["davi"]},
+            )
+    outro = time_a.cliente("davi")
+    assert outro.get("/producao/youse").status_code == 403
+    assert outro.get("/producao/youse/coletas").status_code == 403
+    assert importar(outro, pacote(mes(OUT))).status_code == 403
+    assert _vistos(time_a, "davi", owner_engine, app_engine) == [0, 0, 0]
+
+
+def test_isolamento_entre_tenants(
+    time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine
+) -> None:
+    importado(time_a.cliente("gestor"), pacote(mes(NOV)))
     outro = time_b.cliente("gestor")
     assert painel(outro) == {"meses": [], "anos": [], "previas": [], "coletado_em": None}
     assert outro.get("/producao/youse/coletas").json() == []
+    assert _vistos(time_a, "gestor", owner_engine, app_engine) == [1, 1, 2]
+    assert _vistos(time_b, "gestor", owner_engine, app_engine) == [0, 0, 0]
     importado(outro, pacote(mes(NOV)))  # o mesmo pacote em outro tenant é outra coleta
 
 
-def test_rls_no_banco(time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine) -> None:
-    gestor = time_a.cliente("gestor")
-    importado(gestor, pacote(mes(NOV, 1000), idade=60))
-    importado(gestor, pacote(mes(NOV, 5000, confere=False), idade=30))
+def _vistos(time: Time, quem: str, owner_engine: Engine, app_engine: Engine) -> list[int]:
+    """Quantas linhas de cada tabela a RLS mostra à pessoa."""
+    token = criar_sessao(owner_engine, time.tenant, time.ids[quem])
+    with app_engine.begin() as conn:
+        contexto(conn, time.tenant, token)
+        return [conn.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() for t in TABELAS]
 
-    def vistos(time: Time, quem: str) -> list[int]:
-        token = criar_sessao(owner_engine, time.tenant, time.ids[quem])
-        with app_engine.begin() as conn:
-            contexto(conn, time.tenant, token)
-            return [conn.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() for t in TABELAS]
 
-    assert vistos(time_a, "gestor") == [2, 2, 3]
-    assert vistos(time_a, "davi") == [0, 1, 0]  # comercial: só o mês ativo
-    assert vistos(time_b, "gestor") == [0, 0, 0]
+ANOS = 365 * 24 * 60  # em minutos, a unidade de `idade`
+
+
+def _excluir(engine: Engine) -> int:
+    with engine.begin() as conn:
+        n: int = conn.execute(
+            text("UPDATE producao_youse_relatorios SET conteudo = NULL WHERE conteudo IS NOT NULL")
+        ).rowcount
+    return n
 
 
 @pytest.mark.parametrize("tabela", TABELAS)
-def test_nada_pode_ser_apagado(time_a: Time, owner_engine: Engine, tabela: str) -> None:
-    importado(time_a.cliente("gestor"), pacote(mes(NOV)))
-    with pytest.raises(DBAPIError, match="guarda permanente"), owner_engine.begin() as conn:
+def test_linha_nunca_e_apagada(time_a: Time, owner_engine: Engine, tabela: str) -> None:
+    antigo = mes(date(2020, 11, 1))
+    importado(time_a.cliente("gestor"), pacote(antigo, idade=6 * ANOS))
+    with pytest.raises(DBAPIError, match="não pode ser apagada"), owner_engine.begin() as conn:
         conn.execute(text(f"DELETE FROM {tabela}"))
+
+
+def test_relatorio_fica_guardado_por_5_anos(time_a: Time, owner_engine: Engine) -> None:
+    importado(
+        time_a.cliente("gestor"), pacote(mes(date(2020, 11, 1)), idade=5 * ANOS - 3 * 24 * 60)
+    )
+    with pytest.raises(DBAPIError, match="guardado por 5 anos"):
+        _excluir(owner_engine)
+
+
+def test_exclusao_depois_do_prazo_fica_registrada(time_a: Time, owner_engine: Engine) -> None:
+    gestor = time_a.cliente("gestor")
+    importado(gestor, pacote(mes(date(2020, 11, 1), 700), idade=6 * ANOS))
+    assert _excluir(owner_engine) == 2
+    with owner_engine.begin() as conn:
+        linhas = conn.execute(
+            text(
+                "SELECT r.conteudo, r.excluido_por, r.excluido_rotina, c.lote_sha256,"
+                " r.excluido_em > now() - interval '1 minute' AS agora"
+                " FROM producao_youse_relatorios r JOIN producao_youse_coletas c"
+                " ON (c.tenant_id, c.id) = (r.tenant_id, r.coleta_id)"
+            )
+        ).all()
+    assert len(linhas) == 2
+    assert all(x.conteudo is None and x.agora and x.lote_sha256 for x in linhas)
+    assert {(x.excluido_por, x.excluido_rotina) for x in linhas} == {(None, "crm_owner")}
+
+    p = painel(gestor)  # os números do painel continuam
+    assert p["meses"][0]["premio_emitido"] == 700
+    r = gestor.get(f"/producao/youse/meses/{p['meses'][0]['id']}/vendas.csv")
+    assert (r.status_code, r.json()["detail"]) == (404, "Relatório excluído após o prazo de guarda")
+
+
+def test_prazo_conta_por_coleta(time_a: Time, owner_engine: Engine) -> None:
+    """O mesmo relatório em duas coletas: a nova mantém a própria cópia."""
+    gestor = time_a.cliente("gestor")
+    antigo = mes(date(2020, 11, 1))
+    importado(gestor, pacote(antigo, idade=6 * ANOS))
+    assert _excluir(owner_engine) == 2
+    importado(gestor, pacote(antigo, idade=60))
+    ident = painel(gestor)["meses"][0]["id"]
+    assert gestor.get(f"/producao/youse/meses/{ident}/vendas.csv").content == antigo[1]
+
+
+@pytest.mark.parametrize(
+    "comando",
+    [
+        "UPDATE producao_youse_relatorios SET excluido_rotina = 'x'",
+        "UPDATE producao_youse_relatorios SET conteudo = NULL, sha256 = repeat('a', 64)",
+        "UPDATE producao_youse_coletas SET coletado_em = now()",
+    ],
+)
+def test_registro_nao_pode_ser_alterado(time_a: Time, owner_engine: Engine, comando: str) -> None:
+    importado(time_a.cliente("gestor"), pacote(mes(date(2020, 11, 1)), idade=6 * ANOS))
+    with pytest.raises(DBAPIError, match="CR409|não pode ser"), owner_engine.begin() as conn:
+        conn.execute(text(comando))
 
 
 def test_cli_do_operador(time_a: Time, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
