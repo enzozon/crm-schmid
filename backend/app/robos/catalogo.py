@@ -1052,6 +1052,13 @@ CATALOGO_BRADESCO_CADASTRO = {
         "O site do Bradesco diz que a SUSEP da corretora não está ativa.",
         "Confira a SUSEP da corretora antes de preparar de novo.",
     ),
+    "bradesco_cadastro.susep_socio_invalida": _item(
+        "bradesco_cadastro",
+        "dado",
+        "SUSEP do sócio inválida",
+        "O site do Bradesco recusou a SUSEP ligada ao CPF do sócio (não é a SUSEP da corretora).",
+        "Confira o CPF e a SUSEP do sócio no pedido e prepare de novo.",
+    ),
     "bradesco_cadastro.susep_indisponivel": _item(
         "bradesco_cadastro",
         "tecnico",

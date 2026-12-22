@@ -1501,7 +1501,7 @@ def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
 SOCIO_PRONTO_JS = """([tipo, antes]) => {
   const nome = document.querySelector('#nomeS');
   const n = document.body.innerText.toLowerCase().split('susep inválida').length - 1;
-  if (n > antes) return 'susep_invalida';
+  if (n > antes) return 'susep_socio_invalida';
   if (!nome || nome.disabled) return null;
   if (tipo === '1') return 'ok';
   const s = (document.querySelector('#susepS')?.value || '').replace(/\\D/g, '');
@@ -1542,7 +1542,8 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
         pass  # sem consulta à Receita: o desfecho vem da página, abaixo
     desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"], antes])
     if desfecho != "ok":
-        raise base.Parada("revisao_manual", desfecho)
+        # o site recusa a SUSEP ligada ao CPF do sócio, não a da corretora (#464)
+        raise Motivo(desfecho, [f"socio_{n}.cpf", f"socio_{n}.susep"])
     if s["tipo"] != "1":
         if _digitos(page.input_value("#susepS")) != s["susep"]:
             raise Motivo("socio_susep_divergente", [f"socio_{n}.susep"])

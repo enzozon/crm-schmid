@@ -131,7 +131,7 @@ class Falsa(ThreadingHTTPServer):
     doc_status: int
     receita: str  # ok | falha
     receita_cpf: str  # ok | nao_localizado (CPF do sócio)
-    susep_erro: str | None  # invalida | indisponivel
+    susep_erro: str | None  # invalida | invalida_socio | indisponivel
     susep_atraso: float  # só na consulta do formulário
     ceps: dict[str, tuple[str, str] | None]
     cfg: dict[str, Any]
@@ -223,7 +223,11 @@ class Manipulador(BaseHTTPRequestHandler):
             self._json({"erro": "falha"} if servidor.receita == "falha" else {"situacao": "ATIVA"})
         elif op == "consulta-susep":
             documento = str(corpo.get("documento") or "")
-            if servidor.susep_erro:
+            if servidor.susep_erro == "invalida_socio":
+                if len(documento) == 11:
+                    self._json({"erro": "invalida"})
+                    return
+            elif servidor.susep_erro:
                 self._json({"erro": servidor.susep_erro})
                 return
             if corpo.get("formulario") and servidor.susep_atraso:
@@ -759,6 +763,7 @@ def test_url_fora_do_loopback_recusada_fora_de_producao() -> None:
 MOTIVOS = (
     "ja_cadastrado", "cadastro_em_andamento", "filial_nao_suportada", "receita_nao_localizada",
     "susep_invalida", "susep_indisponivel", "susep_consulta_lenta", "susep_divergente",
+    "susep_socio_invalida",
     "ramo_susep_vazio", "limite_consultas", "servico_indisponivel", "sucursal_nao_encontrada",
     "razao_social_longa", "formato_invalido", "celular_ausente", "cep_invalido", "cep_divergente",
     "endereco_divergente", "capital_ausente", "capital_diferente_das_quotas", "faltam_dados_socios",
@@ -1423,6 +1428,19 @@ def test_cpf_do_socio_nao_localizado_para_com_motivo(
     assert preparar(owner_engine, falsa) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "socio_cpf_nao_localizado" and exe["previa"] is None
+
+
+@pytest.mark.navegador
+def test_susep_do_socio_invalida_tem_motivo_proprio(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.susep_erro = "invalida_socio"  # #464: o site recusa só a SUSEP ligada ao CPF do sócio
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "susep_socio_invalida" and exe["previa"] is None
+    diag = exe["diagnostico"]
+    assert [c["rotulo"] for c in diag["campos"]] == ["CPF (sócio 1)", "SUSEP (sócio 1)"]
+    assert "CPF (sócio 1)" in diag["explicacao_pt"]
 
 
 @pytest.mark.navegador
