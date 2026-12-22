@@ -447,7 +447,7 @@ function JornadasDoMes({
                 <th scope="col" className="num-col">Trabalhado</th>
                 <th scope="col">Origem</th>
                 {editor ? (
-                  <th scope="col" className="mp-acoes">
+                  <th scope="col" className="mp-acoes col-acoes">
                     <span className="sr-only">Ações</span>
                   </th>
                 ) : null}
@@ -477,7 +477,7 @@ function JornadasDoMes({
                       </span>
                     </td>
                     {editor ? (
-                      <td className="mp-acoes">
+                      <td className="mp-acoes col-acoes">
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCorrigindo(jornada)}>
                           Corrigir
                         </button>
@@ -495,7 +495,7 @@ function JornadasDoMes({
                     <td>
                       <span className="badge">Referência (fora do saldo)</span>
                     </td>
-                    {editor ? <td /> : null}
+                    {editor ? <td className="mp-acoes col-acoes" /> : null}
                   </tr>
                 ) : null,
               )}
@@ -688,7 +688,7 @@ function DiasSemBatida({
               <th scope="col">Situação</th>
               <th scope="col">Motivo</th>
               {editor ? (
-                <th scope="col" className="mp-acoes">
+                <th scope="col" className="mp-acoes col-acoes">
                   <span className="sr-only">Ações</span>
                 </th>
               ) : null}
@@ -705,7 +705,7 @@ function DiasSemBatida({
                 </td>
                 <td>{d.motivo ?? '—'}</td>
                 {editor ? (
-                  <td className="mp-acoes">
+                  <td className="mp-acoes col-acoes">
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
@@ -957,7 +957,7 @@ function Espelhos({
                 <th scope="col" className="num-col">Trabalhado</th>
                 <th scope="col" className="num-col">Saldo das semanas</th>
                 <th scope="col">Situação</th>
-                <th scope="col" className="mp-acoes">
+                <th scope="col" className="mp-acoes col-acoes">
                   <span className="sr-only">Ações</span>
                 </th>
               </tr>
@@ -984,7 +984,7 @@ function Espelhos({
                           : 'Aguardando aceite'}
                     </span>
                   </td>
-                  <td className="mp-acoes">
+                  <td className="mp-acoes col-acoes">
                     {podeAceitar(f) ? (
                       <button
                         type="button"

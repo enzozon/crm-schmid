@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { Apresentacao } from '../../components/producao/mapa/Apresentacao';
+import { nomePng } from '../../components/producao/mapa/png';
 import type { RegioesProducao } from '../../api/producao';
 import { COMERCIAL_ME, GESTOR_ME, REFERENCIAS_ATIVAS } from '../../test/fixtures/producaoFixtures';
 
@@ -114,7 +116,7 @@ function abrir(
         return Response.json({
           ...resposta,
           divisao: 'intermediaria',
-          regioes: [{ ...dados.regioes[0], nome: 'Vitória', codigo: 'vitoria' }],
+          regioes: resposta.regioes.map((r) => ({ ...r, nome: 'Vitória', codigo: 'vitoria' })),
         });
       }
       return Response.json(resposta);
@@ -130,24 +132,50 @@ describe('Produção por região', () => {
 
   it('renderiza KPIs e regiões e expande o ranking', async () => {
     abrir();
-    expect(await screen.findByText('R$ 1.499,45', {}, { timeout: 4000 })).toBeVisible();
+    // Separa a carga lazy da rota da animação dos indicadores.
+    await screen.findByRole('heading', { name: 'Regiões do Espírito Santo' }, { timeout: 15000 });
+    expect(await screen.findByText('R$ 1.499,45')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Regiões' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('-R$ 0,55')).toBeVisible();
-    const botao = screen.getByRole('button', { name: /Metropolitana/ });
-    expect(screen.getByRole('rowheader', { name: /Metropolitana/ })).toHaveAttribute(
-      'scope',
-      'row',
-    );
+    const botao = screen.getByRole('button', { name: /Vitória/ });
+    expect(screen.getByRole('rowheader', { name: /Vitória/ })).toHaveAttribute('scope', 'row');
     expect(botao).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(botao);
     expect(within(screen.getByRole('table')).getByText('Alfa Fictícia')).toBeVisible();
   });
 
-  it('alterna divisão e mostra as regiões intermediárias da API', async () => {
-    abrir();
-    await screen.findByRole('button', { name: /Metropolitana/ });
+  it('inicia afastado e só consulta cada divisão uma vez por filtro', async () => {
+    const consultas = abrir();
+    await screen.findByRole('button', { name: /Vitória/ });
+    expect(consultas).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /10 microrregiões/ }));
+    expect(await screen.findByRole('button', { name: /Metropolitana/ })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Regiões intermediárias/ }));
     expect(await screen.findByRole('button', { name: /Vitória/ })).toBeVisible();
+    expect(consultas).toHaveLength(2);
+  });
+
+  it('ignora a divisão anterior se a consulta lenta chega após nova escolha', async () => {
+    const consultas = abrir();
+    await screen.findByRole('button', { name: /Vitória/ });
+    let resolver!: (resposta: Response) => void;
+    const lenta = new Promise<Response>((resolve) => {
+      resolver = resolve;
+    });
+    vi.mocked(globalThis.fetch).mockReturnValueOnce(lenta);
+    fireEvent.click(screen.getByRole('button', { name: /10 microrregiões/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Regiões intermediárias/ }));
+    await act(async () => {
+      resolver(Response.json(dados));
+    });
+    expect(screen.getByRole('button', { name: /Vitória/ })).toBeVisible();
+    expect(consultas).toHaveLength(1);
+  });
+
+  it('mantém a tabela acessível sem WebGL', async () => {
+    abrir();
+    expect(await screen.findByText(/Mapa indisponível/)).toBeVisible();
+    expect(screen.getByRole('table')).toBeVisible();
   });
 
   it('comercial não vê diferença nem acesso a não vinculados', async () => {
@@ -178,7 +206,7 @@ describe('Produção por região', () => {
   it('recupera de erro na consulta com nova tentativa', async () => {
     abrir(dados, GESTOR_ME, 1);
     fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }));
-    expect(await screen.findByRole('button', { name: /Metropolitana/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /Vitória/ })).toBeVisible();
   });
 
   it('exporta a referência e os filtros atuais sem a busca local e avisa se o download falhar', async () => {
@@ -198,7 +226,7 @@ describe('Produção por região', () => {
     expect(Object.fromEntries(arquivo.searchParams)).toEqual({
       periodo: 'ano',
       referencia: '2026-11-25',
-      divisao: 'micro',
+      divisao: 'intermediaria',
       produto: 'auto',
       responsavel_id: 'r1',
     });
@@ -206,11 +234,11 @@ describe('Produção por região', () => {
 
   it('mantém a região expandida sem consultar novamente ao clicar nos filtros ativos', async () => {
     const consultas = abrir();
-    fireEvent.click(await screen.findByRole('button', { name: /Metropolitana/ }));
-    for (const name of ['Mês', '10 microrregiões']) {
+    fireEvent.click(await screen.findByRole('button', { name: /Vitória/ }));
+    for (const name of ['Mês', '4 Regiões intermediárias']) {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(consultas).toHaveLength(1);
-      expect(screen.getByRole('button', { name: /Metropolitana/ })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: /Vitória/ })).toHaveAttribute(
         'aria-expanded',
         'true',
       );
@@ -277,5 +305,118 @@ describe('Produção por região', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Baixar planilha' }));
     expect(await screen.findByRole('button', { name: 'Baixar planilha' })).toBeEnabled();
     expect(nomeArquivo).toBe('producao-regioes-2026-11-25-mes.xlsx');
+  });
+});
+
+describe('Apresentação da produção', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function apresentar(reduzir = false) {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({
+      matches: reduzir,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const regiao = dados.regioes[0]!;
+    const regioes = [
+      { ...regiao, nome: 'Caparaó', codigo: 'caparao', realizado: 100 },
+      { ...regiao, nome: 'Nordeste', codigo: 'nordeste', realizado: 0 },
+      { ...regiao, top: [...corretores, { ...corretor, id: 'c4', nome: 'Quarta' }] },
+    ];
+    const tela = render(
+      <Apresentacao dados={{ ...dados, regioes }} mapa={() => <span>Mapa simulado</span>} />,
+    );
+    const abrir = screen.getByText('Apresentar');
+    fireEvent.click(abrir);
+    const dialogo = screen.getByRole('dialog', { name: /Produção Bradesco/ });
+    const atual = () => dialogo.querySelector('[aria-live="polite"]')!.textContent;
+    return { ...tela, abrir, dialogo, atual };
+  }
+
+  it('percorre estado e regiões com produção, em ordem, e termina no estado', () => {
+    const { atual } = apresentar();
+    const avancar = () => act(() => vi.advanceTimersByTime(8000));
+    fireEvent.click(screen.getByText('Iniciar'));
+    expect(atual()).toContain('Espírito Santo');
+    avancar();
+    expect(atual()).toContain('Metropolitana');
+    expect(screen.getByText(/2 de 3/)).toBeVisible();
+    expect(screen.getByText(/parcial/)).toBeVisible();
+    expect(screen.getByText('Gama Fictícia')).toBeVisible();
+    expect(screen.queryByText('Quarta')).toBeNull();
+    avancar();
+    expect(atual()).toContain('Caparaó');
+    avancar();
+    expect(atual()).toContain('Espírito Santo');
+    expect(screen.getByText('Iniciar')).toBeEnabled();
+  });
+
+  it('pausa ao clicar no mapa ou ocultar a aba e limpa o temporizador', () => {
+    const { unmount, dialogo, atual } = apresentar();
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: ' ' });
+    fireEvent.click(screen.getByText('Mapa simulado'));
+    expect(screen.getByText('Iniciar')).toBeEnabled();
+    fireEvent.click(screen.getByText('Iniciar'));
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('Iniciar')).toBeEnabled();
+    act(() => vi.advanceTimersByTime(16000));
+    expect(atual()).toContain('Espírito Santo');
+    vi.restoreAllMocks();
+    fireEvent.click(screen.getByText('Iniciar'));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('mantém a troca manual com movimento reduzido e devolve o foco', () => {
+    const { abrir, dialogo, atual } = apresentar(true);
+    expect(screen.getByText('Iniciar')).toBeDisabled();
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: 'ArrowRight' });
+    expect(atual()).toContain('Metropolitana');
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: ' ' });
+    act(() => vi.advanceTimersByTime(10000));
+    expect(atual()).toContain('Metropolitana');
+    fireEvent.click(screen.getByText('Anterior'));
+    expect(atual()).toContain('Espírito Santo');
+    fireEvent.keyDown(within(dialogo).getByText('Sair'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(abrir).toHaveFocus();
+  });
+
+  it('mantém Tab no diálogo e espera a saída da tela cheia antes de restaurar o foco', async () => {
+    const { abrir, dialogo } = apresentar();
+    const sair = within(dialogo).getByText('Sair');
+    fireEvent.keyDown(sair, { key: 'Tab', shiftKey: true });
+    const ultimo = within(dialogo).getByText('Próxima');
+    expect(ultimo).toHaveFocus();
+    fireEvent.keyDown(ultimo, { key: 'Tab' });
+    expect(sair).toHaveFocus();
+    let concluir!: () => void;
+    const fim = new Promise<void>((resolve) => {
+      concluir = resolve;
+    });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      value: dialogo.firstElementChild,
+    });
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: () => fim });
+    try {
+      fireEvent.click(sair);
+      expect(abrir).not.toHaveFocus();
+      await act(async () => concluir());
+      expect(abrir).toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document, 'exitFullscreen');
+    }
+  });
+
+  it('nomeia o PNG só pela referência e período', () => {
+    expect(nomePng(dados)).toBe('producao-regioes-2026-11-25-mes.png');
   });
 });

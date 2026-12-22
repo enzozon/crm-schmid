@@ -356,7 +356,7 @@ function Segmentos({
               <th scope="col" className="num-col">Realizado</th>
               <th scope="col">Atingido</th>
               {acoes ? (
-                <th scope="col" className="mp-acoes">
+                <th scope="col" className="mp-acoes col-acoes">
                   <span className="sr-only">Ações</span>
                 </th>
               ) : null}
@@ -387,7 +387,7 @@ function Segmentos({
                   </span>
                 </td>
                 {acoes ? (
-                  <td className="mp-acoes">
+                  <td className="mp-acoes col-acoes">
                     {s.meta_id ? (
                       <span className="row-actions">
                         <button
@@ -436,7 +436,7 @@ function Desafios({ linha, editor, onEditar }: { linha: Linha; editor: boolean; 
               <th scope="col" className="num-col">Realizado</th>
               <th scope="col">Progresso</th>
               {editor ? (
-                <th scope="col" className="mp-acoes">
+                <th scope="col" className="mp-acoes col-acoes">
                   <span className="sr-only">Ações</span>
                 </th>
               ) : null}
@@ -455,7 +455,7 @@ function Desafios({ linha, editor, onEditar }: { linha: Linha; editor: boolean; 
                   <Barra pct={d.alvo > 0 ? (d.realizado / d.alvo) * 100 : 0} />
                 </td>
                 {editor ? (
-                  <td className="mp-acoes">
+                  <td className="mp-acoes col-acoes">
                     <span className="row-actions">
                       <button
                         type="button"
