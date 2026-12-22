@@ -26,6 +26,7 @@ from app.base_corretores import receita
 from app.base_corretores import schemas as s
 from app.base_corretores.exportar_excel import TIPO_XLSX, gerar
 from app.base_corretores.revisao import ErroDecisao
+from app.exportacoes import auditar_exportacao
 
 PAPEIS_INTERNOS = ("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(exige_papel(*PAPEIS_INTERNOS))]
@@ -113,8 +114,13 @@ def exportar(
     situacao: Annotated[list[s.FiltroSituacao] | None, Query()] = None,
 ) -> ArquivoExcel:
     itens = q.listar_base(db, usuario.tenant_id, busca, seguradora, situacao).itens
+    seguradoras = q.seguradoras(db)
+    if seguradora and seguradora not in {x.codigo for x in seguradoras}:
+        seguradora = "desconhecida"  # texto livre na URL: não vai para a auditoria
+    filtros = {"busca": busca, "seguradora": seguradora, "situacao": situacao}
+    auditar_exportacao(db, "base", filtros, len(itens))
     return ArquivoExcel(
-        gerar(itens, q.seguradoras(db)),
+        gerar(itens, seguradoras),
         headers={
             "Content-Disposition": f'attachment; filename="base-digital-{date.today()}.xlsx"',
             "Cache-Control": "no-store",

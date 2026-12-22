@@ -26,6 +26,7 @@ from app.auth.deps import (
     gravar_cookie_desafio,
     token_do_cookie,
 )
+from app.ip import grupo_ip
 
 router = APIRouter(prefix="/auth/2fa", tags=["auth"])
 
@@ -295,7 +296,7 @@ def reautenticar(db: Session, usuario: UsuarioAtual, senha: str, ip: str) -> Non
     chave = seguranca.chave_email(usuario.email)
     limite = db.execute(
         text("SELECT bloqueado, retry_after FROM auth_registrar_tentativa(:c, :ip)"),
-        {"c": chave, "ip": ip},
+        {"c": chave, "ip": grupo_ip(ip)},
     ).one()
     if limite.bloqueado:
         db.commit()

@@ -59,10 +59,10 @@ def _recusar(*args: object) -> None:
     raise HTTPException(422, "Declaração XML não permitida")
 
 
-def _validar_zip(dados: bytes) -> None:
+def validar_zip(dados: bytes, maximo: int = 25 * MIB) -> None:
     with ZipFile(BytesIO(dados)) as z:
         entradas = z.infolist()
-        if len(entradas) > 64 or sum(e.file_size for e in entradas) > 25 * MIB:
+        if len(entradas) > 64 or sum(e.file_size for e in entradas) > maximo:
             raise HTTPException(422, "Planilha excede limites internos")
         for e in entradas:
             if e.flag_bits & 1:
@@ -95,7 +95,7 @@ def ler_arquivo(
                 cabecalho,
                 colunas or {},
             )
-        _validar_zip(dados)
+        validar_zip(dados)
         livro = load_workbook(BytesIO(dados), read_only=True, data_only=True)
         try:
             folha = livro[aba or livro.sheetnames[0]]
