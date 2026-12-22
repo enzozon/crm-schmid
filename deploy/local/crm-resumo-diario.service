@@ -1,0 +1,19 @@
+# Desabilitada por padrão. O instalar.sh ainda não instala esta unit.
+[Unit]
+Description=CRM Schmid resumo diário do gestor
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=APP_ENV=production FRONTEND_ORIGIN=https://crm.tschmid.com.br PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=%h/.config/secrets/crm-producao.env
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+EnvironmentFile=%h/.config/secrets/crm-resumo-diario.env
+StateDirectory=crm-resumo-diario
+StateDirectoryMode=0700
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.cli resumo-diario --tenant ${CRM_TENANT}
+NoNewPrivileges=yes
+UMask=0077

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -203,9 +203,9 @@ def taxas(db: Session, dias: int) -> dict[str, float]:
     return {robo: 100 * ok / total for robo, (ok, total) in contagens.items()}
 
 
-@router.get("")
-def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
-    db.execute(text("SELECT robo_expirar()"))
+def quadro_saude(
+    db: Session,
+) -> tuple[dict[Robo, Estado], dict[str, Row[Any]], dict[str, Row[Any]]]:
     agora = db.execute(text("SELECT now()")).scalar_one()
     batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
     ultimas = {
@@ -217,6 +217,31 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
     """)
         )
     }
+    estados: dict[Robo, Estado] = {}
+    for robo, limite in LIMITES.items():
+        b = batidas.get(robo)
+        ultima = ultimas.get(robo)
+        estado: Estado = "sem_dados"
+        if b:
+            prazo = b.ultimo_em + limite
+            if robo == "canario" and b.proxima_em:
+                prazo = b.proxima_em + timedelta(minutes=10)
+            if agora >= prazo:
+                estado = "parado"
+            elif (robo in ("backup", "excelsior") and b.resultado == "erro") or (
+                ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico"
+            ):
+                estado = "com_erro"
+            else:
+                estado = "no_ar"
+        estados[robo] = estado
+    return estados, batidas, ultimas
+
+
+@router.get("")
+def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
+    db.execute(text("SELECT robo_expirar()"))
+    estados, batidas, ultimas = quadro_saude(db)
     falhas = {
         r.robo: UltimoErro(
             codigo=r.codigo, em=r.em, resolvida=r.resolvida, campos=ler_campos(r.diagnostico)
@@ -275,25 +300,12 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     cartoes = []
-    for robo, limite in LIMITES.items():
+    for robo, estado in estados.items():
         seguradora = SEGURADORAS.get(robo)
         config = configs.get(seguradora or "")
         b = batidas.get(robo)
         rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
-        estado: Estado = "sem_dados"
-        if b:
-            prazo = b.ultimo_em + limite
-            if robo == "canario" and b.proxima_em:
-                prazo = b.proxima_em + timedelta(minutes=10)
-            if agora >= prazo:
-                estado = "parado"
-            elif (robo in ("backup", "excelsior") and b.resultado == "erro") or (
-                ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico"
-            ):
-                estado = "com_erro"
-            else:
-                estado = "no_ar"
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
