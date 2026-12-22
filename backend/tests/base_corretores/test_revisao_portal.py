@@ -8,7 +8,7 @@ from sqlalchemy import Engine
 
 from tests.base_corretores.test_api import clientes as clientes
 from tests.base_corretores.test_importador_db import consultar, corretor
-from tests.base_corretores.test_leitura_portal import CPF, NOVA
+from tests.base_corretores.test_leitura_portal import CPF, NOVA, OUTRA
 from tests.base_corretores.test_revisao_db import item
 from tests.fixtures.base_corretores.gerar_planilha import ALFA, BETA
 
@@ -74,6 +74,21 @@ def test_nova_com_documento_na_base_recusa(
         ].resolvido_em
         is None
     )
+
+
+def test_nova_com_codigo_aprovado_de_outro_corretor_recusa(
+    clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    beta = corretor(owner_engine, BETA)
+    ligar = _novo(owner_engine, tenant, OUTRA, codigo="E11")
+    assert _decidir(clientes["gestor"], ligar, acao="trocar", corretor_id=str(beta.id)) == 200
+    fila = _novo(owner_engine, tenant, NOVA, codigo="E11")
+    assert _decidir(clientes["gestor"], fila, acao="nova") == 409
+    assert not consultar(owner_engine, "SELECT 1 FROM corretores WHERE documento = :d", d=NOVA)
+    (item_,) = consultar(
+        owner_engine, "SELECT resolvido_em FROM fila_revisao WHERE id = :f", f=fila
+    )
+    assert item_.resolvido_em is None
 
 
 def test_ligar_a_existente_mantem_fonte_portal(

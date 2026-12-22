@@ -274,6 +274,9 @@ BEGIN
            SET corretor_id = EXCLUDED.corretor_id, status_revisao = 'aprovado'
          WHERE aliases_seguradora.status_revisao <> 'aprovado'
             OR aliases_seguradora.corretor_id IS NULL;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'código de outro corretor' USING ERRCODE = 'CR409';
+        END IF;
     ELSIF v_id IS NOT NULL THEN
         -- ligar a existente (revisao_gravar_vinculo já gravou corretor e vínculo): o código
         -- do portal passa a apontar para ele; aprovado para outro corretor nunca é trocado

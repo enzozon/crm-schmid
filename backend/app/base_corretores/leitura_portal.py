@@ -415,7 +415,8 @@ def _saidas(
             " AND NOT EXISTS (SELECT 1 FROM fila_revisao f,"
             " jsonb_array_elements(CASE WHEN jsonb_typeof(f.payload->'candidatos') = 'array'"
             " THEN f.payload->'candidatos' ELSE '[]' END) e"
-            " WHERE f.tenant_id = :t AND f.tipo = 'match_nome' AND f.resolvido_em IS NULL"
+            " WHERE f.tenant_id = :t AND f.tipo IN ('match_nome', 'novo_no_portal')"
+            " AND f.resolvido_em IS NULL"
             " AND f.payload->>'seguradora' = :n AND e->>'corretor_id' = v.corretor_id::text)"
         ),
         p,
