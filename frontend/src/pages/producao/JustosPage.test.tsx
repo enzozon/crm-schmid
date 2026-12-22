@@ -6,6 +6,8 @@ import { JustosResumo } from './JustosPage';
 
 type Posicao = components['schemas']['PosicaoJustos'];
 type Consulta = components['schemas']['ConsultaJustos'];
+type Manual = components['schemas']['LancamentoManualJustos'];
+type Puladas = components['schemas']['PublicacaoJustos']['competencias_puladas'];
 const MES = { month: '2026-01-01', premium_cents: 10000, adjustment_cents: 0, documents: 1,
       movement_cents: 1000, movement_rows: 1, commission_csv_cents: null,
       commission_panel_cents: 50, commission_provisional: true };
@@ -49,7 +51,8 @@ describe('página da Justos', () => {
 
   const envios: string[] = [];
 
-  function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false } = {}) {
+  function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
+    manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204 } = {}) {
     let leituras = 0;
     envios.length = 0;
     let consulta: Consulta = {
@@ -62,6 +65,11 @@ describe('página da Justos', () => {
     const fetchMock = vi.fn(async (entrada: RequestInfo | URL, opcoes?: RequestInit) => {
       const url = String(entrada);
       if (opcoes?.method === 'POST') envios.push(url);
+      if (opcoes?.method === 'DELETE') {
+        manuais = manuais.filter((m) => !url.endsWith(`/manuais/${m.tipo}/${m.id}`));
+        return exclusao === 204 ? new Response(null, { status: 204 }) : json({ detail: 'Competência fechada' }, exclusao);
+      }
+      if (url.endsWith('/manuais')) return json(manuais);
       if (url.endsWith('/auth/me')) return json({ id: 'owner', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel: 'gestor' });
       if (url.includes('/metas/configuracao')) return json({
         editor, codigo_comercial: 'C01', vigencias: [], aliases: [], datas: [], seguradoras: [],
@@ -75,7 +83,7 @@ describe('página da Justos', () => {
         consulta = { ...consulta, vigente: p, oficial: [...consulta.oficial,
           { importacao_id: p.id, publicado_em: '2026-02-01T12:00:00Z', corte: '2026-02-01', aberta: true,
             mes: { ...MES, month: '2026-02-01' } }] };
-        return json(p);
+        return json({ ...p, competencias_puladas: puladas });
       }
       if (url.includes('/justos/renda')) return ++leituras > 1 && releituraFalha ? json({}, 500) : json(consulta);
       return json({});
@@ -128,6 +136,48 @@ describe('página da Justos', () => {
     expect(await screen.findByText('Competência Justos com lançamento manual')).toBeInTheDocument();
     await waitFor(() => expect(leituras(f)).toBe(2));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('diz quais meses a publicação pulou e por quê', async () => {
+    abrir(true, { puladas: [
+      { competencia: '2026-03-01', motivo: 'lancamento_manual' }, { competencia: '2026-04-01', motivo: 'outro_titular' },
+    ] });
+    await escolher();
+    fireEvent.click(await screen.findByRole('button', { name: 'Publicar nas Metas' }));
+    expect(await screen.findByText(/^Publicada nas Metas: 2026-02\. Ficaram de fora: 2026-03 \(tem lançamento manual\), 2026-04 \(publicado para outro titular; despublique antes\)\./)).toBeInTheDocument();
+  });
+
+  const MANUAL: Manual = { id: 'm1', tipo: 'venda', titular: 'Outra Pessoa', data: '2026-02-03', valor_centavos: 12345 };
+
+  it('editor exclui lançamento manual só depois de confirmar mês e valor', async () => {
+    const f = abrir(true, { manuais: [MANUAL, { ...MANUAL, id: 'm2', tipo: 'acumulado' }] });
+    const exclusoes = () => f.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([u]) => String(u));
+    const botao = await screen.findByRole('button', { name: /^Excluir venda de Outra Pessoa, 2026-02-03/ });
+    const confirmar = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirmar);
+    fireEvent.click(botao);
+    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/venda.*Outra Pessoa em 2026-02.*123,45/));
+    expect(exclusoes()).toEqual([]);
+    confirmar.mockReturnValue(true);
+    fireEvent.click(botao);
+    expect(await screen.findByText(/^Lançamento excluído: venda/)).toBeInTheDocument();
+    expect(exclusoes()).toEqual([expect.stringMatching(/\/justos\/renda\/manuais\/venda\/m1$/)]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Excluir venda/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /^Excluir acumulado/ })).toBeEnabled();
+  });
+
+  it('mostra o motivo quando a exclusão é recusada', async () => {
+    abrir(true, { manuais: [MANUAL], exclusao: 409 });
+    vi.stubGlobal('confirm', () => true);
+    fireEvent.click(await screen.findByRole('button', { name: /^Excluir venda/ }));
+    expect(await screen.findByText('Competência fechada')).toBeInTheDocument();
+  });
+
+  it('comercial não pede nem vê os lançamentos manuais', async () => {
+    const f = abrir(false, { manuais: [MANUAL] });
+    await screen.findByRole('region', { name: 'Posição oficial Justos' });
+    expect(f.mock.calls.some(([u]) => String(u).endsWith('/manuais'))).toBe(false);
+    expect(screen.queryByRole('button', { name: /^Excluir/ })).not.toBeInTheDocument();
   });
 
   it('falha ao reler não esconde que a publicação deu certo', async () => {
