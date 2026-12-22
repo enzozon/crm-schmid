@@ -63,9 +63,17 @@ def _norm(s: str) -> str:
     return " ".join(s.split()).casefold()
 
 
-def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
+def listar_base(
+    conn: Connection, tenant: UUID, ids: list[UUID] | None = None
+) -> list[dict[str, Any]]:
+    """`ids` limita os corretores montados (página da API); None = a base inteira."""
+    params: dict[str, Any] = {"t": tenant} | ({} if ids is None else {"ids": ids})
+
     def sql(q: str) -> Any:
-        return conn.execute(text(q), {"t": tenant})
+        return conn.execute(text(q), params)
+
+    def so(coluna: str) -> str:
+        return "" if ids is None else f" AND {coluna} = ANY(:ids)"
 
     codigos = [r.codigo for r in sql("SELECT codigo FROM seguradoras ORDER BY ordem, codigo")]
     com_fonte = {
@@ -79,7 +87,7 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
     for v in sql(
         "SELECT corretor_id, seguradora, status_planilha::text AS sp,"
         " status_verificado::text AS sv, fonte::text AS fonte, codigo_na_seguradora AS cod"
-        " FROM vinculos_seguradora WHERE tenant_id = :t"
+        " FROM vinculos_seguradora WHERE tenant_id = :t" + so("corretor_id")
     ):
         por_corretor[v.corretor_id][v.seguradora] = v
 
@@ -89,7 +97,8 @@ def listar_base(conn: Connection, tenant: UUID) -> list[dict[str, Any]]:
         " nome_fantasia_receita, cidade, uf,"
         " municipio_receita, uf_receita, susep_situacao, susep_consultada_em"
         " FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
-        " ORDER BY coalesce(razao_social_receita, nome), id"
+        + so("id")
+        + " ORDER BY coalesce(razao_social_receita, nome), id"
     ):
         razao = c.razao_social_receita or c.nome
         fantasia = c.nome_fantasia_receita or (
