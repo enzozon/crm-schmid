@@ -2579,6 +2579,20 @@ dialog.crm-dialog:not([open]) {
     flex-basis: 100%;
   }
 
+  .th-sort-btn {
+    min-height: 24px;
+    min-width: 24px;
+  }
+
+  .corretor-link,
+  a.base-corr-razao {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    max-width: 100%;
+    text-align: left;
+  }
+
   /* Coluna de ações fixa à direita em tabelas simples (1-2 botões) */
   .data-table .col-acoes {
     position: sticky;
