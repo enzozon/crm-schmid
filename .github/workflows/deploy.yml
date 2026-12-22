@@ -1,5 +1,5 @@
 name: deploy
-# Só manual: o CI não roda mais no push da main, e a produção atual é publicada pelo atualizar.sh local.
+# O deploy de staging é manual. A produção atual é publicada pelo atualizar.sh local.
 # Quando o staging existir, dispare com: gh workflow run deploy -f sha=<sha da main>
 on:
   workflow_dispatch:
