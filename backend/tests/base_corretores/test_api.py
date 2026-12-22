@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import Engine, text
 
+from app.base_corretores import estado
 from app.base_corretores.matcher import RegistroFonte
 from tests.base_corretores.test_cruzamento_db import POR_NOME_GAMA, rodar
 from tests.base_corretores.test_importador_db import carregar, consultar, corretor
@@ -548,3 +549,52 @@ def test_aprovar_cadastro_concluido_so_fecha_a_divergencia(
     assert consultar(owner_engine, sql, c=corretor_id) == [antes]
     [decisao] = consultar(owner_engine, "SELECT decisao FROM fila_revisao WHERE id = :i", i=fila_id)
     assert decisao.decisao == "aprovar"
+
+
+def esperado_em_python(
+    conn: Any, tenant: uuid.UUID, seguradora: str | None, pedidas: set[str]
+) -> tuple[list[str], dict[str, int]]:
+    """A regra anterior (auditoria P7), em Python sobre a base inteira: ids e contagem."""
+    contagem: dict[str, int] = {}
+    ids = []
+    for linha in estado.listar_base(conn, tenant):
+        tags = {
+            cod: None if v["tag"] == "nao_verificado" else v["tag"]
+            for cod, v in linha["vinculos"].items()
+        }
+        if seguradora:
+            presentes = {tags.get(seguradora) or "vazio"}
+        else:
+            presentes = {t or "vazio" for t in tags.values()}
+        for p in presentes:
+            contagem[p] = contagem.get(p, 0) + 1
+        if not pedidas or pedidas & presentes:
+            ids.append(linha["id"])
+    return ids, contagem
+
+
+def test_pagina_e_contagem_em_sql_iguais_a_regra_em_python(
+    clientes: dict[str, TestClient], owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    # "verificado" nao_verificado esconde a planilha: vira "vazio", não a situação da planilha
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE vinculos_seguradora SET status_verificado = 'nao_verificado'"
+                " WHERE seguradora = 'youse'"
+            )
+        )
+    for seguradora in (None, "mapfre", "youse", "bradesco", "nao_existe"):
+        for pedidas in (set(), {"vazio"}, {"cadastrado", "produtor"}, {"filial"}):
+            with owner_engine.connect() as conn:
+                ids, contagem = esperado_em_python(conn, tenant, seguradora, pedidas)
+            params: dict[str, Any] = {"situacao": sorted(pedidas), "por_pagina": 2}
+            if seguradora:
+                params["seguradora"] = seguradora
+            for pagina in (1, 2, 99):
+                r = clientes["ana"].get("/base-corretores", params={**params, "pagina": pagina})
+                corpo = r.json()
+                assert r.status_code == 200, r.text
+                assert [i["id"] for i in corpo["itens"]] == ids[(pagina - 1) * 2 : pagina * 2]
+                assert corpo["total"] == len(ids)
+                assert corpo["contagem_situacao"] == contagem

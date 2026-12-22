@@ -135,7 +135,8 @@ def get_engine() -> Engine:
     url = Settings().database_url
     if not url:
         raise RuntimeError("DATABASE_URL não definida")
-    return make_app_engine(url, pool_pre_ping=True)
+    # P9: 5 extras eram abertas e fechadas a cada rajada; mesmo teto de 15 (Postgres: 50)
+    return make_app_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=5)
 
 
 @lru_cache

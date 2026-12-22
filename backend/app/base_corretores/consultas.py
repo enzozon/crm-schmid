@@ -70,35 +70,50 @@ def listar_base(
                 " AND starts_with(substr(c.documento, 4, 6), :d))"
             )
         filtro += ")"
-    # busca e campos que listar_base não traz (susep, fantasia do cadastro manual)
-    extras = {
-        r.id: r
-        for r in db.execute(
-            text(
-                "SELECT c.id, c.susep, c.nome_fantasia FROM corretores c"
-                f" WHERE c.anonimizado_em IS NULL AND {filtro}"
-            ),
-            params,
+    # só os ids e as situações de quem passa na busca, na ordem de estado.listar_base; a linha
+    # completa é montada apenas para a página (a exportação monta todas)
+    if seguradora:
+        params["seg"] = seguradora
+    tags = (
+        "coalesce(nullif(coalesce(v.status_verificado, v.status_planilha)::text,"
+        " 'nao_verificado'), 'vazio')"
+    )
+    juncao = "vinculos_seguradora v ON v.tenant_id = c.tenant_id AND v.corretor_id = c.id"
+    if seguradora:  # a seguradora pedida, mesmo desconhecida (vira "vazio")
+        fonte = f"corretores c LEFT JOIN {juncao} AND v.seguradora = :seg"
+        ordem = "1"
+    else:
+        fonte = (
+            f"corretores c CROSS JOIN seguradoras s LEFT JOIN {juncao} AND v.seguradora = s.codigo"
         )
-    }
+        ordem = "s.ordem, s.codigo"
+    achados = db.execute(
+        text(
+            f"SELECT c.id, c.susep, c.nome_fantasia, array_agg({tags} ORDER BY {ordem}) AS tags"
+            f" FROM {fonte}"
+            f" WHERE c.tenant_id = :t AND c.anonimizado_em IS NULL AND {filtro}"
+            " GROUP BY c.id"
+            " ORDER BY coalesce(c.razao_social_receita, c.nome), c.id"
+        ),
+        params | {"t": tenant},
+    ).all()
     pedidas = set(situacoes or ())
     contagem: dict[str, int] = {}
-    # shortcut: filtro e contagem em Python sobre a base inteira (~650 linhas); levar para SQL
-    # se a base crescer.
-    itens = []
-    for linha in estado.listar_base(db.connection(), tenant):
-        extra = extras.get(uuid.UUID(linha["id"]))
-        if extra is None:
-            continue
-        tags = {cod: situacao(v["tag"]) for cod, v in linha["vinculos"].items()}
-        if seguradora:
-            presentes = {tags.get(seguradora) or "vazio"}
-        else:
-            presentes = {t or "vazio" for t in tags.values()}
+    extras = {}
+    for r in achados:
+        presentes = set(r.tags)
         for p in presentes:
             contagem[p] = contagem.get(p, 0) + 1
-        if pedidas and not pedidas & presentes:
-            continue
+        if not pedidas or pedidas & presentes:
+            extras[r.id] = r
+    total = len(extras)
+    ids = list(extras)
+    if por_pagina is not None:
+        inicio = (pagina - 1) * por_pagina
+        ids = ids[inicio : inicio + por_pagina]
+    itens = []
+    for linha in estado.listar_base(db.connection(), tenant, ids):
+        extra = extras[uuid.UUID(linha["id"])]
         itens.append(
             s.CorretoraBase(
                 id=linha["id"],
@@ -114,17 +129,13 @@ def listar_base(
                         estado=v["estado"],
                         fonte=v["fonte"],
                         texto_planilha=v["texto_planilha"],
-                        situacao=tags[cod],
+                        situacao=situacao(v["tag"]),
                     )
                     for cod, v in linha["vinculos"].items()
                     if v["fonte"] is not None  # só vínculos gravados
                 },
             )
         )
-    total = len(itens)
-    if por_pagina is not None:
-        inicio = (pagina - 1) * por_pagina
-        itens = itens[inicio : inicio + por_pagina]
     return s.PaginaBase(itens=itens, total=total, contagem_situacao=contagem)
 
 
