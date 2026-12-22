@@ -149,4 +149,30 @@ describe("sócios (spec 026)", () => {
     expect(vagas.filter(v => v.tipo === "socio_susep").map(v => v.socio)).toEqual([1]);
     expect(documentosDoPedido([], false, []).map(d => d.tipo)).toEqual(["declaracao_isencoes"]);
   });
+
+  it("spec 044: validarPerguntas e montarPerguntas aceitam retem_inss e outra_corretora quando pedidos em `so`", () => {
+    expect(validarPerguntas(PERGUNTAS_INICIAL, ["retem_inss", "outra_corretora", "pep"])).toEqual({
+      retem_inss: "Escolha uma opção.",
+      outra_corretora: "Escolha uma opção.",
+      pep: "Escolha uma opção.",
+    });
+    const comInssEOutra: PerguntasForm = {
+      ...PERGUNTAS_INICIAL,
+      retem_inss: "sim",
+      retem_inss_seguradora: "Seguradora Ficticia",
+      retem_inss_cnpj: "11.222.333/0001-81",
+      outra_corretora: "sim",
+      outras_corretoras_cnpj: ["11.444.777/0001-61", "", ""],
+      pep: "nao",
+    };
+    expect(validarPerguntas(comInssEOutra, ["retem_inss", "outra_corretora", "pep"])).toEqual({});
+    expect(montarPerguntas(comInssEOutra, ["retem_inss", "outra_corretora", "pep"])).toEqual({
+      retem_inss: true,
+      retem_inss_seguradora: "Seguradora Ficticia",
+      retem_inss_cnpj: "11222333000181",
+      outra_corretora: true,
+      outras_corretoras_cnpj: ["11444777000161"],
+      pep: false,
+    });
+  });
 });
