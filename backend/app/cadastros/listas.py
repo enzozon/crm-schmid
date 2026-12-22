@@ -114,8 +114,9 @@ def entrar(pagina: Page) -> None:
     senha = formulario.locator('input[type="password"]:visible')
     if formulario.count() != 1 or usuario.count() != 1 or senha.count() != 1:
         raise FalhaLista("login_campo_vazio")
-    usuario.click()
-    senha.click()
+    # force: na Ezze o rótulo fica por cima do campo; clicar nele também dá o foco
+    usuario.click(force=True)
+    senha.click(force=True)
     pagina.wait_for_timeout(1000)
     preenchido = "e => e.matches(':-webkit-autofill')"
     if not usuario.evaluate(preenchido) or not senha.evaluate(preenchido):

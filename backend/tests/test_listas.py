@@ -485,3 +485,16 @@ def test_entrar_clica_em_acessar_uma_vez_e_espera_a_senha(navegador) -> None:  #
         listas.entrar(pg)
     assert pg.evaluate("window.cliques") == 1
     assert pg.locator('input[type="password"]').count() == 1
+
+
+def test_entrar_clica_com_o_rotulo_por_cima_do_campo(navegador) -> None:  # type: ignore[no-untyped-def]
+    campo = (
+        '<div style="position:relative"><input id="{0}" name="{0}" type="{1}">'
+        '<label for="{0}" style="position:absolute;inset:0">{0}</label></div>'
+    )
+    corpo = f"<form>{campo.format('u', 'text')}{campo.format('s', 'password')}</form>"
+    pg = _landing(navegador, corpo)
+    # chega à checagem do preenchimento em vez de travar no clique
+    with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+        listas.entrar(pg)
+    assert pg.evaluate("document.activeElement.id") == "s"
