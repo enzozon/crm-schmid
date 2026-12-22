@@ -277,6 +277,7 @@ _PROXIMO = f"""
                               AND s.seguradora = ANY(a.seguradoras_ciencia))
                   END
        ))
+       AND (p.origem <> 'equipe' OR cadastro_ia_liberada_equipe(p.tenant_id, p.id))
      ORDER BY d.criado_em, d.id
      LIMIT 1
        FOR UPDATE OF d SKIP LOCKED
