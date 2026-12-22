@@ -269,13 +269,18 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     const heatmapEl = screen.getByRole('img', { name: 'Mapa de calor de corretoras por produto' });
     const treemapEl = screen.getByRole('img', { name: 'Treemap de composição por produto e corretora' });
 
-    const paretoChart = echarts.getInstanceByDom(paretoEl)!;
-    const heatmapChart = echarts.getInstanceByDom(heatmapEl)!;
-    const treemapChart = echarts.getInstanceByDom(treemapEl)!;
+    // o gráfico nasce num efeito, depois do título aparecer
+    const [paretoChart, heatmapChart, treemapChart] = await waitFor(() =>
+      [paretoEl, heatmapEl, treemapEl].map((el) => {
+        const grafico = echarts.getInstanceByDom(el);
+        if (!grafico) throw new Error('gráfico ainda não montado');
+        return grafico;
+      }),
+    );
 
-    const paretoFmt = (paretoChart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
-    const heatmapFmt = (heatmapChart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
-    const treemapFmt = (treemapChart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+    const paretoFmt = (paretoChart!.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+    const heatmapFmt = (heatmapChart!.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+    const treemapFmt = (treemapChart!.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
 
     const host = document.createElement('div');
     host.innerHTML = [

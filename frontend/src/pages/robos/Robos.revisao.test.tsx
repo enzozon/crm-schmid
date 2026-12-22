@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cartao, NomeRobo } from './api';
-import { ApiDeTeste, erroRobo, itemFila, json } from './apiDeTeste';
+import { ApiDeTeste, erroRobo, iso, itemFila, json } from './apiDeTeste';
 import { mensagemFalhaDisparo } from './disparo';
 import { motivoFila, orientacaoDoCodigo, resolverMotivo } from './robosUtils';
 
@@ -293,6 +293,19 @@ describe('Falhas de 30 dias (revisão)', () => {
     await avancar(30_000);
     expect(within(secao).queryByRole('status', { name: /Carregando falhas/ })).toBeNull();
     expect(within(secao).getByRole('button', { name: 'Todas (4)' })).toBeInTheDocument();
+  });
+
+  it('cartão do canário mostra em quais seguradoras falhou', async () => {
+    api.erros = [];
+    mudar('canario', {
+      estado: 'com_erro',
+      ultimo_erro: { codigo: 'canario_etapa1', em: iso(5), resolvida: false },
+      canario_falhas: ['youse', 'zurich'],
+    });
+    api.montar('gestor', '/robos/canario');
+    expect((await screen.findByText('Falhou em:')).parentElement).toHaveTextContent(
+      'Falhou em: Youse, Zurich',
+    );
   });
 
   it('falha resolvida de rotina diz que a rotina rodou bem depois', async () => {

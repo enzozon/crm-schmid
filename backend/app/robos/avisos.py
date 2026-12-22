@@ -64,7 +64,7 @@ RECENTES = text("""
        AND e.concluido_em > now() - interval '60 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',
-           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END, ''
+           CASE WHEN NOT etapa1_ok THEN 'canario_etapa1' ELSE 'canario_fixtures' END, seguradora
       FROM robo_canario_execucoes
      WHERE situacao = 'falha' AND executado_em > now() - interval '60 minutes'
     UNION ALL
@@ -255,12 +255,13 @@ def titulo(robo: str, codigo: str) -> str | None:
     return guia.titulo if guia else None
 
 
-def montar(robo: str, motivo: str, codigo: str) -> str:
+def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
     """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
     descricao = MOTIVOS[motivo]
     if robo == "youse" and motivo == "precisa_login":
         descricao = "precisa de login"
-    linhas = [f"Robô {NOMES.get(robo, robo)}: {descricao}."]
+    seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
+    linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {descricao}."]
     explicacao = titulo(robo, codigo)
     if explicacao:
         linhas.append(explicacao)
@@ -329,7 +330,7 @@ def avisar(
                 "desde": desde or datetime.now(FUSO) - SILENCIO,
             },
         ).first()
-        enviado = novo is not None and enviar(montar(robo, motivo, codigo), cliente)
+        enviado = novo is not None and enviar(montar(robo, motivo, codigo, chave), cliente)
         if enviado:
             db.commit()  # sem commit, o Session fecha com ROLLBACK e o aviso não suprime nada
     return enviado

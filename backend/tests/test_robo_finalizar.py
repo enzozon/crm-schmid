@@ -929,3 +929,91 @@ def test_canario_agendado_retenta_ate_quatro_vezes(monkeypatch: pytest.MonkeyPat
     assert canario.main() == 1
     assert rodar.call_count == 4
     assert [c.args for c in dormir.call_args_list] == [(900,), (900,), (900,)]
+
+
+def _pausa(pessoa: Pessoa, motivo: str | None) -> None:
+    r = interno(pessoa).put("/robos/excelsior/pausa", json={"motivo": motivo})
+    assert r.status_code == 204, r.text
+
+
+def test_pausa_segura_preparo_pendente(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    _pausa(equipe["gestor"], "teste")
+    assert robo.reivindicar(owner_engine, uuid.uuid4()) is None
+    sql = "SELECT situacao, tentativas FROM robo_execucoes"
+    assert tuple(_owner(owner_engine, sql).one()) == ("pendente", 0)
+    _pausa(equipe["gestor"], None)
+    assert robo.reivindicar(owner_engine, uuid.uuid4()) is not None
+
+
+def test_pausa_segura_envio_confirmado_e_despausar_envia(
+    confirmada: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    site = Site(owner_engine)
+    aprovada = exec_final(owner_engine)
+    _pausa(equipe["gestor"], "teste")
+    assert finalizar.processar_um(owner_engine, site) is None
+    assert exec_final(owner_engine) == aprovada and site.cliques == 0
+    _pausa(equipe["gestor"], None)
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert site.cliques == 1
+
+
+@pytest.mark.parametrize("momento", ["antes_de_abrir", "na_barreira"])
+def test_pausa_no_meio_devolve_a_fila_com_a_confirmacao(
+    confirmada: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    momento: str,
+) -> None:
+    site = Site(owner_engine)
+    aprovada = exec_final(owner_engine)
+    gestor = equipe["gestor"]
+    if momento == "na_barreira":
+        site.antes_da_barreira = lambda: _pausa(gestor, "teste")
+    else:
+        reivindicar = finalizar.reivindicar
+
+        def pausar_depois(*args: Any, **kwargs: Any) -> Any:
+            item = reivindicar(*args, **kwargs)
+            _pausa(gestor, "teste")
+            return item
+
+        monkeypatch.setattr(finalizar, "reivindicar", pausar_depois)
+    assert finalizar.processar_um(owner_engine, site) == "pendente"
+    assert site.cliques == 0
+    assert exec_final(owner_engine) == aprovada  # mesma confirmação, sem motivo nem tentativa
+    assert not _owner(
+        owner_engine, "SELECT count(*) FROM robo_rodadas WHERE resultado = 'erro'"
+    ).scalar_one()
+    monkeypatch.undo()
+    site.antes_da_barreira = lambda: None
+    assert finalizar.processar_um(owner_engine, site) is None
+    _pausa(gestor, None)
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert site.cliques == 1
+
+
+def test_confirmacao_vencida_na_pausa_nao_envia(
+    confirmada: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = Site(owner_engine)
+    _pausa(equipe["gestor"], "teste")
+    _owner(owner_engine, "ALTER TABLE robo_execucoes DISABLE TRIGGER robo_previa_imutavel")
+    try:
+        _owner(
+            owner_engine,
+            "UPDATE robo_execucoes SET expira_em = now() - interval '1 minute'"
+            " WHERE etapa = 'preparar'",
+        )
+    finally:
+        _owner(owner_engine, "ALTER TABLE robo_execucoes ENABLE TRIGGER robo_previa_imutavel")
+    assert finalizar.processar_um(owner_engine, site) is None
+    _pausa(equipe["gestor"], None)
+    assert finalizar.processar_um(owner_engine, site) == "abortada"
+    assert exec_final(owner_engine)["motivo"] == "previa_expirada" and site.cliques == 0

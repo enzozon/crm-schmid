@@ -381,7 +381,7 @@ def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = N
     inicio = datetime.now(UTC)
     situacao = _enviar(engine, transporte, dono, execucao)
     fin.registrar_rodada_envio(engine, execucao, SEGURADORA, inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in fin.SEM_FALHA:
         motivo = _motivo(engine, execucao.id)
         gravar_diagnostico(engine, execucao.id, motivo)
     return situacao
@@ -511,13 +511,14 @@ def reconciliar(engine: Engine, transporte: Transporte, agora: datetime | None =
 
 
 def limpar_rascunhos(engine: Engine, transporte: Transporte) -> int:
-    """Rascunhos de envios que pararam antes da intenção (worker caído): nada saiu."""
+    """Rascunhos de envios parados antes da intenção (worker caído ou pausa): nada saiu."""
     with Session(engine) as s:
         sobras = s.execute(
             text(
                 "SELECT id, provedor_rascunho_id FROM robo_execucoes"
                 " WHERE etapa = 'finalizar' AND provedor_rascunho_id IS NOT NULL"
-                " AND intencao_clique_em IS NULL AND situacao IN ('abortada', 'cancelada')"
+                " AND intencao_clique_em IS NULL"
+                " AND situacao IN ('abortada', 'cancelada', 'pendente')"
             )
         ).all()
     for linha in sobras:

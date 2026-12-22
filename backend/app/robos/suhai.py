@@ -1378,7 +1378,7 @@ def enviar_um(
     if envio.subiu_anexo and not envio.liberada:
         extra["anexos_orfaos"] = True  # já no S3 do Pipefy, sem cartão; não há como apagar
     fin.registrar_rodada_envio(engine, execucao, SEGURADORA, inicio, situacao)
-    if situacao not in ("enviado", "lease_perdida"):
+    if situacao not in fin.SEM_FALHA:
         if motivo not in CAUSAS and motivo not in ("valor_divergente", "envio_recusado"):
             base.diagnosticar_falhas(engine, execucao.id, falhas)
         gravar_diagnostico(engine, execucao.id, motivo, extra)

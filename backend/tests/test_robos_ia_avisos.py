@@ -708,3 +708,49 @@ def test_atraso_de_coleta_conta_dia_util() -> None:
     de = datetime(2026, 12, 24, 14, tzinfo=avisos.FUSO)
     assert not avisos._atrasou(de, datetime(2026, 12, 28, 13, tzinfo=avisos.FUSO))
     assert avisos._atrasou(de, datetime(2026, 12, 28, 15, tzinfo=avisos.FUSO))
+
+
+def test_canario_leva_a_seguradora_no_aviso_no_erro_e_no_cartao(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    gestor = interno(equipe["gestor"])
+
+    def canario(seguradora: str, ok: bool) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("SELECT robo_registrar_canario(:t, :s, :sit, :ok, true, '{}', NULL)"),
+                {"t": tenant_id, "s": seguradora, "sit": "ok" if ok else "falha", "ok": ok},
+            )
+
+    def cartao() -> dict[str, Any]:
+        return next(c for c in gestor.get("/robos").json() if c["robo"] == "canario")
+
+    def abertas() -> dict[str, bool]:
+        itens = gestor.get("/robos/erros?robo=canario").json()["itens"]
+        return {e["seguradora"]: e["resolvida"] for e in itens}
+
+    with owner_engine.begin() as conn:
+        conn.execute(text("SELECT robo_bater('canario', 'ok', NULL, 'ciclo')"))
+    canario("zurich", False)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    canario("bradesco", False)  # a falha da Zurich não esconde a do Bradesco
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    textos = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert textos[0].startswith("Robô Canário (Zurich): canário falhando.")
+    assert textos[1].startswith("Robô Canário (Bradesco): canário falhando.")
+    assert cartao()["canario_falhas"] == ["bradesco_cadastro", "zurich"]
+    assert abertas() == {"bradesco_cadastro": False, "zurich": False}
+
+    canario("bradesco", True)  # a volta de uma não resolve a outra
+    assert abertas() == {"bradesco_cadastro": True, "zurich": False}
+    c = cartao()
+    assert (c["canario_falhas"], c["estado"]) == (["zurich"], "com_erro")
+    assert c["ultimo_erro"]["resolvida"] is False
+
+    canario("zurich", True)
+    c = cartao()
+    assert (c["canario_falhas"], c["estado"]) == ([], "no_ar")
+    assert c["ultimo_erro"]["resolvida"] is True

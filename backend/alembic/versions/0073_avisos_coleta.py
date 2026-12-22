@@ -40,7 +40,6 @@ def _trocar_eventos(*, descer: bool) -> None:
 
 def upgrade() -> None:
     op.execute("""
-        ALTER TABLE robo_avisos ADD COLUMN chave text NOT NULL DEFAULT '';
         ALTER TABLE robo_batimentos ADD COLUMN resultado_desde timestamptz;
         ALTER TABLE robo_batimentos DROP CONSTRAINT robo_batimentos_etapa;
         ALTER TABLE robo_batimentos ADD CONSTRAINT robo_batimentos_etapa
@@ -73,5 +72,4 @@ def downgrade() -> None:
         ALTER TABLE robo_batimentos ADD CONSTRAINT robo_batimentos_etapa
             CHECK (etapa = 'ciclo' OR (robo = 'bradesco' AND etapa = 'sessao'));
         ALTER TABLE robo_batimentos DROP COLUMN resultado_desde;
-        ALTER TABLE robo_avisos DROP COLUMN chave;
     """)
