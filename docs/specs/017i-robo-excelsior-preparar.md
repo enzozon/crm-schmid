@@ -220,3 +220,10 @@ Também passaram a ser exigidos (o site marca como obrigatórios): `seguradoras_
 ou WhatsApp no pedido (`telefone_ausente`). PIS/INSS e dependentes são só de CPF e o robô não
 os preenche. A prévia ganha `contato_tipo`, `whatsapp`, `outras_seguradoras`, `conheceu`,
 `redes_sociais` e `sem_rede_social`; `pix_tipo` passa a ser o valor do select (ex.: `email`).
+
+### Guarda de rede do preparo (R23)
+
+A guarda libera os POSTs de consulta `existe-cnpj`, `cartao-cnpj`, `susep-cnpj` e
+a abertura de sessão `login` nos caminhos da API do site. Formulário desconhecido
+ou redirecionamento de uma consulta leva à revisão manual com o motivo `tela`
+em uma única tentativa. O log identifica o bloqueio sem dados da requisição.

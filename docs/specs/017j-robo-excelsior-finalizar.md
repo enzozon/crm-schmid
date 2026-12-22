@@ -255,3 +255,9 @@ Trocar qualquer item exige migração/teste novos.
 - Chamar `api/submit` da Excelsior diretamente.
 - Reenvio automático de pares em `envio_indeterminado`.
 - Notificação automática ao corretor após o envio (regra 15).
+
+### Proteções antes do clique (R3)
+
+A finalização usa o prazo de abertura, o repasse das consultas CNPJ e a recarga
+limitada da etapa 1 do preparo. A recarga acontece antes da barreira de intenção de
+clique. Após a intenção, qualquer falha mantém o envio indeterminado.
