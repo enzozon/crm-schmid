@@ -38,6 +38,7 @@ LIMITES: dict[Robo, timedelta] = {
     "suhai": timedelta(minutes=5),
     "bradesco_cadastro": timedelta(minutes=5),
     "zurich": timedelta(minutes=5),
+    "metlife": timedelta(minutes=5),
     "youse": timedelta(minutes=5),
     "bradesco": timedelta(hours=26),
     "canario": timedelta(hours=26),
@@ -297,8 +298,10 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
-        elif robo in ("zurich", "youse") and estado in ("sem_dados", "parado"):
-            bloqueio = f"Serviço da {robo.capitalize()} desligado"
+        elif robo in {"zurich", "metlife", "youse"} and estado in ("sem_dados", "parado"):
+            bloqueio = {"metlife": "Serviço da MetLife desligado"}.get(
+                robo, f"Serviço da {robo.capitalize()} desligado"
+            )
         elif robo not in SEGURADORAS:
             if usuario.papel != "gestor":
                 bloqueio = "Somente o gestor pode disparar esta rotina"
@@ -327,7 +330,9 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 sete_dias=totais.get(robo, SeteDias()) if seguradora else None,
                 envio_real=(
                     bool(
-                        config and config.envio_real_ativo and seguradora not in ("zurich", "youse")
+                        config
+                        and config.envio_real_ativo
+                        and seguradora not in {"zurich", "metlife", "youse"}
                     )
                     if seguradora
                     else None

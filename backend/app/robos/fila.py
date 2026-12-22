@@ -19,6 +19,7 @@ SEGURADORAS = {
     "suhai": "suhai",
     "bradesco_cadastro": "bradesco",
     "zurich": "zurich",
+    "metlife": "metlife",
     "youse": "youse",
 }
 

@@ -79,11 +79,17 @@ class Banco:
     def execute(self, sql):
         if sql.startswith("LOCK TABLE"):
             with open(os.environ["EVENTOS"], "a") as eventos:
-                eventos.write("trava\n")
+                eventos.write("trava metlife\n" if "metlife_acoes" in sql else "trava\n")
 
     def scalar(self, sql):
+        com_metlife = os.environ["CENARIO"].startswith("metlife")
+        if "to_regclass" in sql:
+            return com_metlife
+        assert com_metlife or "metlife_acoes" not in sql  # a tabela pode não existir ainda
         assert "trava_ate > now()" in sql  # lease vencida não segura a atualização
-        if os.environ["CENARIO"] == "ocupado":
+        if os.environ["CENARIO"] == "ocupado" or (
+            os.environ["CENARIO"] == "metlife_ocupado" and "metlife_acoes" in sql
+        ):
             time.sleep = lambda _: None
             time.monotonic = lambda: float("inf")
             return True
@@ -105,7 +111,7 @@ class OperationalError(Exception):
 FAKE
 export PYTHONPATH="$tmp"
 
-for cenario in migracao saude ocupado navegador sobra sucesso; do
+for cenario in migracao saude ocupado metlife_ocupado metlife_livre navegador sobra sucesso; do
   export CENARIO=$cenario CRM_RAIZ="$tmp/$cenario" EVENTOS="$tmp/$cenario.eventos"
   novo="$CRM_RAIZ/releases/$SHA"
   antigo="$CRM_RAIZ/releases/antigo"
@@ -126,8 +132,12 @@ for cenario in migracao saude ocupado navegador sobra sucesso; do
         grep -q 'prazo de 3 minutos' "$tmp/$cenario.log"
         echo trava
         ;;
+      metlife_ocupado)
+        grep -q 'prazo de 3 minutos' "$tmp/$cenario.log"
+        echo 'trava metlife'
+        ;;
       *)
-        echo trava
+        if [[ "$cenario" == metlife_livre ]]; then echo 'trava metlife'; else echo trava; fi
         if [[ "$cenario" == sobra ]]; then
           echo 'stop crm-robo-mapfre.service crm-robo-excelsior.service'
         else
@@ -157,7 +167,7 @@ for cenario in migracao saude ocupado navegador sobra sucesso; do
   diff -u "$tmp/esperados" "$EVENTOS"
   [[ "$(readlink "$CRM_RAIZ/current")" == "$esperado" ]]
   [[ ! -e "$CRM_RAIZ/.robos-parados" ]]
-  if [[ "$cenario" == sucesso || "$cenario" == sobra ]]; then
+  if [[ "$cenario" == sucesso || "$cenario" == metlife_livre || "$cenario" == sobra ]]; then
     [[ "$status" -eq 0 ]]
   else
     [[ "$status" -eq 1 ]]

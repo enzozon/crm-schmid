@@ -1825,3 +1825,5 @@ details[open] > summary .robo-icone-seta {
     transition-duration: 0.01ms !important;
   }
 }
+
+.robo-cor-metlife { --robo-cor: #239de0; }

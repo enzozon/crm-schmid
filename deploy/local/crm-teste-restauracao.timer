@@ -1,0 +1,9 @@
+[Unit]
+Description=CRM Schmid teste semanal de restauração
+
+[Timer]
+OnCalendar=Sun *-*-* 13:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
