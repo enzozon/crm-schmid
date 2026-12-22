@@ -460,3 +460,10 @@ def test_detalhe_do_canario_aceita_campos_de_outras_seguradoras(
 
     assert resposta.status_code == 200
     assert resposta.json()["seletores_falhos"] == campos
+
+
+def test_backup_informa_horario_do_timer(equipe: dict[str, Pessoa]) -> None:
+    resposta = interno(equipe["gestor"]).post("/robos/backup/disparar")
+
+    assert resposta.status_code == 409
+    assert resposta.json() == {"detail": "Roda todos os dias às 12h30"}

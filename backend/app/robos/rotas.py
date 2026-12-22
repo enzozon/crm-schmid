@@ -495,7 +495,7 @@ def seletores_propostos(db: DbDep) -> list[SeletorProposto]:
     ]
 
 
-BLOQUEIO_BACKUP = "Só roda de madrugada, fora do expediente"
+BLOQUEIO_BACKUP = "Roda todos os dias às 12h30"
 
 
 @router.put("/{robo}/pausa", status_code=204, responses={404: {}})
