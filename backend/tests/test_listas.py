@@ -451,3 +451,37 @@ def test_entrar_confere_autofill_dos_dois_campos_sem_ler_valor() -> None:
     senha.press.assert_not_called()
     usuario.input_value.assert_not_called()
     senha.input_value.assert_not_called()
+
+
+_LANDING = """<meta charset="utf-8"><a>SOU CLIENTE E NÃO TENHO ACESSO</a> <a id="a">ACESSAR</a>
+<script>
+window.cliques = 0;
+document.getElementById('a').onclick = () => {
+  window.cliques++;
+  setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+    '<form><input name="u"><input type="password"></form>'), 200);
+};
+</script>"""
+
+
+def _landing(navegador, corpo: str) -> Page:  # type: ignore[no-untyped-def]
+    pg: Page = navegador.new_page()
+    pg.set_default_timeout(3000)
+    pg.route("**/*", lambda rota: rota.fulfill(body=corpo, content_type="text/html"))
+    pg.goto("https://portal.exemplo.test/Portal/Landing/")
+    return pg
+
+
+def test_landing_deslogada_e_sem_login(navegador) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(listas.FalhaLista, match="navegador_sem_login"):
+        listas._sessao(_landing(navegador, _LANDING))
+    listas._sessao(_landing(navegador, "<a>Sair</a>"))
+
+
+def test_entrar_clica_em_acessar_uma_vez_e_espera_a_senha(navegador) -> None:  # type: ignore[no-untyped-def]
+    pg = _landing(navegador, _LANDING)
+    # sem preenchimento do Chrome, para nas validações de sempre, já no formulário
+    with pytest.raises(listas.FalhaLista, match="login_campo_vazio"):
+        listas.entrar(pg)
+    assert pg.evaluate("window.cliques") == 1
+    assert pg.locator('input[type="password"]').count() == 1
