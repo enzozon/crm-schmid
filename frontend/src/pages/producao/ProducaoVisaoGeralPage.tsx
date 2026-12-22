@@ -6,7 +6,6 @@ import {
   getReferenciasProducao,
   getVisaoGeralProducao,
   type EvolucaoProducao,
-  type PeriodoProducao,
   type ProdutoProducao,
   type ReferenciasProducao,
   type VisaoGeralProducao,
@@ -15,6 +14,8 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconBarChart, IconTrendingUp, IconWarning } from '../../components/Icons';
 import { EChart } from '../../components/producao/EChart';
+import { formatarNomeCorretora, NomeCorretora } from '../../components/producao/NomeCorretora';
+import { usePeriodoProducaoUrl } from '../../components/producao/periodoProducao';
 import {
   ProducaoErro,
   ProducaoSkeleton,
@@ -63,7 +64,7 @@ export function ProducaoVisaoGeralPage() {
   const [refsLoaded, setRefsLoaded] = useState(false);
   const [refsError, setRefsError] = useState<string | null>(null);
 
-  const [periodo, setPeriodo] = useState<PeriodoProducao>('mes');
+  const [periodo, setPeriodo] = usePeriodoProducaoUrl();
   const [produto, setProduto] = useState<ProdutoProducao | ''>('');
   const [competenciaPa, setCompetenciaPa] = useState<string>('');
   const [referenciaEscolhida, setReferenciaEscolhida] = useState<string>('');
@@ -237,6 +238,16 @@ export function ProducaoVisaoGeralPage() {
   );
 
   // Dados derivados para gráficos
+  const nomeBradescoPorChave = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of visao?.ranking ?? []) {
+      if (!item.nome_bradesco) continue;
+      if (item.corretor_id) map.set(item.corretor_id, item.nome_bradesco);
+      map.set(item.chave_origem, item.nome_bradesco);
+    }
+    return map;
+  }, [visao]);
+
   const rankingRecorte = useMemo(() => {
     if (!visao || !visao.tem_pel) return [];
     return visao.ranking.slice(0, rankTop).reverse();
@@ -267,7 +278,7 @@ export function ProducaoVisaoGeralPage() {
       },
       yAxis: {
         type: 'category',
-        data: rankingRecorte.map((item) => item.nome),
+        data: rankingRecorte.map((item) => formatarNomeCorretora(item.nome, item.nome_bradesco)),
         ...axis,
         axisLabel: { ...axis.axisLabel, width: 190, overflow: 'truncate' },
       },
@@ -839,7 +850,7 @@ export function ProducaoVisaoGeralPage() {
                 id={buscaInputId}
                 type="search"
                 className="input prod-search-input"
-                placeholder="Buscar corretora"
+                placeholder="Nome, fantasia ou nome no Bradesco"
                 aria-label="Buscar corretora"
                 value={buscaInput}
                 onChange={(e) => setBuscaInput(e.target.value)}
@@ -1313,45 +1324,53 @@ export function ProducaoVisaoGeralPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {visao.alertas.map((alerta) => (
-                        <tr
-                          key={`${alerta.chave_origem}-${alerta.tipo}`}
-                          className={alerta.corretor_id ? 'clickable-row' : undefined}
-                          onClick={() => openFicha(alerta.corretor_id)}
-                        >
-                          <td>
-                            {alerta.corretor_id ? (
-                              <button
-                                type="button"
-                                className="corretor-link"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openFicha(alerta.corretor_id);
-                                }}
+                      {visao.alertas.map((alerta) => {
+                        const nomeBradesco =
+                          ('nome_bradesco' in alerta && typeof alerta.nome_bradesco === 'string'
+                            ? alerta.nome_bradesco
+                            : null) ??
+                          nomeBradescoPorChave.get(alerta.corretor_id ?? alerta.chave_origem) ??
+                          null;
+                        return (
+                          <tr
+                            key={`${alerta.chave_origem}-${alerta.tipo}`}
+                            className={alerta.corretor_id ? 'clickable-row' : undefined}
+                            onClick={() => openFicha(alerta.corretor_id)}
+                          >
+                            <td className="corretor-col">
+                              {alerta.corretor_id ? (
+                                <button
+                                  type="button"
+                                  className="corretor-link"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openFicha(alerta.corretor_id);
+                                  }}
+                                >
+                                  <NomeCorretora nome={alerta.nome} nomeBradesco={nomeBradesco} />
+                                </button>
+                              ) : (
+                                <NomeCorretora nome={alerta.nome} nomeBradesco={nomeBradesco} />
+                              )}
+                            </td>
+                            <td>
+                              <span
+                                className={
+                                  alerta.severidade === 'bad'
+                                    ? 'badge badge-error'
+                                    : 'badge badge-warn'
+                                }
                               >
-                                {alerta.nome}
-                              </button>
-                            ) : (
-                              <span>{alerta.nome}</span>
-                            )}
-                          </td>
-                          <td>
-                            <span
-                              className={
-                                alerta.severidade === 'bad'
-                                  ? 'badge badge-error'
-                                  : 'badge badge-warn'
-                              }
-                            >
-                              {alerta.tipo === 'producao_negativa'
-                                ? 'Produção negativa'
-                                : 'Queda no prêmio aceito'}
-                            </span>
-                          </td>
-                          <td className="num-col val-down">{formatarMoeda(alerta.valor)}</td>
-                          <td>{alerta.detalhe}</td>
-                        </tr>
-                      ))}
+                                {alerta.tipo === 'producao_negativa'
+                                  ? 'Produção negativa'
+                                  : 'Queda no prêmio aceito'}
+                              </span>
+                            </td>
+                            <td className="num-col val-down">{formatarMoeda(alerta.valor)}</td>
+                            <td>{alerta.detalhe}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

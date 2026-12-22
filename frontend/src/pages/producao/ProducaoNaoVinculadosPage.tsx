@@ -3,12 +3,10 @@ import { ApiError } from '../../api/client';
 import { listarTodosCorretores } from '../../components/producao/listarTodosCorretores';
 import {
   getReferenciasProducao,
-  listImportacoesProducao,
   listNaoVinculadosProducao,
   listVinculosProducao,
   reprocessarDocumentoProducao,
   salvarVinculoProducao,
-  type ImportacaoItem,
   type NaoVinculadoItem,
   type ReferenciasProducao,
   type VinculoProducao,
@@ -18,6 +16,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconCheck, IconUpload } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
+import { NomeCorretora } from '../../components/producao/NomeCorretora';
 import {
   ProducaoAcessoRestrito,
   ProducaoErro,
@@ -29,12 +28,10 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarData, formatarDataHora } from '../../utils/documentos';
 import {
-  FONTE_CURTA,
   formatarCompetencia,
   formatarMoeda,
   formatarMoeda2,
   podeImportarProducao,
-  SITUACAO_IMPORTACAO_LABEL,
 } from '../../utils/producaoFormat';
 
 const CONFIRMAR_TRANSFERENCIA_PREFIX = 'confirmar_transferencia:';
@@ -44,7 +41,6 @@ interface ConfirmacaoTransferencia {
   nomeExibicao: string;
   corretorId: string;
   corretorNome: string;
-  importacoes: string[];
   linhas: number;
 }
 
@@ -66,23 +62,24 @@ export function ProducaoNaoVinculadosPage() {
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
   const canManage = podeImportarProducao(user?.papel);
+  const isGestor = user?.papel === 'gestor';
 
   const [referencias, setReferencias] = useState<ReferenciasProducao | null>(null);
   const [referenciaFiltro, setReferenciaFiltro] = useState('');
   const [competenciaFiltro, setCompetenciaFiltro] = useState('');
+  const [buscaInput, setBuscaInput] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
   const [naoVinculados, setNaoVinculados] = useState<NaoVinculadoItem[]>([]);
   const [vinculos, setVinculos] = useState<VinculoProducao[]>([]);
   const [corretores, setCorretores] = useState<CorretorResumo[]>([]);
-  const [importacoesPel, setImportacoesPel] = useState<ImportacaoItem[]>([]);
 
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
   const [selecaoPendentes, setSelecaoPendentes] = useState<Record<string, string>>({});
   const [selecaoVinculos, setSelecaoVinculos] = useState<Record<string, string>>({});
-  const [importacoesEscopo, setImportacoesEscopo] = useState<string[]>([]);
   const [salvandoChave, setSalvandoChave] = useState<string | null>(null);
   const [confirmacaoTransferencia, setConfirmacaoTransferencia] =
     useState<ConfirmacaoTransferencia | null>(null);
@@ -95,6 +92,7 @@ export function ProducaoNaoVinculadosPage() {
 
   const refSelectId = useId();
   const compSelectId = useId();
+  const buscaInputId = useId();
   const docInputId = useId();
 
   const handleUnauthorized = useCallback(() => {
@@ -102,7 +100,14 @@ export function ProducaoNaoVinculadosPage() {
     navigate('/entrar', { replace: true });
   }, [clearSession, navigate]);
 
-  // Carrega dados de apoio (referências, corretores da Carteira e importações para escopo explícito)
+  useEffect(() => {
+    const trimmed = buscaInput.trim();
+    if (trimmed === buscaAplicada) return;
+    const timer = window.setTimeout(() => setBuscaAplicada(trimmed), 200);
+    return () => window.clearTimeout(timer);
+  }, [buscaInput, buscaAplicada]);
+
+  // Carrega dados de apoio (referências e corretores da Carteira)
   useEffect(() => {
     if (!canManage) return;
 
@@ -121,18 +126,10 @@ export function ProducaoNaoVinculadosPage() {
     void Promise.all([
       safeLookup(getReferenciasProducao(controller.signal)),
       safeLookup(listarTodosCorretores(controller.signal)),
-      safeLookup(listImportacoesProducao({ pagina: 1 }, controller.signal)),
-    ]).then(([refsData, corretoresData, impData]) => {
+    ]).then(([refsData, corretoresData]) => {
       if (!active) return;
       if (refsData) setReferencias(refsData);
       if (corretoresData) setCorretores(corretoresData);
-      if (impData) {
-        setImportacoesPel(
-          impData.itens.filter(
-            (imp) => imp.situacao !== 'descartado' && imp.fonte !== 'premio_aceito_xls',
-          ),
-        );
-      }
     });
 
     return () => {
@@ -142,7 +139,7 @@ export function ProducaoNaoVinculadosPage() {
   }, [canManage, handleUnauthorized]);
 
   const requestKey = canManage
-    ? JSON.stringify({ referenciaFiltro, competenciaFiltro, reloadKey })
+    ? JSON.stringify({ referenciaFiltro, competenciaFiltro, buscaAplicada, reloadKey })
     : null;
   const initialLoading = canManage && settledKey === null;
 
@@ -157,6 +154,7 @@ export function ProducaoNaoVinculadosPage() {
         {
           referencia: referenciaFiltro || undefined,
           competencia_pa: competenciaFiltro || undefined,
+          busca: buscaAplicada || undefined,
         },
         controller.signal,
       ),
@@ -186,7 +184,7 @@ export function ProducaoNaoVinculadosPage() {
       active = false;
       controller.abort();
     };
-  }, [canManage, requestKey, referenciaFiltro, competenciaFiltro, handleUnauthorized]);
+  }, [canManage, requestKey, referenciaFiltro, competenciaFiltro, buscaAplicada, handleUnauthorized]);
 
   const referenciasDisponiveis = useMemo(() => {
     if (!referencias) return [];
@@ -205,19 +203,10 @@ export function ProducaoNaoVinculadosPage() {
     [naoVinculados],
   );
 
-  const toggleImportacaoEscopo = (importacaoId: string) => {
-    setImportacoesEscopo((prev) =>
-      prev.includes(importacaoId)
-        ? prev.filter((id) => id !== importacaoId)
-        : [...prev, importacaoId],
-    );
-  };
-
   const executarVinculo = async (
     chaveOrigem: string,
     nomeExibicao: string,
     corretorId: string,
-    importacoes: string[],
     confirmarLinhas: number | null,
   ) => {
     setSalvandoChave(chaveOrigem);
@@ -228,13 +217,13 @@ export function ProducaoNaoVinculadosPage() {
       const res = await salvarVinculoProducao({
         chave_origem: chaveOrigem,
         corretor_id: corretorId,
-        importacoes,
+        importacoes: [],
         confirmar_linhas: confirmarLinhas,
       });
 
       setConfirmacaoTransferencia(null);
       setActionSuccess(
-        `Vínculo salvo para ${nomeExibicao} → ${res.vinculo.corretor_nome} (${res.linhas_alteradas} linha(s) atualizada(s)).`,
+        `Vínculo salvo para ${nomeExibicao} → ${res.vinculo.corretor_nome} em todas as referências ativas (${res.linhas_alteradas} linha(s) atualizada(s)).`,
       );
       setSelecaoPendentes((prev) => {
         const next = { ...prev };
@@ -263,7 +252,6 @@ export function ProducaoNaoVinculadosPage() {
             nomeExibicao,
             corretorId,
             corretorNome,
-            importacoes: [...importacoes],
             linhas,
           });
           return;
@@ -287,7 +275,7 @@ export function ProducaoNaoVinculadosPage() {
       return;
     }
 
-    await executarVinculo(chaveOrigem, nomeExibicao, corretorId, importacoesEscopo, null);
+    await executarVinculo(chaveOrigem, nomeExibicao, corretorId, null);
   };
 
   const confirmandoTransferencia =
@@ -304,7 +292,6 @@ export function ProducaoNaoVinculadosPage() {
       confirmacaoTransferencia.chaveOrigem,
       confirmacaoTransferencia.nomeExibicao,
       confirmacaoTransferencia.corretorId,
-      confirmacaoTransferencia.importacoes,
       confirmacaoTransferencia.linhas,
     );
   };
@@ -372,53 +359,64 @@ export function ProducaoNaoVinculadosPage() {
         </Link>
       </div>
 
-      {referenciasDisponiveis.length > 0 || (referencias?.premio.length ?? 0) > 0 ? (
-        <div className="filter-toolbar">
-          {referenciasDisponiveis.length > 0 ? (
-            <div>
-              <label htmlFor={refSelectId} className="sr-only">
-                Filtrar por referência Mapa/BI
-              </label>
-              <select
-                id={refSelectId}
-                aria-label="Filtrar por referência Mapa/BI"
-                className="select filter-select"
-                value={referenciaFiltro}
-                onChange={(e) => setReferenciaFiltro(e.target.value)}
-              >
-                <option value="">Última referência ativa</option>
-                {referenciasDisponiveis.map((ref) => (
-                  <option key={ref} value={ref}>
-                    Mapa/BI: {formatarData(ref)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
+      <div className="filter-toolbar">
+        {referenciasDisponiveis.length > 0 ? (
+          <div>
+            <label htmlFor={refSelectId} className="sr-only">
+              Filtrar por referência Mapa/BI
+            </label>
+            <select
+              id={refSelectId}
+              aria-label="Filtrar por referência Mapa/BI"
+              className="select filter-select"
+              value={referenciaFiltro}
+              onChange={(e) => setReferenciaFiltro(e.target.value)}
+            >
+              <option value="">Última referência ativa</option>
+              {referenciasDisponiveis.map((ref) => (
+                <option key={ref} value={ref}>
+                  Mapa/BI: {formatarData(ref)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
 
-          {(referencias?.premio.length ?? 0) > 0 ? (
-            <div>
-              <label htmlFor={compSelectId} className="sr-only">
-                Filtrar por competência PA
-              </label>
-              <select
-                id={compSelectId}
-                aria-label="Filtrar por competência PA"
-                className="select filter-select"
-                value={competenciaFiltro}
-                onChange={(e) => setCompetenciaFiltro(e.target.value)}
-              >
-                <option value="">Última competência PA ativa</option>
-                {referencias?.premio.map((item) => (
-                  <option key={item.competencia} value={item.competencia}>
-                    PA: {formatarCompetencia(item.competencia)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+        {(referencias?.premio.length ?? 0) > 0 ? (
+          <div>
+            <label htmlFor={compSelectId} className="sr-only">
+              Filtrar por competência PA
+            </label>
+            <select
+              id={compSelectId}
+              aria-label="Filtrar por competência PA"
+              className="select filter-select"
+              value={competenciaFiltro}
+              onChange={(e) => setCompetenciaFiltro(e.target.value)}
+            >
+              <option value="">Última competência PA ativa</option>
+              {referencias?.premio.map((item) => (
+                <option key={item.competencia} value={item.competencia}>
+                  PA: {formatarCompetencia(item.competencia)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
+        <label htmlFor={buscaInputId} className="sr-only">
+          Buscar corretora
+        </label>
+        <input
+          id={buscaInputId}
+          type="search"
+          className="input prod-search-input"
+          placeholder="Nome, fantasia ou nome no Bradesco"
+          aria-label="Buscar corretora"
+          value={buscaInput}
+          onChange={(e) => setBuscaInput(e.target.value)}
+        />
+      </div>
 
       {pageError ? (
         <ProducaoErro mensagem={pageError} onRetry={() => setReloadKey((k) => k + 1)} />
@@ -442,39 +440,6 @@ export function ProducaoNaoVinculadosPage() {
         <ProducaoSkeleton label="Carregando corretoras não vinculadas…" />
       ) : (
         <div className="detail-sections">
-          {importacoesPel.length > 0 ? (
-            <section className="surface-card" aria-labelledby="escopo-remapeamento-heading">
-              <div>
-                <h2 id="escopo-remapeamento-heading" className="surface-card-title">
-                  Escopo de remapeamento histórico (opcional)
-                </h2>
-                <p className="surface-card-desc">
-                  Marque explicitamente em quais importações existentes aplicar o novo vínculo. Sem
-                  seleção, o de-para vale apenas para futuras importações.
-                </p>
-              </div>
-
-              <div className="confere-grid" role="group" aria-label="Importações para remapeamento">
-                {importacoesPel.map((imp) => {
-                  const checked = importacoesEscopo.includes(imp.id);
-                  const refTexto = imp.referencia ? formatarData(imp.referencia) : 'sem data';
-                  return (
-                    <label key={imp.id} className="chip" style={{ cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleImportacaoEscopo(imp.id)}
-                      />
-                      <span>
-                        {FONTE_CURTA[imp.fonte]} · {refTexto} ({SITUACAO_IMPORTACAO_LABEL[imp.situacao]})
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-
           <section className="surface-card" aria-labelledby="pendentes-pel-heading">
             <div className="detail-card-head">
               <div>
@@ -482,15 +447,35 @@ export function ProducaoNaoVinculadosPage() {
                   Pendentes do Mapa / BI ({pendentesPel.length})
                 </h2>
                 <p className="surface-card-desc">
-                  Corretoras presentes nos snapshots ativos sem vínculo com a Carteira.
+                  Corretoras presentes nos snapshots ativos sem vínculo com a Carteira. Ao
+                  vincular, o nome é ligado em todas as referências ativas do Bradesco.
                 </p>
               </div>
             </div>
 
             {pendentesPel.length === 0 ? (
               <ProducaoVazio
-                titulo="Nenhuma corretora pendente no Mapa/BI"
-                descricao="Todas as ocorrências de produção da referência selecionada estão vinculadas à Carteira."
+                titulo={
+                  buscaAplicada
+                    ? 'Nenhuma ocorrência encontrada para a busca'
+                    : 'Nenhuma corretora pendente no Mapa/BI'
+                }
+                descricao={
+                  buscaAplicada
+                    ? 'Ajuste ou limpe o termo de busca para ver outras corretoras pendentes.'
+                    : 'Todas as ocorrências de produção da referência selecionada estão vinculadas à Carteira.'
+                }
+                acaoExtra={
+                  buscaAplicada
+                    ? {
+                        label: 'Limpar busca',
+                        onClick: () => {
+                          setBuscaInput('');
+                          setBuscaAplicada('');
+                        },
+                      }
+                    : undefined
+                }
               />
             ) : (
               <div className="table-wrap">
@@ -517,8 +502,13 @@ export function ProducaoNaoVinculadosPage() {
                         const salvando = salvandoChave === item.chave_origem;
                         return (
                           <tr key={rowKey}>
-                            <td>
-                              <strong>{item.nome_origem}</strong>
+                            <td className="corretor-col">
+                              <strong>
+                                <NomeCorretora
+                                  nome={item.nome_origem}
+                                  nomeBradesco={item.nome_bradesco}
+                                />
+                              </strong>
                               <div className="chart-note">Linha {item.linha_origem}</div>
                             </td>
                             <td>
@@ -660,7 +650,8 @@ export function ProducaoNaoVinculadosPage() {
                 De-paras salvos ({vinculos.length})
               </h2>
               <p className="surface-card-desc">
-                Vínculos de nome (32 caracteres) aplicados automaticamente em importações futuras.
+                Vínculos de nome (32 caracteres) aplicados em todas as referências ativas do
+                Bradesco e em importações futuras.
               </p>
             </div>
 
@@ -683,7 +674,7 @@ export function ProducaoNaoVinculadosPage() {
                       {vinculos.map((vinc) => {
                         const selecionado = selecaoVinculos[vinc.chave_origem] ?? vinc.corretor_id;
                         const salvando = salvandoChave === vinc.chave_origem;
-                        const mudou = selecionado !== vinc.corretor_id || importacoesEscopo.length > 0;
+                        const mudou = selecionado !== vinc.corretor_id;
                         return (
                           <tr key={vinc.chave_origem}>
                             <td>
@@ -744,12 +735,20 @@ export function ProducaoNaoVinculadosPage() {
 
       <ModalDialog
         open={confirmacaoTransferencia !== null}
-        title="Confirmar transferência para corretor com portal"
+        title={
+          isGestor
+            ? 'Confirmar transferência em todas as referências'
+            : 'Confirmar transferência para corretor com portal'
+        }
         description={
           confirmacaoTransferencia
-            ? `${confirmacaoTransferencia.linhas} ${
-                confirmacaoTransferencia.linhas === 1 ? 'linha vai' : 'linhas vão'
-              } para ${confirmacaoTransferencia.corretorNome}, que tem acesso ao portal do corretor.`
+            ? isGestor
+              ? `${confirmacaoTransferencia.linhas} ${
+                  confirmacaoTransferencia.linhas === 1 ? 'linha vai' : 'linhas vão'
+                } para ${confirmacaoTransferencia.corretorNome} em todas as referências ativas (incluindo eventuais linhas já ligadas a outro corretor ou acesso ao portal do corretor).`
+              : `${confirmacaoTransferencia.linhas} ${
+                  confirmacaoTransferencia.linhas === 1 ? 'linha vai' : 'linhas vão'
+                } para ${confirmacaoTransferencia.corretorNome}, que tem acesso ao portal do corretor (em todas as referências ativas).`
             : undefined
         }
         onClose={handleFecharConfirmacao}
@@ -778,8 +777,9 @@ export function ProducaoNaoVinculadosPage() {
         <div className="alert alert-warn" role="status">
           {IconAlert}
           <span>
-            As parcelas publicadas ficam disponíveis no portal. O nome do segurado aparece quando
-            o termo vigente tem revisão jurídica e há até cinco usuários corretores ativos.
+            {isGestor
+              ? 'O vínculo liga o nome em todas as referências ativas do Bradesco e futuras importações. Linhas já ligadas a outro corretor serão transferidas e, se o corretor tiver acesso ao portal, as parcelas publicadas ficam disponíveis lá (o nome do segurado aparece quando o termo vigente tem revisão jurídica e há até cinco usuários corretores ativos).'
+              : 'O vínculo liga o nome em todas as referências ativas do Bradesco e futuras importações. As parcelas publicadas ficam disponíveis no portal. O nome do segurado aparece quando o termo vigente tem revisão jurídica e há até cinco usuários corretores ativos.'}
           </span>
         </div>
       </ModalDialog>
