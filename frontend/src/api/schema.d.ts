@@ -3754,6 +3754,8 @@ export interface components {
             outras_corretoras_cnpj: string[];
             /** Token */
             token: string;
+            /** Simples */
+            simples?: boolean | null;
         };
         /** CompletarEntrada */
         CompletarEntrada: {
@@ -3792,6 +3794,8 @@ export interface components {
             patrimonio_liquido?: number | null;
             /** Token */
             token: string;
+            /** Simples */
+            simples?: boolean | null;
         };
         /**
          * CompletarValido
