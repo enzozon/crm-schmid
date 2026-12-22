@@ -15,9 +15,10 @@ Pendente: issue automática no GitHub (spec 016, regra 7b).
 import logging
 import os
 import sys
+import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
@@ -28,8 +29,9 @@ from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
 from app.robos import historico
 from app.robos.batimento import VERSAO, bater, proxima_do_timer
-from app.robos.excelsior import DINAMICOS, TEXTOS, TIMEOUT_MS
+from app.robos.excelsior import DINAMICOS, ESPERA_PAGINA_MS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
+from app.robos.suhai import CANARIO_MAX_RETENTATIVAS, AgendaCanario
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -76,7 +78,7 @@ def verificar_no_navegador(url: str, app_env: str) -> Verificar:
 
                 contexto.route("**/*", guarda)
                 page = contexto.new_page()
-                page.goto(url)
+                page.goto(url, timeout=ESPERA_PAGINA_MS)
                 return seletores_faltando(page, ETAPA1 + ETAPAS_2_3)
             finally:
                 navegador.close()
@@ -228,12 +230,25 @@ def main() -> int:
         return 0
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
-        inicio = datetime.now(UTC)
-        resultados = list(rodar_todos(engine, verificar).values())
-        registrar(engine, inicio, resultados)
-        ok = all(v == "ok" for v in resultados)
-        bater(engine, "canario", "ok" if ok else "erro", proxima_do_timer("crm-robo-canario.timer"))
-        return 0 if ok else 1
+        agenda = AgendaCanario()
+        for tentativa in range(CANARIO_MAX_RETENTATIVAS + 1):
+            inicio = datetime.now(UTC)
+            resultados = list(rodar_todos(engine, verificar).values())
+            registrar(engine, inicio, resultados)
+            ok = all(v == "ok" for v in resultados)
+            if ok or tentativa == CANARIO_MAX_RETENTATIVAS:
+                bater(
+                    engine,
+                    "canario",
+                    "ok" if ok else "erro",
+                    proxima_do_timer("crm-robo-canario.timer"),
+                )
+                return 0 if ok else 1
+            agenda.registrar(ok, time.monotonic(), date.today())
+            espera = max(0.0, agenda.proximo - time.monotonic())
+            bater(engine, "canario", "erro", datetime.now(UTC) + timedelta(seconds=espera))
+            time.sleep(espera)
+        return 1
     finally:
         engine.dispose()
 
