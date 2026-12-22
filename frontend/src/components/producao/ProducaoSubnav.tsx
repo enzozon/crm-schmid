@@ -63,6 +63,7 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
           {IconTrendingUp}
           <span>Comparativo 2025×2026</span>
         </Link>
+        <Link to="/producao/justos" className="producao-subnav-link" aria-current={path === "/producao/justos" ? "page" : undefined}>Justos</Link>
         {canImport ? (
           <>
             <Link

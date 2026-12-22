@@ -250,6 +250,11 @@ export function MetasPage({ visao }: { visao: Visao }) {
                   <h2 className="mp-card-title">{l.nome}</h2>
                 </div>
 
+                {l.justos_conferencia && <p role="status">
+                  Justos em conferência: {reais(l.justos_conferencia.valor_centavos)} no período.
+                  {' '}{l.justos_conferencia.bloqueios} pendências; valor fora do realizado oficial.
+                  {' '}<a href="/producao/justos">Conferir Justos</a>
+                </p>}
                 <dl className="mp-metricas">
                   <Item rotulo="Realizado no período" valor={reais(l.realizado)} destaque />
                   {l.comissao != null ? <Item rotulo="Comissão de metas (mês)" valor={reais(l.comissao)} /> : null}

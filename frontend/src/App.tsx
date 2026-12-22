@@ -1,3 +1,4 @@
+import { JustosPage } from './pages/producao/JustosPage';
 import { CadastrosAcompanhamentoPage } from './pages/cadastros/CadastrosAcompanhamentoPage';
 import { CadastrosFunilPage } from './pages/cadastros/CadastrosFunilPage';
 import { CadastrosRoboPage } from './pages/cadastros/CadastrosRoboPage';
@@ -127,6 +128,7 @@ function AppRoutes() {
     return <RoboDetalhePage key={decodedRobo} robo={decodedRobo} />;
   }
   if (alertasPath === '/ponto') return <PontoPage />;
+  if (alertasPath === '/producao/justos') return <JustosPage />;
   if (alertasPath === '/metas/configuracao') return <MetasConfigPage />;
   if (alertasPath === '/metas') return <MetasPage key="minhas" visao="minhas" />;
   if (alertasPath === '/metas/equipe') return <MetasPage key="equipe" visao="equipe" />;
