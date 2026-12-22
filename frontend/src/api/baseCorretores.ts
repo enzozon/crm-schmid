@@ -23,6 +23,9 @@ export type AcaoRevisao = DecisaoEntrada['acao'];
 export type DecisaoSaida = Schemas['DecisaoSaida'];
 export type ErroLote = Schemas['ErroLote'];
 export type LoteSaida = Schemas['LoteSaida'];
+export type SolicitacaoInativacao = Schemas['SolicitacaoInativacao'];
+export type StatusInativacao = SolicitacaoInativacao['status'];
+export type InativacaoDecisao = Schemas['InativacaoDecisao'];
 export type ReceitaEntrada = Schemas['ReceitaEntrada'];
 export type ReceitaSaida = Schemas['ReceitaSaida'];
 export type ContatoCriar = Schemas['ContatoCriar'];
@@ -236,6 +239,21 @@ export async function aprovarPreAprovadosRevisao(): Promise<LoteSaida> {
     method: 'POST',
   });
   return (await response.json()) as LoteSaida;
+}
+
+export async function listInativacoes(
+  status: StatusInativacao,
+  signal?: AbortSignal,
+): Promise<SolicitacaoInativacao[]> {
+  const response = await apiFetch(`/base-corretores/inativacoes?status=${status}`, { signal });
+  return (await response.json()) as SolicitacaoInativacao[];
+}
+
+export async function decidirInativacao(id: string, payload: InativacaoDecisao): Promise<void> {
+  await apiFetch(`/base-corretores/inativacoes/${encodeURIComponent(id)}/decisao`, {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 export function buildExportBaseCorretoresPath(params: ExportBaseCorretoresParams = {}): string {

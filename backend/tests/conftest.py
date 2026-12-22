@@ -322,7 +322,7 @@ SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
     "metlife_acoes, metlife_dados, metlife_auditoria, "
     "ponto_eventos, ponto_fechamentos, ponto_saldo_ancora, ponto_jornadas_referencia, "
-    "ponto_jornadas, "
+    "ponto_dias_decisoes, ponto_jornadas, "
     "metas_financeiras, metas_desafio_historico, metas_atividades, metas_desafios, "
     "metas_leituras_coleta, metas_coleta_vinculos, "
     "metas_importacoes_previas, metas_acumulados, metas_vendas, "

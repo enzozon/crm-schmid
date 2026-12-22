@@ -1,5 +1,5 @@
 import { Link, useRouter } from '../../router';
-import { IconCheck, IconList } from '../Icons';
+import { IconBriefcase, IconCheck, IconList } from '../Icons';
 
 export function BaseCorretoresSubnav() {
   const { location } = useRouter();
@@ -7,6 +7,8 @@ export function BaseCorretoresSubnav() {
   const isLista = path === '/base-corretores' || path === '/base-corretores/';
   const isRevisao =
     path === '/base-corretores/revisao' || path === '/base-corretores/revisao/';
+
+  const isInativacoes = path.replace(/\/$/, '') === '/base-corretores/inativacoes';
 
   return (
     <div className="producao-subnav">
@@ -26,6 +28,14 @@ export function BaseCorretoresSubnav() {
         >
           {IconCheck}
           <span>Fila de revisão</span>
+        </Link>
+        <Link
+          to="/base-corretores/inativacoes"
+          className="producao-subnav-link"
+          aria-current={isInativacoes ? 'page' : undefined}
+        >
+          {IconBriefcase}
+          <span>Inativações</span>
         </Link>
       </nav>
     </div>

@@ -1,12 +1,13 @@
 import re
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path as Caminho
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -216,9 +217,15 @@ def taxas(db: Session, dias: int) -> dict[str, float]:
     return {robo: 100 * ok / total for robo, (ok, total) in contagens.items()}
 
 
-@router.get("")
-def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
-    db.execute(text("SELECT robo_expirar()"))
+class Quadro(NamedTuple):
+    estados: dict[Robo, Estado]
+    batidas: dict[str, Row[Any]]
+    ultimas: dict[str, Row[Any]]
+    erros: Sequence[Row[Any]]  # o mais recente de cada robô
+    canario_falhas: list[Robo]
+
+
+def quadro_saude(db: Session) -> Quadro:
     agora = db.execute(text("SELECT now()")).scalar_one()
     batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
     ultimas = {
@@ -244,15 +251,42 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         FROM ultimos u LEFT JOIN robos_diagnosticos() d ON (d.origem, d.id) = (u.origem, u.id)
     """)
     ).all()
+    canario_falhas = [
+        _POR_SEGURADORA[s] for r in linhas_erro for s in r.seguradoras or () if s in _POR_SEGURADORA
+    ]
+    estados: dict[Robo, Estado] = {}
+    for robo, limite in LIMITES.items():
+        b = batidas.get(robo)
+        ultima = ultimas.get(robo)
+        estado: Estado = "sem_dados"
+        if b:
+            prazo = b.ultimo_em + limite
+            if robo == "canario" and b.proxima_em:
+                prazo = b.proxima_em + timedelta(minutes=10)
+            if agora >= prazo:
+                estado = "parado"
+            elif (
+                (robo in ("backup", "excelsior") and b.resultado == "erro")
+                or (robo == "canario" and canario_falhas)
+                or (ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico")
+            ):
+                estado = "com_erro"
+            else:
+                estado = "no_ar"
+        estados[robo] = estado
+    return Quadro(estados, batidas, ultimas, linhas_erro, canario_falhas)
+
+
+@router.get("")
+def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
+    db.execute(text("SELECT robo_expirar()"))
+    estados, batidas, ultimas, linhas_erro, canario_falhas = quadro_saude(db)
     falhas = {
         r.robo: UltimoErro(
             codigo=r.codigo, em=r.em, resolvida=r.resolvida, campos=ler_campos(r.diagnostico)
         )
         for r in linhas_erro
     }
-    canario_falhas = [
-        _POR_SEGURADORA[s] for r in linhas_erro for s in r.seguradoras or () if s in _POR_SEGURADORA
-    ]
     pendentes = set(
         db.execute(
             text("""
@@ -295,27 +329,12 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     cartoes = []
-    for robo, limite in LIMITES.items():
+    for robo, estado in estados.items():
         seguradora = SEGURADORAS.get(robo)
         config = configs.get(seguradora or "")
         b = batidas.get(robo)
         rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
-        estado: Estado = "sem_dados"
-        if b:
-            prazo = b.ultimo_em + limite
-            if robo == "canario" and b.proxima_em:
-                prazo = b.proxima_em + timedelta(minutes=10)
-            if agora >= prazo:
-                estado = "parado"
-            elif (
-                (robo in ("backup", "excelsior") and b.resultado == "erro")
-                or (robo == "canario" and canario_falhas)
-                or (ultima and ultima.codigo and orientacao(ultima.codigo, robo).tipo == "tecnico")
-            ):
-                estado = "com_erro"
-            else:
-                estado = "no_ar"
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP

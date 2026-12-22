@@ -26,6 +26,11 @@ const BaseCorretoresRevisaoPage = lazyPage(() =>
     (m) => m.BaseCorretoresRevisaoPage,
   ),
 );
+const InativacoesPage = lazyPage(() =>
+  import('./pages/baseCorretores/InativacoesPage').then(
+    (m) => m.InativacoesPage,
+  ),
+);
 const CadastroPedidoPage = lazyPage(() =>
   import('./pages/cadastros/CadastroPedidoPage').then((m) => m.CadastroPedidoPage),
 );
@@ -225,6 +230,10 @@ function AppRoutes() {
     location.pathname === '/base-corretores/revisao/'
   ) {
     return <BaseCorretoresRevisaoPage />;
+  }
+
+  if (location.pathname.replace(/\/$/, '') === '/base-corretores/inativacoes') {
+    return <InativacoesPage />;
   }
 
   if (

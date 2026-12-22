@@ -571,6 +571,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/base-corretores/inativacoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inativacoes */
+        get: operations["inativacoes_base_corretores_inativacoes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/base-corretores/inativacoes/{solicitacao_id}/decisao": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decidir Inativacao
+         * @description Aprovar leva o corretor para a etapa inativo; a decisão é final.
+         */
+        post: operations["decidir_inativacao_base_corretores_inativacoes__solicitacao_id__decisao_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/base-corretores/{corretor_id}": {
         parameters: {
             query?: never;
@@ -2354,6 +2391,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ponto/dias-sem-batida": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decidir Dia
+         * @description Editor decide o dia útil sem batida: abonado não gera hora devida; falta desconta 8h24.
+         *     Cada decisão é uma linha nova; vale a última.
+         */
+        post: operations["decidir_dia_ponto_dias_sem_batida_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ponto/presenca": {
         parameters: {
             query?: never;
@@ -2400,6 +2458,26 @@ export interface paths {
          * @description Editor: ativos e ex-participantes dos últimos 5 anos; demais: só a própria pessoa.
          */
         get: operations["participantes_ponto_participantes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ponto/jornadas-longas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Jornadas Longas
+         * @description Aviso ao editor: jornadas fechadas com mais de 16 h (só lista; nada é alterado).
+         */
+        get: operations["jornadas_longas_ponto_jornadas_longas_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3387,6 +3465,10 @@ export interface components {
             saldo_atual: number;
             /** Semanas */
             semanas: components["schemas"]["Semana"][];
+            /** A Justificar */
+            a_justificar: number;
+            /** Sem Batida */
+            sem_batida: components["schemas"]["DiaSemBatida"][];
         };
         /** Body_carregar_producao_importacoes_post */
         Body_carregar_producao_importacoes_post: {
@@ -4876,6 +4958,26 @@ export interface components {
              */
             criado_em: string;
         };
+        /** DecisaoDia */
+        DecisaoDia: {
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /**
+             * Decisao
+             * @enum {string}
+             */
+            decisao: "abonado" | "falta";
+            /** Motivo */
+            motivo: string;
+        };
         /**
          * DecisaoEntrada
          * @description trocar: `corretor_id` (match_nome/contato) ou `valor` (CNPJ de sem_cnpj, número SUSEP).
@@ -4999,6 +5101,18 @@ export interface components {
             vigente: boolean;
             /** Segundos */
             segundos: number;
+        };
+        /** DiaSemBatida */
+        DiaSemBatida: {
+            /**
+             * Data
+             * Format: date
+             */
+            data: string;
+            /** Decisao */
+            decisao: ("abonado" | "falta") | null;
+            /** Motivo */
+            motivo: string | null;
         };
         /** Diagnostico */
         Diagnostico: {
@@ -6026,6 +6140,16 @@ export interface components {
             /** Automatico */
             automatico?: boolean | null;
         };
+        /** InativacaoDecisao */
+        InativacaoDecisao: {
+            /**
+             * Decisao
+             * @enum {string}
+             */
+            decisao: "aprovada" | "rejeitada";
+            /** Motivo */
+            motivo?: string | null;
+        };
         /** InsightProducao */
         InsightProducao: {
             /** Codigo */
@@ -6244,6 +6368,36 @@ export interface components {
             estourada: boolean;
             /** Segundos */
             segundos: number | null;
+        };
+        /** JornadaLonga */
+        JornadaLonga: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Membro Id
+             * Format: uuid
+             */
+            membro_id: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Data Trabalho
+             * Format: date
+             */
+            data_trabalho: string;
+            /**
+             * Entrada Em
+             * Format: date-time
+             */
+            entrada_em: string;
+            /**
+             * Saida Em
+             * Format: date-time
+             */
+            saida_em: string;
         };
         /** KpiProdutoPortal */
         KpiProdutoPortal: {
@@ -7051,6 +7205,8 @@ export interface components {
             ativo: boolean;
             /** Pendentes */
             pendentes: number;
+            /** A Justificar */
+            a_justificar: number;
         };
         /** Pausa */
         Pausa: {
@@ -8471,6 +8627,45 @@ export interface components {
             quota: string;
             /** Susep */
             susep: string | null;
+        };
+        /** SolicitacaoInativacao */
+        SolicitacaoInativacao: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Corretor Nome */
+            corretor_nome: string;
+            /** Etapa */
+            etapa: string;
+            /** Motivo */
+            motivo: string;
+            /** Seguradoras */
+            seguradoras: string[];
+            /**
+             * Data Pedido
+             * Format: date
+             */
+            data_pedido: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendente" | "aprovada" | "rejeitada";
+            /** Criado Por Nome */
+            criado_por_nome: string | null;
+            /** Decidido Por Nome */
+            decidido_por_nome: string | null;
+            /** Decidido Em */
+            decidido_em: string | null;
+            /** Motivo Decisao */
+            motivo_decisao: string | null;
         };
         /** StatusAlterado */
         StatusAlterado: {
@@ -10835,6 +11030,110 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    inativacoes_base_corretores_inativacoes_get: {
+        parameters: {
+            query?: {
+                status?: "pendente" | "aprovada" | "rejeitada";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolicitacaoInativacao"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decidir_inativacao_base_corretores_inativacoes__solicitacao_id__decisao_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                solicitacao_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InativacaoDecisao"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16174,6 +16473,58 @@ export interface operations {
             };
         };
     };
+    decidir_dia_ponto_dias_sem_batida_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisaoDia"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaSemBatida"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     presenca_ponto_presenca_get: {
         parameters: {
             query?: {
@@ -16294,6 +16645,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Participante"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    jornadas_longas_ponto_jornadas_longas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JornadaLonga"][];
                 };
             };
             /** @description Unauthorized */

@@ -10,6 +10,9 @@ export type Banco = S['Banco'];
 export type Semana = S['Semana'];
 export type Participante = S['Participante'];
 export type Fechamento = S['Fechamento'];
+export type DiaSemBatida = S['DiaSemBatida'];
+export type DecisaoDia = S['DecisaoDia'];
+export type JornadaLonga = S['JornadaLonga'];
 export type Acao = S['Marcacao']['acao'];
 export type Correcao = S['Correcao'];
 
@@ -47,6 +50,16 @@ export async function listarParticipantes(signal?: AbortSignal): Promise<Partici
 export async function listarFechamentos(membro: string | null, signal?: AbortSignal): Promise<Fechamento[]> {
   const r = await apiFetch(`/ponto/fechamentos${query({ membro_id: membro })}`, { signal });
   return (await r.json()) as Fechamento[];
+}
+
+/** Só o editor (403 para os demais). */
+export async function listarJornadasLongas(signal?: AbortSignal): Promise<JornadaLonga[]> {
+  const r = await apiFetch('/ponto/jornadas-longas', { signal });
+  return (await r.json()) as JornadaLonga[];
+}
+
+export async function decidirDia(dados: DecisaoDia): Promise<void> {
+  await apiFetch('/ponto/dias-sem-batida', { method: 'POST', body: dados });
 }
 
 export async function marcar(acao: Acao, versao: number | null): Promise<Jornada> {

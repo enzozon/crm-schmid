@@ -14,6 +14,7 @@ import {
   baixarExportacao,
   corrigir,
   dataBR,
+  decidirDia,
   duracao,
   enviarFechamento,
   hojeSP,
@@ -22,13 +23,17 @@ import {
   lerBanco,
   lerPresenca,
   listarFechamentos,
+  listarJornadasLongas,
   listarParticipantes,
   localParaIso,
   marcar,
   proximaAcao,
   type Banco,
+  type DecisaoDia,
+  type DiaSemBatida,
   type Fechamento,
   type Jornada,
+  type JornadaLonga,
   type Participante,
   type Presenca,
 } from './api';
@@ -72,6 +77,7 @@ export function PontoPage() {
   const [estado, setEstado] = useState<Estado>('carregando');
   const [dados, setDados] = useState<Dados | null>(null);
   const [reload, setReload] = useState(0);
+  const [longas, setLongas] = useState<JornadaLonga[]>([]);
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
 
   const sair = useCallback(() => {
@@ -122,6 +128,13 @@ export function PontoPage() {
     return () => c.abort();
   }, [participantes, alvo, hoje, reload, tratarErro]);
 
+  useEffect(() => {
+    if (!editor) return;
+    const c = new AbortController();
+    listarJornadasLongas(c.signal).then(setLongas).catch(tratarErro);
+    return () => c.abort();
+  }, [editor, reload, tratarErro]);
+
   const recarregar = () => setReload((k) => k + 1);
 
 
@@ -151,6 +164,7 @@ export function PontoPage() {
                   {p.nome}
                   {p.ativo ? '' : ' (ex-participante)'}
                   {p.pendentes > 0 ? ` · ${p.pendentes} pendente(s)` : ''}
+                  {p.a_justificar > 0 ? ` · ${p.a_justificar} a justificar` : ''}
                 </option>
               ))}
             </select>
@@ -168,6 +182,8 @@ export function PontoPage() {
           <span>{aviso.texto}</span>
         </div>
       ) : null}
+
+      {editor && longas.length > 0 ? <AvisoJornadasLongas longas={longas} /> : null}
 
       {estado === 'sem-acesso' ? (
         <EstadoVazio
@@ -212,6 +228,17 @@ export function PontoPage() {
             membroId={membroSelecionado}
             onCorrigido={() => {
               setAviso({ tipo: 'ok', texto: 'Correção registrada.' });
+              recarregar();
+            }}
+            onUnauthorized={sair}
+          />
+
+          <DiasSemBatida
+            banco={dados.banco}
+            editor={editor}
+            membroId={membroSelecionado}
+            onDecidido={() => {
+              setAviso({ tipo: 'ok', texto: 'Decisão registrada.' });
               recarregar();
             }}
             onUnauthorized={sair}
@@ -598,6 +625,196 @@ function CorrecaoDialog({
   );
 }
 
+/** Só lista: o horário gravado muda apenas por correção do editor. */
+function AvisoJornadasLongas({ longas }: { longas: JornadaLonga[] }) {
+  return (
+    <div className="alert alert-warn" role="status" style={{ marginBottom: 16 }}>
+      {IconAlert}
+      <div>
+        <strong>{longas.length} jornada(s) fechada(s) com mais de 16 h. Confira os horários:</strong>
+        <ul>
+          {longas.map((j) => (
+            <li key={j.id}>
+              {j.nome}, {dataBR(j.data_trabalho)}: {hora(j.entrada_em)} a {hora(j.saida_em)} (
+              {duracao((Date.parse(j.saida_em) - Date.parse(j.entrada_em)) / 1000)})
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+const DECISAO_LABEL = { abonado: 'Abonado', falta: 'Falta' } as const;
+
+function DiasSemBatida({
+  banco,
+  editor,
+  membroId,
+  onDecidido,
+  onUnauthorized,
+}: {
+  banco: Banco;
+  editor: boolean;
+  membroId: string | null;
+  onDecidido: () => void;
+  onUnauthorized: () => void;
+}) {
+  const [decidindo, setDecidindo] = useState<DiaSemBatida | null>(null);
+  if (banco.sem_batida.length === 0) return null;
+  const dias = [...banco.sem_batida].sort(
+    (a, b) => Number(a.decisao !== null) - Number(b.decisao !== null) || b.data.localeCompare(a.data),
+  );
+  return (
+    <section className="surface-card mp-card" aria-labelledby="ponto-sem-batida">
+      <div className="mp-card-head">
+        <div>
+          <h2 className="mp-card-title" id="ponto-sem-batida">
+            Dias sem batida
+          </h2>
+          <p className="surface-card-desc">
+            Dia a justificar fica fora do saldo até o editor decidir. Abonado não desconta; falta desconta 8h24.
+          </p>
+        </div>
+        <span className={`mp-card-head-fim badge ${banco.a_justificar > 0 ? 'badge-warn' : 'badge-neutral'}`}>
+          {banco.a_justificar} a justificar
+        </span>
+      </div>
+      <div className="table-scroll mp-tabela">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Data</th>
+              <th scope="col">Situação</th>
+              <th scope="col">Motivo</th>
+              {editor ? (
+                <th scope="col" className="mp-acoes">
+                  <span className="sr-only">Ações</span>
+                </th>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {dias.map((d) => (
+              <tr key={d.data}>
+                <td className="tabular mp-nome">{dataBR(d.data)}</td>
+                <td>
+                  <span className={`badge ${d.decisao === null ? 'badge-warn' : 'badge-neutral'}`}>
+                    {d.decisao === null ? 'A justificar' : DECISAO_LABEL[d.decisao]}
+                  </span>
+                </td>
+                <td>{d.motivo ?? '—'}</td>
+                {editor ? (
+                  <td className="mp-acoes">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`${d.decisao === null ? 'Decidir' : 'Mudar decisão de'} ${dataBR(d.data)}`}
+                      onClick={() => setDecidindo(d)}
+                    >
+                      {d.decisao === null ? 'Decidir' : 'Mudar'}
+                    </button>
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {decidindo && membroId ? (
+        <DecisaoDiaDialog
+          dia={decidindo}
+          membroId={membroId}
+          onClose={() => setDecidindo(null)}
+          onSalvo={() => {
+            setDecidindo(null);
+            onDecidido();
+          }}
+          onUnauthorized={onUnauthorized}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function DecisaoDiaDialog({
+  dia,
+  membroId,
+  onClose,
+  onSalvo,
+  onUnauthorized,
+}: {
+  dia: DiaSemBatida;
+  membroId: string;
+  onClose: () => void;
+  onSalvo: () => void;
+  onUnauthorized: () => void;
+}) {
+  const formId = useId();
+  const [decisao, setDecisao] = useState<DecisaoDia['decisao']>(dia.decisao ?? 'abonado');
+  const [motivo, setMotivo] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!motivo.trim()) return setErro('Informe o motivo.');
+    setErro(null);
+    setEnviando(true);
+    try {
+      await decidirDia({ membro_id: membroId, data: dia.data, decisao, motivo: motivo.trim() });
+      onSalvo();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return onUnauthorized();
+      setErro(mensagem(err));
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open
+      title={`Dia sem batida: ${dataBR(dia.data)}`}
+      description="Se a pessoa trabalhou, feche e use Lançar dia. A decisão fica registrada com autor e motivo."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" form={formId} className="btn btn-primary" disabled={enviando}>
+            {enviando ? 'Salvando…' : 'Salvar'}
+          </button>
+        </>
+      }
+    >
+      <form id={formId} className="form-stack" onSubmit={(e) => void enviar(e)} noValidate>
+        <label className="field">
+          <span className="field-label">Decisão</span>
+          <select
+            className="select"
+            value={decisao}
+            onChange={(e) => setDecisao(e.target.value as DecisaoDia['decisao'])}
+          >
+            <option value="abonado">Abonar (não desconta)</option>
+            <option value="falta">Falta (desconta 8h24)</option>
+          </select>
+        </label>
+        <label className="field">
+          <span className="field-label">Motivo</span>
+          <textarea className="textarea" maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        </label>
+        {erro ? (
+          <p className="field-error" role="alert">
+            {erro}
+          </p>
+        ) : null}
+      </form>
+    </ModalDialog>
+  );
+}
+
 const sinal = (segundos: number) => (segundos < 0 ? 'mp-neg' : segundos > 0 ? 'mp-pos' : undefined);
 
 function BancoHoras({ banco }: { banco: Banco }) {
@@ -608,7 +825,10 @@ function BancoHoras({ banco }: { banco: Banco }) {
           <h2 className="mp-card-title" id="ponto-banco">
             Banco de horas
           </h2>
-          <p className="surface-card-desc">Meta semanal de 42 h; o saldo acumula semana a semana.</p>
+          <p className="surface-card-desc">
+            Meta semanal de 42 h; o saldo acumula semana a semana. Feriado nacional e dia a justificar não geram hora
+            devida.
+          </p>
         </div>
         <p className="mp-card-head-fim mp-saldo" style={{ margin: '0 0 0 auto' }}>
           <span>Saldo atual:</span>

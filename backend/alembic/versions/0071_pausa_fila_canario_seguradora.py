@@ -4,8 +4,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "0070"
-down_revision = "0069"
+revision = "0071"
+down_revision = "0070"
 branch_labels = None
 depends_on = None
 
@@ -90,7 +90,6 @@ def upgrade() -> None:
     _trocar("public.robo_motivo_finalizar(uuid,uuid,bytea)", FINALIZAR, descer=False)
     _trocar("public.robos_eventos()", EVENTOS, descer=False, recriar=True)
     _trocar("public.robos_erros(integer)", ERROS, descer=False, recriar=True)
-    # feat/384 cria a mesma coluna: ao renumerar esta migração depois dela, retire o ADD e o DROP
     op.execute("ALTER TABLE robo_avisos ADD COLUMN chave text NOT NULL DEFAULT ''")
 
 

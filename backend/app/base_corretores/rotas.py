@@ -227,6 +227,26 @@ def aprovar_pre_aprovados(gestor: GestorDep, db: DbDep) -> s.LoteSaida:
     return s.LoteSaida(aplicados=aplicados, erros=[s.ErroLote(id=i, codigo=c) for i, c in erros])
 
 
+@router.get("/inativacoes")
+def inativacoes(
+    db: DbDep, status: Annotated[s.StatusInativacao, Query()] = "pendente"
+) -> list[s.SolicitacaoInativacao]:
+    return q.inativacoes(db, status)
+
+
+@router.post(
+    "/inativacoes/{solicitacao_id}/decisao",
+    status_code=204,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def decidir_inativacao(
+    solicitacao_id: uuid.UUID, corpo: s.InativacaoDecisao, gestor: GestorDep, db: DbDep
+) -> None:
+    """Aprovar leva o corretor para a etapa inativo; a decisão é final."""
+    with erros_fila():
+        q.decidir_inativacao(db, gestor.id, solicitacao_id, corpo)
+
+
 @router.get("/{corretor_id}", responses={404: {}})
 def ficha(corretor_id: uuid.UUID, db: DbDep) -> s.Ficha:
     """Ficha do corretor; 404 também para outro tenant/fora da carteira (RLS esconde a linha)."""
