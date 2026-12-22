@@ -1,0 +1,9 @@
+[Unit]
+Description=CRM Schmid verificação periódica dos avisos dos robôs
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target
