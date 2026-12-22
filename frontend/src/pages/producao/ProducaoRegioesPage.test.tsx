@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { RegioesProducao } from '../../api/producao';
@@ -114,7 +114,7 @@ function abrir(
         return Response.json({
           ...resposta,
           divisao: 'intermediaria',
-          regioes: [{ ...dados.regioes[0], nome: 'Vitória', codigo: 'vitoria' }],
+          regioes: resposta.regioes.map((r) => ({ ...r, nome: 'Vitória', codigo: 'vitoria' })),
         });
       }
       return Response.json(resposta);
@@ -133,21 +133,45 @@ describe('Produção por região', () => {
     expect(await screen.findByText('R$ 1.499,45', {}, { timeout: 4000 })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Regiões' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('-R$ 0,55')).toBeVisible();
-    const botao = screen.getByRole('button', { name: /Metropolitana/ });
-    expect(screen.getByRole('rowheader', { name: /Metropolitana/ })).toHaveAttribute(
-      'scope',
-      'row',
-    );
+    const botao = screen.getByRole('button', { name: /Vitória/ });
+    expect(screen.getByRole('rowheader', { name: /Vitória/ })).toHaveAttribute('scope', 'row');
     expect(botao).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(botao);
     expect(within(screen.getByRole('table')).getByText('Alfa Fictícia')).toBeVisible();
   });
 
-  it('alterna divisão e mostra as regiões intermediárias da API', async () => {
-    abrir();
-    await screen.findByRole('button', { name: /Metropolitana/ });
+  it('inicia afastado e só consulta cada divisão uma vez por filtro', async () => {
+    const consultas = abrir();
+    await screen.findByRole('button', { name: /Vitória/ });
+    expect(consultas).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /10 microrregiões/ }));
+    expect(await screen.findByRole('button', { name: /Metropolitana/ })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Regiões intermediárias/ }));
     expect(await screen.findByRole('button', { name: /Vitória/ })).toBeVisible();
+    expect(consultas).toHaveLength(2);
+  });
+
+  it('ignora a divisão anterior se a consulta lenta chega após nova escolha', async () => {
+    const consultas = abrir();
+    await screen.findByRole('button', { name: /Vitória/ });
+    let resolver!: (resposta: Response) => void;
+    const lenta = new Promise<Response>((resolve) => {
+      resolver = resolve;
+    });
+    vi.mocked(globalThis.fetch).mockReturnValueOnce(lenta);
+    fireEvent.click(screen.getByRole('button', { name: /10 microrregiões/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Regiões intermediárias/ }));
+    await act(async () => {
+      resolver(Response.json(dados));
+    });
+    expect(screen.getByRole('button', { name: /Vitória/ })).toBeVisible();
+    expect(consultas).toHaveLength(1);
+  });
+
+  it('mantém a tabela acessível sem WebGL', async () => {
+    abrir();
+    expect(await screen.findByText(/Mapa indisponível/)).toBeVisible();
+    expect(screen.getByRole('table')).toBeVisible();
   });
 
   it('comercial não vê diferença nem acesso a não vinculados', async () => {
@@ -178,7 +202,7 @@ describe('Produção por região', () => {
   it('recupera de erro na consulta com nova tentativa', async () => {
     abrir(dados, GESTOR_ME, 1);
     fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }));
-    expect(await screen.findByRole('button', { name: /Metropolitana/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /Vitória/ })).toBeVisible();
   });
 
   it('exporta a referência e os filtros atuais sem a busca local e avisa se o download falhar', async () => {
@@ -198,7 +222,7 @@ describe('Produção por região', () => {
     expect(Object.fromEntries(arquivo.searchParams)).toEqual({
       periodo: 'ano',
       referencia: '2026-11-25',
-      divisao: 'micro',
+      divisao: 'intermediaria',
       produto: 'auto',
       responsavel_id: 'r1',
     });
@@ -206,11 +230,11 @@ describe('Produção por região', () => {
 
   it('mantém a região expandida sem consultar novamente ao clicar nos filtros ativos', async () => {
     const consultas = abrir();
-    fireEvent.click(await screen.findByRole('button', { name: /Metropolitana/ }));
-    for (const name of ['Mês', '10 microrregiões']) {
+    fireEvent.click(await screen.findByRole('button', { name: /Vitória/ }));
+    for (const name of ['Mês', '4 Regiões intermediárias']) {
       fireEvent.click(screen.getByRole('button', { name }));
       expect(consultas).toHaveLength(1);
-      expect(screen.getByRole('button', { name: /Metropolitana/ })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: /Vitória/ })).toHaveAttribute(
         'aria-expanded',
         'true',
       );

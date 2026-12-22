@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import {
   downloadRegioesXlsx,
@@ -38,6 +38,21 @@ import {
   formatarPctPontos as pct,
   podeImportarProducao,
 } from '../../utils/producaoFormat';
+
+import { normalizar, type Divisao, type Interacao } from '../../components/producao/mapa/modelo';
+import '../../components/producao/mapa/mapa.css';
+
+function SemMapa() {
+  return (
+    <p className="col-12" role="status">
+      Mapa indisponível. Consulte a tabela de regiões.
+    </p>
+  );
+}
+
+const Mapa = lazy(() =>
+  import('../../components/producao/mapa/Mapa').catch(() => ({ default: SemMapa })),
+);
 
 type Regiao = RegioesProducao['regioes'][number];
 type Corretor = RegioesProducao['corretores'][number];
@@ -116,7 +131,7 @@ function Indicadores({ kpis }: { kpis: RegioesProducao['kpis'] }) {
   );
 }
 
-function Grafico({ dados }: { dados: RegioesProducao }) {
+const Grafico = memo(function Grafico({ dados }: { dados: RegioesProducao }) {
   const { regioes, responsaveis } = dados;
   const [paleta, setPaleta] = useState(getChartPalette);
   useEffect(() => {
@@ -180,7 +195,7 @@ function Grafico({ dados }: { dados: RegioesProducao }) {
       />
     </section>
   );
-}
+});
 
 function NomeCorretor({ corretor }: { corretor: Corretor }) {
   return (
@@ -202,18 +217,25 @@ function NomeCorretor({ corretor }: { corretor: Corretor }) {
   );
 }
 
-function LinhaRegiao({ regiao }: { regiao: Regiao }) {
-  const [aberta, setAberta] = useState(false);
+function LinhaRegiao({ regiao, interacao }: { regiao: Regiao; interacao: Interacao }) {
+  const { aberta: codigo, selecionar, destacar, destaque } = interacao;
+  const aberta = codigo === regiao.codigo;
   return (
     <>
-      <tr>
+      <tr
+        className={destaque === regiao.codigo ? 'mapa-linha-ativa' : undefined}
+        onMouseEnter={() => destacar(regiao.codigo)}
+        onMouseLeave={() => destacar(null)}
+        onFocus={() => destacar(regiao.codigo)}
+        onBlur={() => destacar(null)}
+      >
         <th scope="row">
           {regiao.top.length ? (
             <button
               className="btn btn-ghost btn-sm"
               type="button"
               aria-expanded={aberta}
-              onClick={() => setAberta(!aberta)}
+              onClick={() => selecionar(aberta ? null : regiao.codigo)}
             >
               <span aria-hidden="true">{aberta ? '−' : '+'}</span> {regiao.nome}
             </button>
@@ -265,7 +287,14 @@ function LinhaRegiao({ regiao }: { regiao: Regiao }) {
       )}
       {aberta &&
         regiao.top.map((c, i) => (
-          <tr key={c.id ?? i}>
+          <tr
+            key={c.id ?? i}
+            className={c.id && interacao.ponto === c.id ? 'mapa-linha-ativa' : undefined}
+            onMouseEnter={() => destacar(regiao.codigo, c.id)}
+            onMouseLeave={() => destacar(null)}
+            onFocus={() => destacar(regiao.codigo, c.id)}
+            onBlur={() => destacar(null)}
+          >
             <td className="regioes-corretor" colSpan={2}>
               <NomeCorretor corretor={c} />
             </td>
@@ -287,7 +316,7 @@ function LinhaRegiao({ regiao }: { regiao: Regiao }) {
   );
 }
 
-function Ranking({ regioes }: { regioes: Regiao[] }) {
+function Ranking({ regioes, interacao }: { regioes: Regiao[]; interacao: Interacao }) {
   return (
     <section className="col-12">
       <h2 className="chart-card-title">Ranking de regiões</h2>
@@ -320,7 +349,7 @@ function Ranking({ regioes }: { regioes: Regiao[] }) {
             </thead>
             <tbody>
               {regioes.map((r) => (
-                <LinhaRegiao key={r.codigo} regiao={r} />
+                <LinhaRegiao key={r.codigo} regiao={r} interacao={interacao} />
               ))}
             </tbody>
           </table>
@@ -330,12 +359,15 @@ function Ranking({ regioes }: { regioes: Regiao[] }) {
   );
 }
 
-function normalizar(texto: string) {
-  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-}
-
-function Alertas({ corretores }: { corretores: Corretor[] }) {
-  const [busca, setBusca] = useState('');
+function Alertas({
+  corretores,
+  busca,
+  setBusca,
+}: {
+  corretores: Corretor[];
+  busca: string;
+  setBusca: (busca: string) => void;
+}) {
   const termo = normalizar(busca);
   const linhas = corretores.filter((c) => (termo ? normalizar(c.nome).includes(termo) : c.alerta));
   return (
@@ -454,15 +486,42 @@ export function ProducaoRegioesPage() {
   const [referencias, setRefs] = useState<string[] | null>(null);
   const refs = referencias ?? [];
   const [opcoes, setOpcoes] = useState<RegioesProducao['responsaveis']>([]);
-  const [filtros, setFiltros] = useState<RegioesParams>({ periodo: 'mes', divisao: 'micro' });
+  const [filtros, setFiltros] = useState<RegioesParams>({
+    periodo: 'mes',
+    divisao: 'intermediaria',
+  });
   const [dados, setDados] = useState<RegioesProducao | null>(null);
   const [erro, setErro] = useState(false);
   const [exportacao, setExportacao] = useState<'pronta' | 'baixando' | 'erro'>('pronta');
 
+  const cache = useRef(new Map<string, RegioesProducao>());
+  const [atualizando, setAtualizando] = useState(false);
+  const [fixa, setFixa] = useState(false);
+  const [busca, setBusca] = useState('');
+  const [aberta, selecionar] = useState<string | null>(null);
+  const [destaque, setDestaque] = useState<string | null>(null);
+  const [ponto, setPonto] = useState<string | null>(null);
+  const interacao: Interacao = {
+    aberta,
+    selecionar,
+    destaque,
+    ponto,
+    destacar(codigo, id = null) {
+      setDestaque(codigo);
+      setPonto(id);
+    },
+  };
+
+  function dividir(divisao: Divisao) {
+    if (divisao !== filtros.divisao) filtrar({ divisao });
+  }
+
   function filtrar(mudancas: RegioesParams) {
     if (exportacao === 'erro') setExportacao('pronta');
     setErro(false);
-    setDados(null);
+    setAtualizando(true);
+    selecionar(null);
+    interacao.destacar(null);
     setFiltros({ ...filtros, ...mudancas });
   }
 
@@ -475,9 +534,18 @@ export function ProducaoRegioesPage() {
         if (!signal.aborted) setRefs(datas);
         return;
       }
-      const resposta = await getRegioesProducao(filtros, signal);
+      const chave = JSON.stringify([
+        filtros.periodo,
+        filtros.referencia,
+        filtros.produto,
+        filtros.responsavel_id,
+        filtros.divisao,
+      ]);
+      const resposta = cache.current.get(chave) ?? (await getRegioesProducao(filtros, signal));
       if (signal.aborted) return;
+      cache.current.set(chave, resposta);
       setDados(resposta);
+      setAtualizando(false);
       if (!filtros.responsavel_id) setOpcoes(resposta.responsaveis);
     }
     carregar().catch((e: unknown) => {
@@ -521,7 +589,7 @@ export function ProducaoRegioesPage() {
           type="button"
           className="btn btn-secondary"
           onClick={baixar}
-          disabled={vazio || exportacao === 'baixando'}
+          disabled={atualizando || vazio || exportacao === 'baixando'}
         >
           {IconDownload} {exportacao === 'baixando' ? 'Baixando…' : 'Baixar planilha'}
         </button>
@@ -596,7 +664,7 @@ export function ProducaoRegioesPage() {
                 style={{ whiteSpace: 'normal' }}
                 aria-pressed={divisao === filtros.divisao}
                 onClick={() => {
-                  if (divisao !== filtros.divisao) filtrar({ divisao });
+                  dividir(divisao);
                 }}
               >
                 {divisao === 'micro' ? '10 microrregiões' : '4 Regiões intermediárias'}
@@ -620,10 +688,20 @@ export function ProducaoRegioesPage() {
         />
       ) : (
         <>
-          <Indicadores kpis={dados.kpis} />
-          <div className="prod-grid tabular">
+          {atualizando && <p role="status">Atualizando regiões…</p>}
+          <Indicadores
+            key={JSON.stringify([
+              dados.referencia,
+              dados.periodo,
+              dados.produto,
+              dados.divisao,
+              dados.kpis,
+            ])}
+            kpis={dados.kpis}
+          />
+          <div className="prod-grid tabular" aria-busy={atualizando} inert={atualizando}>
             <Grafico dados={dados} />
-            <Alertas corretores={dados.corretores} />
+            <Alertas corretores={dados.corretores} busca={busca} setBusca={setBusca} />
             {dados.responsaveis.length > 0 && (
               <section className="col-12">
                 <h2 className="chart-card-title" style={{ marginBottom: 10 }}>
@@ -649,7 +727,27 @@ export function ProducaoRegioesPage() {
                 </div>
               </section>
             )}
-            <Ranking regioes={dados.regioes} />
+            {typeof WebGL2RenderingContext === 'undefined' ? (
+              <SemMapa />
+            ) : (
+              <Suspense
+                fallback={
+                  <p className="col-12" role="status">
+                    Carregando mapa…
+                  </p>
+                }
+              >
+                <Mapa
+                  dados={dados}
+                  busca={busca}
+                  interacao={interacao}
+                  fixa={fixa}
+                  fixar={setFixa}
+                  dividir={dividir}
+                />
+              </Suspense>
+            )}
+            <Ranking regioes={dados.regioes} interacao={interacao} />
             <Faixas faixas={dados.faixas} gestao={gestao && dados.escopo === 'grupo'} />
           </div>
         </>
