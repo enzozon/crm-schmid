@@ -195,6 +195,39 @@ def test_coleta_grava_sem_publicar_e_so_no_tenant(
     assert linha(time_b.cliente("editor"), time_b)["realizado"] == 0
 
 
+def test_dois_tenants_ligados_so_muda_o_da_coleta(
+    time_a: Time, time_b: Time, owner_engine: Engine, portal: Any
+) -> None:
+    for time in (time_a, time_b):
+        configurar(time)
+        portal(extratos())
+        assert coleta.rodar(owner_engine, time.tenant)
+    outro_dia(owner_engine)
+    consulta = "SELECT * FROM justos_coleta_config WHERE tenant_id=:t"
+    config_b = sql(owner_engine, consulta, t=time_b.tenant)
+    antes_b = posicoes(owner_engine, time_b.tenant)
+    portal(extratos("200.00"))
+    assert coleta.rodar(owner_engine, time_a.tenant)
+    assert [p.ativa for p in posicoes(owner_engine, time_a.tenant)] == [False, True]
+    portal(FalhaLista("erro_portal"))
+    outro_dia_a = "UPDATE justos_coleta_config SET ultima_coleta_em=NULL WHERE tenant_id=:t"
+    sql(owner_engine, outro_dia_a, t=time_a.tenant)
+    assert coleta.rodar(owner_engine, time_a.tenant) is False
+    assert posicoes(owner_engine, time_b.tenant) == antes_b
+    assert sql(owner_engine, consulta, t=time_b.tenant) == config_b
+
+
+def test_titular_inativo_sem_posicao_aparece_e_da_para_desligar(time_a: Time) -> None:
+    editor = time_a.cliente("editor")
+    configurar(time_a)
+    assert vincular(time_a.emails["lia"], "--comercial", "off") == 0
+    ids = {t["id"]: t["ativo"] for t in editor.get("/justos/renda/titulares").json()}
+    assert ids[str(time_a.ids["lia"])] is False
+    r = editor.get("/justos/renda", params={"usuario_id": str(time_a.ids["lia"])})
+    assert r.status_code == 200 and r.json()["vigente"] is None
+    assert configurar(time_a, ligada=False).status_code == 200
+
+
 def test_coleta_repetida_nao_cria_versao(time_a: Time, owner_engine: Engine, portal: Any) -> None:
     configurar(time_a)
     portal(extratos())
@@ -243,15 +276,15 @@ def test_falha_desconhecida_nao_vaza_a_mensagem(
 def test_tentativas_do_dia(time_a: Time, owner_engine: Engine, portal: Any) -> None:
     configurar(time_a)
     portal(FalhaLista("erro_portal"))
-    for esperado in (False, False, True):  # a terceira é pulada
-        assert coleta.rodar(owner_engine, time_a.tenant) is esperado
+    for _ in range(3):  # a terceira é pulada, e o dia continua em falha
+        assert coleta.rodar(owner_engine, time_a.tenant) is False
     assert len(portal.avisos) == 2
     outro_dia(owner_engine)
     portal(FalhaLista("login_captcha"))
     assert coleta.rodar(owner_engine, time_a.tenant) is False
     assert portal.avisos[-1][0] == "justos_login"
     portal(extratos())
-    assert coleta.rodar(owner_engine, time_a.tenant) is True  # captcha: só amanhã
+    assert coleta.rodar(owner_engine, time_a.tenant) is False  # captcha: só amanhã
     assert posicoes(owner_engine, time_a.tenant) == []
 
 
@@ -260,6 +293,17 @@ def test_mes_fechado_intocado(time_a: Time, owner_engine: Engine, portal: Any) -
     ident = publicada(editor, time_a, montar({FECHADA: 50000, ABERTA: 10000}))
     oficializar(owner_engine, time_a, ident, FECHADA)
     fechado = linha(editor, time_a, mes=FECHADA)
+    dono = {"usuario_id": str(time_a.ids["lia"])}
+
+    def oficial_fechado() -> Any:
+        [o] = [
+            o for o in editor.get("/justos/renda", params=dono).json()["oficial"]
+            if o["mes"]["month"] == str(FECHADA)
+        ]  # fmt: skip
+        return o
+
+    antes = oficial_fechado()
+    assert antes["mes"]["commission_panel_cents"] not in (None, 777)
     assert fechado["realizado"] == 50000
     configurar(time_a)
     portal(extratos("999.00", mes=FECHADA))
@@ -267,6 +311,9 @@ def test_mes_fechado_intocado(time_a: Time, owner_engine: Engine, portal: Any) -
     nova = posicoes(owner_engine, time_a.tenant)[-1]
     assert nova.origem == "portal" and nova.ativa
     assert editor.post(f"/justos/renda/{nova.id}/publicar").status_code == 200
+    [do_portal] = [m for m in nova.payload["months"] if m["month"] == str(FECHADA)]
+    assert do_portal["commission_panel_cents"] == 777  # a coleta trouxe outra comissão
+    assert oficial_fechado() == antes
     assert linha(editor, time_a, mes=FECHADA) == fechado
     assert linha(editor, time_a)["realizado"] == 0
 
@@ -328,12 +375,17 @@ def test_alerta_de_mes_provisorio_antigo(time_a: Time, owner_engine: Engine, por
 
 
 def rodar_comando(
-    monkeypatch: pytest.MonkeyPatch, time: Time, *segs: str, dry: bool = False
+    monkeypatch: pytest.MonkeyPatch,
+    time: Time,
+    *segs: str,
+    dry: bool = False,
+    batidas: list[str] | None = None,
 ) -> int:
     from app.robos import batimento
 
     monkeypatch.setattr(listas, "trava_chrome", nullcontext)
-    monkeypatch.setattr(batimento, "bater", lambda *_, **__: None)
+    guardar = [] if batidas is None else batidas
+    monkeypatch.setattr(batimento, "bater", lambda _e, _r, situacao, _p: guardar.append(situacao))
     monkeypatch.setattr(lt, "Consultas", lambda _http: None)
     return lt.leitura_portais_cli(
         os.environ["MIGRATION_DATABASE_URL"], str(time.tenant), list(segs) or None, dry
@@ -369,6 +421,65 @@ def test_falha_da_coleta_nao_derruba_as_outras(
     [leitura] = sql(owner_engine, "SELECT seguradora,situacao FROM leituras_portal")
     assert tuple(leitura) == ("ezze", "concluida")
     assert [m for m, _ in portal.avisos] == ["justos_falha"]
+
+
+def test_batimento_segue_em_falha_ate_o_dia_seguinte(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(lt.CHAVE, raising=False)
+    batidas: list[str] = []
+    configurar(time_a)
+    portal(FalhaLista("login_captcha"))
+    assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1
+    portal(extratos())
+    assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1  # pulada login_bloqueado
+    outro_dia(owner_engine)
+    portal(FalhaLista("erro_portal"))
+    for _ in range(3):  # a terceira é pulada tentativas_esgotadas
+        assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1
+    assert batidas == ["falha"] * 5
+    outro_dia(owner_engine)
+    portal(extratos())
+    for _ in range(2):  # a segunda é pulada ja_lida_hoje
+        assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 0
+    assert batidas[5:] == ["ok", "ok"]
+
+
+def test_seguradora_justos_so_depende_da_chave_na_tela(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    monkeypatch.delenv(lt.CHAVE, raising=False)
+    monkeypatch.setattr(lt, "ler_uma", lambda *_: pytest.fail("a lista está desligada"))
+    portal(extratos())
+    assert rodar_comando(monkeypatch, time_a, "justos") == 2  # nem lista nem renda ligada
+    assert "desligada" in capsys.readouterr().err
+    configurar(time_a)
+    assert rodar_comando(monkeypatch, time_a, "ezze", "justos") == 2  # a Ezze segue exigindo
+    assert posicoes(owner_engine, time_a.tenant) == []
+    assert rodar_comando(monkeypatch, time_a, "justos") == 0
+    assert len(posicoes(owner_engine, time_a.tenant)) == 1
+
+
+def test_erro_de_banco_na_chave_nao_derruba_as_outras(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections import Counter
+
+    from sqlalchemy.exc import OperationalError
+
+    def ligada(*_: Any) -> bool:
+        raise OperationalError("SELECT", {}, Exception("x"))
+
+    monkeypatch.setenv(lt.CHAVE, "ezze")
+    monkeypatch.setattr(lt, "ler_uma", lambda *_: ("concluida", None, 1, Counter()))
+    monkeypatch.setattr(coleta, "ligada", ligada)
+    batidas: list[str] = []
+    assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1
+    [leitura] = sql(owner_engine, "SELECT seguradora,situacao FROM leituras_portal")
+    assert tuple(leitura) == ("ezze", "concluida")
+    monkeypatch.delenv(lt.CHAVE)
+    assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1  # sem outra para ler
+    assert batidas == ["falha", "falha"]
 
 
 def test_migracao_desce_e_sobe(

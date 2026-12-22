@@ -291,10 +291,13 @@ def leitura_portais_cli(
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     alvos = [s for s in lp.SEGURADORAS if s in (seguradoras or ligadas())]
-    desligadas = [s for s in alvos if s not in ligadas()]
-    if not dry_run and desligadas:
+    desligadas = [] if dry_run else [s for s in alvos if s not in ligadas()]
+    # A renda da Justos só depende da chave na tela: com a lista desligada, ainda pode rodar.
+    so_renda = "justos" in desligadas
+    if desligadas and desligadas != ["justos"]:
         print(f"seguradora desligada ({CHAVE}): {','.join(desligadas)}", file=sys.stderr)
         return 2
+    alvos = [s for s in alvos if s not in desligadas]
     com_justos = not dry_run and (not seguradoras or "justos" in seguradoras)
     if not alvos and not com_justos:
         print("nenhuma seguradora ligada")
@@ -307,8 +310,15 @@ def leitura_portais_cli(
     try:
         with engine.begin() as conn:
             tenant_id = _tenant(conn, tenant)
-        com_justos = com_justos and justos_coleta.ligada(engine, tenant_id)
-        if not alvos and not com_justos:
+        try:
+            com_justos = com_justos and justos_coleta.ligada(engine, tenant_id)
+        except SQLAlchemyError:
+            print("justos_renda: falha falha_banco")
+            com_justos = justos_ok = False
+        if so_renda and justos_ok and not com_justos:
+            print(f"seguradora desligada ({CHAVE} e tela Justos): justos", file=sys.stderr)
+            return 2
+        if not alvos and not com_justos and justos_ok:
             print("nenhuma seguradora ligada")
             return 0
         with listas.trava_chrome(), httpx.Client(timeout=30) as http:

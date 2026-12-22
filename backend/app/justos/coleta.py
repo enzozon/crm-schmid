@@ -28,6 +28,8 @@ from app.justos.schemas import PacoteJustos, PendenciasJustos
 from app.metas.contexto import Contexto
 from app.robos.avisos import avisar
 
+_RESOLVE_NA_TELA = {"login_captcha", "captcha_no_portal", "login_codigo"}
+
 
 def ligada(engine: Engine, tenant: UUID) -> bool:
     with engine.begin() as conn:
@@ -96,9 +98,25 @@ def _ler_portal(engine: Engine, tenant: UUID, hoje: date) -> list[Extrato]:
                 pagina.goto(tela[0], wait_until="domcontentloaded")
         return extratos
 
-    return listas.ler_na_aba(
-        "justos", leitor, reservar_login=lambda: _reservar_login(engine, tenant, "justos")
-    )
+    def voltar(pagina: Page) -> None:
+        try:
+            listas._sessao(pagina)
+        except FalhaLista as sessao:
+            if str(sessao) == "captcha_no_portal":
+                return
+        if pagina.url != tela[0]:
+            pagina.goto(tela[0], wait_until="domcontentloaded")
+
+    try:
+        return listas.ler_na_aba(
+            "justos", leitor, reservar_login=lambda: _reservar_login(engine, tenant, "justos")
+        )
+    except Exception as falha:
+        # Captcha e código ficam na tela para uma pessoa resolver.
+        if tela and str(falha) not in _RESOLVE_NA_TELA:
+            with suppress(FalhaLista, PlaywrightError):
+                listas.ler_na_aba("justos", voltar)
+        raise
 
 
 def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
@@ -166,12 +184,13 @@ def _coletar(engine: Engine, tenant: UUID, titular: UUID, por: UUID) -> Pendenci
 
 
 def rodar(engine: Engine, tenant: UUID) -> bool:
-    """Coleta e grava uma versão. Falha não grava posição, avisa e nunca levanta: devolve False."""
+    """Coleta e grava uma versão. Falha não grava posição, avisa e nunca levanta: devolve False,
+    também quando pula o resto do dia por causa dela."""
     try:
         inicio = _iniciar(engine, tenant)
         if isinstance(inicio, str):
             print(f"justos_renda: pulada {inicio}")
-            return True
+            return inicio not in ("login_bloqueado", "tentativas_esgotadas")
         titular, por, ativo = inicio
         try:
             if not ativo:

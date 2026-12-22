@@ -22,10 +22,10 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 
 [Spec 046](../specs/046-justos-coleta-automatica.md), entrega 2: grava uma posição por coleta e **não publica**. A atualização automática dos meses publicados é a entrega 3; `publicar_automatico` nasce falso e nada o usa.
 
-- **Quando roda:** no fim do comando `leitura-portais` (spec 043), com a mesma trava do Chrome, só no tenant com `ligada`. Não depende de `CRM_LEITURA_PORTAIS`. `--dry-run` não coleta; para conferir sem gravar, `python -m app.justos.coletor --conferir`. Com `--seguradora`, só roda se `justos` estiver na lista.
-- **Limites:** uma coleta concluída por dia, até duas tentativas, e um login por dia dividido com a lista de corretoras da Justos. Captcha, código ou senha recusada param até o dia seguinte.
-- **O que grava:** pacote v1 montado no servidor, `origem=portal`, `homologado` (a conferência da regra 6 já passou) e com `blockers` zerados. Conteúdo igual à posição vigente do titular, sem contar `generated_at`, não cria versão. O corte faz parte do conteúdo: um dia novo gera versão nova. A posição do portal substitui a vigente de qualquer titular anterior; o que já estava publicado continua valendo até despublicar.
-- **Falha:** nenhuma posição é gravada, a anterior fica como está, a leitura das outras seguradoras continua e sai aviso no Telegram só com o motivo. O comando termina com 1.
+- **Quando roda:** no fim do comando `leitura-portais` (spec 043), com a mesma trava do Chrome, só no tenant com `ligada`. Não depende de `CRM_LEITURA_PORTAIS`. `--dry-run` não coleta; para conferir sem gravar, `python -m app.justos.coletor --conferir`. Com `--seguradora`, só roda se `justos` estiver na lista; se a lista de corretoras da Justos estiver desligada em `CRM_LEITURA_PORTAIS`, roda só a renda.
+- **Limites:** uma coleta concluída por dia, até duas tentativas, e um login por dia dividido com a lista de corretoras da Justos. Captcha, código ou senha recusada param até o dia seguinte. Pular por esses limites depois de uma falha mantém o batimento em falha e o comando termina com 1; pular porque já coletou no dia é sucesso.
+- **O que grava:** pacote v1 montado no servidor, `origem=portal`, `homologado` (a conferência da regra 6 já passou) e com `blockers` zerados. Conteúdo igual à posição vigente do titular, sem contar `generated_at`, não cria versão. O corte faz parte do conteúdo: um dia novo gera versão nova, que precisa ser publicada para o corte oficial avançar. Mês com os mesmos valores por dia da posição publicada não aparece em conferência nas Metas. A posição do portal substitui a vigente de qualquer titular anterior; o que já estava publicado continua valendo até despublicar.
+- **Falha:** nenhuma posição é gravada, a anterior fica como está, a leitura das outras seguradoras continua e sai aviso no Telegram só com o motivo. O comando termina com 1. A aba do portal volta à tela em que estava, salvo captcha ou código, que uma pessoa resolve ali.
 - **Uma fonte por vez:** com a coleta ligada, `POST /justos/renda` responde 409.
 
 ### GET /justos/coleta
@@ -40,11 +40,11 @@ Editor. Recebe `{titular_id, ligada}` e devolve o mesmo corpo do GET. 422 se o t
 
 ### GET /justos/renda/titulares
 
-Editor. Comerciais ativos e titulares inativos que ainda têm posição importada, com `ativo`.
+Editor. Comerciais ativos e titulares inativos que ainda têm posição importada ou são o titular da coleta automática, com `ativo`.
 
 ### GET /justos/renda
 
-Titular (o próprio) ou editor, com `usuario_id` opcional. O editor também consulta titular inativo que tenha posição. Devolve `{comissao_visivel, vigente, oficial}`.
+Titular (o próprio) ou editor, com `usuario_id` opcional. O editor também consulta titular inativo que esteja em `titulares`. Devolve `{comissao_visivel, vigente, oficial}`.
 
 ### POST /justos/renda
 
@@ -68,7 +68,7 @@ Editor. Exclui uma venda (`tipo=venda`) ou um corte acumulado (`tipo=acumulado`)
 
 ### Respostas
 
-`vigente` é a última posição importada, com `competencias_publicadas`, `competencias_pendentes` (abertas, ainda sem esta posição) e `competencias_fora` (fechadas nas Metas, que ela nunca altera). `oficial` lista cada competência publicada com a posição de origem. Para quem não edita Metas, `comissao_visivel` é falso e os campos `commission_*` vêm vazios.
+`vigente` é a última posição importada, com `competencias_publicadas`, `competencias_pendentes` (abertas, ainda sem esta posição) e `competencias_fora` (fechadas nas Metas, que ela nunca altera). `oficial` lista cada competência publicada com a posição de origem. Para quem não edita Metas, `comissao_visivel` é falso, e os campos `commission_*` e o `financial_snapshot_sha256` do pacote, que deriva da comissão, vêm vazios. No arquivo importado o hash continua obrigatório.
 
 Conflitos respondem 409 com o motivo: coleta mais antiga, cobertura reduzida, posição substituída, homologação pendente, todos os meses abertos com lançamento manual ou publicados para outro titular, todas as competências fechadas ou nada a despublicar. Em Metas, a prévia e a confirmação de CSV ou acumulado Justos respondem 409 quando o mês tem coleta publicada.
 

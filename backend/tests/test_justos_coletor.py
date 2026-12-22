@@ -464,6 +464,45 @@ def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
     assert pagina.url == "https://assessorias.justos.com.br/producao"
 
 
+@pytest.mark.parametrize(
+    ("no_login", "depois", "motivo", "tela"),
+    [
+        ("login_recusado", 401, "login_recusado", "producao"),
+        ("login_campo_vazio", 401, "login_campo_vazio", "producao"),
+        (None, 500, "erro_portal", "producao"),
+        # estes uma pessoa resolve na própria tela
+        ("login_captcha", 401, "login_captcha", "login"),
+        ("login_codigo", 401, "login_codigo", "login"),
+    ],
+)
+def test_falha_depois_do_login_volta_a_tela(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch,
+    no_login: str | None, depois: int, motivo: str, tela: str,
+) -> None:  # fmt: skip
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.status = 401
+
+    def ler_na_aba(seguradora: str, leitor: Any, *, reservar_login: Any = None) -> Any:
+        return listas._ler(pagina, leitor, reservar_login, listas._TELA_LOGIN[seguradora])
+
+    def entrar(pg: Page) -> None:
+        api.status = depois
+        if no_login:
+            raise FalhaLista(no_login)
+        pg.goto("https://assessorias.justos.com.br/inicio")
+
+    monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
+    monkeypatch.setattr(listas, "entrar", entrar)
+    monkeypatch.setattr(coleta, "_reservar_login", lambda *_: None)
+    with pytest.raises(FalhaLista) as falha:
+        coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30))
+    assert str(falha.value) == motivo
+    assert pagina.url == f"https://assessorias.justos.com.br/{tela}"
+
+
 # --- comando ---
 
 
