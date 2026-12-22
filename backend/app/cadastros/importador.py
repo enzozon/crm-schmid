@@ -151,7 +151,7 @@ class Lote:
                 id, tenant_id, protocolo, cnpj, razao_social, susep, cep, logradouro, numero,
                 complemento, bairro, cidade, uf, contato_nome, email, telefone, whatsapp,
                 multicalculo, foco, producao_ano, simples, aliquota_iss, inscricao_municipal,
-                origem, duplicado_de, criado_em, requisitos_versao
+                origem, duplicado_de, criado_em, requisitos_versao, corretor_id
             )
             SELECT :p, :t, upper(left(replace(CAST(:p AS text), '-', ''), 10)), :cnpj,
                    d.razao_social, d.susep, d.cep, d.logradouro, d.numero,
@@ -161,7 +161,14 @@ class Lote:
                    coalesce((
                        SELECT jsonb_object_agg(seguradora, versao) FROM seguradora_config
                        WHERE tenant_id = :t AND seguradora = ANY(CAST(:codigos AS text[]))
-                   ), '{}')
+                   ), '{}'),
+                   (
+                       SELECT CASE WHEN count(*) = 1 THEN (array_agg(c.id))[1] END
+                       FROM corretores c
+                       WHERE c.tenant_id = :t
+                         AND c.documento = :cnpj
+                         AND c.anonimizado_em IS NULL
+                   )
             FROM jsonb_populate_record(NULL::pedidos_cadastro, CAST(:dados AS jsonb)) AS d
         """),
             params,

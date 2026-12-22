@@ -3351,6 +3351,8 @@ export interface components {
             totais_por_seguradora: components["schemas"]["TotalStatus"][];
             /** Comerciais */
             comerciais: components["schemas"]["ComercialAcompanhamento"][];
+            /** Ja Cadastrados */
+            ja_cadastrados?: components["schemas"]["ItemJaCadastrado"][];
         };
         /** AlertaComercial */
         AlertaComercial: {
@@ -6549,6 +6551,42 @@ export interface components {
             preparo_motivo: string | null;
             /** Campos */
             campos: components["schemas"]["CampoComErro"][];
+        };
+        /** ItemJaCadastrado */
+        ItemJaCadastrado: {
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /**
+             * Pedido Id
+             * Format: uuid
+             */
+            pedido_id: string;
+            /** Protocolo */
+            protocolo: string;
+            /** Razao Social */
+            razao_social: string;
+            /** Cnpj */
+            cnpj: string;
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            /**
+             * Origem Sinal
+             * @enum {string}
+             */
+            origem_sinal: "sondagem" | "robo";
+            /**
+             * Detectado Em
+             * Format: date-time
+             */
+            detectado_em: string;
         };
         /** ItemLead */
         ItemLead: {
@@ -14648,6 +14686,7 @@ export interface operations {
                 pagina?: number;
                 comercial?: string | null;
                 grupo?: ("concluido" | "enviado" | "em_analise" | "pendente" | "recusado" | "cancelado") | null;
+                ja_cadastrado?: boolean | null;
             };
             header?: never;
             path?: never;

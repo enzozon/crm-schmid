@@ -19,7 +19,8 @@ import { obterMarcaSeguradora } from '../../utils/seguradoras';
 import {
   lerDashboardCadastro, listarAcompanhamento, obterPedido, POR_PAGINA,
   type Acompanhamento, type CelulaAcompanhamento, type DashboardCadastro,
-  type FiltrosAcompanhamento, type GrupoStatus, type LinhaAcompanhamento, type ParDetalhado, type StatusPar,
+  type FiltrosAcompanhamento, type GrupoStatus, type ItemJaCadastrado, type LinhaAcompanhamento,
+  type ParDetalhado, type StatusPar,
 } from './api';
 import { RoboExcelsior } from './RoboExcelsior';
 
@@ -560,6 +561,63 @@ function ListaMovel({ visao }: { visao: Visao }) {
   );
 }
 
+function ListaJaCadastrados({
+  itens,
+  filtrado,
+  alternarFiltro,
+  decidir,
+}: {
+  itens: ItemJaCadastrado[];
+  filtrado: boolean;
+  alternarFiltro: () => void;
+  decidir: (item: ItemJaCadastrado) => void;
+}) {
+  if (itens.length === 0) return null;
+  return (
+    <section className="acomp-controles acomp-decisao" aria-label="Pares já cadastrados para decisão">
+      <div className="acomp-decisao-cabecalho">
+        <div>
+          <h2 className="acomp-kpi-label">Já cadastrado — decidir ({itens.length})</h2>
+          <p className="acomp-kpi-sub">
+            O robô ou a sondagem encontrou cadastro na seguradora e o par segue aberto. Confira e atualize o status.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={`btn btn-sm ${filtrado ? 'btn-primary' : 'btn-secondary'}`}
+          aria-pressed={filtrado}
+          onClick={alternarFiltro}
+        >
+          {filtrado ? 'Mostrando só já cadastrados' : 'Filtrar na matriz'}
+        </button>
+      </div>
+      <ul className="acomp-decisao-lista">
+        {itens.map((item) => (
+          <li key={item.par_id} className="acomp-decisao-item">
+            <div className="acomp-decisao-info">
+              <strong>{item.razao_social}</strong>
+              <span className="acomp-mono">{formatarCnpj(item.cnpj)}</span>
+              <span>· {obterMarcaSeguradora(item.seguradora).nome}</span>
+              <StatusBadge status={item.status} />
+              <span className="acomp-kpi-sub">
+                {item.origem_sinal === 'sondagem' ? 'Sondagem no portal' : 'Robô'} · {formatarDataHora(item.detectado_em)}
+              </span>
+            </div>
+            <div className="acomp-decisao-acoes">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => decidir(item)}>
+                Decidir
+              </button>
+              <Link className="btn btn-ghost btn-sm" to={`/cadastros/pedidos/${item.pedido_id}`}>
+                Abrir pedido
+              </Link>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function filtrosIniciais(): FiltrosAcompanhamento {
   return { pagina: 1, ...ultimosDias(PERIODO_PADRAO) };
 }
@@ -639,7 +697,8 @@ export function CadastrosAcompanhamentoPage() {
   for (const item of dados?.totais_por_seguradora ?? []) contagens[GRUPO_DO_STATUS[item.status]] += item.total;
   if (dados) contagens.vazio = Math.max(0, dados.total * n - GRUPOS.reduce((soma, grupo) => soma + contagens[grupo], 0));
   const temFiltro = Boolean(busca || filtros.q || filtros.seguradora || filtros.grupo || filtros.comercial
-    || soParados || periodo !== PERIODO_PADRAO);
+    || filtros.ja_cadastrado || soParados || periodo !== PERIODO_PADRAO);
+  const jaCadastrados = dados?.ja_cadastrados ?? [];
   const visao = dados && { dados, filtros, diasParado: filtros.dias_parado ?? diasParado, selecao, selecionar: setSelecao };
 
   return (
@@ -656,6 +715,32 @@ export function CadastrosAcompanhamentoPage() {
           <Indicadores dados={dashboard} periodo={periodo} soParados={soParados} alternarParados={() => alternarParados()} />
         )}
         {podeEditar && erroDashboard && <p role="status">Indicadores indisponíveis para este período.</p>}
+        {podeEditar && (
+          <ListaJaCadastrados
+            itens={jaCadastrados}
+            filtrado={Boolean(filtros.ja_cadastrado)}
+            alternarFiltro={() => filtrar({ ja_cadastrado: filtros.ja_cadastrado ? undefined : true })}
+            decidir={(item) =>
+              setSelecao({
+                linha: {
+                  pedido_id: item.pedido_id,
+                  razao_social: item.razao_social,
+                  cnpj: item.cnpj,
+                  comercial: null,
+                  sem_producao: false,
+                  pares: {},
+                },
+                seguradora: item.seguradora,
+                celula: {
+                  par_id: item.par_id,
+                  status: item.status,
+                  dias_no_status: 0,
+                  robo: null,
+                },
+              })
+            }
+          />
+        )}
         <section className="acomp-controles" aria-label="Filtros e legenda">
           <div className="acomp-filtros">
             <form onSubmit={buscar} className="acomp-campo acomp-campo-busca" role="search">
