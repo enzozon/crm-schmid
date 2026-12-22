@@ -51,6 +51,12 @@ interesse e 6 não aprovadas (67 no total).
    | não aprovado | recusado, motivo "outro": "não aprovada pela seguradora" (**D4**) |
    | sem cadastro, não verificado, sem informação | continua aberto |
 
+   **Na tela (#438):** gravar `cadastrado` ou `filial` na Base de Corretores (ficha ou decisão da
+   fila de revisão) conclui, na mesma transação, o pedido aberto daquele corretor naquela
+   seguradora, com o usuário no histórico (`interno`) e na auditoria. Vale para quem pode gravar a
+   situação, inclusive o comercial nos seus. Par com robô continua aberto e a tela avisa. Outras
+   situações e os processos automáticos não fecham nada por aqui; desfazer a decisão não reabre.
+
 6. **Inativa na Ezze** conta como sem cadastro (Q36 da spec 011): o pedido continua aberto.
 7. **Marcação manual antiga × lista nova:** se a lista traz a corretora como cadastrada e a base tem
    uma marcação manual mais antiga de "sem cadastro", a lista vence e a troca fica na auditoria (**D5**).

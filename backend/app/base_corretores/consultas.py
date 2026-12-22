@@ -418,6 +418,12 @@ def decidir(
     return e.acao
 
 
+def concluir_pedidos(db: Session) -> s.PedidosConcluidos:
+    """Na transação da gravação: conclui os pedidos que as situações gravadas nela resolvem."""
+    linha = db.execute(text("SELECT * FROM cadastro_concluir_pela_base()")).mappings().one()
+    return s.PedidosConcluidos.model_validate(dict(linha))
+
+
 def inativacoes(db: Session, status: s.StatusInativacao) -> list[s.SolicitacaoInativacao]:
     linhas = db.execute(
         text(

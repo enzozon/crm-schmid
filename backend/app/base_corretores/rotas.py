@@ -216,7 +216,8 @@ def fila(
 def decidir(fila_id: int, corpo: s.DecisaoEntrada, gestor: GestorDep, db: DbDep) -> s.DecisaoSaida:
     with erros_fila():
         decisao = q.decidir(db, gestor.tenant_id, gestor.id, fila_id, corpo)
-    return s.DecisaoSaida(id=fila_id, decisao=decisao)
+    pedidos = q.concluir_pedidos(db)
+    return s.DecisaoSaida(id=fila_id, decisao=decisao, **pedidos.model_dump())
 
 
 @router.post("/revisao/{fila_id}/desfazer", responses={404: {}, 409: {}})
@@ -230,7 +231,11 @@ def desfazer(fila_id: int, _gestor: GestorDep, db: DbDep) -> None:
 @router.post("/revisao/pre-aprovados/aprovar")
 def aprovar_pre_aprovados(gestor: GestorDep, db: DbDep) -> s.LoteSaida:
     aplicados, erros = q.aprovar_pre_aprovados(db, gestor.tenant_id, gestor.id)
-    return s.LoteSaida(aplicados=aplicados, erros=[s.ErroLote(id=i, codigo=c) for i, c in erros])
+    return s.LoteSaida(
+        aplicados=aplicados,
+        erros=[s.ErroLote(id=i, codigo=c) for i, c in erros],
+        **q.concluir_pedidos(db).model_dump(),
+    )
 
 
 @router.get("/inativacoes")
@@ -350,7 +355,6 @@ def editar_contato(
 
 @router.put(
     "/{corretor_id}/vinculos/{seguradora}",
-    status_code=204,
     responses={404: {}, 409: {}, 422: {}},
 )
 def gravar_vinculo(
@@ -359,7 +363,7 @@ def gravar_vinculo(
     corpo: s.VinculoEditar,
     _usuario: InternoDep,
     db: DbDep,
-) -> None:
+) -> s.PedidosConcluidos:
     """vinculo_gravar_manual (0008a) aplica a Q22: comercial só nos seus. Inexistente, alheio e
     sem permissão dão o mesmo 404 (não revela existência)."""
     if not db.execute(
@@ -384,3 +388,4 @@ def gravar_vinculo(
         if resposta is None:
             raise
         raise HTTPException(*resposta) from None
+    return q.concluir_pedidos(db)

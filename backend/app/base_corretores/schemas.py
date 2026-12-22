@@ -145,7 +145,14 @@ class DecisaoEntrada(BaseModel):
     valor: str | None = Field(default=None, max_length=30)
 
 
-class DecisaoSaida(BaseModel):
+class PedidosConcluidos(BaseModel):
+    """Pedidos de cadastro fechados pela situação gravada (spec 033, regra 5)."""
+
+    pedidos_concluidos: int
+    pedidos_com_robo: int  # continuam abertos
+
+
+class DecisaoSaida(PedidosConcluidos):
     id: int
     decisao: str
 
@@ -155,7 +162,7 @@ class ErroLote(BaseModel):
     codigo: str
 
 
-class LoteSaida(BaseModel):
+class LoteSaida(PedidosConcluidos):
     aplicados: int
     erros: list[ErroLote]
 
