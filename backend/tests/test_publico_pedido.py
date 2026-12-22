@@ -395,6 +395,7 @@ def test_completar_ler_validade_e_documentos(portal: TestClient, tenant: uuid.UU
         "faltam_dados",
         "socios_susep",
         "perguntas",
+        "equipe",
     }
     assert (r.json()["socios"], r.json()["faltam_dados"], r.json()["socios_susep"]) == (
         2,
