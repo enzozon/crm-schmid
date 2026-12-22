@@ -14,6 +14,7 @@ from tests.base_corretores.test_api import clientes as clientes
 from tests.conftest import novo_cliente
 from tests.fixtures.base_corretores.gerar_planilha import ALFA
 from tests.producao.test_regioes_calculo import dados as dados
+from tests.test_cadastro_db import _alembic
 from tests.test_producao_api import entrar
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import corretores as corretores
@@ -114,3 +115,31 @@ def test_sem_registro_o_arquivo_nao_sai(
     finally:
         with owner_engine.begin() as conn:
             conn.execute(text(f"GRANT EXECUTE ON FUNCTION {funcao} TO crm_app"))
+
+
+def test_descida_da_0080_com_registro(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    gestor: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO auditoria_producao (tenant_id, usuario_id, acao, detalhe)"
+                " VALUES (:t, :u, 'exportar', '{}')"
+            ),
+            {"t": tenant, "u": gestor},
+        )
+    try:
+        recusa = _alembic("downgrade", "0079")
+        assert recusa.returncode != 0 and "CRM_PERMITIR_DOWNGRADE_COM_DADOS" in recusa.stderr
+        assert len(_registros(owner_engine, "auditoria_producao")) == 1
+        monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+        desce = _alembic("downgrade", "0079")
+        assert desce.returncode == 0, desce.stderr
+        assert _registros(owner_engine, "auditoria_producao") == []
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
