@@ -18,7 +18,7 @@ from urllib.request import urlopen
 from uuid import UUID
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Locator, Page, sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -47,6 +47,17 @@ class FalhaLista(RuntimeError):
     pass
 
 
+def _na_landing(pagina: Page) -> bool:
+    """Ezze deslogada: página inicial sem campo de senha, só o "ACESSAR" (um <a> sem href)."""
+    if not urlsplit(pagina.url).path.lower().startswith("/portal/landing"):
+        return False
+    return _link_acessar(pagina).count() > 0
+
+
+def _link_acessar(pagina: Page) -> Locator:
+    return pagina.locator("a:visible").filter(has_text=re.compile(r"^\s*acessar\s*$", re.I))
+
+
 def _sessao(pagina: Page) -> None:
     captcha = pagina.locator(
         'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
@@ -57,7 +68,7 @@ def _sessao(pagina: Page) -> None:
     url = urlsplit(pagina.url)
     rota = re.split(r"[^a-z-]+", f"{url.path}/{url.fragment}".lower())
     if {"login", "signin", "sign-in", "entrar", "authorize", "auth"}.intersection(rota) or (
-        pagina.locator('input[type="password"]:visible').count()
+        pagina.locator('input[type="password"]:visible').count() or _na_landing(pagina)
     ):
         raise FalhaLista("navegador_sem_login")
 
@@ -84,6 +95,10 @@ def motivo_login(texto: str) -> str | None:
 def entrar(pagina: Page) -> None:
     """Login só por clique (spec 043, regra 4): envia o que o Chrome preencheu; a senha nunca é
     lida, digitada nem guardada. Captcha, código, senha vencida ou campo vazio param na hora."""
+    com_senha = 'form:visible:has(input[type="password"]:visible)'
+    if not pagina.locator(com_senha).count() and _na_landing(pagina):
+        _link_acessar(pagina).first.click()
+        pagina.locator(com_senha).first.wait_for()
     captcha = pagina.locator(
         'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
         ' input[name*="captcha" i]:visible'
@@ -92,15 +107,16 @@ def entrar(pagina: Page) -> None:
         raise FalhaLista("login_captcha")
     if motivo := motivo_login(pagina.locator("body").inner_text()):
         raise FalhaLista(motivo)
-    formulario = pagina.locator('form:visible:has(input[type="password"]:visible)')
+    formulario = pagina.locator(com_senha)
     usuario = formulario.locator(
         'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
     )
     senha = formulario.locator('input[type="password"]:visible')
     if formulario.count() != 1 or usuario.count() != 1 or senha.count() != 1:
         raise FalhaLista("login_campo_vazio")
-    usuario.click()
-    senha.click()
+    # force: na Ezze o rótulo fica por cima do campo; clicar nele também dá o foco
+    usuario.click(force=True)
+    senha.click(force=True)
     pagina.wait_for_timeout(1000)
     preenchido = "e => e.matches(':-webkit-autofill')"
     if not usuario.evaluate(preenchido) or not senha.evaluate(preenchido):

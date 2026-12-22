@@ -44,6 +44,7 @@ Configuração recomendada no deploy, para o banco não registrar valores fora d
   (`sem_cnpj`, `cnpj_invalido`, `contato_sem_corretor`, `duplicado`) expira em 1 ano. Itens
   ligados a corretor seguem a anonimização do corretor (inclusive pelo alias e pelos
   candidatos). Imprime só a contagem.
+  Item `novo_no_portal` expirado volta na leitura seguinte se o corretor continua no portal.
 - Acesso à fila (spec 011b, P2 — decisão do controlador, 02/12/2026): todos os papéis internos
   (gestor, comercial, administrativo) leem a fila com os dados sem máscara, porque todos
   trabalham a fila; decidir e desfazer só o gestor; portal/corretor externo sem acesso; logs

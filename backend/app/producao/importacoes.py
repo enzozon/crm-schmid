@@ -8,9 +8,11 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
 from pathlib import PurePath
 from typing import Annotated, Any, Literal
 from uuid import UUID
+from zipfile import BadZipFile
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
@@ -32,6 +34,7 @@ from app.producao.consultas import (
     principais,
 )
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
+from app.producao.importadores.bi_xlsx import conferir_tamanho
 
 AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
 GestorDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor"))]
@@ -151,7 +154,12 @@ def gravar_previa(
     if PurePath(nome).suffix.lower() not in {".pdf", ".xlsx", ".xls"}:
         raise HTTPException(415, "Formato de arquivo não aceito")
     try:
+        # antes de detectar a fonte: lá o excesso vira "não reconhecida"
+        if PurePath(nome).suffix.lower() == ".xlsx":
+            conferir_tamanho(BytesIO(dados))
         lote = ler_arquivo(nome, dados)
+    except BadZipFile:
+        raise HTTPException(422, "Fonte de produção não reconhecida.") from None
     except ErroImportacao as erro:
         raise HTTPException(422, str(erro)) from None
     if referencia and lote.referencia and referencia != lote.referencia:

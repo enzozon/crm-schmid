@@ -27,6 +27,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.base_corretores.normalizacao import _cnpj_valido
 from app.base_corretores.relatorios import _aba, _salvar
+from app.producao.importadores.bi_xlsx import conferir_tamanho
 
 ABA = "Revisao"
 CABECALHO = ("id", "tipo", "motivo", "resumo", "candidatos", "DECISAO", "observacao")
@@ -493,6 +494,7 @@ def aplicar_revisao_xlsx(
         quem = conn.execute(text("SELECT app_current_usuario(), app_current_papel()::text")).one()
     if tuple(quem) != (gestor_id, "gestor"):
         raise PermissionError("só o gestor da sessão aplica a revisão")
+    conferir_tamanho(caminho)
     with closing(load_workbook(caminho, read_only=True, data_only=True)) as wb:
         if ABA not in wb.sheetnames:
             raise ValueError(f"aba {ABA} ausente")

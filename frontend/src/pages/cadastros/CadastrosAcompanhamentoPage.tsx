@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -629,6 +629,7 @@ export function CadastrosAcompanhamentoPage() {
   const podeEditar = user?.papel === 'gestor' || user?.papel === 'administrativo';
   const [busca, setBusca] = useState('');
   const [filtros, setFiltros] = useState<FiltrosAcompanhamento>(filtrosIniciais);
+  const periodoAnterior = useRef<Pick<FiltrosAcompanhamento, 'desde' | 'ate'>>(ultimosDias(PERIODO_PADRAO));
   const [diasParado, setDiasParado] = useState(DIAS_PARADO);
   const [dados, setDados] = useState<Acompanhamento | null>(null);
   const [dashboard, setDashboard] = useState<DashboardCadastro | null>(null);
@@ -719,7 +720,15 @@ export function CadastrosAcompanhamentoPage() {
           <ListaJaCadastrados
             itens={jaCadastrados}
             filtrado={Boolean(filtros.ja_cadastrado)}
-            alternarFiltro={() => filtrar({ ja_cadastrado: filtros.ja_cadastrado ? undefined : true })}
+            alternarFiltro={() => {
+              if (filtros.ja_cadastrado) {
+                filtrar({ ja_cadastrado: undefined, ...(filtros.desde ? {} : periodoAnterior.current) });
+                return;
+              }
+              // par antigo não pode sumir atrás do período
+              periodoAnterior.current = { desde: filtros.desde, ate: filtros.ate };
+              filtrar({ ja_cadastrado: true, desde: undefined, ate: undefined });
+            }}
             decidir={(item) =>
               setSelecao({
                 linha: {

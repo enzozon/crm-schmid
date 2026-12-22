@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from openpyxl import load_workbook
 
 from app.corretores.schemas import cnpj_valido
+from app.producao.importadores.bi_xlsx import conferir_tamanho
 
 COLUNAS = {
     "enviado_em": "Carimbo de data/hora",
@@ -109,6 +110,7 @@ def _registros(dados: bytes, formato: str) -> Generator[tuple[int, tuple[object,
                 return
             yield numero, tuple(registro)
     elif formato == ".xlsx":
+        conferir_tamanho(BytesIO(dados))
         with closing(load_workbook(BytesIO(dados), read_only=True, data_only=True)) as livro:
             yield from enumerate(livro.worksheets[0].values, 1)
     else:
