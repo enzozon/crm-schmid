@@ -34,6 +34,7 @@ const JUSTOS_CONSULTA_FIXTURE: ConsultaJustos = {
   vigente: {
     id: 'imp-justos-1',
     usuario_id: 'u-com-1',
+    origem: 'portal',
     importado_em: '2026-12-22T08:30:00Z',
     ativa: true,
     competencias_publicadas: ['2026-11-01'],
