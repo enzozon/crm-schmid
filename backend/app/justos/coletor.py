@@ -1,0 +1,348 @@
+"""Coletor da produção da Justos em modo de conferência (spec 046, entrega 1).
+
+    python -m app.justos.coletor --conferir [--valores]
+
+Lê o extrato mês a mês pela aba já logada do Chrome dos robôs, calcula as Metas e confere com o
+resumo do portal. Não grava nada e não faz login. A saída só tem contagens e motivos; valores em
+reais apenas com --valores. Token, nome, placa e documento nunca chegam ao Python.
+"""
+
+import argparse
+import sys
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page
+from pydantic import ValidationError
+
+from app.cadastros import listas
+from app.cadastros.listas import FalhaLista
+from app.justos.schemas import DiaJustos, MesJustos
+
+FUSO = ZoneInfo("America/Sao_Paulo")
+PRIMEIRO_MES = date(2025, 4, 1)  # começo do histórico no portal
+METAS_DESDE = date(2026, 1, 1)
+_CENTAVO = Decimal("0.01")
+
+# Os números saem como texto (a menor forma decimal exata) para a conta nunca passar por float.
+_LER_MES = """async (mes) => {
+    const token = localStorage.getItem('token');
+    if (!token) return {erro: 'navegador_sem_login'};
+    const num = v => ['number', 'string'].includes(typeof v) ? String(v) : null;
+    const txt = v => typeof v === 'string' ? v : null;
+    const linhas = [];
+    let total = null, resumo = null;
+    for (let pagina = 1; pagina <= 1000; pagina++) {
+        let corpo;
+        try {
+            const resposta = await fetch(
+                'https://api.justos.com.br/consulting/production'
+                    + `?month=${mes}&page=${pagina}&per_page=100`,
+                {headers: {Authorization: `Bearer ${token}`}, redirect: 'error',
+                 signal: AbortSignal.timeout(30000)});
+            if (resposta.status === 401 || resposta.status === 403) {
+                return {erro: 'navegador_sem_login'};
+            }
+            if (!resposta.ok) return {erro: 'erro_portal'};
+            corpo = await resposta.json();
+        } catch {
+            return {erro: 'erro_portal'};
+        }
+        const s = corpo?.summary, t = corpo?.meta?.total;
+        if (!Array.isArray(corpo?.data) || !s || !Number.isInteger(t) || t < 0) {
+            return {erro: 'formato_novo resposta'};
+        }
+        if (pagina === 1) {
+            total = t;
+            resumo = {mes: txt(s.month), comissao: num(s.statement_gross),
+                premio: num(s.signed_premium_base_total),
+                provisorio: typeof s.is_provisional === 'boolean' ? s.is_provisional : null};
+        }
+        if (t !== total || corpo.data.length !== Math.min(100, total - linhas.length)) {
+            return {erro: 'paginacao_incompleta'};
+        }
+        for (const l of corpo.data) {
+            const p = l?.installment;
+            linhas.push({tipo: txt(l?.leg), apolice: txt(l?.policy_uuid),
+                premio: num(l?.signed_premium_base), comissao: num(l?.commission),
+                movido_em: txt(l?.moved_at),
+                parcela: p === null ? null : [num(p?.current), num(p?.total)]});
+        }
+        if (linhas.length === total) return {linhas, total, resumo};
+    }
+    return {erro: 'paginacao_incompleta'};
+}"""
+
+
+@dataclass(frozen=True)
+class Linha:
+    tipo: Literal["annual", "monthly"]
+    apolice: str = field(repr=False)  # só na memória da coleta
+    premio: Decimal
+    comissao: Decimal | None  # vazia enquanto o mês é provisório
+    dia: date  # moved_at no fuso de São Paulo
+    movido_em: datetime
+    parcela: tuple[int, int] | None  # (atual, total); None na mensal
+
+
+@dataclass(frozen=True)
+class Extrato:
+    mes: date
+    linhas: list[Linha]
+    total: int
+    premio: Decimal
+    comissao: Decimal
+    provisorio: bool
+
+
+@dataclass(frozen=True)
+class Apuracao:
+    dias: list[DiaJustos]
+    meses: list[MesJustos]
+    anuais_sem_parcela_1: int  # regra 7
+    mensais_sem_cobranca: int  # primeiro mês só com estorno: não há prêmio para as Metas
+    mensais_com_duas_cobrancas: int  # no primeiro mês; só a primeira entra nas Metas
+    dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
+
+
+def _numero(valor: Any, campo: str) -> Decimal:
+    try:
+        numero = Decimal(valor) if isinstance(valor, str) else None
+    except InvalidOperation:
+        numero = None
+    if numero is None or not numero.is_finite():
+        raise FalhaLista(f"formato_novo {campo}")
+    return numero
+
+
+def _inteiro(valor: Any) -> int:
+    if not isinstance(valor, str) or not (valor.isascii() and valor.isdigit()):
+        raise FalhaLista("formato_novo parcela")
+    return int(valor)
+
+
+def _linha(bruta: dict[str, Any]) -> Linha:
+    tipo, apolice, parcela = bruta["tipo"], bruta["apolice"], bruta["parcela"]
+    if tipo not in ("annual", "monthly") or not apolice or (parcela is None) != (tipo == "monthly"):
+        raise FalhaLista("formato_novo tipo_apolice_ou_parcela")
+    if parcela is not None:
+        parcela = (_inteiro(parcela[0]), _inteiro(parcela[1]))
+        if not 1 <= parcela[0] <= parcela[1]:
+            raise FalhaLista("formato_novo parcela")
+    try:
+        movido_em = datetime.fromisoformat(bruta["movido_em"] or "")
+    except ValueError:
+        raise FalhaLista("formato_novo data") from None
+    if movido_em.tzinfo is None:  # sem fuso não dá para saber o dia em São Paulo
+        raise FalhaLista("data_sem_fuso")
+    return Linha(
+        tipo=tipo,
+        apolice=apolice,
+        premio=_numero(bruta["premio"], "premio"),
+        comissao=None if bruta["comissao"] is None else _numero(bruta["comissao"], "comissao"),
+        dia=movido_em.astimezone(FUSO).date(),
+        movido_em=movido_em,
+        parcela=parcela,
+    )
+
+
+def extrato(mes: date, bruto: dict[str, Any]) -> Extrato:
+    """Valida o que veio da página; qualquer campo fora do esperado recusa a coleta."""
+    if "erro" in bruto:
+        raise FalhaLista(bruto["erro"])
+    resumo = bruto["resumo"]
+    if (resumo["mes"] or "")[:7] != f"{mes:%Y-%m}" or resumo["provisorio"] is None:
+        raise FalhaLista("formato_novo resumo")
+    return Extrato(
+        mes=mes,
+        linhas=[_linha(linha) for linha in bruto["linhas"]],
+        total=bruto["total"],
+        premio=_numero(resumo["premio"], "resumo"),
+        comissao=_numero(resumo["comissao"], "resumo"),
+        provisorio=resumo["provisorio"],
+    )
+
+
+def meses_ate(fim: date) -> list[date]:
+    meses, mes = [], PRIMEIRO_MES
+    while mes <= fim:
+        meses.append(mes)
+        mes = date(mes.year + mes.month // 12, mes.month % 12 + 1, 1)
+    return meses
+
+
+def ler_extratos(pagina: Page, hoje: date) -> list[Extrato]:
+    listas._sessao(pagina)
+    return [extrato(mes, pagina.evaluate(_LER_MES, f"{mes:%Y-%m}")) for mes in meses_ate(hoje)]
+
+
+def _centavos(valor: Decimal) -> int:
+    return int((valor * 100).quantize(Decimal(1), ROUND_HALF_UP))
+
+
+def _conferir(e: Extrato) -> None:
+    """Regra 6: número de linhas e somas, até 1 centavo por linha."""
+    if len(e.linhas) != e.total:
+        raise FalhaLista(f"total_de_linhas_diverge {e.mes:%Y-%m}")
+    # A ordem pode mudar entre páginas: uma linha repetida indica que outra se perdeu.
+    chaves = {
+        (li.apolice, li.parcela) if li.parcela else (li.apolice, li.movido_em, li.premio)
+        for li in e.linhas
+    }
+    if len(chaves) != len(e.linhas):
+        raise FalhaLista(f"linha_repetida {e.mes:%Y-%m}")
+    folga = _CENTAVO * len(e.linhas)
+    if abs(sum((li.premio for li in e.linhas), Decimal(0)) - e.premio) > folga:
+        raise FalhaLista(f"premio_diverge_do_resumo {e.mes:%Y-%m}")
+    comissoes = [li.comissao for li in e.linhas if li.comissao is not None]
+    if e.provisorio and not comissoes:
+        return  # o portal só preenche a comissão por linha quando fecha o mês
+    if len(comissoes) != len(e.linhas):
+        raise FalhaLista(f"comissao_vazia {e.mes:%Y-%m}")
+    if abs(sum(comissoes, Decimal(0)) - e.comissao) > folga:
+        raise FalhaLista(f"comissao_diverge_do_resumo {e.mes:%Y-%m}")
+
+
+def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
+    """Metas de 2026 em diante pelas regras 1 a 8. Falha inteira, nunca resultado parcial."""
+    if [e.mes for e in extratos] != meses_ate(hoje):
+        raise FalhaLista("mes_faltando")
+    apolices: dict[str, list[tuple[date, Linha]]] = defaultdict(list)
+    for e in extratos:
+        _conferir(e)
+        for li in e.linhas:
+            apolices[li.apolice].append((e.mes, li))
+
+    emissoes: dict[date, list[int]] = defaultdict(list)
+    sem_parcela_1 = sem_cobranca = duas_cobrancas = 0
+    for movimentos in apolices.values():
+        if len({li.tipo for _, li in movimentos}) != 1:
+            raise FalhaLista("apolice_anual_e_mensal")
+        primeiro_mes = movimentos[0][0]  # os extratos vêm em ordem de mês
+        if movimentos[0][1].tipo == "annual":
+            primeiras = [li for _, li in movimentos if li.parcela and li.parcela[0] == 1]
+            if len(primeiras) > 1:
+                raise FalhaLista("parcela_1_repetida")
+            if not primeiras:
+                sem_parcela_1 += primeiro_mes >= METAS_DESDE
+                continue
+            emissao = primeiras[0]
+            if emissao.premio <= 0:
+                raise FalhaLista("parcela_1_sem_premio")
+            parcelas = emissao.parcela[1] if emissao.parcela else 1
+        else:
+            cobrancas = [li for mes, li in movimentos if mes == primeiro_mes and li.premio > 0]
+            if not cobrancas:
+                sem_cobranca += primeiro_mes >= METAS_DESDE
+                continue
+            duas_cobrancas += len(cobrancas) > 1 and primeiro_mes >= METAS_DESDE
+            emissao = min(cobrancas, key=lambda li: (li.movido_em, li.premio))
+            parcelas = 1
+        if emissao.dia > hoje:
+            raise FalhaLista("emissao_futura")
+        if emissao.dia >= METAS_DESDE:
+            emissoes[emissao.dia].append(_centavos(emissao.premio * parcelas))
+
+    do_ano = [e for e in extratos if e.mes >= METAS_DESDE]
+    try:
+        dias = [
+            DiaJustos(date=dia, premium_cents=sum(v), adjustment_cents=0, documents=len(v))
+            for dia, v in sorted(emissoes.items())
+        ]
+        meses = []
+        for e in do_ano:
+            do_mes = [d for d in dias if d.date.replace(day=1) == e.mes]
+            meses.append(
+                MesJustos(
+                    month=e.mes,
+                    premium_cents=sum(d.premium_cents for d in do_mes),
+                    adjustment_cents=0,
+                    documents=sum(d.documents for d in do_mes),
+                    movement_cents=_centavos(e.premio),
+                    movement_rows=e.total,
+                    commission_csv_cents=None,
+                    commission_panel_cents=_centavos(e.comissao),  # regra 4: valor do portal
+                    commission_provisional=e.provisorio,
+                )
+            )
+    except ValidationError:  # a mensagem do Pydantic traz o valor
+        raise FalhaLista("valor_fora_do_limite") from None
+    return Apuracao(
+        dias=dias,
+        meses=meses,
+        anuais_sem_parcela_1=sem_parcela_1,
+        mensais_sem_cobranca=sem_cobranca,
+        mensais_com_duas_cobrancas=duas_cobrancas,
+        # Da parcela 2 em diante o moved_at repete a data da emissão, então não serve de alerta.
+        dia_fora_do_extrato=sum(
+            li.dia.replace(day=1) != e.mes
+            for e in extratos
+            for li in e.linhas
+            if li.parcela is None or li.parcela[0] == 1
+        ),
+    )
+
+
+def imprimir(extratos: list[Extrato], apuracao: Apuracao, valores: bool) -> None:
+    def reais(centavos: int | None) -> str:
+        return f"{Decimal(centavos or 0) / 100:.2f}"
+
+    print(f"conferidos: meses={len(extratos)} linhas={sum(e.total for e in extratos)}")
+    for m in apuracao.meses:
+        texto = (
+            f"{m.month:%Y-%m}: linhas={m.movement_rows} emissoes={m.documents}"
+            f" provisorio={'sim' if m.commission_provisional else 'nao'}"
+        )
+        if valores:
+            texto += (
+                f" metas={reais(m.premium_cents)} movimentacao={reais(m.movement_cents)}"
+                f" comissao={reais(m.commission_panel_cents)}"
+            )
+        print(texto)
+    print(
+        f"pendencias: anuais_sem_parcela_1={apuracao.anuais_sem_parcela_1}"
+        f" mensais_sem_cobranca={apuracao.mensais_sem_cobranca}"
+        f" mensais_com_duas_cobrancas={apuracao.mensais_com_duas_cobrancas}"
+        f" dia_fora_do_extrato={apuracao.dia_fora_do_extrato}"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.justos.coletor")
+    parser.add_argument(
+        "--conferir", action="store_true", required=True, help="lê e confere, sem gravar"
+    )
+    parser.add_argument(
+        "--valores", action="store_true", help="mostra valores em reais (só para rodar à mão)"
+    )
+    args = parser.parse_args(argv)
+    try:
+        with listas.trava_chrome():
+            hoje = datetime.now(FUSO).date()  # depois da espera pela trava
+            extratos = listas.ler_na_aba("justos", lambda pagina: ler_extratos(pagina, hoje))
+        apuracao = apurar(extratos, hoje)
+    except FalhaLista as falha:
+        print(str(falha), file=sys.stderr)
+        return 1
+    except (
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
+        OSError,
+        PlaywrightError,
+    ):
+        print("falha_na_coleta", file=sys.stderr)
+        return 1
+    imprimir(extratos, apuracao, args.valores)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
