@@ -7461,13 +7461,75 @@
         }
       }
     },
+    "/cadastros/pares/{id}/robo/conferencia": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Conferencia Robo",
+        "operationId": "conferencia_robo_cadastros_pares__id__robo_conferencia_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conferencia"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisparoRecusado"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/pares/{id}/robo": {
       "post": {
         "tags": [
           "cadastros"
         ],
         "summary": "Disparar Robo",
-        "description": "Spec 017i: \"Disparar (preparar)\" p\u00f5e o par na fila do worker; o comercial recebe 403.",
+        "description": "Confere e p\u00f5e o par na fila do worker.",
         "operationId": "disparar_robo_cadastros_pares__id__robo_post",
         "parameters": [
           {
@@ -7505,13 +7567,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoboRecusado"
+                  "$ref": "#/components/schemas/DisparoRecusado"
                 }
               }
             },
             "description": "Conflict"
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisparoRecusado"
+                }
+              }
+            },
             "description": "Service Unavailable"
           },
           "422": {
@@ -15834,6 +15903,27 @@
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
       },
+      "Conferencia": {
+        "properties": {
+          "pronto": {
+            "type": "boolean",
+            "title": "Pronto"
+          },
+          "faltas": {
+            "items": {
+              "$ref": "#/components/schemas/Falta"
+            },
+            "type": "array",
+            "title": "Faltas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pronto",
+          "faltas"
+        ],
+        "title": "Conferencia"
+      },
       "ConferenciaJustos": {
         "properties": {
           "importacao_id": {
@@ -19592,6 +19682,33 @@
         ],
         "title": "Disparo"
       },
+      "DisparoRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "faltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Falta"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faltas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "DisparoRecusado"
+      },
       "Divergencia": {
         "properties": {
           "campo": {
@@ -21665,6 +21782,29 @@
         ],
         "title": "FaixasRegioes"
       },
+      "Falta": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "rotulo": {
+            "type": "string",
+            "title": "Rotulo"
+          },
+          "onde": {
+            "type": "string",
+            "title": "Onde"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "rotulo",
+          "onde"
+        ],
+        "title": "Falta"
+      },
       "Fechamento": {
         "properties": {
           "id": {
@@ -22984,6 +23124,20 @@
           "motivo": {
             "type": "string",
             "title": "Motivo"
+          },
+          "faltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Falta"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faltas"
           }
         },
         "type": "object",
@@ -30398,27 +30552,6 @@
           "id"
         ],
         "title": "RoboDisparado"
-      },
-      "RoboRecusado": {
-        "properties": {
-          "detail": {
-            "type": "string",
-            "enum": [
-              "robo_indisponivel",
-              "status_invalido",
-              "sem_aceite",
-              "ja_na_fila",
-              "robo_pausado",
-              "robo_parado"
-            ],
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "detail"
-        ],
-        "title": "RoboRecusado"
       },
       "Rodada": {
         "properties": {

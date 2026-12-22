@@ -138,7 +138,14 @@ def test_outro_tenant_nao_ve_nem_edita_nem_dispara(
 def test_servico_parado_recusa_o_preparo(
     portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
+    from app.robos.youse import DOCUMENTOS
+    from tests.test_robo_youse import EXTRA, documento, mudar_pedido
+
     par = criar_par(portal, owner_engine, tenant, **NAO)["youse"]
+    mudar_pedido(owner_engine, **EXTRA)
+    executar(owner_engine, "UPDATE pedido_dados_bancarios SET agencia_digito = '9'")
+    for tipo in DOCUMENTOS:
+        documento(owner_engine, tipo, b"%PDF-1.4 ficticio\n%%EOF")
     cliente = interno(equipe["gestor"])
     recusa = cliente.post(f"/cadastros/pares/{par}/robo")
     assert (recusa.status_code, recusa.json()["detail"]) == (409, "robo_parado")

@@ -38,13 +38,26 @@ Nenhum disparo com dado faltando, nova tentativa automática quando o site falha
 ## Modelo de dados
 Nenhuma tabela nova. A espera usa a execução existente. Se a situação `espera_humana` exigir mudança de restrição no banco, a migração é reversível e espera o ok do Enzo.
 
+A conferência usa `cadastro_ler_conferencia_robo` (migração 0086), com `SECURITY
+DEFINER`, `search_path` fixo e execução concedida só a `crm_app`. A função
+restringe a leitura ao tenant e à carteira autorizados para o disparo e registra
+uma ação `conferir_disparo` por leitura, sem valores de campos. O retrato fica em
+memória na API. A leitura devolve tipo, vínculo e tamanho gravados no banco para
+a conferência dos documentos. Em pedidos da equipe, o estado de leitura
+gravado sinaliza os PDFs que ainda aguardam conferência de divergências. A API devolve apenas código, rótulo e local da falta.
+
 ## Contrato da API
 | Método | Rota | Permissão | Response | Erros |
 |---|---|---|---|---|
-| GET | conferência do par, junto das rotas de robôs do pedido | a mesma do disparo | `{pronto, faltas: [{codigo, rotulo, onde}]}` | 404 fora do RLS |
+| GET | `/cadastros/pares/{id}/robo/conferencia` | a mesma do disparo | `{pronto, faltas: [{codigo, rotulo, onde}]}` | 404 fora do RLS, 403 sem permissão, 503 conferência indisponível |
 | POST | disparo atual, individual e em lote | a atual | acrescenta `faltas` nos ignorados com motivo `falta_dado` | os atuais |
 
-As faltas nunca trazem o valor do campo.
+As faltas nunca trazem o valor do campo. `onde` indica a seção e, quando
+disponível, o campo ou tipo de documento, como `pedido.cep` ou
+`documentos.contrato_social`. O disparo individual devolve 409 com
+`detail: falta_dado` e `faltas` quando o preparo requer correção. A falha interna
+de conferência devolve `conferencia_indisponivel` no individual e no item ignorado
+do lote.
 
 ## Telas
 - **Pedido:** "Falta para a <seguradora>" com cada item e o link para o campo ou documento. O botão de preparar fica desativado e diz o motivo.
@@ -71,7 +84,7 @@ Os já usados pelos robôs. Aviso, log e resposta da conferência levam só cód
 - Prévia real, sem envio, em Excelsior, Suhai, Bradesco, Youse, Zurich e MAPFRE.
 
 ## Entregas
-1. **a:** conferência antes do disparo, na API e na tela.
+1. **a:** conferência antes do disparo, na API e na tela (espera o ok do Enzo).
 2. **b:** espera e retomada depois do login, aviso no Telegram (espera o ok: login).
 3. **c:** batimento durante a execução, nova tentativa da Zurich, aviso de versão e última prévia pronta.
 

@@ -21,7 +21,7 @@ from app.robos.batimento import bater
 from app.robos.canario_zurich import verificar_canario
 from app.settings import get_settings
 from tests.test_cadastro_db import _alembic
-from tests.test_producao_db import Pessoa
+from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
 from tests.test_publico_pedido import CNPJ, CNPJ_B, CONTA, pedido
@@ -95,6 +95,44 @@ def par_zurich(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> u
     return _criar_par(portal, owner_engine, tenant, CNPJ)
 
 
+def _enfileirar_para_worker(owner_engine: Engine, pessoa: Pessoa, par: uuid.UUID) -> None:
+    """Exercita a revalidação do worker com dados ainda incompletos na fila."""
+    with owner_engine.begin() as db:
+        entrar(db, pessoa)
+        db.execute(text("SELECT cadastro_disparar_robo(:p)"), {"p": par})
+
+
+def _completar_para_disparar(owner_engine: Engine, par: uuid.UUID) -> None:
+    with owner_engine.begin() as db:
+        db.execute(
+            text("""
+            UPDATE pedidos_cadastro SET producao_zurich=100, linha_negocio_zurich='Automóvel',
+               ranking_seguradoras=CAST(:ranking AS jsonb)
+             WHERE id=(SELECT pedido_id FROM pedido_seguradoras WHERE id=:p)
+        """),
+            {
+                "p": par,
+                "ranking": json.dumps(
+                    [
+                        {
+                            "seguradora": "Seguradora Fictícia",
+                            "percentual": 100,
+                        }
+                    ]
+                ),
+            },
+        )
+        db.execute(
+            text("""
+            UPDATE seguradora_config SET valores_fixos=CAST(:v AS jsonb)
+             WHERE seguradora='zurich'
+        """),
+            {"v": json.dumps({"zurich": {"dados": ASSESSORIA}})},
+        )
+    for tipo in EVIDENCIAS:
+        documento(owner_engine, str(par), tipo, pdf())
+
+
 class Documentos:
     """IA falsa: confirma nos documentos os dados do cadastro que está sendo preparado."""
 
@@ -133,6 +171,7 @@ def test_fila_do_crm_aceita_apenas_preparo_zurich(
     equipe: dict[str, Pessoa],
     owner_engine: Engine,
 ) -> None:
+    _completar_para_disparar(owner_engine, par_zurich)
     gestor = interno(equipe["gestor"])
     resposta = gestor.post(f"/cadastros/pares/{par_zurich}/robo")
     assert resposta.status_code == 201, resposta.text
@@ -187,7 +226,6 @@ def test_main_uma_vez_bate_o_ponto_e_prepara_a_fila(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    gestor = interno(equipe["gestor"])
     with owner_engine.begin() as conn:
         conn.execute(text("DELETE FROM robo_batimentos WHERE robo='zurich'"))
     assert _rodar_worker(monkeypatch, capsys) == []
@@ -196,7 +234,7 @@ def test_main_uma_vez_bate_o_ponto_e_prepara_a_fila(
             text("SELECT etapa FROM robo_batimentos WHERE robo='zurich'")
         ).scalars()
         assert list(etapas) == ["ciclo"]
-    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
     assert _rodar_worker(monkeypatch, capsys) == ["revisao_manual"]
 
 
@@ -240,7 +278,7 @@ def test_canario_diario_roda_no_servico_em_dia_util_e_aparece_na_tela(
             ).one()
 
     assert verificar_canario(owner_engine, lambda: None) is True
-    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
     assert verificar_canario(owner_engine, mudou) is False
     assert preparo() == ("pendente", None)  # o site fora do ar só avisa
     falha = _canarios(owner_engine)[-1]
@@ -292,7 +330,7 @@ def test_falha_de_regra_no_canario_bloqueia_o_preparo_e_o_teste_verde_libera(
             )
 
     def disparar() -> None:
-        assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+        _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
 
     registrar(True, False)
     disparar()
@@ -321,8 +359,7 @@ def test_preparo_longo_bate_o_ponto_a_cada_documento(
     for tipo in EVIDENCIAS:
         documento(owner_engine, str(par_zurich), tipo, pdf())
     ia = Documentos(monkeypatch, {"producao_zurich": "1000.00"})
-    gestor = interno(equipe["gestor"])
-    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
     idades: list[float] = []
 
     def extrair(_self: Any, doc: Documento) -> tuple[dict[str, Evidencia], dict[str, int]]:
@@ -402,7 +439,7 @@ def test_worker_sem_complemento_registra_revisao_sem_chamar_ia(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"print local")
-    assert interno(equipe["gestor"]).post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
 
     def proibido(*args: Any) -> Any:
         raise AssertionError("Sem configuração/documentos não pode chamar IA")
@@ -434,8 +471,7 @@ def test_anexo_sumido_ou_grande_demais_aparece_no_diagnostico(
     caminhos["contrato_social"].unlink()
     grande = pdf() + b"\n" * 5000
     caminhos["comprovante_bancario"].write_bytes(grande)  # trocado depois do envio
-    gestor = interno(equipe["gestor"])
-    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
 
     def proibido(*args: Any) -> Any:
         raise AssertionError("anexo sem integridade não pode chamar IA")
@@ -472,6 +508,7 @@ def test_isolamento_papeis_e_pausa_preservados(
     equipe: dict[str, Pessoa],
     owner_engine: Engine,
 ) -> None:
+    _completar_para_disparar(owner_engine, par_zurich)
     for papel, status in (("comercial", 403), ("gestor_t2", 404)):
         assert (
             interno(equipe[papel]).post(f"/cadastros/pares/{par_zurich}/robo").status_code == status
@@ -493,10 +530,20 @@ def test_servico_parado_recusa_disparo_so_da_zurich(
     equipe: dict[str, Pessoa],
     owner_engine: Engine,
 ) -> None:
+    _completar_para_disparar(owner_engine, par_zurich)
     gestor = interno(equipe["gestor"])
+    from tests.test_robo_excelsior import FIXOS
+
     outro = portal.post("/publico/pedidos", json=pedido(CNPJ_B, ("excelsior",)))
     assert outro.status_code == 201, outro.text
     with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE seguradora_config SET valores_fixos=CAST(:v AS jsonb)
+             WHERE seguradora='excelsior'
+        """),
+            {"v": json.dumps(FIXOS)},
+        )
         conn.execute(
             text("UPDATE robo_batimentos SET ultimo_em=now()-interval '6 minutes'"),
         )
@@ -576,7 +623,7 @@ def test_dado_de_uma_corretora_nunca_chega_na_previa_da_outra(
     gestor = interno(equipe["gestor"])
 
     def preparar_par(par: uuid.UUID, completar: dict[str, str]) -> dict[str, Any]:
-        assert gestor.post(f"/cadastros/pares/{par}/robo").status_code == 201
+        _enfileirar_para_worker(owner_engine, equipe["gestor"], par)
         with monkeypatch.context() as troca:
             zurich.preparar_um(owner_engine, Documentos(troca, completar))
         corpo: dict[str, Any] = gestor.get(f"/cadastros/pares/{par}/previa").json()
@@ -624,7 +671,7 @@ def test_preparo_com_documentos_sinteticos_persiste_previa_e_impede_envio(
         documento(owner_engine, str(par_zurich), tipo, pdf())
     extrair = Documentos(monkeypatch, {"producao_zurich": "1000.00"})
     gestor = interno(equipe["gestor"])
-    assert gestor.post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
     assert zurich.preparar_um(owner_engine, extrair) == "previa_pronta"
     assert zurich.preparar_um(owner_engine, extrair) is None
     cadastro = extrair.cadastros[-1]
@@ -679,7 +726,7 @@ def test_downgrade_recusa_dados_zurich_sem_apagar_execucao(
     owner_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert interno(equipe["gestor"]).post(f"/cadastros/pares/{par_zurich}/robo").status_code == 201
+    _enfileirar_para_worker(owner_engine, equipe["gestor"], par_zurich)
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     resultado = _alembic("downgrade", "0061")
     assert resultado.returncode != 0 and "preserve-os" in resultado.stderr

@@ -295,37 +295,44 @@ def responsavel(snap: dict[str, Any]) -> dict[str, Any] | None:
 
 def conferir_fixos(fixos: dict[str, Any]) -> None:
     """Regra 4: sem algum dos três, config_incompleta antes de abrir o site."""
+    nome = fixos.get("assessoria_nome")
     email = fixos.get("assessoria_email")
-    if (
-        fixos.get("como_conheceu") != "Assessoria"
-        or not isinstance(fixos.get("assessoria_nome"), str)
-        or not fixos["assessoria_nome"].strip()
-        or not isinstance(email, str)
-        or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
-    ):
-        raise base.Parada("revisao_manual", "config_incompleta")
+    faltas = []
+    if fixos.get("como_conheceu") != "Assessoria":
+        faltas.append("como_conheceu")
+    if not isinstance(nome, str) or not nome.strip():
+        faltas.append("assessoria_nome")
+    if not isinstance(email, str) or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        faltas.append("assessoria_email")
+    if faltas:
+        raise base.Parada("revisao_manual", "config_incompleta", faltas)
 
 
-def conferir_antes(snap: dict[str, Any], status: str) -> None:
+def conferir_antes(
+    snap: dict[str, Any], status: str, erros: list[base.Parada] | None = None
+) -> None:
     if snap["par"]["seguradora"] != SEGURADORA:
-        raise base.Parada("bloqueado", "seguradora_sem_robo")
+        base.registrar_parada(erros, base.Parada("bloqueado", "seguradora_sem_robo"))
     if status != "pronto_para_envio":
-        raise base.Parada("bloqueado", "status_invalido")
+        base.registrar_parada(erros, base.Parada("bloqueado", "status_invalido"))
     if not (snap.get("aceite") or {}).get("ciencia"):
-        raise base.Parada("bloqueado", "sem_aceite")
+        base.registrar_parada(erros, base.Parada("bloqueado", "sem_aceite"))
     if (snap.get("pedido") or {}).get("duplicado_de"):
-        raise base.Parada("bloqueado", "duplicado")
-    conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
+        base.registrar_parada(erros, base.Parada("bloqueado", "duplicado"))
+    try:
+        conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
+    except base.Parada as parada:
+        base.registrar_parada(erros, parada)
 
 
-def montar_valores(snap: dict[str, Any]) -> Valores:
+def montar_valores(snap: dict[str, Any], *, erros: list[base.Parada] | None = None) -> Valores:
     """Os valores de cada campo do site, só a partir do snapshot (regras 5, 6 e 7).
 
     Qualquer falta para aqui, sem tocar no site. O banco do site ("NNN - Nome") só sai do schema.
     """
     p = snap["pedido"]
     b = snap.get("bancario") or {}
-    fixos = snap["config"]["valores_fixos"]
+    fixos = (snap.get("config") or {}).get("valores_fixos") or {}
     resp = responsavel(snap) or {}
     posicao = next((n for n, socio in enumerate(snap.get("socios") or [], 1) if socio is resp), 0)
     prefixo = f"socio_{posicao}." if posicao else "socio_"
@@ -357,20 +364,29 @@ def montar_valores(snap: dict[str, Any]) -> Valores:
     if not str(p.get("numero") or "").strip():
         faltam.append("numero")
     if faltam:
-        raise Faltam(faltam)
+        base.registrar_parada(erros, Faltam(faltam))
     if len(outras) > 3:
-        raise base.Parada("revisao_manual", "outras_corretoras_demais")
-    numero = re.sub(r"\s+", "", str(p["numero"]))
-    if not numero.isdigit():
-        raise base.Parada("revisao_manual", "numero_nao_numerico")
-    digito = str(b["digito"]).strip()
-    if not digito.isdigit():
-        raise base.Parada("revisao_manual", "digito_conta_x")
+        base.registrar_parada(erros, base.Parada("revisao_manual", "outras_corretoras_demais"))
+    numero = re.sub(r"\s+", "", str(p.get("numero") or ""))
+    if numero and not numero.isdigit():
+        base.registrar_parada(erros, base.Parada("revisao_manual", "numero_nao_numerico"))
+    digito = str(b.get("digito") or "").strip()
+    if digito and not digito.isdigit():
+        base.registrar_parada(erros, base.Parada("revisao_manual", "digito_conta_x"))
     celular = _celular(p.get("whatsapp")) or _celular(p.get("telefone"))
     if celular is None:
-        raise base.Parada("revisao_manual", "celular_ausente")
+        base.registrar_parada(erros, base.Parada("revisao_manual", "celular_ausente"))
+    fundacao = date.min
+    try:
+        fundacao = date.fromisoformat(str(p.get("data_fundacao"))[:10])
+    except ValueError:
+        if p.get("data_fundacao"):
+            base.registrar_parada(
+                erros, base.Parada("revisao_manual", "formato_invalido", ["data_fundacao"])
+            )
+    if erros:
+        return {}
     ccm = _digitos(p.get("inscricao_municipal")) if sede_sao_paulo(p) else ""
-    fundacao = date.fromisoformat(str(p["data_fundacao"])[:10])
     v: Valores = {
         "como_conheceu": fixos["como_conheceu"],
         "assessoria_nome": fixos["assessoria_nome"],
@@ -583,6 +599,26 @@ def conferir_leitura(previa: Previa, valores: Valores) -> None:
 # --- banco e storage ---
 
 
+def plano_anexos[Arquivo](
+    p: dict[str, Any], por_tipo: dict[str, list[Arquivo]]
+) -> tuple[tuple[str, str, list[Arquivo], bool], ...]:
+    rg = por_tipo.get("socio_rg") or por_tipo.get("socio_cpf")
+    cpf = por_tipo.get("socio_cpf") or por_tipo.get("socio_rg")
+    simples = por_tipo.get("declaracao_simples")
+    return (
+        (ANEXO_RG, "rg_socio", rg or [], True),
+        (ANEXO_CPF, "cpf_socio", cpf or [], True),
+        (ANEXO_CONTRATO, "contrato_social", por_tipo.get("contrato_social") or [], True),
+        (
+            ANEXO_SIMPLES,
+            "declaracao_simples",
+            simples or [],
+            p.get("simples") is True and sede_sao_paulo(p),
+        ),
+        (ANEXO_ISENCOES, "declaracao_isencoes", por_tipo.get("declaracao_isencoes") or [], False),
+    )
+
+
 def ler_anexos(engine: Engine, tenant: uuid.UUID, snap: dict[str, Any]) -> list[Anexo]:
     """Regra 8: documentos ok do storage, conferidos (tamanho e SHA-256) contra o banco."""
     p = snap["pedido"]
@@ -619,24 +655,11 @@ def ler_anexos(engine: Engine, tenant: uuid.UUID, snap: dict[str, Any]) -> list[
         ):
             raise base.Parada("revisao_manual", "documento_alterado")
         por_tipo.setdefault(linha.tipo, []).append((linha.mime, conteudo))
-    rg = por_tipo.get("socio_rg") or por_tipo.get("socio_cpf")
-    cpf = por_tipo.get("socio_cpf") or por_tipo.get("socio_rg")
-    simples = por_tipo.get("declaracao_simples")
-    if (
-        not rg
-        or not cpf
-        or not por_tipo.get("contrato_social")
-        or (p.get("simples") is True and sede_sao_paulo(p) and not simples)
-    ):
+    planos = plano_anexos(p, por_tipo)
+    if any(obrigatorio and not arquivos for _, _, arquivos, obrigatorio in planos):
         raise base.Parada("revisao_manual", "documento_ausente")
     anexos: list[Anexo] = []
-    for campo, nome, arquivos in (
-        (ANEXO_RG, "rg_socio", rg),
-        (ANEXO_CPF, "cpf_socio", cpf),
-        (ANEXO_CONTRATO, "contrato_social", por_tipo["contrato_social"]),
-        (ANEXO_SIMPLES, "declaracao_simples", simples or []),
-        (ANEXO_ISENCOES, "declaracao_isencoes", por_tipo.get("declaracao_isencoes") or []),
-    ):
+    for campo, nome, arquivos, _ in planos:
         numerar = campo == ANEXO_CONTRATO or len(arquivos) > 1
         for n, (mime, conteudo) in enumerate(arquivos, start=1):
             extensao = EXTENSAO_DO_MIME.get(mime, ".bin").lstrip(".")

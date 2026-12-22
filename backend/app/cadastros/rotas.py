@@ -19,7 +19,7 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie, usu
 from app.cadastros import consultas as q
 from app.cadastros import dashboard, equipe, funil
 from app.cadastros import schemas as s
-from app.cadastros.disparo import recusa_robo
+from app.cadastros.disparo import enfileirar, recusa_robo
 from app.cadastros.documentos import LINKS
 from app.cadastros.leitura_pdf import TIPOS as TIPOS_LEGIVEIS
 from app.cadastros.leitura_pdf import Ilegivel, Ocupado, SemTexto
@@ -29,6 +29,12 @@ from app.publico.config import get_publico_settings
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.publico.pedido import Bancario, campo_complemento, novo_token
 from app.robos.campos import ler_campos
+from app.robos.conferencia import (
+    Conferencia,
+    ConferenciaIndisponivel,
+    DisparoRecusado,
+    conferir_par,
+)
 from app.robos.fila import SEGURADORAS as ROBO_SEGURADORAS
 from app.robos.metlife import ConferenciaMetlife, conferir
 from app.robos.metlife_fluxo import Complemento
@@ -416,26 +422,47 @@ def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
     return s.ExtracaoIA.model_validate(linhas)
 
 
+@router.get(
+    "/pares/{id}/robo/conferencia",
+    response_model=Conferencia,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 503: {"model": DisparoRecusado}},
+)
+def conferencia_robo(id: UUID, db: DbDep) -> Conferencia | JSONResponse:
+    with erros_cadastro():
+        try:
+            return conferir_par(db, id)
+        except ConferenciaIndisponivel:
+            return JSONResponse(status_code=503, content={"detail": "conferencia_indisponivel"})
+
+
 @router.post(
     "/pares/{id}/robo",
     dependencies=[Depends(_edita_par)],
     status_code=201,
     response_model=s.RoboDisparado,
-    responses={404: {}, 409: {"model": s.RoboRecusado}, 503: {}},
+    responses={404: {}, 409: {"model": DisparoRecusado}, 503: {"model": DisparoRecusado}},
 )
-def disparar_robo(id: UUID, db: DbDep, identidade: IdentidadeDep) -> s.RoboDisparado | JSONResponse:
-    """Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403."""
+def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
+    """Confere e põe o par na fila do worker."""
     with erros_cadastro():
-        equipe.ler_pendentes(db, id, identidade)
         try:
-            execucao = db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": id})
+            conferencia = conferir_par(db, id)
+            if not conferencia.pronto:
+                faltas = conferencia.faltas
+                for recusa_atual in ("robo_indisponivel", "status_invalido", "sem_aceite"):
+                    if any(f.codigo == recusa_atual for f in faltas):
+                        return JSONResponse(status_code=409, content={"detail": recusa_atual})
+                recusa = DisparoRecusado(detail="falta_dado", faltas=faltas)
+                return JSONResponse(status_code=409, content=recusa.model_dump())
+            return s.RoboDisparado(id=enfileirar(db, id))
+        except ConferenciaIndisponivel:
+            return JSONResponse(status_code=503, content={"detail": "conferencia_indisponivel"})
         except DBAPIError as erro:
             codigo = recusa_robo(erro)
             if codigo is None:
                 raise
-            db.rollback()
             return JSONResponse(status_code=409, content={"detail": codigo})
-    return s.RoboDisparado(id=execucao.scalar_one())
 
 
 @router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})

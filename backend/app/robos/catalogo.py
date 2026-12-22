@@ -34,6 +34,20 @@ def _item(robo: Robo, tipo: Tipo, titulo: str, descricao: str, correcao: str) ->
 
 
 CATALOGO = {
+    "excelsior.formato_invalido": _item(
+        "excelsior",
+        "dado",
+        "CNPJ fora do formato",
+        "O CNPJ do pedido não tem 14 dígitos.",
+        "Confira o CNPJ no pedido antes de tentar a consulta de novo.",
+    ),
+    "suhai.formato_invalido": _item(
+        "suhai",
+        "dado",
+        "Data de fundação inválida",
+        "A data de fundação do pedido não pôde ser interpretada.",
+        "Informe uma data de fundação válida no pedido.",
+    ),
     "ja_cadastrado": _item(
         "excelsior",
         "dado",
