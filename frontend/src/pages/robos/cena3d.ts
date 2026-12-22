@@ -1,26 +1,28 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ROTINAS, SEGURADORAS, type NomeRobo } from './api';
+import { ROTINAS, SEGURADORAS } from './api';
 import { disposicaoEstudio } from './robosUtils';
 
 // Desenho do Estúdio (spec 037). Só este arquivo importa o three; a página o carrega com import().
 
-export type Pose = 'ativo' | 'trabalhando' | 'erro' | 'parado' | 'pausado' | 'sem_dados';
+export type Pose = 'ativo' | 'trabalhando' | 'na_fila' | 'concluiu' | 'erro' | 'parado' | 'pausado' | 'sem_dados';
 
 export interface OpcoesCena {
   /** Robôs da fila da frente; por padrão, SEGURADORAS. */
-  seguradoras?: readonly NomeRobo[];
+  seguradoras?: readonly string[];
+  /** Robôs do palco de trás; por padrão, ROTINAS. Vazio esconde o palco. */
+  rotinas?: readonly string[];
   /** Movimento reduzido: só desenha quando algo muda e a câmera não viaja. */
   calmo: boolean;
-  aoClicar: (robo: NomeRobo | null) => void;
+  aoClicar: (robo: string | null) => void;
   /** Ponto da tela onde fica a etiqueta do robô, em px a partir do canto do desenho. */
-  aoPosicionar: (robo: NomeRobo, x: number, y: number) => void;
+  aoPosicionar: (robo: string, x: number, y: number) => void;
   aoFalhar: () => void;
 }
 
 export interface CenaRobos {
-  atualizar: (poses: Record<NomeRobo, Pose>) => void;
-  focar: (robo: NomeRobo | null) => void;
+  atualizar: (poses: Record<string, Pose>) => void;
+  focar: (robo: string | null) => void;
   descartar: () => void;
 }
 
@@ -41,11 +43,19 @@ export const VISUAL: Record<string, Visual> = {
   zurich: { cor: '#1b3a8c', sigla: 'ZUR', enfeite: 'duas_antenas' },
   // Pronto para a próxima seguradora (ainda fora de SEGURADORAS).
   youse: { cor: '#7e3fd0', sigla: 'YOU', enfeite: 'crista' },
+  coleta_justos: { cor: '#5b6b00', sigla: 'JUS', enfeite: 'antena' },
+  leitura_youse: { cor: '#7e3fd0', sigla: 'YOU', enfeite: 'crista' },
+  leitura_suhai: { cor: '#e8590c', sigla: 'SUH', enfeite: 'duas_antenas' },
+  leitura_justos: { cor: '#5b6b00', sigla: 'JUS', enfeite: 'antena' },
+  leitura_ezze: { cor: '#b0368c', sigla: 'EZZ', enfeite: 'fones' },
+  leitura_zurich: { cor: '#1b3a8c', sigla: 'ZUR', enfeite: 'duas_antenas' },
 };
 
 const LUZ: Record<Pose, number> = {
   ativo: 0x18a058,
   trabalhando: 0x2f80ff,
+  na_fila: 0xa06bff,
+  concluiu: 0x3df08c,
   erro: 0xe0352b,
   parado: 0xe0352b,
   pausado: 0xe8b734,
@@ -54,6 +64,8 @@ const LUZ: Record<Pose, number> = {
 const OLHOS: Record<Pose, number> = {
   ativo: 0x9fe8ff,
   trabalhando: 0xffffff,
+  na_fila: 0xd9c8ff,
+  concluiu: 0xc4ffd9,
   erro: 0xffb4a8,
   parado: 0x4a5462,
   pausado: 0x8d8360,
@@ -150,7 +162,14 @@ function criarTintas() {
   };
 }
 
-function criarRobo(robo: NomeRobo, ordem: number, total: number, formas: Formas, tintas: ReturnType<typeof criarTintas>) {
+function criarRobo(
+  robo: string,
+  ordem: number,
+  total: number,
+  ehRotina: boolean,
+  formas: Formas,
+  tintas: ReturnType<typeof criarTintas>,
+) {
   const visual = Object.hasOwn(VISUAL, robo) ? VISUAL[robo] : undefined;
   const { cor, sigla, enfeite } = visual ?? PADRAO;
   const grupo = new THREE.Group();
@@ -187,7 +206,7 @@ function criarRobo(robo: NomeRobo, ordem: number, total: number, formas: Formas,
   grupo.add(corpo);
   peca(corpo, formas.corpo, pintura);
   peca(corpo, formas.peito, tintas.branco, 0, 0.03, 0.34);
-  const textura = texturaSigla(sigla, ROTINAS.includes(robo) ? '#4a5462' : cor);
+  const textura = texturaSigla(sigla, ehRotina ? '#4a5462' : cor);
   if (textura) {
     const adesivo = new THREE.MeshStandardMaterial({ map: textura, roughness: 0.5 });
     peca(corpo, formas.sigla, adesivo, 0, 0.03, 0.386).castShadow = false;
@@ -237,7 +256,6 @@ function criarRobo(robo: NomeRobo, ordem: number, total: number, formas: Formas,
     return papel;
   });
 
-  const ehRotina = ROTINAS.includes(robo);
   if (ehRotina) {
     grupo.scale.setScalar(ESCALA_ROTINA);
     grupo.position.set(0, ALTURA_PALCO, FUNDO_ROTINAS);
@@ -263,7 +281,9 @@ function animar(r: RoboDesenhado, t: number, k: number, olharX: number, olharY: 
   const imovel = pose === 'parado' || pose === 'pausado' || pose === 'sem_dados';
 
   r.luz.emissive.setHex(LUZ[pose]);
-  r.luz.emissiveIntensity = pose === 'erro' ? 0.6 + 0.6 * Math.abs(Math.sin(t * 3)) : pose === 'ativo' || trabalha ? 1 : 0.55;
+  const naFila = pose === 'na_fila';
+  const concluiu = pose === 'concluiu';
+  r.luz.emissiveIntensity = pose === 'erro' ? 0.6 + 0.6 * Math.abs(Math.sin(t * 3)) : imovel ? 0.55 : 1;
   r.brilhoOlhos.color.setHex(OLHOS[pose]);
   r.brilho.emissiveIntensity = trabalha ? 1.1 + Math.sin(t * 4) * 0.5 : imovel ? 0.05 : 0.4;
 
@@ -275,6 +295,12 @@ function animar(r: RoboDesenhado, t: number, k: number, olharX: number, olharY: 
   } else if (pose === 'erro') {
     giro = Math.sin(t * 2.2) * 0.22;
     queda = 0.1;
+  } else if (naFila) {
+    // Olha de um lado para o outro, esperando a vez.
+    giro = Math.sin(t * 0.9 + fase) * 0.45;
+    queda = -0.05;
+  } else if (concluiu) {
+    queda = -0.18;
   } else if (!imovel) {
     giro = THREE.MathUtils.clamp(olharX * 0.9 - r.grupo.position.x * 0.07, -0.6, 0.6);
     queda = olharY * 0.22;
@@ -284,8 +310,9 @@ function animar(r: RoboDesenhado, t: number, k: number, olharX: number, olharY: 
 
   const piscando = !calmo && (t + fase) % 4.2 < 0.13;
   for (const olho of r.olhos) olho.scale.y = imovel ? 0.14 : piscando ? 0.1 : 1;
-  r.corpo.position.y = 1.02 + (imovel ? 0 : Math.sin(t * 2 + fase) * 0.015);
-  r.cabeca.position.y = imovel ? 1.86 : 1.92 + Math.sin(t * 2 + fase + 0.4) * 0.025;
+  const pulo = concluiu && !calmo ? Math.abs(Math.sin(t * 6)) * 0.12 : 0;
+  r.corpo.position.y = 1.02 + pulo + (imovel ? 0 : Math.sin(t * 2 + fase) * 0.015);
+  r.cabeca.position.y = pulo + (imovel ? 1.86 : 1.92 + Math.sin(t * 2 + fase + 0.4) * 0.025);
 
   r.montada += ((trabalha ? 1 : 0) - r.montada) * k;
   if (r.montada < 0.002) r.montada = 0;
@@ -294,10 +321,20 @@ function animar(r: RoboDesenhado, t: number, k: number, olharX: number, olharY: 
   r.bracos.forEach((braco, lado) => {
     const digitando = -1.15 + Math.sin(t * 11 + lado * 2) * 0.12;
     const solto = imovel ? 0 : Math.sin(t * 1.6 + fase + lado * 3) * 0.05;
-    braco.rotation.x = r.montada * digitando + (1 - r.montada) * solto;
-    braco.rotation.z = (lado ? 1 : -1) * 0.12 * (1 - r.montada);
+    // Na fila: uma mão levanta a senha. Concluiu: as duas para cima.
+    const erguido = concluiu || (naFila && lado === 1);
+    braco.position.y = 1.3 + pulo;
+    braco.rotation.x = erguido ? 0 : r.montada * digitando + (1 - r.montada) * solto;
+    braco.rotation.z = (lado ? 1 : -1) * (erguido ? 2.5 : 0.12 * (1 - r.montada));
   });
   r.papeis.forEach((papel, i) => {
+    if (naFila && i === 0) {
+      papel.visible = true;
+      papel.position.set(0.98, 2.02 + Math.sin(t * 2.5) * 0.04, 0.1);
+      papel.rotation.set(0, 0, -0.25);
+      papel.scale.setScalar(1);
+      return;
+    }
     papel.visible = trabalha && !calmo;
     if (!papel.visible) return;
     const u = (t * 0.35 + i / 3) % 1;
@@ -324,14 +361,15 @@ export function criarCena(alvo: HTMLElement, opcoes: OpcoesCena): CenaRobos {
 function montarCena(
   render: THREE.WebGLRenderer,
   alvo: HTMLElement,
-  { calmo, aoClicar, aoPosicionar, aoFalhar, seguradoras = SEGURADORAS }: OpcoesCena,
+  { calmo, aoClicar, aoPosicionar, aoFalhar, seguradoras = SEGURADORAS, rotinas = ROTINAS }: OpcoesCena,
 ): CenaRobos {
   const tela = render.domElement;
   const { largura: larguraEtiqueta, sobreCena } = disposicaoEstudio(seguradoras.length);
   const meio = (Math.max(0, seguradoras.length - 1) / 2) * ESPACO;
   // Metade da largura visível no plano das seguradoras: a do robô da ponta mais a etiqueta dele cabem no quadro.
   const meiaVista = Math.max(meio + 1.55, meio / (0.98 - larguraEtiqueta), ESPACO * 2);
-  const deslocaRotinas = seguradoras.length % 2 ? ESPACO / 2 : 0;
+  // As rotinas ficam nos vãos da fila da frente.
+  const deslocaRotinas = (seguradoras.length - rotinas.length) % 2 ? 0 : ESPACO / 2;
   render.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   render.shadowMap.enabled = true;
   render.shadowMap.type = THREE.PCFShadowMap;
@@ -368,18 +406,19 @@ function montarCena(
   chao.rotation.x = -Math.PI / 2;
   chao.receiveShadow = true;
   const tintaPalco = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75 });
-  const palco = new THREE.Mesh(caixa(ESPACO * 2 + 3.6, 2, ALTURA_PALCO, 0.9), tintaPalco);
+  const palco = new THREE.Mesh(caixa(ESPACO * Math.max(0, rotinas.length - 1) + 3.6, 2, ALTURA_PALCO, 0.9), tintaPalco);
   palco.rotation.x = -Math.PI / 2;
   palco.position.set(0, ALTURA_PALCO / 2, FUNDO_ROTINAS);
   palco.castShadow = true;
   palco.receiveShadow = true;
+  palco.visible = rotinas.length > 0;
   cena.add(chao, palco);
 
   const formas = criarFormas();
   const tintas = criarTintas();
   const robos = [
-    ...seguradoras.map((robo, i) => criarRobo(robo, i, seguradoras.length, formas, tintas)),
-    ...ROTINAS.map((robo, i) => criarRobo(robo, i, ROTINAS.length, formas, tintas)),
+    ...seguradoras.map((robo, i) => criarRobo(robo, i, seguradoras.length, false, formas, tintas)),
+    ...rotinas.map((robo, i) => criarRobo(robo, i, rotinas.length, true, formas, tintas)),
   ];
   cena.add(...robos.map((r) => r.grupo));
 
@@ -443,8 +482,10 @@ function montarCena(
     desenhar(dt);
   }
 
+  // São várias cenas na página: a que saiu da tela não gasta quadro.
+  let visivel = true;
   function retomar() {
-    if (calmo || quadro || document.hidden) return;
+    if (calmo || quadro || document.hidden || !visivel) return;
     anterior = performance.now();
     quadro = requestAnimationFrame(passo);
   }
@@ -466,7 +507,7 @@ function montarCena(
     distancia = meiaVista / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
     const proporcaoFundo = (distancia - FUNDO_ROTINAS) / distancia;
     robos.filter((r) => r.ehRotina).forEach((r, i) => {
-      r.grupo.position.x = ((i - (ROTINAS.length - 1) / 2) * ESPACO + deslocaRotinas) * proporcaoFundo;
+      r.grupo.position.x = ((i - (rotinas.length - 1) / 2) * ESPACO + deslocaRotinas) * proporcaoFundo;
     });
     palco.position.x = deslocaRotinas * proporcaoFundo;
     palco.scale.x = proporcaoFundo;
@@ -485,7 +526,7 @@ function montarCena(
 
   const raio = new THREE.Raycaster();
   const naTela = new THREE.Vector2();
-  function sobQualRobo(evento: MouseEvent): NomeRobo | null {
+  function sobQualRobo(evento: MouseEvent): string | null {
     const { left, top } = tela.getBoundingClientRect();
     naTela.set(((evento.clientX - left) / largura) * 2 - 1, 1 - ((evento.clientY - top) / altura) * 2);
     raio.setFromCamera(naTela, camera);
@@ -497,7 +538,7 @@ function montarCena(
     const acerto = raio.intersectObjects(robos.map((r) => r.grupo)).find((a) => !escondido(a.object));
     let peca: THREE.Object3D | null = acerto?.object ?? null;
     while (peca && !robos.some((r) => r.grupo === peca)) peca = peca.parent;
-    return peca ? (peca.name as NomeRobo) : null;
+    return peca ? peca.name : null;
   }
   const aoMover = (evento: PointerEvent) => {
     tela.style.cursor = sobQualRobo(evento) ? 'pointer' : 'default';
@@ -513,6 +554,14 @@ function montarCena(
   };
 
   const observaTamanho = new ResizeObserver(medir);
+  const observaVista =
+    typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(([entrada]) => {
+          visivel = entrada?.isIntersecting ?? true;
+          if (visivel) retomar();
+          else pausar();
+        });
   const observaTema = new MutationObserver(() => {
     pintarTema();
     desenhar(0);
@@ -522,6 +571,7 @@ function montarCena(
   alvo.append(tela);
   medir();
   observaTamanho.observe(alvo);
+  observaVista?.observe(alvo);
   observaTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   tela.addEventListener('pointermove', aoMover);
   tela.addEventListener('click', aoTocar);
@@ -541,6 +591,7 @@ function montarCena(
     descartar() {
       pausar();
       observaTamanho.disconnect();
+      observaVista?.disconnect();
       observaTema.disconnect();
       document.removeEventListener('visibilitychange', aoMudarVisibilidade);
       tela.removeEventListener('webglcontextlost', aoPerder);

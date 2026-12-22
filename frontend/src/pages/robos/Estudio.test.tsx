@@ -39,9 +39,11 @@ const numeros = (dentro: HTMLElement) =>
 async function com3d() {
   vi.stubGlobal('WebGL2RenderingContext', class {});
 }
+/** A cena do grupo Cadastro (com Canário e backup no palco de trás). */
 async function cenaPronta() {
-  await waitFor(() => expect(cenas.length).toBeGreaterThan(0));
-  return cenas[cenas.length - 1]!;
+  const doCadastro = () => cenas.filter((c) => c.opcoes.seguradoras?.includes('excelsior')).at(-1);
+  await waitFor(() => expect(doCadastro()).toBeDefined());
+  return doCadastro()!;
 }
 
 beforeEach(() => {

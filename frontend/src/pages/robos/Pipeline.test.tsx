@@ -106,7 +106,7 @@ describe('Pipeline /robos/pedidos', () => {
     // trocar de robô substitui o endereço: o voltar continua levando à tela anterior
     fireEvent.click(screen.getByRole('button', { name: /^Todos/ }));
     act(() => window.history.back());
-    expect(await screen.findByRole('heading', { name: 'Robôs de cadastro' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Robôs' })).toBeInTheDocument();
   });
 
   it('robô que falha mostra erro com Tentar de novo, sem derrubar os outros', async () => {

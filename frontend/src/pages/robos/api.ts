@@ -69,6 +69,8 @@ export interface Cartao {
   bloqueio: string | null;
   acionavel: boolean;
   pedido_pendente: boolean;
+  /** Rotina com pedido sendo executado agora (seguradora usa a fila). */
+  rodando?: boolean;
   ultima_rodada?: UltimaRodadaResumo | null;
   etapas: EtapasRobo | null;
   sete_dias: SeteDiasRobo | null;
@@ -370,6 +372,9 @@ export interface LeituraRobo {
   lidaEm: number;
 }
 
+/** Coleta da Justos e leitura das corretoras (#462): só o que a origem registra. */
+export type Fonte = components['schemas']['Fonte'];
+
 export interface Visao {
   /** Início da última leitura em que tudo respondeu. */
   boaEm: number;
@@ -377,12 +382,14 @@ export interface Visao {
   semAtualizacao: boolean;
   cartoes: Cartao[] | null;
   robos: Partial<Record<NomeRobo, LeituraRobo>>;
+  fontes: Fonte[] | null;
 }
 
 export interface VisaoApi {
   cartoes: Cartao[] | null;
   filas: Partial<Record<NomeRobo, unknown[]>> | null;
   rodadas: Partial<Record<NomeRobo, unknown[]>>;
+  fontes?: Fonte[] | null;
 }
 
 export async function obterVisaoApi(signal?: AbortSignal): Promise<VisaoApi> {
@@ -428,6 +435,7 @@ export async function lerVisao(
     boaEm: falhou ? (anterior?.boaEm ?? lidaEm) : lidaEm,
     semAtualizacao: falhou && anterior !== null,
     cartoes: cartoes ?? anterior?.cartoes ?? null,
+    fontes: (Array.isArray(bruto?.fontes) ? bruto.fontes : null) ?? anterior?.fontes ?? null,
     robos: {},
   };
   for (const [robo, fila, rodadas] of leituras) {
@@ -545,13 +553,4 @@ export function limparCatalogoEmMemoria() {
 /** Só para testes: esquece os motivos guardados. */
 export function limparMotivosEmMemoria() {
   motivosEmMemoria = null;
-}
-
-export type LeituraPortal = components['schemas']['LeituraPortal'];
-
-/** Última leitura automática de cada seguradora (spec 043): só contagens. */
-export async function listarLeiturasPortal(signal?: AbortSignal): Promise<LeituraPortal[]> {
-  const response = await apiFetch('/robos/leituras-portal', { signal });
-  const data = (await response.json()) as unknown;
-  return Array.isArray(data) ? (data as LeituraPortal[]) : [];
 }
