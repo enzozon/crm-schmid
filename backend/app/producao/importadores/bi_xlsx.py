@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import Literal
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 from openpyxl.workbook.workbook import Workbook
@@ -67,6 +68,15 @@ def _cabecalho(linha: tuple[object, ...]) -> tuple[str, ...]:
     while fim and not campos[fim - 1]:
         fim -= 1
     return campos[:fim]
+
+
+def conferir_tamanho(arquivo: Path | BytesIO) -> None:
+    """Recusa o xlsx que cresce demais ao descompactar, antes de abrir."""
+    with ZipFile(arquivo) as z:
+        if sum(e.file_size for e in z.infolist()) > MAX_DESCOMPACTADO:
+            raise ErroImportacao(
+                f"Planilha grande demais: passa de {MAX_DESCOMPACTADO // MIB} MB descompactada."
+            )
 
 
 def _abrir(dados: bytes) -> Workbook:
