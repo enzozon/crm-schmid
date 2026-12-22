@@ -197,6 +197,8 @@ CREATE POLICY leituras_leitura ON leituras_portal FOR SELECT TO crm_app USING (
     tenant_id = (SELECT app_current_tenant())
     AND (SELECT app_current_papel()) IN ('gestor', 'administrativo')
 );
+REVOKE ALL ON leituras_portal FROM crm_app;  -- o padrão da 0001 daria escrita
+REVOKE ALL ON SEQUENCE leituras_portal_id_seq FROM crm_app;
 GRANT SELECT ON leituras_portal TO crm_app;
 
 CREATE TABLE ausencias_portal (
@@ -215,6 +217,7 @@ CREATE POLICY ausencias_leitura ON ausencias_portal FOR SELECT TO crm_app USING 
     tenant_id = (SELECT app_current_tenant())
     AND (SELECT app_current_papel()) IN ('gestor', 'administrativo')
 );
+REVOKE ALL ON ausencias_portal FROM crm_app;
 GRANT SELECT ON ausencias_portal TO crm_app;
 
 -- Decisão de um item novo_no_portal, na transação da decisão (spec 043, ajuste 11):

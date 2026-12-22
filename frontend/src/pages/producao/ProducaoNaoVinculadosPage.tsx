@@ -480,42 +480,44 @@ export function ProducaoNaoVinculadosPage() {
             ) : (
               <div className="table-wrap">
                 <div className="table-scroll">
-                  <table className="data-table">
+                  <table role="table" className="data-table tabela-bloco-movel">
                     <caption className="sr-only">
                       Corretoras não vinculadas no Mapa e Planilha BI
                     </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Corretora (origem)</th>
-                        <th scope="col">Chave normalizada</th>
-                        <th scope="col" className="num-col">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">Corretora (origem)</th>
+                        <th role="columnheader" scope="col">Chave normalizada</th>
+                        <th role="columnheader" scope="col" className="num-col">
                           Realizado ano
                         </th>
-                        <th scope="col">Corretor na Carteira</th>
-                        <th scope="col">Ação</th>
+                        <th role="columnheader" scope="col">Corretor na Carteira</th>
+                        <th role="columnheader" scope="col">Ação</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {pendentesPel.map((item) => {
                         const rowKey = `${item.chave_origem}-${item.linha_origem}`;
                         const corretorSelecionado = selecaoPendentes[item.chave_origem] ?? '';
                         const salvando = salvandoChave === item.chave_origem;
                         return (
-                          <tr key={rowKey}>
-                            <td className="corretor-col">
-                              <strong>
-                                <NomeCorretora
-                                  nome={item.nome_origem}
-                                  nomeBradesco={item.nome_bradesco}
-                                />
-                              </strong>
-                              <div className="chart-note">Linha {item.linha_origem}</div>
+                          <tr role="row" key={rowKey}>
+                            <td role="cell" className="corretor-col" data-rotulo="Corretora (origem)">
+                              <div>
+                                <strong>
+                                  <NomeCorretora
+                                    nome={item.nome_origem}
+                                    nomeBradesco={item.nome_bradesco}
+                                  />
+                                </strong>
+                                <div className="chart-note">Linha {item.linha_origem}</div>
+                              </div>
                             </td>
-                            <td>
+                            <td role="cell" data-rotulo="Chave normalizada">
                               <code>{item.chave_origem}</code>
                             </td>
-                            <td className="num-col">{formatarMoeda(item.realizado_ano)}</td>
-                            <td>
+                            <td role="cell" className="num-col" data-rotulo="Realizado ano">{formatarMoeda(item.realizado_ano)}</td>
+                            <td role="cell" data-rotulo="Corretor na Carteira">
                               <select
                                 aria-label={`Corretor para ${item.nome_origem}`}
                                 className="select select-compact"
@@ -537,7 +539,7 @@ export function ProducaoNaoVinculadosPage() {
                                 ))}
                               </select>
                             </td>
-                            <td>
+                            <td role="cell" className="bloco-acoes">
                               <button
                                 type="button"
                                 className="btn btn-primary btn-sm"
@@ -660,31 +662,31 @@ export function ProducaoNaoVinculadosPage() {
             ) : (
               <div className="table-wrap">
                 <div className="table-scroll">
-                  <table className="data-table">
+                  <table role="table" className="data-table tabela-bloco-movel">
                     <caption className="sr-only">De-paras salvos de produção</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Chave de origem</th>
-                        <th scope="col">Corretor atual</th>
-                        <th scope="col">Atualizado em</th>
-                        <th scope="col">Alterar vínculo</th>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">Chave de origem</th>
+                        <th role="columnheader" scope="col">Corretor atual</th>
+                        <th role="columnheader" scope="col">Atualizado em</th>
+                        <th role="columnheader" scope="col">Alterar vínculo</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {vinculos.map((vinc) => {
                         const selecionado = selecaoVinculos[vinc.chave_origem] ?? vinc.corretor_id;
                         const salvando = salvandoChave === vinc.chave_origem;
                         const mudou = selecionado !== vinc.corretor_id;
                         return (
-                          <tr key={vinc.chave_origem}>
-                            <td>
+                          <tr role="row" key={vinc.chave_origem}>
+                            <td role="cell" data-rotulo="Chave de origem">
                               <code>{vinc.chave_origem}</code>
                             </td>
-                            <td>
+                            <td role="cell" data-rotulo="Corretor atual">
                               <strong>{vinc.corretor_nome}</strong>
                             </td>
-                            <td className="tabular">{formatarDataHora(vinc.criado_em)}</td>
-                            <td>
+                            <td role="cell" className="tabular" data-rotulo="Atualizado em">{formatarDataHora(vinc.criado_em)}</td>
+                            <td role="cell" className="bloco-acoes" data-rotulo="Alterar vínculo">
                               <div className="row-actions">
                                 <select
                                   aria-label={`Alterar corretor do de-para ${vinc.chave_origem}`}

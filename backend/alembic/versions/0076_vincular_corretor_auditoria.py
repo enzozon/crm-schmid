@@ -1,4 +1,4 @@
-"""Ação `vincular_corretor` e coluna `contagem` em `auditoria_cadastro` (D8)."""
+"""Ação `vincular_corretor` em `auditoria_cadastro` (D8)."""
 
 import os
 
@@ -34,19 +34,12 @@ def _acoes(de: str, para: str) -> None:
 
 
 def upgrade() -> None:
-    op.execute(
-        "ALTER TABLE auditoria_cadastro ADD COLUMN contagem integer"
-        " CONSTRAINT auditoria_cadastro_contagem_check CHECK (contagem IS NULL OR contagem >= 0)"
-    )
     _acoes(SEM, COM)
 
 
 def downgrade() -> None:
     com_dados = op.get_bind().scalar(
-        text(
-            "SELECT EXISTS (SELECT 1 FROM auditoria_cadastro"
-            " WHERE acao = 'vincular_corretor' OR contagem IS NOT NULL)"
-        )
+        text("SELECT EXISTS (SELECT 1 FROM auditoria_cadastro WHERE acao = 'vincular_corretor')")
     )
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
@@ -55,4 +48,3 @@ def downgrade() -> None:
         )
     op.execute("DELETE FROM auditoria_cadastro WHERE acao = 'vincular_corretor'")
     _acoes(COM, SEM)
-    op.execute("ALTER TABLE auditoria_cadastro DROP COLUMN contagem")

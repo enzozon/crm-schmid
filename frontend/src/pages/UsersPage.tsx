@@ -778,21 +778,21 @@ export function UsersPage() {
           </div>
         ) : (
           <div className="table-scroll">
-            <table className="data-table">
+            <table role="table" className="data-table tabela-bloco-movel">
               <caption className="sr-only">
                 Usuários internos da Schmid Corretora
               </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Nome</th>
-                  <th scope="col">E-mail</th>
-                  <th scope="col">Papel</th>
-                  <th scope="col">Corretor vinculado</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col">Ações</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Nome</th>
+                  <th role="columnheader" scope="col">E-mail</th>
+                  <th role="columnheader" scope="col">Papel</th>
+                  <th role="columnheader" scope="col">Corretor vinculado</th>
+                  <th role="columnheader" scope="col">Estado</th>
+                  <th role="columnheader" scope="col">Ações</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {users.map((usuario) => {
                   const estado = getEstadoUsuario(usuario);
                   const isSelf = usuario.id === currentUser?.id;
@@ -800,8 +800,8 @@ export function UsersPage() {
                   const historica = isContaHistorica(usuario);
 
                   return (
-                    <tr key={usuario.id}>
-                      <td>
+                    <tr role="row" key={usuario.id}>
+                      <td role="cell" data-rotulo="Nome">
                         <div className="user-row-name">
                           <span className="user-avatar" aria-hidden="true">
                             {getIniciais(usuario.nome)}
@@ -814,8 +814,8 @@ export function UsersPage() {
                           </span>
                         </div>
                       </td>
-                      <td className="mono">{usuario.email}</td>
-                      <td>
+                      <td role="cell" className="mono" data-rotulo="E-mail">{usuario.email}</td>
+                      <td role="cell" data-rotulo="Papel">
                         {isCorretorExterno || historica ? (
                           <span className="badge badge-neutral">{PAPEL_LABEL[usuario.papel]}</span>
                         ) : (
@@ -836,17 +836,19 @@ export function UsersPage() {
                           </select>
                         )}
                       </td>
-                      <td>{usuario.corretor_nome ? usuario.corretor_nome : '—'}</td>
-                      <td>
-                        <span className={ESTADO_BADGE_CLASS[estado]}>
-                          <span className="badge-dot" aria-hidden="true" />
-                          <span>{ESTADO_LABEL[estado]}</span>
-                        </span>
-                        {historica ? (
-                          <span className="badge badge-neutral">Histórica (legado)</span>
-                        ) : null}
+                      <td role="cell" data-rotulo="Corretor vinculado">{usuario.corretor_nome ? usuario.corretor_nome : '—'}</td>
+                      <td role="cell" data-rotulo="Estado">
+                        <div className="row-actions">
+                          <span className={ESTADO_BADGE_CLASS[estado]}>
+                            <span className="badge-dot" aria-hidden="true" />
+                            <span>{ESTADO_LABEL[estado]}</span>
+                          </span>
+                          {historica ? (
+                            <span className="badge badge-neutral">Histórica (legado)</span>
+                          ) : null}
+                        </div>
                       </td>
-                      <td>
+                      <td role="cell" className="bloco-acoes">
                         {historica ? (
                           <span aria-label="Sem ações para conta histórica">—</span>
                         ) : (

@@ -633,7 +633,12 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' });
 
     const variacaoEl = screen.getByRole('img', { name: 'Maiores altas e quedas em reais' });
-    const chart = echarts.getInstanceByDom(variacaoEl)!;
+    // o gráfico nasce num efeito, depois do título
+    const chart = await vi.waitFor(() => {
+      const instancia = echarts.getInstanceByDom(variacaoEl);
+      if (!instancia) throw new Error('gráfico ainda não montado');
+      return instancia;
+    });
     const fmt = (chart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
 
     const host = document.createElement('div');
