@@ -2441,6 +2441,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/justos/renda/titulares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Titulares
+         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar.
+         */
+        get: operations["titulares_justos_renda_titulares_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/justos/renda": {
         parameters: {
             query?: never;
@@ -9436,6 +9456,20 @@ export interface components {
             max: number;
             /** Usados */
             usados: number;
+        };
+        /** TitularJustos */
+        TitularJustos: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Codigo Comercial */
+            codigo_comercial: string | null;
+            /** Ativo */
+            ativo: boolean;
         };
         /** TotaisFunil */
         TotaisFunil: {
@@ -17298,6 +17332,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    titulares_justos_renda_titulares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitularJustos"][];
                 };
             };
         };

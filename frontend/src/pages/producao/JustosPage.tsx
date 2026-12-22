@@ -9,12 +9,23 @@ import { lerConfiguracao, reais, type Configuracao } from '../metas/api';
 
 type Posicao = components['schemas']['PosicaoJustos'];
 type Consulta = components['schemas']['ConsultaJustos'];
+type Titular = components['schemas']['TitularJustos'];
+
+const LIMITE = 2 * 1024 * 1024;
+const SEM_VOLTA = 'Mês em fechamento que ficar zerado não volta depois do dia 1.';
+const ACIMA_DO_LIMITE = 'O arquivo passa do limite de 2 MiB. Nada foi importado.';
 
 const listaMeses = (meses: string[]) => meses.map((m) => m.slice(0, 7)).join(', ');
+
+function fimDoMes(mes: string): string {
+  const [ano = 0, m = 0] = mes.split('-').map(Number);
+  return new Date(Date.UTC(ano, m, 0)).toISOString().slice(0, 10);
+}
 
 /** O que vale nas Metas: cada competência guarda a posição com que foi publicada. */
 export function JustosOficial({ consulta }: { consulta: Consulta }) {
   const comissao = consulta.comissao_visivel;
+  const parciais = consulta.oficial.filter((o) => o.aberta && o.corte < fimDoMes(o.mes.month));
   return <section className="surface-card" aria-label="Posição oficial Justos">
     <h2>Justos · Posição oficial nas Metas</h2>
     {consulta.oficial.length === 0 ? <p>Nenhuma competência publicada para este titular.</p>
@@ -28,6 +39,9 @@ export function JustosOficial({ consulta }: { consulta: Consulta }) {
           {comissao && <td>{o.mes.commission_panel_cents === null ? 'Não informada' : reais(o.mes.commission_panel_cents)}{o.mes.commission_provisional ? ' · provisória' : ''}</td>}
         </tr>)}</tbody>
       </table></div>}
+    {parciais.map((o) => <p key={o.mes.month} role="status">
+      {o.mes.month.slice(0, 7)} está publicado só até {o.corte}. Se ninguém publicar uma posição nova até o dia 1 do mês seguinte, o mês fecha com esse corte.
+    </p>)}
   </section>;
 }
 
@@ -46,7 +60,7 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
     <h2>Justos · {publicada ? 'Publicada nas Metas' : 'Em conferência'}</h2>
     <p>Corte: {p.start} a {p.end}. Prêmio líquido integral dos PDFs por emissão.</p>
     {!publicada && <p role="status">Valores conhecidos em conferência, separados do realizado oficial das Metas.</p>}
-    {posicao.competencias_fora.length > 0 && <p>Meses fechados nas Metas, fora da publicação: {listaMeses(posicao.competencias_fora)}. O realizado, a comissão e os desafios desses meses não mudam.</p>}
+    {posicao.competencias_fora.length > 0 && <p>Meses fechados que esta posição não altera: {listaMeses(posicao.competencias_fora)}. O realizado, a comissão e os desafios deles ficam como estão nas Metas.</p>}
     <label>Ano <select aria-label="Ano Justos" value={ano} onChange={(e) => setAno(e.target.value)}>
       {anos.map((a) => <option key={a}>{a}</option>)}
     </select></label>
@@ -74,6 +88,7 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
 }
 
 function erro(e: unknown): string {
+  if (e instanceof ApiError && e.status === 413) return ACIMA_DO_LIMITE;
   return e instanceof ApiError ? e.detail ?? e.message : 'Não foi possível concluir a operação Justos.';
 }
 
@@ -86,16 +101,23 @@ export function JustosPage() {
   useDocumentTitle('Produção · Justos');
   const { user } = useAuth();
   const [cfg, setCfg] = useState<Configuracao | null>(null);
+  const [titulares, setTitulares] = useState<Titular[]>([]);
   const [owner, setOwner] = useState('');
   const [consulta, setConsulta] = useState<Consulta | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [estado, setEstado] = useState('Selecione o titular para consultar a Justos.');
+  const [erroLeitura, setErroLeitura] = useState('');
   const [ocupado, setOcupado] = useState(false);
   useEffect(() => {
     const c = new AbortController();
-    lerConfiguracao(c.signal).then((r) => {
+    lerConfiguracao(c.signal).then(async (r) => {
       setCfg(r);
-      if (!r.editor && user) setOwner(user.id);
+      if (!r.editor) {
+        if (user) setOwner(user.id);
+        return;
+      }
+      const lista = await apiFetch('/justos/renda/titulares', { signal: c.signal });
+      setTitulares(await lista.json() as Titular[]);
     }).catch((e: unknown) => { if (!c.signal.aborted) setEstado(erro(e)); });
     return () => c.abort();
   }, [user]);
@@ -107,62 +129,75 @@ export function JustosPage() {
       .catch((e: unknown) => { if (!c.signal.aborted) { setConsulta(null); setEstado(erro(e)); } });
     return () => c.abort();
   }, [owner]);
-  /** Roda a ação do editor e relê as duas posições; a mensagem sai da resposta da ação. */
+  /** Roda a ação do editor e relê as duas posições. O 409 também relê: algo mudou no servidor. */
   const executar = async (acao: () => Promise<Response>, mensagem: (p: Posicao) => string) => {
     setOcupado(true);
+    setErroLeitura('');
+    let reler = true;
     try {
-      const p = await (await acao()).json() as Posicao;
-      setConsulta(await consultar(owner));
-      setEstado(mensagem(p));
-    } catch (e) { setEstado(erro(e)); }
-    finally { setOcupado(false); }
+      setEstado(mensagem(await (await acao()).json() as Posicao));
+    } catch (e) {
+      setEstado(erro(e));
+      reler = e instanceof ApiError && e.status === 409;
+    }
+    try {
+      if (reler) setConsulta(await consultar(owner));
+    } catch {
+      setErroLeitura('Não foi possível reler a posição. Os dados abaixo podem estar desatualizados; recarregue a página.');
+    } finally { setOcupado(false); }
   };
-  const importar = (e: FormEvent) => {
+  const importar = async (e: FormEvent) => {
     e.preventDefault();
     if (!file || !owner) return;
-    void executar(async () => {
-      if (file.size > 2 * 1024 * 1024) throw new Error('limite');
-      const pacote: unknown = JSON.parse(await file.text());
-      return apiFetch('/justos/renda', { method: 'POST', body: { usuario_id: owner, pacote } });
-    }, (p) => p.ativa ? 'Posição importada. Reimportar o mesmo arquivo não duplica valores.'
+    if (file.size > LIMITE) { setEstado(ACIMA_DO_LIMITE); return; }
+    let pacote: unknown;
+    try { pacote = JSON.parse(await file.text()); }
+    catch { setEstado('O arquivo não é um JSON válido. Exporte de novo pelo bot.'); return; }
+    await executar(() => apiFetch('/justos/renda', { method: 'POST', body: { usuario_id: owner, pacote } }), (p) => p.ativa ? 'Posição importada. Reimportar o mesmo arquivo não duplica valores.'
       : 'Este arquivo já foi importado e substituído. A posição atual foi preservada.');
   };
   const publicar = (id: string) => void executar(
     () => apiFetch(`/justos/renda/${id}/publicar`, { method: 'POST' }),
-    (p) => `Publicada nas Metas: ${listaMeses(p.competencias_publicadas)}.${p.competencias_fora.length > 0 ? ` Fora, por estarem fechados: ${listaMeses(p.competencias_fora)}.` : ''}`,
+    (p) => `Publicada nas Metas: ${listaMeses(p.competencias_publicadas)}.${p.competencias_fora.length > 0 ? ` Meses fechados que esta posição não altera: ${listaMeses(p.competencias_fora)}.` : ''}`,
   );
-  const despublicar = (id: string) => {
-    if (!window.confirm('Despublicar a Justos? O realizado das competências abertas sai das Metas.')) return;
+  const despublicar = (id: string, meses: string) => {
+    if (!window.confirm(`Despublicar a Justos de ${meses}? O realizado sai das Metas. ${SEM_VOLTA}`)) return;
     void executar(
       () => apiFetch(`/justos/renda/${id}/despublicar`, { method: 'POST' }),
-      () => 'Posição despublicada das competências abertas. Meses fechados não mudaram.',
+      () => `Posição despublicada: ${meses}. Meses fechados não mudaram.`,
     );
   };
   const vigente = consulta?.vigente;
-  const publicadas = [...new Set(consulta?.oficial.filter((o) => o.aberta).map((o) => o.importacao_id))];
+  const abertas = consulta?.oficial.filter((o) => o.aberta) ?? [];
+  const publicadas = [...new Set(abertas.map((o) => o.importacao_id))].map((id) => ({
+    id, meses: listaMeses(abertas.filter((o) => o.importacao_id === id).map((o) => o.mes.month)),
+  }));
+  const inativo = titulares.some((t) => t.id === owner && !t.ativo);
   return <AppShell sectionTitle="Produção" wide>
     <div className="page-header"><h1>Renda Justos</h1><p>Emissões e movimentação com posição mensal e anual.</p></div>
     <ProducaoSubnav />
     {cfg?.editor && <section className="surface-card">
-      <label>Titular das Metas <select value={owner} onChange={(e) => { setConsulta(null); setOwner(e.target.value); }} disabled={ocupado}>
+      <label>Titular das Metas <select value={owner} onChange={(e) => { setConsulta(null); setErroLeitura(''); setOwner(e.target.value); }} disabled={ocupado}>
         <option value="">Selecione o titular</option>
-        {cfg.pessoas.filter((p) => p.comercial_ativo).map((p) => <option value={p.id} key={p.id}>{p.nome} · {p.codigo_comercial}</option>)}
+        {titulares.map((t) => <option value={t.id} key={t.id}>{t.nome} · {t.codigo_comercial}{t.ativo ? '' : ' (inativo)'}</option>)}
       </select></label>
-      <form onSubmit={importar}>
+      {inativo && <p>Titular inativo nas Metas: dá para consultar e despublicar, não para importar nem publicar.</p>}
+      <form onSubmit={(e) => { void importar(e); }}>
         <label>Arquivo agregado Justos (.json) <input type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={ocupado} /></label>
-        <button className="btn btn-primary" disabled={ocupado || !owner || !file}>Importar posição</button>
+        <button className="btn btn-primary" disabled={ocupado || !owner || !file || inativo}>Importar posição</button>
       </form>
     </section>}
     {estado && <p role="status">{estado}</p>}
+    {erroLeitura && <p role="alert">{erroLeitura}</p>}
     {consulta && <JustosOficial consulta={consulta} />}
     {cfg?.editor && publicadas.length > 0 && <section className="surface-card">
-      <p>Despublicar tira a Justos só das competências abertas. Depois é possível publicar de novo ou passar o arquivo a outro titular.</p>
-      {publicadas.map((id) => <button key={id} type="button" className="btn btn-secondary" disabled={ocupado} onClick={() => despublicar(id)}>Despublicar das Metas</button>)}
+      <p>Despublicar tira a Justos só dos meses indicados. Depois é possível publicar de novo ou passar o arquivo a outro titular. {SEM_VOLTA}</p>
+      {publicadas.map(({ id, meses }) => <button key={id} type="button" className="btn btn-secondary" disabled={ocupado} onClick={() => despublicar(id, meses)}>Despublicar {meses}</button>)}
     </section>}
     {consulta && vigente && <JustosResumo key={vigente.id} posicao={vigente} comissaoVisivel={consulta.comissao_visivel} />}
     {cfg?.editor && vigente && vigente.competencias_pendentes.length > 0 && <section className="surface-card">
       <p>Publicação exige posição homologada sem bloqueios documentais e sem lançamentos manuais Justos no mês, de nenhum comercial. Vale só para: {listaMeses(vigente.competencias_pendentes)}.</p>
-      <button type="button" className="btn btn-primary" disabled={ocupado || vigente.pacote.state !== 'homologado'} onClick={() => publicar(vigente.id)}>Publicar nas Metas</button>
+      <button type="button" className="btn btn-primary" disabled={ocupado || inativo || vigente.pacote.state !== 'homologado'} onClick={() => publicar(vigente.id)}>Publicar nas Metas</button>
     </section>}
   </AppShell>;
 }

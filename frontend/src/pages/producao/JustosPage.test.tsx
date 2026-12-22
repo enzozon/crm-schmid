@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { components } from '../../api/schema';
@@ -47,7 +47,11 @@ describe('página da Justos', () => {
     pacote: { ...posicao.pacote, state: 'homologado', coverage: 'homologada' },
   };
 
-  function abrir(editor: boolean, conflito = false) {
+  const envios: string[] = [];
+
+  function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false } = {}) {
+    let leituras = 0;
+    envios.length = 0;
     let consulta: Consulta = {
       comissao_visivel: editor, vigente: homologada,
       oficial: [{ importacao_id: 'antiga', publicado_em: '2026-01-31T12:00:00Z', corte: '2026-01-31', aberta: false,
@@ -55,13 +59,15 @@ describe('página da Justos', () => {
     };
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    const fetchMock = vi.fn(async (entrada: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (entrada: RequestInfo | URL, opcoes?: RequestInit) => {
       const url = String(entrada);
+      if (opcoes?.method === 'POST') envios.push(url);
       if (url.endsWith('/auth/me')) return json({ id: 'owner', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel: 'gestor' });
       if (url.includes('/metas/configuracao')) return json({
         editor, codigo_comercial: 'C01', vigencias: [], aliases: [], datas: [], seguradoras: [],
-        pessoas: [{ id: 'owner', nome: 'Pessoa Teste', codigo_comercial: 'C01', comercial_ativo: true }],
+        pessoas: [],
       });
+      if (url.endsWith('/titulares')) return json([{ id: 'owner', nome: 'Pessoa Teste', codigo_comercial: 'C01', ativo: !inativo }]);
       if (url.endsWith('/despublicar')) { consulta = { ...consulta, vigente: homologada, oficial: [] }; return json(homologada); }
       if (url.endsWith('/publicar')) {
         if (conflito) return json({ detail: 'Competência Justos com lançamento manual' }, 409);
@@ -71,7 +77,7 @@ describe('página da Justos', () => {
             mes: { ...MES, month: '2026-02-01' } }] };
         return json(p);
       }
-      if (url.includes('/justos/renda')) return json(consulta);
+      if (url.includes('/justos/renda')) return ++leituras > 1 && releituraFalha ? json({}, 500) : json(consulta);
       return json({});
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -92,21 +98,65 @@ describe('página da Justos', () => {
 
   it('editor publica, vê os meses que ficaram de fora e despublica', async () => {
     abrir(true);
-    fireEvent.change(await screen.findByLabelText('Titular das Metas'), { target: { value: 'owner' } });
+    await escolher();
     expect((await screen.findAllByText(/Comissão do painel/)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Publicar nas Metas' }));
-    expect(await screen.findByText('Publicada nas Metas: 2026-02. Fora, por estarem fechados: 2026-01.')).toBeInTheDocument();
-    expect(screen.getByText(/Meses fechados nas Metas, fora da publicação: 2026-01/)).toBeInTheDocument();
-    vi.stubGlobal('confirm', () => true);
-    fireEvent.click(screen.getByRole('button', { name: 'Despublicar das Metas' }));
-    expect(await screen.findByText(/Posição despublicada/)).toBeInTheDocument();
+    expect(await screen.findByText('Publicada nas Metas: 2026-02. Meses fechados que esta posição não altera: 2026-01.')).toBeInTheDocument();
+    // janeiro é oficial por outra versão: a tela não diz que ele ficou fora
+    expect(screen.getByText(/^Meses fechados que esta posição não altera: 2026-01/)).toBeInTheDocument();
+    expect(screen.queryByText(/fora da publicação/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/2026-02 está publicado só até 2026-02-01.*fecha com esse corte/)).toBeInTheDocument();
+    const confirmar = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirmar);
+    fireEvent.click(screen.getByRole('button', { name: 'Despublicar 2026-02' }));
+    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/de 2026-02\?.*não volta depois do dia 1/));
+    expect(await screen.findByText(/Posição despublicada: 2026-02/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publicar nas Metas' })).toBeEnabled();
   });
 
-  it('mostra o motivo quando a publicação é recusada', async () => {
-    abrir(true, true);
-    fireEvent.change(await screen.findByLabelText('Titular das Metas'), { target: { value: 'owner' } });
+  async function escolher() {
+    await screen.findByRole('option', { name: /Pessoa Teste/ });
+    fireEvent.change(screen.getByLabelText('Titular das Metas'), { target: { value: 'owner' } });
+  }
+  const leituras = (f: ReturnType<typeof abrir>) =>
+    f.mock.calls.filter(([u]) => String(u).includes('/justos/renda?')).length;
+
+  it('mostra o motivo da recusa e relê a posição', async () => {
+    const f = abrir(true, { conflito: true });
+    await escolher();
     fireEvent.click(await screen.findByRole('button', { name: 'Publicar nas Metas' }));
     expect(await screen.findByText('Competência Justos com lançamento manual')).toBeInTheDocument();
+    await waitFor(() => expect(leituras(f)).toBe(2));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('falha ao reler não esconde que a publicação deu certo', async () => {
+    abrir(true, { releituraFalha: true });
+    await escolher();
+    fireEvent.click(await screen.findByRole('button', { name: 'Publicar nas Metas' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Não foi possível reler/);
+    expect(screen.getByText(/^Publicada nas Metas: 2026-02/)).toBeInTheDocument();
+  });
+
+  it('explica arquivo grande e JSON inválido sem chamar a API', async () => {
+    abrir(true);
+    await escolher();
+    const enviar = (arquivo: File) => {
+      fireEvent.change(screen.getByLabelText(/Arquivo agregado/), { target: { files: [arquivo] } });
+      fireEvent.click(screen.getByRole('button', { name: 'Importar posição' }));
+    };
+    await screen.findByRole('button', { name: 'Publicar nas Metas' });
+    enviar(new File(['x'.repeat(2 * 1024 * 1024 + 1)], 'grande.json'));
+    expect(await screen.findByText(/passa do limite de 2 MiB/)).toBeInTheDocument();
+    enviar(new File(['{'], 'ruim.json'));
+    expect(await screen.findByText(/não é um JSON válido/)).toBeInTheDocument();
+    expect(envios).toEqual([]);
+  });
+
+  it('titular inativo aparece marcado e não recebe importação nem publicação', async () => {
+    abrir(true, { inativo: true });
+    await escolher();
+    expect(screen.getByRole('option', { name: /\(inativo\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Publicar nas Metas' })).toBeDisabled();
   });
 });
