@@ -9404,7 +9404,7 @@
           "renda-justos"
         ],
         "summary": "Publicar",
-        "description": "Torna oficiais s\u00f3 as compet\u00eancias abertas da posi\u00e7\u00e3o; as fechadas ficam como est\u00e3o.",
+        "description": "Torna oficiais as compet\u00eancias abertas sem conflito e diz quais pulou; as fechadas ficam\ncomo est\u00e3o.",
         "operationId": "publicar_justos_renda__ident__publicar_post",
         "parameters": [
           {
@@ -9424,7 +9424,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PosicaoJustos"
+                  "$ref": "#/components/schemas/PublicacaoJustos"
                 }
               }
             }
@@ -9472,6 +9472,101 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/renda/manuais": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Manuais",
+        "description": "Lan\u00e7amentos manuais Justos dos meses abertos, de todos os comerciais: o que impede\npublicar.",
+        "operationId": "manuais_justos_renda_manuais_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LancamentoManualJustos"
+                  },
+                  "type": "array",
+                  "title": "Response Manuais Justos Renda Manuais Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/renda/manuais/{tipo}/{ident}": {
+      "delete": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Excluir Manual",
+        "description": "Apaga venda ou acumulado manual Justos de qualquer comercial, s\u00f3 em m\u00eas aberto (auditado).\n`data` e `valor_centavos` s\u00e3o os que o editor viu na lista: se mudaram, 409.",
+        "operationId": "excluir_manual_justos_renda_manuais__tipo___ident__delete",
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "venda",
+                "acumulado"
+              ],
+              "type": "string",
+              "title": "Tipo"
+            }
+          },
+          {
+            "name": "ident",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ident"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Data"
+            }
+          },
+          {
+            "name": "valor_centavos",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Valor Centavos"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -15368,6 +15463,29 @@
           "competencia"
         ],
         "title": "CompetenciaPortal"
+      },
+      "CompetenciaPulada": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "lancamento_manual",
+              "outro_titular"
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "CompetenciaPulada"
       },
       "Complemento": {
         "properties": {
@@ -24340,6 +24458,45 @@
         ],
         "title": "KpisRegioes"
       },
+      "LancamentoManualJustos": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "venda",
+              "acumulado"
+            ],
+            "title": "Tipo"
+          },
+          "titular": {
+            "type": "string",
+            "title": "Titular"
+          },
+          "data": {
+            "type": "string",
+            "format": "date",
+            "title": "Data"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "titular",
+          "data",
+          "valor_centavos"
+        ],
+        "title": "LancamentoManualJustos"
+      },
       "Lead": {
         "properties": {
           "id": {
@@ -29112,6 +29269,76 @@
           "realizado"
         ],
         "title": "Progresso"
+      },
+      "PublicacaoJustos": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "usuario_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Usuario Id"
+          },
+          "importado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Importado Em"
+          },
+          "ativa": {
+            "type": "boolean",
+            "title": "Ativa"
+          },
+          "competencias_publicadas": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Publicadas"
+          },
+          "competencias_pendentes": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Pendentes"
+          },
+          "competencias_fora": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Fora"
+          },
+          "pacote": {
+            "$ref": "#/components/schemas/PacoteJustos"
+          },
+          "competencias_puladas": {
+            "items": {
+              "$ref": "#/components/schemas/CompetenciaPulada"
+            },
+            "type": "array",
+            "title": "Competencias Puladas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "usuario_id",
+          "importado_em",
+          "ativa",
+          "competencias_publicadas",
+          "competencias_pendentes",
+          "competencias_fora",
+          "pacote",
+          "competencias_puladas"
+        ],
+        "title": "PublicacaoJustos"
       },
       "RamoInternoItem": {
         "properties": {

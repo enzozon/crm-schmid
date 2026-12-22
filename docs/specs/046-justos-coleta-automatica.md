@@ -1,0 +1,78 @@
+# Spec 046 — Coleta automática da renda Justos
+
+- **Status:** aprovada pelo dono em 22/12/2026
+- **Issue:** #434 (complementa a [spec 045](045-renda-justos.md))
+- **Tamanho (/maestro):** crítica (dinheiro)
+- **Autor / data:** Claude — 2026-12-22
+
+## Objetivo
+Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado à mão. O dono definiu em 22/12/2026: prêmio cheio na emissão para as Metas e valor do portal para a comissão.
+
+## Regras de negócio
+1. **Apólice anual conta uma vez.** Prêmio cheio = prêmio líquido da parcela 1 × número de parcelas, na data em que a parcela 1 aparece no extrato (`moved_at`, fuso de São Paulo). Parcelas 2 em diante não entram nas Metas.
+2. **Apólice mensal conta uma vez**, pelo prêmio do primeiro mês em que aparece no extrato. As cobranças dos meses seguintes não entram nas Metas.
+3. **Renovação anual conta** como emissão nova, igual às demais.
+4. **Comissão** = total do extrato mensal do portal (`statement_gross`), com todas as parcelas. O mês corrente é provisório até o portal fechar. Nunca é calculada por percentual.
+5. Valor negativo nas apólices mensais (estorno) reduz a comissão, porque já vem no extrato, e não reduz as Metas.
+6. **Conferência antes de aceitar:** a soma das linhas precisa bater com o resumo do portal em cada mês, até 1 centavo por linha, e o número de linhas com o total informado. Divergência recusa a coleta inteira e avisa.
+7. Apólice anual de 2026 sem a parcela 1 no extrato não entra nas Metas. A coleta mostra a quantidade como pendência e não bloqueia o resto.
+8. O histórico é lido desde o primeiro mês do portal (04/2025), só para saber o que já foi emitido antes. As Metas recebem de janeiro/2026 em diante.
+9. **Titular escolhido uma vez** pelo editor de Metas. Sem titular, a coleta não grava.
+10. **Primeira publicação é do editor.** Depois dela, cada coleta conferida atualiza sozinha os meses abertos já publicados para o mesmo titular. Mês novo entra sozinho se o anterior estava publicado. Despublicar suspende a atualização automática até nova publicação.
+11. Valem as regras da spec 045: mês fechado não muda, uma publicação por competência, manual e publicação não convivem, comissão só para quem edita Metas.
+12. **Uma fonte por vez.** Com a coleta automática ligada, a importação do JSON do bot externo é recusada com o motivo.
+
+## Modelo de dados
+| Tabela | Campo | Tipo | Nulo? | Observação |
+|---|---|---|---|---|
+| justos_renda_importacoes | origem | text | não | `arquivo` ou `portal`; backfill `arquivo` |
+| justos_coleta_config | tenant_id, titular_id, ligada, publicar_automatico | uuid, uuid, bool, bool | não | uma por tenant; RLS por tenant; escrita só do editor |
+
+O pacote v1 da spec 045 é reaproveitado, montado no servidor. Migração reversível, numerada na hora da implementação (depois da 0083).
+
+## Contrato da API
+| Método | Rota | Permissão | Request | Response | Erros |
+|---|---|---|---|---|---|
+| GET | /justos/coleta | editor de Metas | — | configuração, última coleta, pendências | 403 |
+| PUT | /justos/coleta | editor de Metas | titular, ligada | configuração | 403, 422 |
+
+A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma trava do Chrome e o mesmo limite de um login por dia.
+
+## Telas
+- **Produção → Justos:** titular, coleta ligada ou desligada, hora da última coleta, pendências e motivo da falha. O envio de arquivo some quando a coleta está ligada.
+
+## Casos de borda
+- Sessão vencida → um login por clique, como nos outros portais; captcha, código ou senha recusada → para e avisa.
+- Portal fora do ar, página faltando ou formato novo → nada é gravado; continua a última posição.
+- Mesma coleta repetida → não cria versão nova.
+- Virada do mês → no dia 1, o mês anterior ainda é atualizado; depois fecha.
+- Apólice com parcela 1 repetida → recusa a coleta e avisa.
+
+## Permissões
+- Configurar: editor de Metas. Ver: titular e editor, com a comissão só para o editor.
+
+## Dados pessoais envolvidos
+- O extrato traz nome do segurado e placa. O coletor lê só os campos de valor, parcela, data e identificador da apólice; nome e placa são descartados na memória, nunca gravados, impressos ou enviados.
+- O identificador da apólice fica só na memória da coleta. O banco recebe apenas somas por dia e por mês.
+
+## Fonte de dados
+- Portal de assessorias da Justos, consulta `production` por mês, 100 linhas por página, pela sessão já aberta no Chrome dos robôs. Token lido dentro da página e nunca registrado.
+- Validado em 22/12/2026, só leitura: em 126 de 127 apólices anuais com todas as parcelas pagas, parcela 1 × número de parcelas deu a soma das parcelas. Falta entender a exceção antes de ligar.
+- Exemplo fictício em `backend/tests/fixtures/`.
+
+## Critérios de aceite
+- **Dado** uma anual em 10 parcelas **quando** a parcela 1 aparece **então** as Metas somam 10 vezes a parcela naquele dia, e nada nos meses seguintes.
+- **Dado** uma mensal com 5 cobranças **quando** a coleta roda **então** só a primeira conta nas Metas e as 5 contam na comissão de cada mês.
+- **Dado** soma diferente do resumo do portal **quando** a coleta termina **então** nada é gravado e sai aviso só com contagens.
+- **Dado** um mês fechado **quando** a coleta traz valor diferente **então** realizado e comissão do mês não mudam.
+- **Dado** um comercial titular **quando** abre a tela **então** não vê a comissão, na API nem na tela.
+- **Dado** dois tenants **quando** um coleta **então** o outro não vê nada.
+- Registro e log sem nome, placa, documento, token ou identificador de apólice.
+
+## Entrega
+1. Coletor em modo de conferência, sem gravar: compara com o portal mês a mês.
+2. Configuração, gravação e tela, com publicação manual.
+3. Atualização automática dos meses abertos, depois do ok do dono sobre os números.
+
+## Fora do escopo
+- Produção da Justos por corretora, cancelamento descontado das Metas, alteração de meses já fechados e envio de mensagens.
