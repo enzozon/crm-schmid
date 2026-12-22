@@ -12,7 +12,8 @@
   aplica saiu_do_portal (motivo ausente_na_fonte = sem_cadastro). saiu_do_portal é desfazível
   (revisao_estado e revisao_registrar_estado). revisao_portal_aplicar (SECURITY DEFINER, só
   gestor) cria o cadastro da decisão "nova", grava o corretor no item e apaga o CPF
-  do item descartado.
+  do item descartado. fila_revisao_expurgar também expira novo_no_portal aberto há mais de 1 ano
+  e sem corretor (pode ter CPF e nome).
 
 As funções são alteradas por troca exata de trechos sobre a definição vigente: se a base mudou, a
 migração falha em vez de desfazer o trabalho de outra. A descida recusa se houver dado novo que
@@ -43,12 +44,31 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
             (
                 "'fechado_regra_q31') THEN v_decisao",
                 "'fechado_regra_q31', 'retornou_ao_portal') THEN v_decisao",
+            ),
+            ("'^trocar:[0-9]+$' THEN 'trocar'", "'^trocar:([0-9]+|[0-9a-f-]{36})$' THEN 'trocar'"),
+        ],
+    ),
+    (
+        "fila_revisao_expurgar()",
+        [
+            (
+                "'contato_sem_corretor', 'duplicado')\n",
+                "'contato_sem_corretor', 'duplicado', 'novo_no_portal')\n",
             )
         ],
     ),
     (
         "revisao_gravar_vinculo(bigint,uuid)",
         [
+            (
+                "            WHEN f.decisao ~ '^trocar:[0-9]+$'\n",
+                "            -- pessoa física vai pelo id: o CPF não entra no texto da decisão\n"
+                "            WHEN f.tipo = 'novo_no_portal'"
+                " AND f.decisao ~ '^trocar:[0-9a-f-]{36}$'\n"
+                "                THEN (SELECT c.id FROM public.corretores c"
+                " WHERE c.tenant_id = v_tenant AND c.id = substr(f.decisao, 8)::uuid)\n"
+                "            WHEN f.decisao ~ '^trocar:[0-9]+$'\n",
+            ),
             (
                 "       AND x.tipo IN ('match_nome', 'divergencia_status')\n",
                 "       AND x.tipo IN ('match_nome', 'divergencia_status', 'novo_no_portal',"

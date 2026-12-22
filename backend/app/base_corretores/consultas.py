@@ -376,12 +376,14 @@ def _decisao(db: Session, tipo: str, payload: dict[str, Any], e: s.DecisaoEntrad
     for n, c in enumerate(payload.get("candidatos") or [], 1):
         if (c["corretor_id"] if isinstance(c, dict) else c) == cid:
             return Decisao("aprovar", str(n))  # candidato listado (vale PF também)
-    documento = db.execute(
-        text("SELECT documento FROM corretores WHERE id = :c AND tipo = 'pj'"), {"c": cid}
-    ).scalar()
-    if documento is None:
+    achado = db.execute(
+        text("SELECT tipo::text, documento FROM corretores WHERE id = :c"), {"c": cid}
+    ).first()
+    if achado is not None and achado.tipo == "pf" and tipo == "novo_no_portal":
+        return Decisao("trocar", cid)  # o CPF não entra no texto da decisão
+    if achado is None or achado.tipo != "pj" or achado.documento is None:
         raise ErroDecisao("corretor_indisponivel")
-    return Decisao("trocar", documento)
+    return Decisao("trocar", achado.documento)
 
 
 def decidir(

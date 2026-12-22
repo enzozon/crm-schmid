@@ -60,7 +60,7 @@ class Item(NamedTuple):
 
 class Decisao(NamedTuple):
     acao: str  # aprovar | trocar | nova | ignorar
-    arg: str | None  # aprovar:<n> / trocar:<dígitos>
+    arg: str | None  # aprovar:<n> / trocar:<dígitos> / trocar:<id da PF>
 
 
 # --- gerar ---
@@ -193,10 +193,10 @@ class _Aplicacao(NamedTuple):
         return achado
 
     def candidato(self, d: Decisao, cands: list[Any], pre: bool) -> UUID:
-        """trocar:<cnpj>, aprovar:<n> (1-based) ou aprovar = o pré-marcado (1º)."""
+        """trocar:<cnpj ou id da PF>, aprovar:<n> (1-based) ou aprovar = o pré-marcado (1º)."""
         if d.acao == "trocar":
             assert d.arg is not None
-            return self.por_cnpj(d.arg)
+            return self.vivo(d.arg) if "-" in d.arg else self.por_cnpj(d.arg)
         if d.arg is not None:
             n = int(d.arg)
             if not 1 <= n <= len(cands):
