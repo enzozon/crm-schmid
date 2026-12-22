@@ -33,8 +33,8 @@ class PaginaFalsa:
     async def evaluate(self, _js: str) -> str:
         return self.texto
 
-    async def screenshot(self, path: str, mask: list[object] | None = None) -> None:
-        assert mask, "o print da tela de login mascara os campos (CPF/CNPJ do autofill)"
+    async def screenshot(self, path: str, full_page: bool = False) -> None:
+        assert full_page, "print da tela inteira, sem máscara (#370)"
         Path(path).write_bytes(b"png")
         self.prints.append(path)
 

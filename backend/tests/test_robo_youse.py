@@ -542,10 +542,10 @@ def test_preparar_preenche_tudo_e_nao_deixa_sair_mutation_nem_arquivo(
     mascarada = interno(equipe["administrativo"]).get(f"/cadastros/pares/{disparado}/previa").text
     for valor in ("contato@exemplo.com", "socio1@exemplo.com", "27900000000", "2733330000"):
         assert valor not in caplog.text and valor not in mascarada
-    # os prints têm dado pessoal: só o gestor
+    # os prints têm dado pessoal: só os papéis internos (#370)
     url = f"/robos/execucoes/{exe['id']}/prints/1"
-    assert interno(equipe["administrativo"]).get(url).status_code == 403
-    assert interno(equipe["gestor"]).get(url).status_code == 200
+    for papel in ("gestor", "administrativo", "comercial"):
+        assert interno(equipe[papel]).get(url).status_code == 200
     # outro tenant não vê nada
     outro = interno(equipe["gestor_t2"])
     assert outro.get(f"/cadastros/pares/{disparado}/previa").status_code == 404

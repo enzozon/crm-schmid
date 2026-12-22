@@ -297,7 +297,7 @@ def test_preparar_monta_previa_com_email_ficha_anexos_e_prints(
     for valor in (CPF_ACESSO, "529.982.247-25", "27911112222", "acesso.ficticio", "2733334444"):
         assert valor not in json.dumps(adm["previa"], ensure_ascii=False)
     assert mascarados["corpo"] == "•••" and mascarados["acesso_cpf"].startswith("•••")
-    assert adm["prints"] is None
+    assert adm["prints"] == exe["prints"]  # #370: internos veem os prints
 
 
 def _modelo(cabecalhos: list[str], aba_nome: str = "Formulário") -> Workbook:

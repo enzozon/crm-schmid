@@ -17,7 +17,7 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
    Grava também o tempo de cada passo, em ms e por tentativa (robo_execucoes.tempos), para
    calibrar as esperas com o site real.
-   Tira um print (viewport) de cada etapa preenchida e da tela final, antes de "Finalizar"
+   Tira um print da página inteira de cada etapa preenchida e da tela final, antes de "Finalizar"
    (spec 024), em $CRM_RAIZ/robo-prints/<execução>/<n>.png; só os nomes vão para o banco.
    Na falha final (revisão manual) guarda os prints já tirados e o da tela no momento da
    falha ("falha"), para o gestor ver o porquê; valem 24 h, como os da prévia.
@@ -62,6 +62,7 @@ from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
     caminho_print,
+    caminhos_prints,
     limpar_prints,
     pasta_prints,
     pode_requisitar,
@@ -944,7 +945,7 @@ def _anotar_tempos(passos: Cronometro, motivo: str | None) -> None:
 
 
 def fotografar_previa(page: Page, nome: str) -> None:
-    png = historico.capturar_png(page.screenshot)
+    png = historico.capturar_png(lambda: page.screenshot(full_page=True))
     if png is not None:
         guardar_print(nome, png)
 
@@ -1113,7 +1114,6 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                             page,
                             snap,
                             passos,
-                            # viewport, não full_page: a página do site é longa
                             lambda nome: fotografar_previa(page, nome),
                             recarregar,
                         )
@@ -1152,17 +1152,17 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
 
 def _print_da_falha(page: Page) -> None:
-    """Print (viewport) da tela no momento da falha final, junto dos já tirados (spec 024)."""
+    """Acrescenta a página inteira no momento da falha final (spec 024)."""
     fotografar_previa(page, "falha")
 
 
 def _print_local(page: Page, nome: str) -> None:
-    """Print (viewport) só no disco, em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
+    """Print local em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
     banco. Recarga da página travada e falha de tentativa que vai ser refeita."""
     execucao = _EXECUCAO.get()
     try:
         pasta = pasta_da_falha(pasta_falhas(), str(execucao or uuid.uuid4()))
-        page.screenshot(path=str(pasta / nome))
+        page.screenshot(path=str(pasta / nome), full_page=True)
     except (OSError, PlaywrightError) as erro:
         log.warning("robô %s: print %s não salvo (%s)", execucao, nome, type(erro).__name__)
         return
@@ -1245,6 +1245,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)

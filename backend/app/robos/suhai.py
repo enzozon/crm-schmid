@@ -59,6 +59,7 @@ from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
 from app.robos.previa import (
     UrlRecusada,
     _do_dominio,
+    caminhos_prints,
     limpar_prints,
     pode_requisitar,
     previa_sha256,
@@ -1134,6 +1135,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô suhai %s: lease perdida, resultado descartado", execucao.id)

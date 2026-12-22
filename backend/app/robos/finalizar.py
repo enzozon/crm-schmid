@@ -265,7 +265,7 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
                     )
                     base.guardar_retrato(page, snap, passos[-1], motivo, erro)
                     raise
-                finally:  # print mascarado do fim do envio para o histórico (spec 031)
+                finally:  # print do fim do envio para o histórico (spec 031)
                     historico.fotografar_final(page)
             finally:
                 navegador.close()

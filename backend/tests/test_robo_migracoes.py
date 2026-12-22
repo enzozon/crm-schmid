@@ -9,6 +9,8 @@ import pytest
 from sqlalchemy import Engine, text
 
 from tests.test_cadastro_db import _alembic
+from tests.test_producao_db import Pessoa
+from tests.test_producao_db import equipe as equipe
 
 # funções que 0026-0028 alteraram (comprovante, importador, dashboard)
 FUNCOES = (
@@ -96,7 +98,10 @@ def test_0051_prints_da_revisao_manual_sobe_e_desce(owner_engine: Engine) -> Non
 
 
 def test_0065_prints_de_parada_sobe_e_desce(owner_engine: Engine) -> None:
+    papeis = "(public.app_current_papel() IN ('gestor', 'administrativo', 'comercial')) IS NOT TRUE"
+    so_gestor = "public.app_current_papel() IS DISTINCT FROM 'gestor'"
     head = _corpo_ler_prints(owner_engine)
+    assert papeis in head  # 0067 (#370)
     situacoes = "e.situacao IN ('revisao_manual', 'bloqueado', 'erro', 'ja_cadastrado')"
     assert situacoes in head
     assert "24 hours" in head
@@ -104,11 +109,48 @@ def test_0065_prints_de_parada_sobe_e_desce(owner_engine: Engine) -> None:
         desce = _alembic("downgrade", "0064")
         assert desce.returncode == 0, desce.stderr
         anterior = _corpo_ler_prints(owner_engine)
-        assert anterior == head.replace(situacoes, "e.situacao = 'revisao_manual'")
+        assert anterior == head.replace(papeis, so_gestor).replace(
+            situacoes, "e.situacao = 'revisao_manual'"
+        )
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert _corpo_ler_prints(owner_engine) == head
+
+
+def test_0067_recusa_descer_com_registro_e_corta_prints(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = equipe["gestor"].tenant
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO auditoria_cadastro (tenant_id, usuario_id, acao, print_de, print_n)"
+                " VALUES (:t, :u, 'ver_print_rodada', gen_random_uuid(), 7)"
+            ),
+            {"t": tenant, "u": equipe["gestor"].id},
+        )
+        conn.execute(
+            text(
+                "SELECT robo_registrar_rodada(gen_random_uuid(), :t, 'suhai', now(), 'ok', 'x',"
+                " NULL, '{}', ARRAY['1.png','2.png','3.png','4.png','5.png','6.png','20.png'])"
+            ),
+            {"t": tenant},
+        )
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    desce = _alembic("downgrade", "0066")
+    assert desce.returncode != 0 and "0067 recusado" in desce.stdout + desce.stderr
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    try:
+        desce = _alembic("downgrade", "0066")
+        assert desce.returncode == 0, desce.stderr
+        with owner_engine.connect() as conn:
+            prints = conn.execute(text("SELECT prints FROM robo_rodadas")).scalar_one()
+            assert prints == [f"{n}.png" for n in range(1, 6)]
+            assert "ver_print" not in conn.execute(text(ACAO)).scalar_one()
+    finally:
+        sobe = _alembic("upgrade", "head")
+        assert sobe.returncode == 0, sobe.stderr
 
 
 # 0052 (robô MAPFRE, spec 025): a descida devolve as funções e restrições da 0051 sem mudança
