@@ -135,7 +135,7 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     mudar('excelsior', { versao });
     api.montar('gestor', '/robos/excelsior');
 
-    expect(await screen.findByRole('status', { name: 'Carregando o robô' })).toBeInTheDocument();
+    await screen.findByRole('status', { name: 'Carregando o robô' }); // pode sumir antes de um segundo expect
     const resumo = await screen.findByRole('article', { name: 'Excelsior' });
     expect(within(resumo).getByText(textoEsperado)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Passo a passo do robô' })).toBeInTheDocument();

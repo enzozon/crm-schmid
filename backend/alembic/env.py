@@ -36,6 +36,7 @@ def exige_papel_de_migracao(connection: Connection) -> None:
 def run_migrations_offline() -> None:
     context.configure(url=database_url(), literal_binds=True)
     with context.begin_transaction():
+        context.execute("SET lock_timeout = '5s'")
         context.run_migrations()
 
 
@@ -43,6 +44,9 @@ def run_migrations_online() -> None:
     engine = create_engine(database_url(), poolclass=pool.NullPool, hide_parameters=True)
     with engine.connect() as connection:
         exige_papel_de_migracao(connection)
+        # A sessão conserva o limite entre as transações de revisões distintas.
+        connection.execute(text("SET lock_timeout = '5s'"))
+        connection.commit()
         context.configure(connection=connection, transaction_per_migration=True)
         with context.begin_transaction():
             context.run_migrations()

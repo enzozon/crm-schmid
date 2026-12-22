@@ -5,6 +5,9 @@ const repoRoot = decodeURIComponent(new URL('..', import.meta.url).pathname);
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    assetsInlineLimit: 0,
+  },
   server: {
     fs: {
       allow: [repoRoot],

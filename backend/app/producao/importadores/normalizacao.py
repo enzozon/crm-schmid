@@ -78,6 +78,10 @@ def definir_corte(lote: LoteNormalizado, linha: str) -> None:
     lote.referencia = corte
 
 
+def tolerancia_total(total: Decimal) -> Decimal:
+    return max(Decimal(1), abs(total) * Decimal("0.001"))
+
+
 def validar_producao(lote: LoteNormalizado) -> LoteNormalizado:
     somas: dict[ChaveTotal, Decimal] = defaultdict(Decimal)
     for linha in lote.producao:
@@ -88,8 +92,7 @@ def validar_producao(lote: LoteNormalizado) -> LoteNormalizado:
         if total.realizado is None:
             continue
         chave = total.periodo, total.produto
-        tolerancia = max(Decimal(1), abs(total.realizado) * Decimal("0.001"))
-        confere[chave] = abs(somas[chave] - total.realizado) <= tolerancia
+        confere[chave] = abs(somas[chave] - total.realizado) <= tolerancia_total(total.realizado)
         if not confere[chave]:
             lote.avisos.append(f"Total divergente para {total.periodo}/{total.produto}.")
     obrigatorios = {(periodo, "total") for periodo in PERIODOS}
