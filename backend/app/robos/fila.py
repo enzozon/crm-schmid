@@ -1,5 +1,6 @@
 """Fila de preparo dos cadastros nas seguradoras."""
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -12,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.cadastros.disparo import recusa_robo
 from app.robos.campos import CampoComErro, ler_campos
+from app.robos.catalogo import Robo
 
-SEGURADORAS = {
+SEGURADORAS: dict[Robo, str] = {
     "excelsior": "excelsior",
     "mapfre": "mapfre",
     "suhai": "suhai",
@@ -22,6 +24,7 @@ SEGURADORAS = {
     "metlife": "metlife",
     "youse": "youse",
 }
+_POR_SEGURADORA: dict[str, Robo] = {seg: robo for robo, seg in SEGURADORAS.items()}
 
 
 class ItemFila(BaseModel):
@@ -54,7 +57,7 @@ class Selecao(BaseModel):
     par_ids: list[UUID] = Field(min_length=1, max_length=100)
 
 
-def itens(db: Session, seguradora: str) -> list[ItemFila]:
+def _itens_query(db: Session, seguradora: str | None) -> list[tuple[str, ItemFila]]:
     # Os eventos ligam o diagnóstico ao par. Exclui as execuções da etapa de envio.
     rows = db.execute(
         text("""
@@ -75,9 +78,26 @@ def itens(db: Session, seguradora: str) -> list[ItemFila]:
         {"s": seguradora},
     ).mappings()
     return [
-        ItemFila.model_validate(dict(row) | {"campos": ler_campos(row["diagnostico"])})
+        (
+            str(row["seguradora"]),
+            ItemFila.model_validate(dict(row) | {"campos": ler_campos(row["diagnostico"])}),
+        )
         for row in rows
     ]
+
+
+def itens(db: Session, seguradora: str) -> list[ItemFila]:
+    return [item for _, item in _itens_query(db, seguradora)]
+
+
+def todas_filas(db: Session, robos: Iterable[Robo]) -> dict[Robo, list[ItemFila]]:
+    """Fila de todos os robôs numa única leitura (P3, #390)."""
+    resultado: dict[Robo, list[ItemFila]] = {robo: [] for robo in robos}
+    for seguradora, item in _itens_query(db, None):
+        robo = _POR_SEGURADORA.get(seguradora)
+        if robo is not None and robo in resultado:
+            resultado[robo].append(item)
+    return resultado
 
 
 def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:

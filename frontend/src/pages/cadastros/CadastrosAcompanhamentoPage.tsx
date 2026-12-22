@@ -275,7 +275,13 @@ function PainelPar({ selecao, podeEditar, fechar, onUnauthorized, atualizar }: {
             </div>
           )}
           {podeEditar && seguradora === 'excelsior' && (
-            <RoboExcelsior parId={par.id} status={status} onUnauthorized={onUnauthorized} onRecarregar={recarregar} />
+            <RoboExcelsior
+              parId={par.id}
+              pedidoId={linha.pedido_id}
+              status={status}
+              onUnauthorized={onUnauthorized}
+              onRecarregar={recarregar}
+            />
           )}
           <h3>Histórico</h3>
           {par.historico.length === 0 ? <p>Nenhum registro no histórico.</p> : (

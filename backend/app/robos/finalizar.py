@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, sync_playwright
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -32,7 +32,7 @@ from app.robos import excelsior as base
 from app.robos import historico
 from app.robos.campos import diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha
-from app.robos.previa import pode_requisitar, previa_sha256, validar_url
+from app.robos.previa import previa_sha256, validar_url
 
 log = logging.getLogger(__name__)
 
@@ -222,10 +222,14 @@ def ler_protocolo(page: Page, padrao: str, timeout_ms: int | None = None) -> str
 
 
 def finalizar_pagina(
-    page: Page, snap: dict[str, Any], barreira: Barreira, passos: list[str] | None = None
+    page: Page,
+    snap: dict[str, Any],
+    barreira: Barreira,
+    passos: list[str] | None = None,
+    recarregar: base.Recarregar | None = None,
 ) -> str:
     passos = passos if passos is not None else []
-    previa = base.preencher_pagina(page, snap, passos)  # confere o modo "cadastro novo" no fim
+    previa = base.preencher_pagina(page, snap, passos, recarregar=recarregar)
     passos.append("barreira")
     barreira(previa)
     passos.append("finalizar")
@@ -242,23 +246,20 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
             try:
-                contexto = navegador.new_context()  # sem sessão salva
+                contexto = navegador.new_context(service_workers="block")
                 contexto.set_default_timeout(base.TIMEOUT_MS)
-
-                def guarda(route: Route) -> None:
-                    if pode_requisitar(route.request.url, app_env):
-                        route.continue_()
-                    else:
-                        route.abort()
-
-                contexto.route("**/*", guarda)
+                base.instalar_guarda(contexto, url, app_env)
                 page = contexto.new_page()
                 passos = ["abrir"]
                 try:
-                    resposta = page.goto(url)
-                    if resposta and resposta.status >= 500:  # o goto não lança erro em 5xx
-                        raise base.Parada("abortada", "site_fora")
-                    return finalizar_pagina(page, snap, barreira, passos)
+                    base.abrir_pagina(page, url, situacao="abortada")
+                    return finalizar_pagina(
+                        page,
+                        snap,
+                        barreira,
+                        passos,
+                        lambda timeout: base.recarregar_etapa1(page, url, timeout),
+                    )
                 except (base.Parada, Indeterminado, PlaywrightError) as erro:
                     motivo = getattr(erro, "motivo", None) or (
                         base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else None
