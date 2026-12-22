@@ -11,6 +11,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Request
 
+from app.ip import grupo_ip
 from app.settings import get_settings
 
 # Aceita espaços nas pontas: o e-mail é canonizado (lower(trim)) antes de gravar.
@@ -65,7 +66,7 @@ def chave_email(email: str) -> bytes:
 
 def chave_convite(ip: str) -> bytes:
     """Chave do limite de falhas no convite (por IP); prefixo separa do espaço dos e-mails."""
-    return _hmac("convite:" + ip)
+    return _hmac("convite:" + grupo_ip(ip))
 
 
 def hmac_dominio(dominio: str, valor: str) -> bytes:
