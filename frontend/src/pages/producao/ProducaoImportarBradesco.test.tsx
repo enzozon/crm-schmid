@@ -100,7 +100,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('renderiza última coleta concluída com resumo por fonte, referência dd/mm/aaaa e contagens', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({ ultima: COLETA_CONCLUIDA });
 
     render(<App />);
@@ -137,7 +137,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('avisa o Mapa pulado sem criar linha falsa na tabela', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({ ultima: { ...COLETA_CONCLUIDA, resumo: { mapa: 'sem_dados' } } });
 
     render(<App />);
@@ -149,7 +149,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('avisa o Mapa com erro sem criar linha falsa e mantém as outras fontes', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({ ultima: { ...COLETA_CONCLUIDA, resumo: { mapa: 'erro' } } });
     render(<App />);
     const heading = await screen.findByRole('heading', { name: 'Bradesco' });
@@ -159,7 +159,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('mostra o aviso do Mapa junto das outras fontes', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({
       ultima: { ...COLETA_CONCLUIDA, resumo: { ...COLETA_CONCLUIDA.resumo, mapa: 'erro' } },
     });
@@ -171,7 +171,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('renderiza estado precisa_login com a orientação do Chrome do escritório', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({
       ultima: {
         id: 'col-login',
@@ -199,7 +199,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('renderiza estados erro, sem coleta e desabilita o botão quando pendente ou rodando', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({
       ultima: {
         id: 'col-err',
@@ -223,7 +223,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
 
     // Sem coleta registrada (null)
     vi.restoreAllMocks();
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({ ultima: null });
 
     const rNull = render(<App />);
@@ -236,7 +236,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
 
     // Rodando -> botão desabilitado
     vi.restoreAllMocks();
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({
       ultima: {
         id: 'col-run',
@@ -258,7 +258,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('oculta o botão Atualizar do Bradesco agora para administrativo, mantendo a leitura da última coleta', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({ me: ADMIN_ME, ultima: COLETA_CONCLUIDA });
 
     render(<App />);
@@ -271,7 +271,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('gestor solicita coleta com sucesso (201) enviando X-Requested-With e desabilita o botão', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     let postHeaders: HeadersInit | undefined;
 
     mockImportarFetch({
@@ -309,7 +309,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('trata 409 no POST /producao/coletas como já pedido sem erro e exibe a coleta ativa', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({
       ultima: COLETA_CONCLUIDA,
       onPostColeta: () =>
@@ -344,7 +344,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
 
   it('recarrega a última coleta a cada 15 s enquanto pendente/rodando e para ao concluir', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
 
     let ultimaCalls = 0;
     mockImportarFetch({
@@ -407,7 +407,7 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
   });
 
   it('comercial não consulta /producao/coletas/ultima ao acessar /producao/importar', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     const spy = mockImportarFetch({ me: COMERCIAL_ME, ultima: COLETA_CONCLUIDA });
 
     render(<App />);

@@ -57,7 +57,7 @@ function isItemPremioAceito(item: NaoVinculadoItem): boolean {
 }
 
 export function ProducaoNaoVinculadosPage() {
-  useDocumentTitle('Produção · Não vinculados');
+  useDocumentTitle('Produção · Bradesco · Não vinculados');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -333,7 +333,7 @@ export function ProducaoNaoVinculadosPage() {
 
   if (!canManage) {
     return (
-      <AppShell sectionTitle="Produção">
+      <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
         <ProducaoSubnav />
         <ProducaoAcessoRestrito />
       </AppShell>
@@ -341,7 +341,7 @@ export function ProducaoNaoVinculadosPage() {
   }
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav atualizadoAte={referencias ? (referencias.atual?.referencia ?? null) : undefined} />
 
       <div className="page-header">
@@ -353,7 +353,7 @@ export function ProducaoNaoVinculadosPage() {
           </p>
         </div>
 
-        <Link to="/producao/importar" className="btn btn-primary btn-sm">
+        <Link to="/producao/bradesco/importar" className="btn btn-primary btn-sm">
           {IconUpload}
           <span>Importar arquivos</span>
         </Link>

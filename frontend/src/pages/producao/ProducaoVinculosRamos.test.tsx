@@ -50,8 +50,8 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     vi.restoreAllMocks();
   });
 
-  it('comercial recebe acesso restrito em /producao/nao-vinculados e /producao/ramos-internos sem chamar rotas protegidas', async () => {
-    window.history.replaceState(null, '', '/producao/nao-vinculados');
+  it('comercial recebe acesso restrito em /producao/bradesco/nao-vinculados e /producao/bradesco/ramos-internos sem chamar rotas protegidas', async () => {
+    window.history.replaceState(null, '', '/producao/bradesco/nao-vinculados');
     const fetchSpy1 = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
@@ -71,7 +71,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     unmount();
 
     vi.restoreAllMocks();
-    window.history.replaceState(null, '', '/producao/ramos-internos');
+    window.history.replaceState(null, '', '/producao/bradesco/ramos-internos');
     const fetchSpy2 = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
@@ -87,8 +87,8 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     ).toBe(false);
   });
 
-  it('administrativo recebe acesso restrito em /producao/ramos-internos e não vê o link no subnav', async () => {
-    window.history.replaceState(null, '', '/producao/ramos-internos');
+  it('administrativo recebe acesso restrito em /producao/bradesco/ramos-internos e não vê o link no subnav', async () => {
+    window.history.replaceState(null, '', '/producao/bradesco/ramos-internos');
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(ADMIN_ME);
@@ -100,7 +100,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Não vinculados' })).toHaveAttribute(
       'href',
-      '/producao/nao-vinculados',
+      '/producao/bradesco/nao-vinculados',
     );
     expect(screen.queryByRole('link', { name: 'Ramos internos' })).not.toBeInTheDocument();
     expect(
@@ -111,7 +111,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
   });
 
   it('administrativo lista não vinculados sem seletor de referências, busca com ajuda e reprocessa documento PA', async () => {
-    window.history.replaceState(null, '', '/producao/nao-vinculados');
+    window.history.replaceState(null, '', '/producao/bradesco/nao-vinculados');
     let putVinculoBody: Record<string, unknown> | null = null;
     let reprocessarBody: Record<string, unknown> | null = null;
     let vinculados = false;
@@ -206,7 +206,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
   });
 
   it('409 confirmar_transferencia abre diálogo com total em todas as referências e pede confirmação de transferência ao gestor', async () => {
-    window.history.replaceState(null, '', '/producao/nao-vinculados');
+    window.history.replaceState(null, '', '/producao/bradesco/nao-vinculados');
     const putCalls: Array<{
       body: Record<string, unknown> | null;
       requestedWith: string | null;
@@ -310,7 +310,7 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
   });
 
   it('409 para administrativo só fala de acesso ao portal (não de outro corretor)', async () => {
-    window.history.replaceState(null, '', '/producao/nao-vinculados');
+    window.history.replaceState(null, '', '/producao/bradesco/nao-vinculados');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       const method = (init?.method ?? 'GET').toUpperCase();
@@ -363,17 +363,17 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
 
     expect(await screen.findByRole('heading', { name: 'Ramos internos' })).toBeInTheDocument();
     await waitFor(() => {
-      expect(window.location.pathname).toBe('/producao/ramos-internos');
+      expect(window.location.pathname).toBe('/producao/bradesco/ramos-internos');
     });
 
     // Subnav do gestor exibe ambos os links
     expect(screen.getByRole('link', { name: 'Não vinculados' })).toHaveAttribute(
       'href',
-      '/producao/nao-vinculados',
+      '/producao/bradesco/nao-vinculados',
     );
     expect(screen.getByRole('link', { name: 'Ramos internos' })).toHaveAttribute(
       'href',
-      '/producao/ramos-internos',
+      '/producao/bradesco/ramos-internos',
     );
 
     const salvarBtn = screen.getByRole('button', { name: 'Salvar alterações' });

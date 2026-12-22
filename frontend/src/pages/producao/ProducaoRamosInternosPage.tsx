@@ -40,7 +40,7 @@ function indexarOriginais(itens: RamoInternoItem[]): Record<number, ProdutoRamoI
 }
 
 export function ProducaoRamosInternosPage() {
-  useDocumentTitle('Produção · Ramos internos');
+  useDocumentTitle('Produção · Bradesco · Ramos internos');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -192,7 +192,7 @@ export function ProducaoRamosInternosPage() {
 
   if (!canManage) {
     return (
-      <AppShell sectionTitle="Produção">
+      <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
         <ProducaoSubnav />
         <ProducaoAcessoRestrito mensagem="Esta área está disponível apenas para o perfil gestor." />
       </AppShell>
@@ -200,7 +200,7 @@ export function ProducaoRamosInternosPage() {
   }
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav
         atualizadoAte={referencias ? (referencias.atual?.referencia ?? null) : undefined}
       />

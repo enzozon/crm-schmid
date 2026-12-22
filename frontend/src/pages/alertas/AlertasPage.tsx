@@ -481,7 +481,7 @@ export function AlertasPage() {
                         <td>
                           <div className="cad-corretora">
                             <Link
-                              to={`/producao/corretoras/${alerta.corretor.id}`}
+                              to={`/producao/bradesco/corretoras/${alerta.corretor.id}`}
                               className="corretor-link"
                               onClick={() => aoAbrirFicha(alerta)}
                             >

@@ -25,111 +25,169 @@ export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
   const canManageRamos = podeGerenciarRamosInternos(user?.papel);
 
   const path = location.pathname;
-  const isVisao = path === '/producao' || path === '/producao/';
+  const isJustos = path === '/producao/justos' || path === '/producao/justos/';
+
+  if (isJustos) {
+    return (
+      <div className="p1-seg-header">
+        <div className="p1-seg-title-wrap">
+          <span className="seg-logo-plate seg-logo-plate-sm">
+            <img src="/seguradoras/justos.svg" alt="Justos" />
+          </span>
+          <div>
+            <p className="p1-seg-brand-title">Produção · Justos</p>
+            <p className="p1-seg-brand-desc">
+              Prêmio cheio na emissão das apólices, contado uma única vez.
+            </p>
+          </div>
+        </div>
+        <div className="p1-seg-actions">
+          <Link to="/producao" className="btn btn-secondary btn-sm">
+            ← Trocar seguradora
+          </Link>
+          <Link to="/producao/bradesco" className="btn btn-secondary btn-sm">
+            Ir para Bradesco
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const isVisao = path === '/producao/bradesco' || path === '/producao/bradesco/';
   const isCorretoras =
-    path === '/producao/corretoras' ||
-    path === '/producao/corretoras/' ||
-    path.startsWith('/producao/corretoras/');
-  const isRegioes = path === '/producao/regioes' || path === '/producao/regioes/';
-  const isComparativo = path === '/producao/comparativo' || path === '/producao/comparativo/';
-  const isImportar = path === '/producao/importar' || path === '/producao/importar/';
-  const isHistorico = path === '/producao/historico' || path === '/producao/historico/';
+    path === '/producao/bradesco/corretoras' ||
+    path === '/producao/bradesco/corretoras/' ||
+    path.startsWith('/producao/bradesco/corretoras/');
+  const isRegioes =
+    path === '/producao/bradesco/regioes' || path === '/producao/bradesco/regioes/';
+  const isComparativo =
+    path === '/producao/bradesco/comparativo' || path === '/producao/bradesco/comparativo/';
+  const isImportar =
+    path === '/producao/bradesco/importar' || path === '/producao/bradesco/importar/';
+  const isHistorico =
+    path === '/producao/bradesco/historico' || path === '/producao/bradesco/historico/';
   const isNaoVinculados =
-    path === '/producao/nao-vinculados' || path === '/producao/nao-vinculados/';
+    path === '/producao/bradesco/nao-vinculados' || path === '/producao/bradesco/nao-vinculados/';
   const isRamosInternos =
-    path === '/producao/ramos-internos' || path === '/producao/ramos-internos/';
+    path === '/producao/bradesco/ramos-internos' || path === '/producao/bradesco/ramos-internos/';
+
+  const bradescoDesc =
+    user?.papel === 'comercial'
+      ? 'Realizado da sua carteira no Power BI e no Mapa de Produção.'
+      : 'Realizado do grupo no Power BI e no Mapa de Produção.';
 
   return (
-    <div className="producao-subnav">
-      <SubnavLinks ariaLabel="Navegação da Produção">
-        <Link
-          to="/producao"
-          className="producao-subnav-link"
-          aria-current={isVisao ? 'page' : undefined}
-        >
-          {IconBarChart}
-          <span>Visão geral</span>
-        </Link>
-        <Link
-          to="/producao/corretoras"
-          className="producao-subnav-link"
-          aria-current={isCorretoras ? 'page' : undefined}
-        >
-          {IconUsers}
-          <span>Corretoras</span>
-        </Link>
-        {user && user.papel !== 'corretor' ? (
-          <Link
-            to="/producao/regioes"
-            className="producao-subnav-link"
-            aria-current={isRegioes ? 'page' : undefined}
-          >
-            {IconTarget}
-            <span>Regiões</span>
-          </Link>
-        ) : null}
-        <Link
-          to="/producao/comparativo"
-          className="producao-subnav-link"
-          aria-current={isComparativo ? 'page' : undefined}
-        >
-          {IconTrendingUp}
-          <span>Comparativo 2025×2026</span>
-        </Link>
-        <Link to="/producao/justos" className="producao-subnav-link" aria-current={path === "/producao/justos" ? "page" : undefined}>Justos</Link>
-        {canImport ? (
-          <>
-            <Link
-              to="/producao/importar"
-              className="producao-subnav-link"
-              aria-current={isImportar ? 'page' : undefined}
-            >
-              {IconUpload}
-              <span>Importar</span>
-            </Link>
-            <Link
-              to="/producao/historico"
-              className="producao-subnav-link"
-              aria-current={isHistorico ? 'page' : undefined}
-            >
-              {IconHistory}
-              <span>Histórico</span>
-            </Link>
-            <Link
-              to="/producao/nao-vinculados"
-              className="producao-subnav-link"
-              aria-current={isNaoVinculados ? 'page' : undefined}
-            >
-              {IconLink}
-              <span>Não vinculados</span>
-            </Link>
-          </>
-        ) : null}
-        {canManageRamos ? (
-          <Link
-            to="/producao/ramos-internos"
-            className="producao-subnav-link"
-            aria-current={isRamosInternos ? 'page' : undefined}
-          >
-            {IconTag}
-            <span>Ramos internos</span>
-          </Link>
-        ) : null}
-      </SubnavLinks>
-
-      {atualizadoAte !== undefined ? (
-        <div className="producao-freshness" aria-live="polite">
-          <span
-            className={atualizadoAte ? 'producao-freshness-dot ok' : 'producao-freshness-dot'}
-            aria-hidden="true"
-          />
-          <span>
-            {atualizadoAte
-              ? `Atualizado até ${formatarData(atualizadoAte)}`
-              : 'Sem dados importados'}
+    <>
+      <div className="p1-seg-header">
+        <div className="p1-seg-title-wrap">
+          <span className="seg-logo-plate seg-logo-plate-sm">
+            <img src="/seguradoras/bradesco.svg" alt="Bradesco" />
           </span>
+          <div>
+            <p className="p1-seg-brand-title">Produção · Bradesco</p>
+            <p className="p1-seg-brand-desc">{bradescoDesc}</p>
+          </div>
         </div>
-      ) : null}
-    </div>
+        <div className="p1-seg-actions">
+          <Link to="/producao" className="btn btn-secondary btn-sm">
+            ← Trocar seguradora
+          </Link>
+          <Link to="/producao/justos" className="btn btn-secondary btn-sm">
+            Ir para Justos
+          </Link>
+        </div>
+      </div>
+
+      <div className="producao-subnav">
+        <SubnavLinks ariaLabel="Navegação do Bradesco">
+          <Link
+            to="/producao/bradesco"
+            className="producao-subnav-link"
+            aria-current={isVisao ? 'page' : undefined}
+          >
+            {IconBarChart}
+            <span>Visão geral</span>
+          </Link>
+          <Link
+            to="/producao/bradesco/corretoras"
+            className="producao-subnav-link"
+            aria-current={isCorretoras ? 'page' : undefined}
+          >
+            {IconUsers}
+            <span>Corretoras</span>
+          </Link>
+          {user && user.papel !== 'corretor' ? (
+            <Link
+              to="/producao/bradesco/regioes"
+              className="producao-subnav-link"
+              aria-current={isRegioes ? 'page' : undefined}
+            >
+              {IconTarget}
+              <span>Regiões</span>
+            </Link>
+          ) : null}
+          <Link
+            to="/producao/bradesco/comparativo"
+            className="producao-subnav-link"
+            aria-current={isComparativo ? 'page' : undefined}
+          >
+            {IconTrendingUp}
+            <span>Comparativo 2025×2026</span>
+          </Link>
+          {canImport ? (
+            <>
+              <Link
+                to="/producao/bradesco/importar"
+                className="producao-subnav-link"
+                aria-current={isImportar ? 'page' : undefined}
+              >
+                {IconUpload}
+                <span>Importar</span>
+              </Link>
+              <Link
+                to="/producao/bradesco/historico"
+                className="producao-subnav-link"
+                aria-current={isHistorico ? 'page' : undefined}
+              >
+                {IconHistory}
+                <span>Histórico</span>
+              </Link>
+              <Link
+                to="/producao/bradesco/nao-vinculados"
+                className="producao-subnav-link"
+                aria-current={isNaoVinculados ? 'page' : undefined}
+              >
+                {IconLink}
+                <span>Não vinculados</span>
+              </Link>
+            </>
+          ) : null}
+          {canManageRamos ? (
+            <Link
+              to="/producao/bradesco/ramos-internos"
+              className="producao-subnav-link"
+              aria-current={isRamosInternos ? 'page' : undefined}
+            >
+              {IconTag}
+              <span>Ramos internos</span>
+            </Link>
+          ) : null}
+        </SubnavLinks>
+
+        {atualizadoAte !== undefined ? (
+          <div className="producao-freshness" aria-live="polite">
+            <span
+              className={atualizadoAte ? 'producao-freshness-dot ok' : 'producao-freshness-dot'}
+              aria-hidden="true"
+            />
+            <span>
+              {atualizadoAte
+                ? `Atualizado até ${formatarData(atualizadoAte)}`
+                : 'Sem dados importados'}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }

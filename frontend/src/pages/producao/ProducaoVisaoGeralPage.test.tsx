@@ -23,13 +23,13 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe('ProducaoVisaoGeralPage (/producao)', () => {
+describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it('exibe estado vazio sem CTA ou abas de carga para comercial', async () => {
-    window.history.replaceState(null, '', '/producao');
+    window.history.replaceState(null, '', '/producao/bradesco');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
@@ -55,7 +55,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
   });
 
   it('exibe estado vazio com CTA Importar e subnav completo para administrativo', async () => {
-    window.history.replaceState(null, '', '/producao');
+    window.history.replaceState(null, '', '/producao/bradesco');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(ADMIN_ME);
@@ -73,16 +73,16 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     ).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Importar arquivos' })).toHaveAttribute(
       'href',
-      '/producao/importar',
+      '/producao/bradesco/importar',
     );
     expect(screen.getByRole('link', { name: 'Histórico' })).toHaveAttribute(
       'href',
-      '/producao/historico',
+      '/producao/bradesco/historico',
     );
   });
 
   it('trata cenário só PA (sem Mapa/BI): mostra aviso e métricas PEL como traço sem usar PA como PEL', async () => {
-    window.history.replaceState(null, '', '/producao');
+    window.history.replaceState(null, '', '/producao/bradesco');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -112,7 +112,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
   });
 
   it('aplica cross-filter por produto com chips removíveis, exibe % oficial sem recálculo e abre Ficha via drill-down', async () => {
-    window.history.replaceState(null, '', '/producao');
+    window.history.replaceState(null, '', '/producao/bradesco');
     const requestedUrls: string[] = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -184,11 +184,11 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Gama Corretora Fictícia' }),
     ).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/producao/corretoras/corr-gama');
+    expect(window.location.pathname).toBe('/producao/bradesco/corretoras/corr-gama');
   });
 
   it('abre o PA na competência mais recente e o seletor envia a referência Mapa/BI escolhida', async () => {
-    window.history.replaceState(null, '', '/producao');
+    window.history.replaceState(null, '', '/producao/bradesco');
     const urls: URL[] = [];
     const referencias = {
       ...REFERENCIAS_ATIVAS,
@@ -233,7 +233,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
 
   it('escapa nome de corretora com HTML nos tooltips de Pareto, Mapa de calor e Treemap', async () => {
     const nomeMalicioso = 'Corretora <img src=x onerror="window.__xss=1">';
-    window.history.replaceState(null, '', '/producao');
+    window.history.replaceState(null, '', '/producao/bradesco');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
@@ -303,7 +303,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
   });
 
   it('prevalece periodo da URL, navega com voltar/avançar e exibe nome no Bradesco', async () => {
-    window.history.replaceState(null, '', '/producao?periodo=mes');
+    window.history.replaceState(null, '', '/producao/bradesco?periodo=mes');
     const urls: URL[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), window.location.origin);
@@ -339,7 +339,7 @@ describe('ProducaoVisaoGeralPage (/producao)', () => {
     });
 
     // Simula voltar do navegador -> volta para mes
-    window.history.replaceState(null, '', '/producao?periodo=mes');
+    window.history.replaceState(null, '', '/producao/bradesco?periodo=mes');
     fireEvent(window, new PopStateEvent('popstate'));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Mês' })).toHaveAttribute('aria-pressed', 'true');

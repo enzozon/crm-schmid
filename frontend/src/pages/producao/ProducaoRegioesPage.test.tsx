@@ -99,7 +99,7 @@ function abrir(
   falhas = 0,
   planilha?: Blob,
 ) {
-  window.history.replaceState(null, '', '/producao/regioes');
+  window.history.replaceState(null, '', '/producao/bradesco/regioes');
   const consultas: URL[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input), window.location.origin);

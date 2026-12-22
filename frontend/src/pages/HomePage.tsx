@@ -108,11 +108,11 @@ export function HomePage() {
 
         <section className="surface-card" aria-labelledby="atalho-producao-titulo">
           <h2 id="atalho-producao-titulo" className="surface-card-title">
-            Produção Bradesco
+            Produção
           </h2>
           <p className="surface-card-desc">
-            Consulte realizado, objetivo, ranking de corretoras, comparativo anual e prêmio
-            aceito.
+            Escolha a seguradora (Bradesco ou Justos) para consultar realizado, metas e
+            indicadores de produção.
           </p>
           <div>
             <Link to="/producao" className="btn btn-primary btn-sm">

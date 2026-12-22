@@ -33,7 +33,15 @@ const PENDENCIA = {
   provisorios_antigos: 'Meses anteriores ao mês passado com comissão ainda provisória no portal',
 } satisfies Record<keyof Pendencias, string>;
 
+const SUSPENSA = {
+  despublicada: 'a posição foi despublicada',
+  titular_trocado: 'o titular da coleta mudou',
+  coleta_desligada: 'a coleta foi desligada',
+} satisfies Record<NonNullable<Coleta['suspensa_por']>, string>;
+
 const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const listaPulados = (meses: Publicacao['competencias_puladas']) =>
+  meses.map((c) => `${c.competencia.slice(0, 7)} (${MOTIVO[c.motivo]})`).join(', ');
 const listaMeses = (meses: string[]) => meses.map((m) => m.slice(0, 7)).join(', ');
 
 function fimDoMes(mes: string): string {
@@ -59,7 +67,7 @@ export function JustosOficial({ consulta }: { consulta: Consulta }) {
         </tr>)}</tbody>
       </table></div>}
     {parciais.map((o) => <p key={o.mes.month} role="status">
-      {o.mes.month.slice(0, 7)} está publicado só até {o.corte}. Se ninguém publicar uma posição nova até o dia 1 do mês seguinte, o mês fecha com esse corte.
+      {o.mes.month.slice(0, 7)} está publicado só até {o.corte}. Se nenhuma posição nova for publicada até o dia 1 do mês seguinte, o mês fecha com esse corte.
     </p>)}
   </section>;
 }
@@ -108,6 +116,17 @@ export function JustosResumo({ posicao, comissaoVisivel }: { posicao: Posicao; c
   </section>;
 }
 
+/** Se a próxima coleta atualiza as Metas sozinha e, se não, por quê. */
+function JustosAutomatica({ coleta }: { coleta: Coleta }) {
+  if (coleta.publicar_automatico) return <>
+    <p><strong>Atualização automática das Metas: ativa.</strong></p>
+    {coleta.meses_pulados.length > 0 && <p>Meses que ficaram de fora na última publicação: {listaPulados(coleta.meses_pulados)}.</p>}
+  </>;
+  const motivo = !coleta.ligada ? 'a coleta está desligada. Ligue a coleta e publique uma posição do portal para ativar'
+    : `${coleta.suspensa_por ? SUSPENSA[coleta.suspensa_por] : 'falta a sua primeira publicação'}. Publique a posição do portal do titular da coleta para ativar`;
+  return <p><strong>Atualização automática das Metas: suspensa</strong>, porque {motivo}.</p>;
+}
+
 /** Titular e chave da coleta automática, com o resultado da última tentativa. Só para o editor. */
 function JustosColeta({ coleta, titulares, ocupado, salvar }: {
   coleta: Coleta; titulares: Titular[]; ocupado: boolean; salvar: (titular: string, ligada: boolean) => void;
@@ -119,7 +138,8 @@ function JustosColeta({ coleta, titulares, ocupado, salvar }: {
     .filter((k) => (coleta.pendencias?.[k] ?? 0) > 0);
   return <section className="surface-card" aria-label="Coleta automática Justos">
     <h2>Coleta automática · {coleta.ligada ? 'Ligada' : 'Desligada'}</h2>
-    <p>Lê o portal da Justos nos dias úteis e guarda uma posição para conferência. Publicar nas Metas continua manual.</p>
+    <p>Lê o portal da Justos nos dias úteis e guarda uma posição. A primeira publicação nas Metas é sua; depois dela, cada coleta conferida atualiza sozinha os meses abertos já publicados e inclui o mês novo se o anterior estava publicado.</p>
+    <JustosAutomatica coleta={coleta} />
     <form onSubmit={(e) => { e.preventDefault(); salvar(titular, ligada); }}>
       <label>Titular da coleta <select style={{ maxWidth: '100%' }} value={titular} onChange={(e) => setTitular(e.target.value)} disabled={ocupado} required>
         <option value="">Selecione o titular</option>
@@ -260,13 +280,15 @@ export function JustosPage() {
   });
   const publicar = (id: string) => void executar(async () => {
     const p = await (await apiFetch(`/justos/renda/${id}/publicar`, { method: 'POST' })).json() as Publicacao;
-    const puladas = p.competencias_puladas.map((c) => `${c.competencia.slice(0, 7)} (${MOTIVO[c.motivo]})`).join(', ');
+    const puladas = listaPulados(p.competencias_puladas);
     return `Publicada nas Metas: ${listaMeses(p.competencias_publicadas)}.`
       + (puladas && ` Ficaram de fora: ${puladas}.`)
       + (p.competencias_fora.length > 0 ? ` Meses fechados que esta posição não altera: ${listaMeses(p.competencias_fora)}.` : '');
   });
   const despublicar = (id: string, meses: string) => {
-    if (!window.confirm(`Despublicar a Justos de ${meses}? O realizado sai das Metas. ${SEM_VOLTA}`)) return;
+    const suspende = coleta?.publicar_automatico && coleta.titular_id === owner
+      ? ' A atualização automática fica suspensa até você publicar de novo.' : '';
+    if (!window.confirm(`Despublicar a Justos de ${meses}? O realizado sai das Metas. ${SEM_VOLTA}${suspende}`)) return;
     void executar(async () => {
       await apiFetch(`/justos/renda/${id}/despublicar`, { method: 'POST' });
       return `Posição despublicada: ${meses}. Meses fechados não mudaram.`;
@@ -287,6 +309,9 @@ export function JustosPage() {
   const publicadas = [...new Set(abertas.map((o) => o.importacao_id))].map((id) => ({
     id, meses: listaMeses(abertas.filter((o) => o.importacao_id === id).map((o) => o.mes.month)),
   }));
+  const ativaAutomatica = vigente?.origem === 'portal' && !!coleta?.ligada && !coleta.publicar_automatico
+    && coleta.titular_id === vigente.usuario_id
+    && (vigente.competencias_pendentes.length > 0 || abertas.some((o) => o.importacao_id === vigente.id));
   const inativo = titulares.some((t) => t.id === owner && !t.ativo);
   return <AppShell sectionTitle="Produção" wide>
     <div className="page-header"><h1>Renda Justos</h1><p>Emissões e movimentação com posição mensal e anual.</p></div>
@@ -314,8 +339,9 @@ export function JustosPage() {
       {publicadas.map(({ id, meses }) => <button key={id} type="button" className="btn btn-secondary" disabled={ocupado} onClick={() => despublicar(id, meses)}>Despublicar {meses}</button>)}
     </section>}
     {consulta && vigente && <JustosResumo key={vigente.id} posicao={vigente} comissaoVisivel={consulta.comissao_visivel} />}
-    {cfg?.editor && vigente && vigente.competencias_pendentes.length > 0 && <section className="surface-card">
-      <p>{vigente.origem === 'arquivo' && 'Publicação exige posição homologada sem bloqueios documentais. '}Meses com lançamento manual Justos, de qualquer comercial, ou publicados para outro titular ficam de fora; os demais são publicados. Meses abertos pendentes: {listaMeses(vigente.competencias_pendentes)}.</p>
+    {cfg?.editor && vigente && (vigente.competencias_pendentes.length > 0 || ativaAutomatica) && <section className="surface-card">
+      <p>{vigente.origem === 'arquivo' && 'Publicação exige posição homologada sem bloqueios documentais. '}Meses com lançamento manual Justos, de qualquer comercial, ou publicados para outro titular ficam de fora; os demais são publicados.{vigente.competencias_pendentes.length > 0 && ` Meses abertos pendentes: ${listaMeses(vigente.competencias_pendentes)}.`}</p>
+      {ativaAutomatica && <p>Publicar esta posição ativa a atualização automática das próximas coletas.</p>}
       <button type="button" className="btn btn-primary" disabled={ocupado || inativo || vigente.pacote.state !== 'homologado'} onClick={() => publicar(vigente.id)}>Publicar nas Metas</button>
     </section>}
   </AppShell>;

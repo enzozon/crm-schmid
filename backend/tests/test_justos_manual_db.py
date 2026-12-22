@@ -343,7 +343,8 @@ def test_migracao_desce_para_as_funcoes_da_0082_e_sobe(owner_engine: Engine) -> 
     novas = sql(owner_engine, estado)
     try:
         descida = alembic("downgrade", "0082")
-        assert len(descida) == len(novas) - 2  # justos_manual_excluir e justos_coleta_configurar
+        # saem justos_manual_excluir, justos_coleta_configurar e justos_renda_publicar_meses
+        assert len(descida) == len(novas) - 3
         alembic("downgrade", "0081")
         assert alembic("upgrade", "0082") == descida
     finally:

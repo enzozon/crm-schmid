@@ -58,7 +58,7 @@ export function ProducaoVazio({
           </button>
         ) : null}
         {mostrarCtaImportar ? (
-          <Link to="/producao/importar" className="btn btn-primary">
+          <Link to="/producao/bradesco/importar" className="btn btn-primary">
             {IconUpload}
             <span>Importar arquivos</span>
           </Link>
@@ -79,7 +79,7 @@ export function ProducaoAcessoRestrito({
         Acesso restrito
       </h1>
       <p className="empty-desc">{mensagem}</p>
-      <Link to="/producao" className="btn btn-secondary">
+      <Link to="/producao/bradesco" className="btn btn-secondary">
         Voltar para Visão geral
       </Link>
     </section>
