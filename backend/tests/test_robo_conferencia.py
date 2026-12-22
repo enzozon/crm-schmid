@@ -135,6 +135,40 @@ def test_documento_com_mime_e_tamanho_incorretos() -> None:
     assert {f.codigo for f in resultado.faltas} == {"arquivo_invalido", "anexo_grande"}
 
 
+@pytest.mark.parametrize("seguradora", ["excelsior", "suhai", "bradesco", "mapfre", "youse"])
+@pytest.mark.parametrize(
+    ("trava", "rotulo"),
+    [
+        ("divergencia_bloqueia", "Divergência de CNPJ ou situação na Receita"),
+        ("enviado_por_fora", "Enviado por fora do CRM"),
+    ],
+)
+def test_outra_trava_nao_acusa_sem_aceite(seguradora: str, trava: str, rotulo: str) -> None:
+    snap = _snap(seguradora)
+    snap["aceite"] = {"ciencia": False}  # o retrato zera a ciência sob trava
+    faltas = conferencia.conferir_snapshot(seguradora, snap, PRONTO, trava).faltas
+    assert [(f.codigo, f.rotulo) for f in faltas] == [(trava, rotulo)]
+    faltas = conferencia.conferir_snapshot(seguradora, snap, PRONTO, "sem_aceite").faltas
+    assert "sem_aceite" in {f.codigo for f in faltas}
+
+
+def test_post_com_outra_trava_responde_falta_dado(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    with owner_engine.begin() as db:
+        db.execute(text("UPDATE pedidos_cadastro SET origem='equipe'"))
+        db.execute(
+            text(
+                "UPDATE pedido_seguradoras SET enviado_por_fora_em=current_date,"
+                " protocolo_seguradora='FICTICIO-1'"
+            )
+        )
+    resposta = interno(equipe["gestor"]).post(f"/cadastros/pares/{par}/robo")
+    assert resposta.status_code == 409
+    assert resposta.json()["detail"] == "falta_dado"
+    assert [f["codigo"] for f in resposta.json()["faltas"]] == ["enviado_por_fora"]
+
+
 def test_equipe_usa_estado_de_leitura_gravado() -> None:
     snap = _snap("youse")
     snap["pedido"]["origem"] = "equipe"
@@ -290,6 +324,7 @@ def test_cadastro_ja_conhecido_nao_foi_para_a_fila(
     assert [f["codigo"] for f in gestor.get(url + "/conferencia").json()["faltas"]] == [
         "ja_cadastrado",
     ]
+    assert gestor.get(url + "/conferencia").json()["faltas"][0]["rotulo"] == "Já cadastrado"
     assert gestor.post(url).json()["detail"] == "falta_dado"
     with owner_engine.connect() as db:
         assert not db.scalar(text("SELECT count(*) FROM robo_execucoes"))

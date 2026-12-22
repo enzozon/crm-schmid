@@ -227,6 +227,10 @@ def conferir_snapshot(
     if seguradora == "zurich":
         _validar_zurich(snap, docs, erros)
 
+    # O retrato zera a ciência sob qualquer trava: o `sem_aceite` derivado seria falso.
+    if trava and trava != "sem_aceite":
+        erros = [e for e in erros if e.motivo != "sem_aceite"]
+
     robo = "bradesco_cadastro" if seguradora == "bradesco" else seguradora
     faltas: dict[tuple[str, str], Falta] = {}
     for erro in erros:

@@ -1186,6 +1186,15 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
     expect(await screen.findByText(/não tem aceite com a Ciência da Excelsior/)).toBeInTheDocument();
   });
 
+  it.each([
+    [{ detail: 'falta_dado', faltas: [{ rotulo: 'Telefone' }, { rotulo: 'CEP' }] }, 409, 'Falta completar ou conferir: Telefone, CEP.'],
+    [{ detail: 'conferencia_indisponivel' }, 503, 'Não foi possível conferir o pedido agora. Tente de novo.'],
+  ])('disparo recusado mostra mensagem clara (%#)', async (corpo, status, texto) => {
+    await abrirPedido({ papel: 'gestor', detalhe: pronto('gestor'), robo: () => json(corpo, status) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+  });
+
   it('409 robo_pausado no disparo explica a pausa', async () => {
     await abrirPedido({
       papel: 'gestor',

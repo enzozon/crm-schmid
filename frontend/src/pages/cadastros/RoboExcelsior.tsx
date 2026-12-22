@@ -390,6 +390,14 @@ export function RoboExcelsior({
         return;
       }
       const codigo = error instanceof ApiError ? (error.detail as keyof typeof RECUSA | undefined) : undefined;
+      if (error instanceof ApiError && error.detail === 'falta_dado' && error.faltas?.length) {
+        setErroPrevia(`Falta completar ou conferir: ${[...new Set(error.faltas)].join(', ')}.`);
+        return;
+      }
+      if (error instanceof ApiError && error.detail === 'conferencia_indisponivel') {
+        setErroPrevia('Não foi possível conferir o pedido agora. Tente de novo.');
+        return;
+      }
       const textoBase =
         codigo === 'sem_aceite' && origem === 'equipe'
           ? 'Bloqueado: o pedido ainda não tem aceite da corretora para a Excelsior.'
