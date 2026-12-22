@@ -11,15 +11,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.auth.deps import erros_de_negocio, exige_papel
 from app.justos.schemas import (
     CompetenciaOficial,
+    CompetenciaPulada,
     ConferenciaJustos,
     ConsultaJustos,
     ImportarJustos,
+    LancamentoManualJustos,
     MesJustos,
     PacoteJustos,
     PosicaoJustos,
+    PublicacaoJustos,
+    TipoManual,
     TitularJustos,
 )
-from app.metas.contexto import Contexto, Ctx
+from app.metas.contexto import Contexto, Ctx, travar
 from app.metas.motor import janela_venda
 
 router = APIRouter(
@@ -205,12 +209,19 @@ def importar(entrada: ImportarJustos, ctx: Ctx) -> PosicaoJustos:
 
 
 @router.post("/{ident}/publicar")
-def publicar(ident: UUID, ctx: Ctx) -> PosicaoJustos:
-    """Torna oficiais só as competências abertas da posição; as fechadas ficam como estão."""
+def publicar(ident: UUID, ctx: Ctx) -> PublicacaoJustos:
+    """Torna oficiais as competências abertas sem conflito e diz quais pulou; as fechadas ficam
+    como estão."""
     ctx.exige_editor()
     with erros_de_negocio():
-        ctx.sql("SELECT justos_renda_publicar(:i)", i=ident)
-    return _posicao(ctx, ident)
+        puladas = ctx.sql("SELECT justos_renda_publicar(:i)", i=ident).scalar_one()
+    return PublicacaoJustos(
+        **dict(_posicao(ctx, ident)),
+        competencias_puladas=[
+            CompetenciaPulada.model_validate({"competencia": mes, "motivo": motivo})
+            for mes, motivo in sorted(puladas.items())
+        ],
+    )
 
 
 @router.post("/{ident}/despublicar")
@@ -220,6 +231,47 @@ def despublicar(ident: UUID, ctx: Ctx) -> PosicaoJustos:
     with erros_de_negocio():
         ctx.sql("SELECT justos_renda_despublicar(:i)", i=ident)
     return _posicao(ctx, ident)
+
+
+@router.get("/manuais")
+def manuais(ctx: Ctx) -> list[LancamentoManualJustos]:
+    """Lançamentos manuais Justos dos meses abertos, de todos os comerciais: o que impede
+    publicar."""
+    ctx.exige_editor()
+    return [
+        LancamentoManualJustos.model_validate(dict(r))
+        for r in ctx.sql(
+            """SELECT l.id,l.tipo,u.nome AS titular,l.data,l.valor_centavos FROM (
+                SELECT id,'venda' AS tipo,usuario_id,data,valor AS valor_centavos
+                FROM metas_vendas WHERE seguradora_codigo='justos' AND data>=:a
+                UNION ALL
+                SELECT id,'acumulado',usuario_id,data,
+                    (SELECT coalesce(sum(p.value::numeric),0)::bigint
+                     FROM jsonb_each_text(produtos) p)
+                FROM metas_acumulados WHERE seguradora_codigo='justos' AND data>=:a) l
+            JOIN usuarios u ON u.id=l.usuario_id
+            ORDER BY l.data,u.nome,l.tipo,l.id""",
+            a=_abertura(ctx),
+        ).mappings()
+    ]
+
+
+@router.delete("/manuais/{tipo}/{ident}", status_code=204)
+def excluir_manual(tipo: TipoManual, ident: UUID, ctx: Ctx) -> None:
+    """Apaga venda ou acumulado manual Justos de qualquer comercial, só em mês aberto (auditado)."""
+    ctx.exige_editor()
+    tabela = "metas_vendas" if tipo == "venda" else "metas_acumulados"
+    filtro = "WHERE id=:i AND seguradora_codigo='justos'"
+    with erros_de_negocio():
+        # Mesma ordem de importar.py: venda, competência e, dentro da função, a do tenant.
+        if tipo == "venda":
+            vendas = ctx.sql(f"SELECT id_venda FROM metas_vendas {filtro}", i=ident).scalars()
+            travar(ctx, "venda", {("justos", v) for v in vendas})
+        alvo = ctx.sql(f"SELECT usuario_id,data FROM {tabela} {filtro}", i=ident).first()
+        if alvo:
+            mes = str(alvo.data.replace(day=1))
+            travar(ctx, "competencia", {("justos", mes)}, alvo.usuario_id)
+        ctx.sql("SELECT justos_manual_excluir(:t,:i)", t=tipo, i=ident)
 
 
 def eventos_publicados(
