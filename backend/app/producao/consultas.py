@@ -167,19 +167,76 @@ def importacoes_da_chave(db: Session, chave: str, corretor: UUID) -> list[Row]:
     )
 
 
-def pel(db: Session, ref: date | None, periodo: s.PeriodoProducao) -> list[Row]:
-    return linhas(
-        db,
-        """
-        SELECT v.*, coalesce(c.nome, v.nome_origem) AS nome, c.documento
-          FROM producao_vigente v LEFT JOIN corretores c
-            ON (c.tenant_id, c.id) = (v.tenant_id, v.corretor_id)
-         WHERE v.referencia = :ref AND v.periodo = :periodo
-         ORDER BY v.linha_origem, v.fonte, v.produto
-        """,
-        ref=ref,
-        periodo=periodo,
+_METRICAS = (
+    "realizado",
+    "objetivo",
+    "pct_real_obj",
+    "itens",
+    "pct_cresc_itens",
+    "pct_cresc_real",
+)
+_CHAVES = ("tenant_id", "referencia", "periodo", "produto", "identidade")
+# corpo da view producao_vigente (0004 + seguradora da 0007) com a referência no primeiro CTE:
+# a view calcula todas as
+# importações antes de filtrar. Se a view mudar, mude aqui (tests/producao/test_consultas_repetidas)
+_PEL = f"""
+WITH ocorrencias AS (
+    SELECT c.*, i.referencia, i.fonte, i.seguradora,
+           count(*) OVER (
+               PARTITION BY c.importacao_id, c.periodo, c.produto,
+                            c.corretor_id, CASE WHEN c.corretor_id IS NULL THEN c.chave_origem END
+           ) AS ocorrencias
+      FROM producao_corretor c
+      JOIN importacoes_producao_ativas i
+        ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+     WHERE i.fonte IN ('mapa_pdf', 'bi_xlsx') AND i.referencia = :ref
+), ambiguas AS (
+    SELECT importacao_id, chave_origem
+      FROM ocorrencias
+     WHERE corretor_id IS NULL
+     GROUP BY importacao_id, chave_origem
+    HAVING count(DISTINCT linha_origem_corretor) > 1 OR max(ocorrencias) > 1
+), identificadas AS (
+    SELECT o.*,
+           CASE WHEN o.corretor_id IS NOT NULL THEN o.corretor_id::text
+                WHEN a.chave_origem IS NOT NULL THEN
+                     concat('ocorrencia:', o.fonte, ':', o.chave_origem, ':',
+                            coalesce(o.linha_origem_corretor, o.linha_origem))
+                ELSE 'nome:' || o.chave_origem END AS identidade
+      FROM ocorrencias o LEFT JOIN ambiguas a USING (importacao_id, chave_origem)
+), v AS (
+    SELECT {", ".join(f"coalesce(m.{c}, b.{c}) AS {c}" for c in _CHAVES)},
+           coalesce(m.corretor_id, b.corretor_id) AS corretor_id,
+           coalesce(m.chave_origem, b.chave_origem) AS chave_origem,
+           coalesce(m.nome_origem, b.nome_origem) AS nome_origem,
+           coalesce(m.linha_origem, b.linha_origem) AS linha_origem,
+           coalesce(m.linha_origem_corretor, b.linha_origem_corretor) AS linha_origem_corretor,
+           coalesce(m.fonte, b.fonte)::text AS fonte,
+           b.pct_obj_grupo_bi,
+           {
+    ", ".join(
+        f"coalesce(m.{c}, b.{c}) AS {c}, CASE WHEN m.{c} IS NOT NULL THEN 'mapa_pdf'"
+        f" WHEN b.{c} IS NOT NULL THEN 'bi_xlsx' END AS fonte_{c}"
+        for c in _METRICAS
     )
+},
+           coalesce(m.seguradora, b.seguradora) AS seguradora
+      FROM (SELECT * FROM identificadas WHERE fonte = 'mapa_pdf') m
+      FULL JOIN (SELECT * FROM identificadas WHERE fonte = 'bi_xlsx') b
+        ON {" AND ".join(f"m.{c} = b.{c}" for c in _CHAVES)}
+       AND m.seguradora = b.seguradora
+       AND m.ocorrencias = 1 AND b.ocorrencias = 1
+       AND m.identidade NOT LIKE 'ocorrencia:%'
+)
+SELECT v.*, coalesce(c.nome, v.nome_origem) AS nome, c.documento
+  FROM v LEFT JOIN corretores c ON (c.tenant_id, c.id) = (v.tenant_id, v.corretor_id)
+ WHERE v.periodo = :periodo
+ ORDER BY v.linha_origem, v.fonte, v.produto
+"""
+
+
+def pel(db: Session, ref: date | None, periodo: s.PeriodoProducao) -> list[Row]:
+    return linhas(db, _PEL, ref=ref, periodo=periodo)
 
 
 def pel_bi(db: Session, ref: date, periodo: s.PeriodoProducao) -> list[Row]:
