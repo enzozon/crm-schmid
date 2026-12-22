@@ -3,6 +3,15 @@
 {
 	admin off
 	auto_https off
+	log {
+		output stderr
+		format filter {
+			request>headers delete
+			request>uri delete
+			request>remote_ip delete
+			request>client_ip delete
+		}
+	}
 	servers {
 		# confia só no cloudflared local; o IP real vem do Cf-Connecting-IP
 		trusted_proxies static 127.0.0.1/32
@@ -49,6 +58,7 @@ http://hero-api.tschmid.com.br:8080 {
 	handle /api/publico/* {
 		uri strip_prefix /api
 		reverse_proxy 127.0.0.1:8000 {
+			lb_try_duration 30s
 			# o backend lê só o Cf-Connecting-IP vindo de loopback: reescrito aqui com o IP
 			# que o trusted_proxies validou (o do cloudflared); XFF do cliente não passa
 			header_up Cf-Connecting-IP {client_ip}
@@ -98,6 +108,7 @@ http://:8080 {
 
 	handle_path /api/* {
 		reverse_proxy 127.0.0.1:8000 {
+			lb_try_duration 30s
 			# o backend usa o último valor do X-Forwarded-For quando o socket é o TRUSTED_PROXY:
 			# manda só o IP do cliente (Cf-Connecting-IP, já validado pelo trusted_proxies)
 			header_up X-Forwarded-For {client_ip}

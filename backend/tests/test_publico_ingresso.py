@@ -258,3 +258,130 @@ def test_tela_crm_envia_csp_com_hash_do_tema_sem_tocar_api(caddy: str) -> None:
     api = _get(caddy, CRM, "/api/health")
     assert api.status_code == 200
     assert "content-security-policy" not in api.headers
+
+
+def test_error_log_global_filtra_cabecalhos_uri_e_ips(tmp_path: Path) -> None:
+    binario = _caddy()
+    porta_caddy = _porta_livre()
+    porta_morta = _porta_livre()
+    raiz = tmp_path / "crm"
+    (raiz / "current" / "www").mkdir(parents=True)
+    (raiz / "current" / "www" / "index.html").write_text("<p>SPA</p>")
+
+    texto = CADDYFILE.read_text()
+    for antigo, novo in (
+        ("127.0.0.1:8000", f"127.0.0.1:{porta_morta}"),
+        (":8080", f":{porta_caddy}"),
+        ("{$CRM_RAIZ}", str(raiz)),
+        ("lb_try_duration 30s", "lb_try_duration 50ms"),
+    ):
+        assert antigo in texto
+        texto = texto.replace(antigo, novo)
+    config = raiz / "Caddyfile"
+    config.write_text(texto)
+    log = raiz / "caddy.log"
+    processo = subprocess.Popen(
+        [binario, "run", "--config", str(config), "--adapter", "caddyfile"],
+        stdout=subprocess.DEVNULL,
+        stderr=log.open("wb"),
+    )
+    base = f"http://127.0.0.1:{porta_caddy}"
+    try:
+        for _ in range(100):
+            try:
+                _http.get(base, headers={"Host": CRM}, timeout=0.2)
+                break
+            except httpx.TransportError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("caddy não subiu")
+
+        r = _http.get(
+            base + "/api/health?segredo=valor-ficticio",
+            headers={
+                "Host": CRM,
+                "Cf-Access-Jwt-Assertion": "jwt-ficticio-o8",
+                "Cf-Access-Authenticated-User-Email": "operacao@exemplo.test",
+                "Cf-Connecting-IP": "203.0.113.42",
+            },
+        )
+        assert r.status_code == 502
+
+        linhas_erro: list[dict[str, Any]] = []
+        for _ in range(50):
+            for linha in log.read_text().splitlines():
+                try:
+                    evento = json.loads(linha)
+                except json.JSONDecodeError:
+                    continue
+                if str(evento.get("logger", "")).startswith("http.log.error"):
+                    linhas_erro.append(evento)
+            if linhas_erro:
+                break
+            time.sleep(0.05)
+
+        assert linhas_erro, f"nenhum http.log.error encontrado em:\n{log.read_text()}"
+        bruto = log.read_text()
+        assert "jwt-ficticio-o8" not in bruto
+        assert "operacao@exemplo.test" not in bruto
+        assert "valor-ficticio" not in bruto
+        assert "203.0.113.42" not in bruto
+        req = linhas_erro[-1].get("request", {})
+        for campo in ("headers", "uri", "remote_ip", "client_ip"):
+            assert campo not in req
+    finally:
+        processo.terminate()
+        processo.wait(10)
+
+
+def test_reverse_proxy_segura_pedido_durante_reinicio_curto(tmp_path: Path) -> None:
+    binario = _caddy()
+    assert CADDYFILE.read_text().count("lb_try_duration 30s") == 2
+
+    porta_caddy = _porta_livre()
+    porta_api = _porta_livre()
+    raiz = tmp_path / "crm"
+    (raiz / "current" / "www").mkdir(parents=True)
+    (raiz / "current" / "www" / "index.html").write_text("<p>SPA</p>")
+
+    texto = CADDYFILE.read_text()
+    for antigo, novo in (
+        ("127.0.0.1:8000", f"127.0.0.1:{porta_api}"),
+        (":8080", f":{porta_caddy}"),
+        ("{$CRM_RAIZ}", str(raiz)),
+    ):
+        texto = texto.replace(antigo, novo)
+    config = raiz / "Caddyfile"
+    config.write_text(texto)
+    processo = subprocess.Popen(
+        [binario, "run", "--config", str(config), "--adapter", "caddyfile"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    base = f"http://127.0.0.1:{porta_caddy}"
+    upstream: ThreadingHTTPServer | None = None
+    try:
+        for _ in range(100):
+            try:
+                _http.get(base, headers={"Host": CRM}, timeout=0.2)
+                break
+            except httpx.TransportError:
+                time.sleep(0.05)
+        else:
+            raise RuntimeError("caddy não subiu")
+
+        def subir_api_depois() -> None:
+            nonlocal upstream
+            time.sleep(0.3)
+            upstream = ThreadingHTTPServer(("127.0.0.1", porta_api), _Eco)
+            threading.Thread(target=upstream.serve_forever, daemon=True).start()
+
+        threading.Thread(target=subir_api_depois, daemon=True).start()
+        r = _http.get(base + "/api/health", headers={"Host": CRM}, timeout=5)
+        assert r.status_code == 200
+        assert r.json()["path"] == "/health"
+    finally:
+        processo.terminate()
+        processo.wait(10)
+        if upstream is not None:
+            upstream.shutdown()
