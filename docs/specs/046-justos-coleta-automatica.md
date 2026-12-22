@@ -14,7 +14,7 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
 3. **Renovação anual conta** como emissão nova, igual às demais.
 4. **Comissão** = total do extrato mensal do portal (`statement_gross`), com todas as parcelas. O mês corrente é provisório até o portal fechar. Nunca é calculada por percentual.
 5. Valor negativo nas apólices mensais (estorno) reduz a comissão, porque já vem no extrato, e não reduz as Metas.
-6. **Conferência antes de aceitar:** a soma das linhas precisa bater com o resumo do portal em cada mês, até 1 centavo por linha, e o número de linhas com o total informado. Divergência recusa a coleta inteira e avisa.
+6. **Conferência antes de aceitar:** a soma das linhas precisa bater com o resumo do portal em cada mês, até 1 centavo por linha, e o número de linhas com o total informado. Divergência recusa a coleta inteira e avisa. No mês provisório o portal deixa a comissão vazia em todas as linhas: nesse caso conferem o prêmio e o número de linhas, e a comissão é a do resumo. Comissão vazia em mês fechado, ou em só parte das linhas, recusa.
 7. Apólice anual de 2026 sem a parcela 1 no extrato não entra nas Metas. A coleta mostra a quantidade como pendência e não bloqueia o resto.
 8. O histórico é lido desde o primeiro mês do portal (04/2025), só para saber o que já foi emitido antes. As Metas recebem de janeiro/2026 em diante.
 9. **Titular escolhido uma vez** pelo editor de Metas. Sem titular, a coleta não grava.
@@ -46,7 +46,8 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 - Portal fora do ar, página faltando ou formato novo → nada é gravado; continua a última posição.
 - Mesma coleta repetida → não cria versão nova.
 - Virada do mês → no dia 1, o mês anterior ainda é atualizado; depois fecha.
-- Apólice com parcela 1 repetida → recusa a coleta e avisa.
+- Apólice com parcela 1 repetida ou sem prêmio, linha repetida no mesmo mês ou emissão com data futura → recusa a coleta e avisa.
+- Mensal com mais de uma cobrança no primeiro mês → conta a primeira e aparece como pendência.
 
 ## Permissões
 - Configurar: editor de Metas. Ver: titular e editor, com a comissão só para o editor.
@@ -57,8 +58,9 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 
 ## Fonte de dados
 - Portal de assessorias da Justos, consulta `production` por mês, 100 linhas por página, pela sessão já aberta no Chrome dos robôs. Token lido dentro da página e nunca registrado.
-- Validado em 22/12/2026, só leitura: em 126 de 127 apólices anuais com todas as parcelas pagas, parcela 1 × número de parcelas deu a soma das parcelas. Falta entender a exceção antes de ligar.
-- Exemplo fictício em `backend/tests/fixtures/`.
+- Validado em 22/12/2026, só leitura: em 126 de 127 apólices anuais com todas as parcelas pagas, parcela 1 × número de parcelas deu a soma das parcelas. A exceção é uma apólice de 10 parcelas cujas 3 últimas subiram de valor; as Metas ficam com o prêmio da emissão.
+- Da parcela 2 em diante, `moved_at` repete a data da emissão. Só a parcela 1 e as mensais têm a data dentro do mês do extrato.
+- Exemplos fictícios em `backend/tests/test_justos_coletor.py`.
 
 ## Critérios de aceite
 - **Dado** uma anual em 10 parcelas **quando** a parcela 1 aparece **então** as Metas somam 10 vezes a parcela naquele dia, e nada nos meses seguintes.
