@@ -20,9 +20,13 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 
 ## Contrato v1
 
+### GET /justos/renda/titulares
+
+Editor. Comerciais ativos e titulares inativos que ainda têm posição importada, com `ativo`.
+
 ### GET /justos/renda
 
-Titular (o próprio) ou editor, com `usuario_id` opcional. Devolve `{comissao_visivel, vigente, oficial}`.
+Titular (o próprio) ou editor, com `usuario_id` opcional. O editor também consulta titular inativo que tenha posição. Devolve `{comissao_visivel, vigente, oficial}`.
 
 ### POST /justos/renda
 

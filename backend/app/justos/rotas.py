@@ -17,6 +17,7 @@ from app.justos.schemas import (
     MesJustos,
     PacoteJustos,
     PosicaoJustos,
+    TitularJustos,
 )
 from app.metas.contexto import Contexto, Ctx
 from app.metas.motor import janela_venda
@@ -73,12 +74,36 @@ def _sem_comissao(mes: MesJustos) -> MesJustos:
     )
 
 
+@router.get("/titulares")
+def titulares(ctx: Ctx) -> list[TitularJustos]:
+    """Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar."""
+    ctx.exige_editor()
+    return [
+        TitularJustos.model_validate(dict(r))
+        for r in ctx.sql(
+            """SELECT u.id,u.nome,m.codigo_comercial,m.comercial_ativo AS ativo
+            FROM metas_usuarios m
+            JOIN usuarios u ON u.tenant_id=m.tenant_id AND u.id=m.usuario_id
+            WHERE m.comercial_ativo OR EXISTS(
+                SELECT 1 FROM justos_renda_importacoes i WHERE i.usuario_id=u.id)
+            ORDER BY u.nome,u.id"""
+        ).mappings()
+    ]
+
+
 @router.get("")
 def consultar(ctx: Ctx, usuario_id: UUID | None = None) -> ConsultaJustos:
     """Posição vigente e competências oficiais do titular. A comissão da assessoria só sai
     para o editor de Metas."""
     usuario = usuario_id or ctx.usuario
-    ctx.titular(usuario)
+    # O editor também consulta o titular desativado que deixou posição, para despublicar.
+    if not (
+        ctx.editor
+        and ctx.sql(
+            "SELECT 1 FROM justos_renda_importacoes WHERE usuario_id=:u LIMIT 1", u=usuario
+        ).first()
+    ):
+        ctx.titular(usuario)
     ident = ctx.sql(
         "SELECT id FROM justos_renda_importacoes WHERE usuario_id=:u AND ativa", u=usuario
     ).scalar_one_or_none()
@@ -212,10 +237,13 @@ def conferencia(
     # Competência fechada nunca vira oficial: não há conferência a mostrar.
     if mes < _abertura(ctx):
         return None
+    # Mês oficial de outro titular também não está em conferência. O comercial vê a competência,
+    # mas a RLS esconde a posição alheia: por isso "não é minha" em vez de comparar o titular.
     row = ctx.sql(
-        "SELECT id,payload FROM justos_renda_importacoes i WHERE usuario_id=:u AND ativa "
-        "AND NOT EXISTS(SELECT 1 FROM justos_renda_competencias c "
-        "WHERE c.importacao_id=i.id AND c.competencia=:m)",
+        """SELECT id,payload FROM justos_renda_importacoes i WHERE usuario_id=:u AND ativa
+        AND NOT EXISTS(SELECT 1 FROM justos_renda_competencias c WHERE c.competencia=:m
+            AND (c.importacao_id=i.id OR NOT EXISTS(SELECT 1 FROM justos_renda_importacoes p
+                WHERE p.id=c.importacao_id AND p.usuario_id=:u)))""",
         u=usuario,
         m=mes,
     ).first()

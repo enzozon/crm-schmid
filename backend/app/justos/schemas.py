@@ -151,6 +151,13 @@ class CompetenciaOficial(BaseModel):
     mes: MesJustos
 
 
+class TitularJustos(BaseModel):
+    id: UUID
+    nome: str
+    codigo_comercial: str | None
+    ativo: bool
+
+
 class ConsultaJustos(BaseModel):
     comissao_visivel: bool
     vigente: PosicaoJustos | None

@@ -23,7 +23,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
 from tests.test_justos_contract import pacote
-from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
+from tests.test_metas_c1 import HOJE, Time, time_a, time_b, vincular  # noqa: F401
 
 ABERTA = HOJE.replace(day=1)
 ANTERIOR = (ABERTA - timedelta(days=1)).replace(day=1)
@@ -403,6 +403,40 @@ def test_comissao_da_assessoria_so_para_editor(time_a: Time) -> None:
     assert "1234" not in resposta.text.replace(r["vigente"]["id"], "").replace(
         r["oficial"][0]["importacao_id"], ""
     )
+
+
+def test_editor_consulta_e_despublica_titular_desativado(time_a: Time, time_b: Time) -> None:
+    editor = time_a.cliente("editor")
+    ident = publicada(editor, time_a, montar({ABERTA: 10000}))
+    assert vincular(time_a.emails["lia"], "--comercial", "off") == 0
+    assert vincular(time_a.emails["davi"], "--comercial", "off") == 0  # sem posição: não aparece
+    [lia] = editor.get("/justos/renda/titulares").json()
+    assert lia["id"] == str(time_a.ids["lia"]) and lia["ativo"] is False
+    dono = {"usuario_id": lia["id"]}
+    r = editor.get("/justos/renda", params=dono)
+    assert r.status_code == 200 and r.json()["oficial"][0]["importacao_id"] == ident
+    sem_posicao = {"usuario_id": str(time_a.ids["davi"])}
+    assert editor.get("/justos/renda", params=sem_posicao).status_code == 404
+    assert editor.post(f"/justos/renda/{ident}/despublicar").status_code == 200
+    # comercial continua só com o próprio; outro tenant não vê nada
+    davi_b = time_b.cliente("davi")
+    assert davi_b.get("/justos/renda/titulares").status_code == 403
+    lia_b = {"usuario_id": str(time_b.ids["lia"])}
+    assert davi_b.get("/justos/renda", params=lia_b).status_code == 403
+    editor_b = time_b.cliente("editor")
+    assert editor_b.get("/justos/renda", params=dono).status_code == 404
+    assert lia["id"] not in {t["id"] for t in editor_b.get("/justos/renda/titulares").json()}
+
+
+def test_mes_oficial_de_outro_titular_nao_fica_em_conferencia(time_a: Time) -> None:
+    editor = time_a.cliente("editor")
+    assert importar(editor, time_a, montar({ABERTA: 9000}), "davi").status_code == 200
+    leitores = [editor, time_a.cliente("davi")]  # a RLS esconde do Davi a posição da Lia
+    for leitor in leitores:
+        assert linha(leitor, time_a, "davi")["justos_conferencia"]["valor_centavos"] == 9000
+    publicada(editor, time_a, montar({ABERTA: 10000}, idade=30))
+    for leitor in leitores:
+        assert linha(leitor, time_a, "davi")["justos_conferencia"] is None
 
 
 def test_privilegios_e_funcoes(owner_engine: Engine) -> None:

@@ -9109,6 +9109,32 @@
         }
       }
     },
+    "/justos/renda/titulares": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Titulares",
+        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar.",
+        "operationId": "titulares_justos_renda_titulares_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TitularJustos"
+                  },
+                  "type": "array",
+                  "title": "Response Titulares Justos Renda Titulares Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/justos/renda": {
       "get": {
         "tags": [
@@ -31615,6 +31641,42 @@
           "usados"
         ],
         "title": "TipoDocumento"
+      },
+      "TitularJustos": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "codigo_comercial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codigo Comercial"
+          },
+          "ativo": {
+            "type": "boolean",
+            "title": "Ativo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "codigo_comercial",
+          "ativo"
+        ],
+        "title": "TitularJustos"
       },
       "TotaisFunil": {
         "properties": {
