@@ -557,6 +557,32 @@ def print_da_previa(
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
+class LeituraPortal(BaseModel):
+    """Última leitura automática de uma seguradora (spec 043): só contagens, nunca nomes."""
+
+    seguradora: str
+    situacao: Literal["rodando", "concluida", "falha", "precisa_login", "freio"]
+    motivo: str | None
+    iniciada_em: datetime
+    concluida_em: datetime | None
+    total_portal: int | None
+    novos: int
+    revisao: int
+    saidas: int
+
+
+@router.get("/leituras-portal")
+def leituras_portal(db: DbDep, _usuario: Leitor) -> list[LeituraPortal]:
+    linhas = db.execute(
+        text("""
+        SELECT DISTINCT ON (seguradora) seguradora, situacao, motivo, iniciada_em, concluida_em,
+               total_portal, novos, revisao, saidas
+        FROM leituras_portal ORDER BY seguradora, iniciada_em DESC, id DESC
+    """)
+    ).mappings()
+    return [LeituraPortal.model_validate(dict(linha)) for linha in linhas]
+
+
 @router.get("/motivos")
 def motivos(_usuario: Leitor) -> dict[str, MotivoInfo]:
     return {

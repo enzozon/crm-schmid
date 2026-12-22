@@ -14,6 +14,9 @@ from app.cadastros import leitura_portais as lt
 from app.cadastros.listas import FalhaLista
 from app.robos.avisos import montar
 from tests.base_corretores.test_leitura_portal import NOVA, Falsas
+from tests.test_producao_db import Pessoa, entrar
+from tests.test_producao_db import equipe as equipe
+from tests.test_publico_documentos import interno
 
 
 def test_chave_desligada_por_padrao(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,3 +120,42 @@ def test_leitura_registrada_e_uma_rodando_por_vez(
         ).one()
     assert tuple(linha) == ("concluida", 1, 1, 0)
     assert lt.pular(lt._historico(owner_engine, tenant, "ezze")) == "ja_lida_hoje"
+
+
+# --- GET /robos/leituras-portal e RLS de leituras_portal (spec 043) ---
+
+
+def test_leituras_portal_rota_e_isolamento(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    a, b = equipe["gestor"], equipe["gestor_t2"]
+    with owner_engine.begin() as conn:
+        for tenant_id, seg, sit, motivo in (
+            (a.tenant, "ezze", "falha", "erro_portal"),
+            (a.tenant, "ezze", "concluida", None),
+            (a.tenant, "suhai", "precisa_login", "login_captcha"),
+            (b.tenant, "justos", "freio", None),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO leituras_portal (tenant_id, seguradora, situacao, motivo,"
+                    " concluida_em, novos) VALUES (:t, :s, :sit, :m, now(), 1)"
+                ),
+                {"t": tenant_id, "s": seg, "sit": sit, "m": motivo},
+            )
+    leituras = interno(a).get("/robos/leituras-portal").json()
+    assert [(x["seguradora"], x["situacao"]) for x in leituras] == [
+        ("ezze", "concluida"),
+        ("suhai", "precisa_login"),
+    ]
+    assert interno(equipe["administrativo"]).get("/robos/leituras-portal").status_code == 200
+    assert interno(equipe["comercial"]).get("/robos/leituras-portal").status_code == 403
+    for pessoa, esperado in ((a, {"ezze", "suhai"}), (b, {"justos"})):
+        with app_engine.begin() as conn:  # a RLS isola sozinha
+            entrar(conn, pessoa)
+            vistas = set(conn.execute(text("SELECT seguradora FROM leituras_portal")).scalars())
+            assert conn.execute(text("SELECT count(*) FROM ausencias_portal")).scalar_one() == 0
+        assert vistas == esperado
+    with app_engine.begin() as conn:  # comercial não lê nem pela RLS
+        entrar(conn, equipe["comercial"])
+        assert conn.execute(text("SELECT count(*) FROM leituras_portal")).scalar_one() == 0
