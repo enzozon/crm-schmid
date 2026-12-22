@@ -169,6 +169,45 @@ class ColetaJustos(BaseModel):
     # Vazio com a automática inativa: falta a primeira publicação do editor.
     suspensa_por: Literal["despublicada", "titular_trocado", "coleta_desligada"] | None = None
     meses_pulados: list[CompetenciaPulada] = []  # na última publicação do titular
+    corretoras_falha: str | None = None  # por que a última coleta não gravou o detalhe (spec 051)
+
+
+class CorretoraJustos(BaseModel):
+    posicao: int  # entre as corretoras que quem consulta pode ver
+    corretor_id: UUID
+    nome: str
+    premio_centavos: int
+    quantidade: int
+    comissao_centavos: int | None = None
+
+
+class NaoVinculadaJustos(BaseModel):
+    documento: str | None  # CNPJ; vazio na soma das corretoras pessoa física
+    premio_centavos: int
+    quantidade: int
+    comissao_centavos: int | None = None
+
+
+class ComissaoVaziaJustos(BaseModel):
+    competencia: date
+    motivo: Literal["provisoria", "diverge"]
+
+
+class PeriodoCorretorasJustos(BaseModel):
+    inicio: date
+    fim: date  # competência inicial e final, inclusive
+    atualizado_em: datetime | None  # detalhe mais antigo do período
+    competencias_sem_detalhe: list[date]
+    comissao_visivel: bool
+    comissao_vazia: list[ComissaoVaziaJustos]  # meses fora da soma da comissão; só para o editor
+
+
+class RankingJustos(PeriodoCorretorasJustos):
+    itens: list[CorretoraJustos]
+
+
+class NaoVinculadasJustos(PeriodoCorretorasJustos):
+    itens: list[NaoVinculadaJustos]
 
 
 class PosicaoJustos(BaseModel):

@@ -45,15 +45,20 @@ FALHAS = {
     "publicacao_falhou": "A coleta foi conferida, mas a atualização das Metas falhou. "
     "Nada mudou nas Metas.",
     "interrompida": "A última tentativa ainda está em andamento ou foi interrompida.",
+    "corretora_sem_documento": "O portal não identificou a corretora de uma linha",
+    "corretoras_divergem": "A soma das corretoras não bate com o total conferido",
+    "corretoras_fora_do_oficial": "A soma das corretoras não bate com o total oficial do mês "
+    "fechado",
+    "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
 
 def texto_falha(codigo: str) -> str:
-    """O código traz, no máximo, o mês (AAAA-MM) ou o campo que mudou: nunca dado da apólice."""
+    """O código traz, no máximo, os meses (AAAA-MM) ou o campo que mudou: nunca dado da apólice."""
     motivo, _, detalhe = codigo.partition(" ")
     texto = FALHAS.get(motivo, "A coleta falhou por um motivo não previsto.")
-    return texto if texto.endswith(".") else f"{texto} em {detalhe}."
+    return texto if texto.endswith(".") else f"{texto} em {detalhe.replace(' ', ', ')}."
 
 
 def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
@@ -70,7 +75,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
     r = (
         ctx.sql(
             """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
-            publicar_automatico,suspensa_por,meses_pulados
+            publicar_automatico,suspensa_por,meses_pulados,corretoras_falha
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -83,6 +88,9 @@ def ler(ctx: Ctx) -> ColetaJustos:
         | {
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
             "meses_pulados": pulados(r["meses_pulados"]),
+            "corretoras_falha": texto_falha(r["corretoras_falha"])
+            if r["corretoras_falha"]
+            else None,
         }
     )
 

@@ -4,7 +4,7 @@ Implementação da [spec 045](../specs/045-renda-justos.md), [Issue #393](https:
 
 ## Fluxo operacional após aprovação e deploy da PR
 
-1. Aplicar as migrações 0082 a 0085 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
+1. Aplicar as migrações 0082 a 0088 pelo fluxo normal de deploy, com `crm_owner`. O servidor HTTP continua `crm_app`, sem dono/superusuário. Esta implementação não executa migração na produção.
 2. Concluir coleta/recuperação e snapshot financeiro completo no ambiente privado do bot. Executar a conciliação e o exportador:
 
 ```powershell
@@ -33,11 +33,25 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 
 ### GET /justos/coleta
 
-Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias, publicar_automatico, suspensa_por, meses_pulados}`. Sem configuração, `ligada` e `publicar_automatico` são falsos, `meses_pulados` é vazio e o resto é nulo. `suspensa_por` é `despublicada`, `titular_trocado`, `coleta_desligada` ou nulo; nulo com `publicar_automatico` falso quer dizer que falta a primeira publicação do editor. `meses_pulados` traz `{competencia, motivo}` da última publicação do titular, com os motivos de `POST /justos/renda/{ident}/publicar`. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram).
+Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias, publicar_automatico, suspensa_por, meses_pulados, corretoras_falha}`. Sem configuração, `ligada` e `publicar_automatico` são falsos, `meses_pulados` é vazio e o resto é nulo. `suspensa_por` é `despublicada`, `titular_trocado`, `coleta_desligada` ou nulo; nulo com `publicar_automatico` falso quer dizer que falta a primeira publicação do editor. `meses_pulados` traz `{competencia, motivo}` da última publicação do titular, com os motivos de `POST /justos/renda/{ident}/publicar`. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram). `corretoras_falha` é o motivo de a última coleta não ter gravado a divisão por corretora, em todos os meses ou nos meses fechados que ele cita; nulo quando gravou tudo.
 
 ### PUT /justos/coleta
 
 Editor. Recebe `{titular_id, ligada}` e devolve o mesmo corpo do GET. 422 se o titular não for comercial ativo do tenant; desligar com o mesmo titular vale mesmo inativo. Trocar o titular zera o resultado guardado, para o novo ser coletado na próxima leitura. Trocar o titular ou desligar suspende a atualização automática. Cada mudança fica em `auditoria_metas`.
+
+## Produção por corretora
+
+[Spec 051](../specs/051-justos-por-corretora.md). A coleta divide cada mês conferido pelo CNPJ da corretora. Se um mês não somar exato em prêmio e quantidade, ou se uma linha vier sem corretora, nenhuma divisão é gravada, sai aviso no Telegram e a coleta total segue. Mês fechado que não soma o total oficial fica sem divisão, com um aviso só; os outros meses são gravados. A ligação com a nossa base é feita na consulta: cadastro novo vale na hora.
+
+As duas rotas recebem `competencia` (qualquer dia do mês) e `periodo` (`mes`, o padrão, ou `ano`: de janeiro até a competência). Exigem acesso às Metas, como o resto da Justos. As duas devolvem `{inicio, fim, atualizado_em, competencias_sem_detalhe, comissao_visivel, comissao_vazia, itens}`. `atualizado_em` é o do mês mais antigo gravado no período. `competencias_sem_detalhe` são os meses ainda sem divisão: com algum, a soma do período não está completa. `comissao_vazia` traz `{competencia, motivo}` dos meses fora da soma da comissão: `provisoria` (o portal ainda não a fechou) ou `diverge` (a soma por corretora não deu o total, ou não é a oficial do mês fechado). Para quem não edita Metas, `comissao_visivel` é falso, `comissao_vazia` vem vazia e toda comissão vem nula.
+
+### GET /justos/corretoras
+
+Corretoras da nossa base, por prêmio: `{posicao, corretor_id, nome, premio_centavos, quantidade, comissao_centavos}`. O comercial recebe só a própria carteira, com a posição dentro dela. Corretora só com parcelas antigas no período aparece apenas para o editor.
+
+### GET /justos/corretoras/nao-vinculadas
+
+Gestor e administrativo; comercial recebe 403. CNPJs com produção e sem cadastro: `{documento, premio_centavos, quantidade, comissao_centavos}`. `documento` nulo é a soma das corretoras pessoa física, cujo CPF não é gravado.
 
 ## Contrato v1
 
@@ -95,6 +109,7 @@ Na importação por arquivo, agendamento, sessão/OTP do portal e configuração
 
 Segue o [rollback do deploy](../../deploy/README.md#rollback).
 
+- **Por corretora (0088→0087):** o código anterior funciona com o banco na 0088. A descida apaga a divisão por corretora e recusa se houver alguma gravada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: a de mês fechado pode não ser refeita. O código novo não funciona com o banco abaixo da 0087.
 - **Atualização automática (0085→0084):** o código anterior funciona com o banco na 0085 e não publica sozinho. A descida devolve as funções anteriores e zera `publicar_automatico`; o que já foi publicado fica. Depois de subir de novo, o editor precisa publicar para reativar.
 - **Entrega da coleta (0084→0083):** desligar a coleta na tela antes de descer a 0085: a tela nova não funciona com o banco na 0084. O código anterior funciona com o banco na 0084, mas aceita arquivo mesmo com a coleta ligada. A descida apaga a configuração e a coluna `origem`; recusa se a coleta estiver ligada ou se houver posição do portal, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 - **Só o código (caso normal):** voltar ao release anterior com o banco na 0083. O código da 0082 funciona, mas publica mês a mês sem dizer quais meses pulou, e a tela dele não exclui lançamento manual.
