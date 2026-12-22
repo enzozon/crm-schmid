@@ -408,15 +408,13 @@ A CLI pula os feriados do calendário do CRM. Para conferir o texto localmente,
 rode `python -m app.cli resumo-diario --tenant UUID --dry-run` com a configuração do CRM.
 
 O serviço carrega `DATABASE_URL` (papel `crm_app`) e `MIGRATION_DATABASE_URL`
-(papel `crm_owner`) dos arquivos da API e dos robôs. Em
-`~/.config/secrets/crm-resumo-diario.env` (modo 0600), defina `CRM_TENANT` com o UUID,
-`TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` do gestor. O resumo usa uma sessão
-temporária de gestor ativo, priorizando quem tem permissão de edição de Metas
-para ler os totais da equipe.
+(papel `crm_owner`) dos arquivos da API e dos robôs, e usa o mesmo bot e chat dos
+avisos dos robôs. Para mandar a outro chat, crie `~/.config/secrets/crm-resumo-diario.env`
+(modo 0600) com `TELEGRAM_CHAT_ID`. O resumo usa uma sessão temporária de gestor ativo,
+priorizando quem tem permissão de edição de Metas para ler os totais da equipe.
 
 A marca por tenant e data fica no `StateDirectory` da unit. Na CLI avulsa,
 usa `STATE_DIRECTORY` ou `XDG_RUNTIME_DIR`. Uma tentativa com erro no Telegram
 mantém a marca do dia porque o destino pode ter aceitado a mensagem.
-Para disponibilizar o agendamento, o `instalar.sh` ainda precisa incluir
-`crm-resumo-diario.service` e `crm-resumo-diario.timer` no laço que renderiza e
-instala as units. A habilitação do timer fica para depois da configuração.
+O `instalar.sh` instala as units sem habilitar. O texto traz o realizado do mês:
+confira quem lê o chat e só então rode `systemctl --user enable --now crm-resumo-diario.timer`.

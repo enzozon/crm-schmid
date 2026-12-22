@@ -165,7 +165,9 @@ def test_pula_feriado_e_fim_de_semana(
 
 
 @pytest.mark.usefixtures("gestor")
+@pytest.mark.parametrize("informa_tenant", [True, False])
 def test_cli_dry_run(
+    informa_tenant: bool,
     tenant: UUID,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -173,7 +175,8 @@ def test_cli_dry_run(
     mensagens: list[str],
 ) -> None:
     monkeypatch.setenv("STATE_DIRECTORY", str(tmp_path))
-    assert cli.main(["resumo-diario", "--tenant", str(tenant), "--dry-run"]) == 0
+    alvo = ["--tenant", str(tenant)] if informa_tenant else []
+    assert cli.main(["resumo-diario", *alvo, "--dry-run"]) == 0
     assert "Cadastros: sem dado" in capsys.readouterr().out
     assert not mensagens
     assert not list(tmp_path.iterdir())

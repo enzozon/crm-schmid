@@ -1644,7 +1644,7 @@ def main(argv: list[str] | None = None) -> int:
     alertas.add_argument("--tenant", required=True, type=UUID)
     alertas.add_argument("--competencia", metavar="AAAA-MM")
     resumo = comandos.add_parser("resumo-diario", help="envia o resumo diário ao gestor")
-    resumo.add_argument("--tenant", required=True, type=UUID)
+    resumo.add_argument("--tenant", type=UUID, help="padrão: o único inquilino do banco")
     resumo.add_argument("--dry-run", action="store_true")
     iniciar = comandos.add_parser("coleta-iniciar", help="assume um pedido de coleta Bradesco")
     iniciar.add_argument("--tenant", required=True, type=UUID)
@@ -1787,7 +1787,17 @@ def main(argv: list[str] | None = None) -> int:
             sqlalchemy_url(config.migration_database_url), hide_parameters=True
         )
         try:
-            return enviar_resumo(aplicacao, operador, args.tenant, dry_run=args.dry_run)
+            tenant = args.tenant
+            if tenant is None:
+                with operador.connect() as conn:
+                    tenants = (
+                        conn.execute(text("SELECT id FROM inquilinos LIMIT 2")).scalars().all()
+                    )
+                if len(tenants) != 1:
+                    print("Informe --tenant: o banco não tem um único inquilino.", file=sys.stderr)
+                    return 2
+                tenant = tenants[0]
+            return enviar_resumo(aplicacao, operador, tenant, dry_run=args.dry_run)
         finally:
             aplicacao.dispose()
             operador.dispose()
