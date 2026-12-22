@@ -56,15 +56,16 @@ describe('página da Justos', () => {
   };
 
   const envios: string[] = [];
-  const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null };
+  const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null,
+    publicar_automatico: false, suspensa_por: null, meses_pulados: [] };
 
   function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
     manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false,
-    coleta = DESLIGADA, coletaFalha = false } = {}) {
+    coleta = DESLIGADA, coletaFalha = false, vigente = homologada } = {}) {
     let leituras = 0;
     envios.length = 0;
     let consulta: Consulta = {
-      comissao_visivel: editor, vigente: homologada,
+      comissao_visivel: editor, vigente,
       oficial: [{ importacao_id: 'antiga', publicado_em: '2026-01-31T12:00:00Z', corte: '2026-01-31', aberta: false,
         mes: { ...MES, premium_cents: 77700 } }],
     };
@@ -227,7 +228,7 @@ describe('página da Justos', () => {
   });
 
   it('mostra última coleta, pendências e motivo da falha', async () => {
-    abrir(true, { coleta: {
+    abrir(true, { coleta: { ...DESLIGADA,
       titular_id: 'owner', ligada: true, ultima_coleta_em: '2026-02-01T12:00:00Z', ultima_tentativa_em: '2026-02-02T12:00:00Z',
       falha: 'O portal da Justos está fora do ar ou respondeu com erro.',
       pendencias: { anuais_sem_parcela_1: 3, mensais_sem_cobranca: 0, mensais_com_duas_cobrancas: 0, dia_fora_do_extrato: 0, provisorios_antigos: 1 },
@@ -239,6 +240,47 @@ describe('página da Justos', () => {
       expect.stringMatching(/sem a parcela 1.*: 3$/), expect.stringMatching(/ainda provisória no portal: 1$/),
     ]);
     expect(screen.queryByLabelText(/Arquivo agregado/)).not.toBeInTheDocument();
+  });
+
+  const LIGADA: Coleta = { ...DESLIGADA, titular_id: 'owner', ligada: true };
+
+  it('diz que a atualização automática está ativa, com os meses pulados e o motivo', async () => {
+    abrir(true, { coleta: { ...LIGADA, publicar_automatico: true, meses_pulados: [
+      { competencia: '2026-03-01', motivo: 'lancamento_manual' }, { competencia: '2026-04-01', motivo: 'outro_titular' },
+    ] } });
+    const regiao = await screen.findByRole('region', { name: 'Coleta automática Justos' });
+    expect(regiao).toHaveTextContent(/automática das Metas: ativa\./);
+    expect(regiao).toHaveTextContent(/de fora na última publicação: 2026-03 \(tem lançamento manual\), 2026-04 \(publicado para outro titular/);
+    expect(regiao).not.toHaveTextContent(/continua manual/);
+  });
+
+  it.each([
+    [LIGADA, /suspensa, porque falta a sua primeira publicação/],
+    [{ ...LIGADA, suspensa_por: 'despublicada' }, /suspensa, porque a posição foi despublicada/],
+    [{ ...LIGADA, suspensa_por: 'titular_trocado' }, /suspensa, porque o titular da coleta mudou/],
+    [{ ...LIGADA, suspensa_por: 'coleta_desligada' }, /suspensa, porque a coleta foi desligada/],
+    [{ ...LIGADA, ligada: false, suspensa_por: 'coleta_desligada' }, /suspensa, porque a coleta está desligada/],
+  ] satisfies [Coleta, RegExp][])('diz por que a atualização automática está suspensa (%#)', async (coleta, motivo) => {
+    abrir(true, { coleta });
+    expect(await screen.findByRole('region', { name: 'Coleta automática Justos' })).toHaveTextContent(motivo);
+  });
+
+  it('com tudo publicado e a automática suspensa, ainda dá para publicar e reativar', async () => {
+    const publicada: Posicao = { ...publicadaEm(homologada), origem: 'portal', usuario_id: 'owner' };
+    abrir(true, { coleta: LIGADA, vigente: publicada });
+    await escolher();
+    expect(await screen.findByText(/ativa a atualização automática das próximas coletas/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publicar nas Metas' })).toBeEnabled();
+  });
+
+  it('despublicar avisa que suspende a atualização automática', async () => {
+    abrir(true, { coleta: { ...LIGADA, publicar_automatico: true } });
+    await escolher();
+    fireEvent.click(await screen.findByRole('button', { name: 'Publicar nas Metas' }));
+    const confirmar = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirmar);
+    fireEvent.click(await screen.findByRole('button', { name: 'Despublicar 2026-02' }));
+    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/automática fica suspensa até você publicar de novo/));
   });
 
   it('sem conseguir ler a coleta, avisa e não oferece o envio', async () => {
