@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from 'react';
-import type { ECElementEvent, EChartsCoreOption } from 'echarts/core';
+import { format, type ECElementEvent, type EChartsCoreOption } from 'echarts/core';
 import { ApiError } from '../../api/client';
 import {
   getEvolucaoProducao,
@@ -445,7 +445,7 @@ export function ProducaoVisaoGeralPage() {
           const first = arr[0] as { dataIndex?: number } | undefined;
           const pt = first?.dataIndex !== undefined ? pontos[first.dataIndex] : undefined;
           if (!pt) return '';
-          return `${pt.ordem}ª · ${pt.nome}<br>${formatarPctPontos(pt.acumulado_pct)} acumulado`;
+          return `${pt.ordem}ª · ${format.encodeHTML(pt.nome)}<br>${formatarPctPontos(pt.acumulado_pct)} acumulado`;
         },
       },
       xAxis: {
@@ -509,7 +509,7 @@ export function ProducaoVisaoGeralPage() {
           const linha = heatmapLinhas[val[1]];
           const prod = PRODUTOS_LISTA[val[0]];
           if (!linha || !prod) return '';
-          return `${linha.nome}<br>${prod.label}: <b>${formatarMoeda(val[2])}</b>`;
+          return `${format.encodeHTML(linha.nome)}<br>${prod.label}: <b>${formatarMoeda(val[2])}</b>`;
         },
       },
       xAxis: {
@@ -586,10 +586,10 @@ export function ProducaoVisaoGeralPage() {
             treePathInfo?: Array<{ name?: string }>;
           };
           const trail = (p.treePathInfo ?? [])
-            .map((x) => x.name)
+            .map((x) => (x.name ? format.encodeHTML(x.name) : ''))
             .filter(Boolean)
             .join(' › ');
-          return `${trail || p.name || ''}<br><b>${formatarMoeda(p.value)}</b>`;
+          return `${trail || format.encodeHTML(p.name ?? '')}<br><b>${formatarMoeda(p.value)}</b>`;
         },
       },
       series: [

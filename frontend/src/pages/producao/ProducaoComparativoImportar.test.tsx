@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as echarts from 'echarts/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import {
@@ -47,7 +48,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    const botao = await screen.findByRole('button', { name: '2025 ano cheio' }, { timeout: 3000 });
+    const botao = await screen.findByRole('button', { name: '2025 ano cheio' });
     await waitFor(() => expect(botao).toBeEnabled());
     fireEvent.click(botao);
     expect(
@@ -74,7 +75,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Comparativo 2025 × 2026' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('*')).toBeInTheDocument();
@@ -105,7 +105,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Falta a base do ano anterior' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
     // Comercial não vê botão Importar
@@ -170,7 +169,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' });
     expect(screen.getByText(/Total do grupo: R\$\s*11\.719\.951/)).toBeInTheDocument();
     expect(screen.getByText(/\+27,7% contra o mesmo período \(total do grupo\)/)).toBeInTheDocument();
     expect(screen.getByText(/Mesmas corretoras \(2\):/)).toBeInTheDocument();
@@ -269,7 +268,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     });
 
     render(<App />);
-    expect(await screen.findByText('Estimativa', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText('Estimativa')).toBeInTheDocument();
     expect(
       screen.getAllByText(/Estimada: última % oficial \(24\/11\/2026\) \+ dias úteis de 2025/)
         .length,
@@ -424,7 +423,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Importar arquivos de produção' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
 
@@ -532,7 +530,6 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
       await screen.findByRole(
         'heading',
         { name: 'Importar arquivos de produção' },
-        { timeout: 3000 },
       ),
     ).toBeInTheDocument();
 
@@ -580,5 +577,44 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     // 2ª confirmação: publica com sucesso
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar e publicar' }));
     expect(await screen.findByText('Publicado')).toBeInTheDocument();
+  });
+
+  it('escapa nome de corretora com HTML no tooltip de Maiores altas e quedas', async () => {
+    const nomeMalicioso = 'Corretora <img src=x onerror="window.__xss=1">';
+    window.history.replaceState(null, '', '/producao/comparativo');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/producao/comparativo')) {
+        return jsonResponse({
+          ...COMPARATIVO_FIXTURE,
+          altas_quedas: [
+            {
+              corretor_id: 'corr-xss',
+              nome: nomeMalicioso,
+              valor_atual: 120000,
+              valor_base: 80000,
+              diferenca: 40000,
+              base_estimada: false,
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Comparativo 2025 × 2026' });
+
+    const variacaoEl = screen.getByRole('img', { name: 'Maiores altas e quedas em reais' });
+    const chart = echarts.getInstanceByDom(variacaoEl)!;
+    const fmt = (chart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+
+    const host = document.createElement('div');
+    host.innerHTML = fmt([{ dataIndex: 0 }]);
+
+    expect(host.querySelector('img')).toBeNull();
+    expect(host.innerHTML).toContain('&lt;img');
   });
 });
