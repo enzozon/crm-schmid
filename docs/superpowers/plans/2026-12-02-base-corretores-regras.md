@@ -53,10 +53,10 @@ def test_compativel_abreviado_fora_de_ordem():
 def test_primeira_palavra_igual():
     assert not compativel("ROSETTI COR", "JL ROSETTI CORRETORA LTDA", True)
 def test_concordam_fidelix():
-    base = [("63401639000107", "FIDELIX ESSENCE CORRETORA LTDA")]
-    sus = lambda t: [{"cpfCnpj": "63401639000107", "nome": "FIDELIX ESSENCE CORRETORA LTDA", "situacao": "Ativo"}]
+    base = [("11444777000161", "FIDELIX ESSENCE CORRETORA LTDA")]
+    sus = lambda t: [{"cpfCnpj": "11444777000161", "nome": "FIDELIX ESSENCE CORRETORA LTDA", "situacao": "Ativo"}]
     r = resolver("FIDELIX ESSENCE CORRETORA LTDA", False, base, sus)
-    assert (r.cnpj, r.origem) == ("63401639000107", "base+susep")
+    assert (r.cnpj, r.origem) == ("11444777000161", "base+susep")
 def test_intersecao_desfaz_ambiguidade(): ...   # base {A}, SUSEP {A, B} -> A, base+susep
 def test_fonte_unica_susep(): ...              # base vazia, SUSEP {A} -> A, fonte_unica_susep
 def test_homonimos_vao_para_fila(): ...        # SUSEP {A, B, C} e base vazia -> cnpj None, 3 candidatos

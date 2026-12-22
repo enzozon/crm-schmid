@@ -479,3 +479,33 @@ def test_bi_segmento_oficial_do_grupo_prevalece_sobre_a_soma() -> None:
     [auto] = [g for g in lote.grupo if (g.periodo, g.produto) == ("mes", "auto")]
     assert (auto.realizado, auto.pct_real_obj) == (Decimal("111.1"), Decimal(91))
     assert len(lote.grupo) == 8
+
+
+def test_bi_recusa_xlsx_que_cresce_demais_antes_de_abrir(monkeypatch: pytest.MonkeyPatch) -> None:
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from app.producao.importadores import bi_xlsx
+
+    dados = BytesIO(xlsx())
+    with ZipFile(dados, "a", ZIP_DEFLATED) as z, z.open("xl/enchimento.bin", "w") as parte:
+        for _ in range(bi_xlsx.MAX_DESCOMPACTADO // 1024**2 + 1):
+            parte.write(bytes(1024**2))
+    assert len(dados.getvalue()) < 1024**2  # cabe com folga no limite de 20 MB do envio
+
+    aberturas: list[object] = []  # o importador engole exceções: conta em vez de falhar aqui
+    monkeypatch.setattr(bi_xlsx, "load_workbook", lambda *a, **_: aberturas.append(a))
+    with pytest.raises(ErroImportacao, match="Fonte de produção não reconhecida"):
+        ler_arquivo("bi.xlsx", dados.getvalue())
+    with pytest.raises(ErroImportacao, match="Não foi possível ler a planilha BI"):
+        bi_xlsx.ler(dados.getvalue())
+    assert aberturas == []
+
+
+def test_bi_aceita_acima_do_limite_de_metas() -> None:
+    """O limite das metas (25 MB) é menor: o BI pode vir em arquivo de até 20 MB."""
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    dados = BytesIO(xlsx())
+    with ZipFile(dados, "a", ZIP_DEFLATED) as z:
+        z.writestr("xl/enchimento.bin", bytes(26 * 1024**2))
+    assert ler_arquivo("bi.xlsx", dados.getvalue()).fonte == "bi_xlsx"

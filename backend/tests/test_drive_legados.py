@@ -2,6 +2,7 @@ import asyncio
 import time
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -343,6 +344,7 @@ def test_drive_navegador_confere_host_final(host: str, erro: str | None) -> None
 
 @pytest.mark.parametrize("sessao", ["ativa", "ausente", "expirada_no_download"])
 def test_drive_legados_cli_navegador(
+    tmp_path: Path,
     cad: Cad,
     owner_engine: Engine,
     publico_engine: Engine,
@@ -350,6 +352,10 @@ def test_drive_legados_cli_navegador(
     capsys: pytest.CaptureFixture[str],
     sessao: str,
 ) -> None:
+    from app.cadastros import listas
+
+    trava = tmp_path / "chrome.trava"
+    monkeypatch.setattr(listas, "_TRAVA_CHROME", trava)
     login = "https://accounts.google.com/"
     links = [("cartao_cnpj", URL + "pdf")]
     if sessao == "expirada_no_download":
@@ -373,6 +379,7 @@ def test_drive_legados_cli_navegador(
     sucesso = sessao == "ativa"
     assert main(["documentos-legados", "baixar", "--navegador"]) == (0 if sucesso else 2)
     assert capsys.readouterr().err == ("" if sucesso else "navegador_sem_login\n")
+    assert trava.is_file()
     assert resposta.descartada
     if download:
         assert download.descartada
@@ -472,3 +479,19 @@ def test_migracao_drive_legados_reversivel(owner_engine: Engine) -> None:
     with owner_engine.connect() as conn:
         assert conn.scalar(sql) == 3
     assert _estado(owner_engine) == antes
+
+
+def test_drive_navegador_respeita_trava_chrome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.cadastros import listas
+
+    trava = tmp_path / "chrome.trava"
+    original = listas.trava_chrome
+    with original(arquivo=trava):
+        monkeypatch.setattr(listas, "trava_chrome", lambda: original(espera=0, arquivo=trava))
+        with (
+            pytest.raises(drive.FalhaDrive, match="chrome_ocupado"),
+            drive.cliente_drive_navegador(),
+        ):
+            pass

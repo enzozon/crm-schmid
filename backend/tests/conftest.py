@@ -248,7 +248,10 @@ def migration_url() -> str:
 
 @pytest.fixture(scope="session")
 def owner_engine(migration_url: str) -> Iterator[Engine]:
-    engine = create_engine(sqlalchemy_url(migration_url), **POOL_TESTE)
+    # sem prepared statement: teste de downgrade recria enums, e o plano guardaria o OID antigo
+    engine = create_engine(
+        sqlalchemy_url(migration_url), connect_args={"prepare_threshold": None}, **POOL_TESTE
+    )
     yield engine
     engine.dispose()
 
@@ -329,6 +332,7 @@ TABELAS_AUTH = (
     "auditoria_metas, metas_vigencias, metas_programa_datas, metas_seguradora_aliases, "
     "metas_usuarios, "
     "auditoria_alertas, alertas_comerciais, alertas_limiares, "
+    "controle_leitura_portal, leituras_portal, ausencias_portal, "
     "robo_batimentos, robo_rodadas, robo_rodadas_resumo, robo_avisos, robo_pedidos, "
     "robo_canario_execucoes, robo_execucoes,"
     " cadastro_importacao_itens, cadastro_importacoes, pedido_documentos_legados, "

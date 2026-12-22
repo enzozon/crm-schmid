@@ -45,13 +45,13 @@ def test_sobra_demais_sem_truncar_nao_casa() -> None:
 
 
 def test_concordam_fidelix() -> None:
-    base = [("63401639000107", "FIDELIX ESSENCE CORRETORA LTDA")]
+    base = [("11444777000161", "FIDELIX ESSENCE CORRETORA LTDA")]
 
     def sus(t: str) -> list[dict[str, Any]]:
-        return [reg("63401639000107", "FIDELIX ESSENCE CORRETORA LTDA")]
+        return [reg("11444777000161", "FIDELIX ESSENCE CORRETORA LTDA")]
 
     r = resolver("FIDELIX ESSENCE CORRETORA LTDA", None, base, sus)
-    assert (r.cnpj, r.origem) == ("63401639000107", "base+susep")  # type: ignore[union-attr]
+    assert (r.cnpj, r.origem) == ("11444777000161", "base+susep")  # type: ignore[union-attr]
 
 
 def test_intersecao_desfaz_ambiguidade() -> None:

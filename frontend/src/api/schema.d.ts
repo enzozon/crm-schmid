@@ -1285,6 +1285,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/leituras-portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Leituras Portal */
+        get: operations["leituras_portal_robos_leituras_portal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/robos/motivos": {
         parameters: {
             query?: never;
@@ -3334,6 +3351,8 @@ export interface components {
             totais_por_seguradora: components["schemas"]["TotalStatus"][];
             /** Comerciais */
             comerciais: components["schemas"]["ComercialAcompanhamento"][];
+            /** Ja Cadastrados */
+            ja_cadastrados?: components["schemas"]["ItemJaCadastrado"][];
         };
         /** AlertaComercial */
         AlertaComercial: {
@@ -6533,6 +6552,42 @@ export interface components {
             /** Campos */
             campos: components["schemas"]["CampoComErro"][];
         };
+        /** ItemJaCadastrado */
+        ItemJaCadastrado: {
+            /**
+             * Par Id
+             * Format: uuid
+             */
+            par_id: string;
+            /**
+             * Pedido Id
+             * Format: uuid
+             */
+            pedido_id: string;
+            /** Protocolo */
+            protocolo: string;
+            /** Razao Social */
+            razao_social: string;
+            /** Cnpj */
+            cnpj: string;
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendente" | "solicitado" | "documentacao_incompleta" | "em_analise" | "pronto_para_envio" | "enviado" | "envio_indeterminado" | "concluido" | "recusado" | "cancelado";
+            /**
+             * Origem Sinal
+             * @enum {string}
+             */
+            origem_sinal: "sondagem" | "robo";
+            /**
+             * Detectado Em
+             * Format: date-time
+             */
+            detectado_em: string;
+        };
         /** ItemLead */
         ItemLead: {
             /**
@@ -6825,6 +6880,36 @@ export interface components {
             resolvida_em: string | null;
             /** Resolucao */
             resolucao: string | null;
+        };
+        /**
+         * LeituraPortal
+         * @description Última leitura automática de uma seguradora (spec 043): só contagens, nunca nomes.
+         */
+        LeituraPortal: {
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "rodando" | "concluida" | "falha" | "precisa_login" | "freio";
+            /** Motivo */
+            motivo: string | null;
+            /**
+             * Iniciada Em
+             * Format: date-time
+             */
+            iniciada_em: string;
+            /** Concluida Em */
+            concluida_em: string | null;
+            /** Total Portal */
+            total_portal: number | null;
+            /** Novos */
+            novos: number;
+            /** Revisao */
+            revisao: number;
+            /** Saidas */
+            saidas: number;
         };
         /** Limiar */
         Limiar: {
@@ -13612,6 +13697,40 @@ export interface operations {
             };
         };
     };
+    leituras_portal_robos_leituras_portal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeituraPortal"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     motivos_robos_motivos_get: {
         parameters: {
             query?: never;
@@ -14567,6 +14686,7 @@ export interface operations {
                 pagina?: number;
                 comercial?: string | null;
                 grupo?: ("concluido" | "enviado" | "em_analise" | "pendente" | "recusado" | "cancelado") | null;
+                ja_cadastrado?: boolean | null;
             };
             header?: never;
             path?: never;

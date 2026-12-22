@@ -66,7 +66,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, email_historico, gerar_hash_senha
-from app.base_corretores import relatorios
+from app.base_corretores import leitura_portal, relatorios
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.cruzamento import cruzar
@@ -81,6 +81,7 @@ from app.base_corretores.susep import corrigir_susep_uuid, cruzar_susep
 from app.cadastros import drive_legados, listas
 from app.cadastros.conciliar_base import conciliar_base
 from app.cadastros.importador import importar_historico
+from app.cadastros.vincular_corretor import vincular_corretor_cli
 from app.cadastros.vistoria import vistoria_cli
 from app.db import make_app_engine, sqlalchemy_url
 from app.logs import configurar_logs
@@ -1758,6 +1759,15 @@ def main(argv: list[str] | None = None) -> int:
     listas_parser.add_argument("--tenant", required=True)
     listas_parser.add_argument("--dry-run", action="store_true")
 
+    leitura = comandos.add_parser(
+        "leitura-portais", help="leitura automática dos portais para a base (spec 043)"
+    )
+    leitura.add_argument("--tenant", required=True)
+    leitura.add_argument(
+        "--seguradora", action="append", choices=leitura_portal.SEGURADORAS, dest="seguradoras"
+    )
+    leitura.add_argument("--dry-run", action="store_true")
+
     vistoria = comandos.add_parser("vistoria", help="confere cadastros pendentes no portal")
     vistoria.add_argument("seguradora", choices=("youse",))
     vistoria.add_argument("--tenant", required=True)
@@ -1777,6 +1787,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     conciliar.add_argument("--tenant", required=True)
     conciliar.add_argument("--dry-run", action="store_true")
+    vincular_corretor = comandos.add_parser(
+        "cadastros-vincular-corretor",
+        help="preenche corretor_id em pedidos importados sem vínculo pelo CNPJ (operador)",
+    )
+    vincular_corretor.add_argument("--tenant", required=True)
+    vincular_corretor.add_argument("--dry-run", action="store_true")
     revinculo = comandos.add_parser(
         "producao-revincular", help="reaplica o casamento do Bradesco às importações ativas"
     )
@@ -1876,6 +1892,12 @@ def main(argv: list[str] | None = None) -> int:
                 seg, arq, tenant, parcial=False, saida=None, coleta_portal=True
             ),
         )
+    if args.comando == "leitura-portais":
+        from app.cadastros.leitura_portais import leitura_portais_cli
+
+        return leitura_portais_cli(
+            get_settings().migration_database_url, args.tenant, args.seguradoras, args.dry_run
+        )
     if args.comando == "vistoria":
         if (
             (args.limite is not None and args.limite < 1)
@@ -1895,6 +1917,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.limite < 1 or not math.isfinite(args.pausa) or args.pausa < 0:
             parser.error("--limite deve ser positivo e --pausa deve ser finita e não negativa")
         return baixar_documentos_legados_cli(args.limite, args.pausa, navegador=args.navegador)
+    if args.comando == "cadastros-vincular-corretor":
+        return vincular_corretor_cli(
+            get_settings().migration_database_url, args.tenant, args.dry_run
+        )
     if args.comando == "cadastros" and args.acao == "conciliar-base":
         return conciliar_base(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "cadastros":

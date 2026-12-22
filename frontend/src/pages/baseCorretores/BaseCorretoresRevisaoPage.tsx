@@ -19,6 +19,7 @@ import {
   type AcaoRevisao,
   type DecisaoEntrada,
   type ItemRevisao,
+  rotuloAcaoRevisao,
 } from '../../api/baseCorretores';
 import { ApiError, listCorretores } from '../../api/client';
 import type { CorretorResumo } from '../../api/types';
@@ -951,14 +952,17 @@ export function BaseCorretoresRevisaoPage() {
                                   </div>
                                 ) : (
                                   <div className="revisao-actions-cell">
+                                    {rotuloAcaoRevisao(item.tipo, 'aprovar') ? (
                                     <button
                                       type="button"
                                       className="btn btn-primary btn-sm"
                                       disabled={isBusy}
                                       onClick={() => executarDecisao(item, 'aprovar')}
                                     >
-                                      Aprovar
+                                      {rotuloAcaoRevisao(item.tipo, 'aprovar')}
                                     </button>
+                                    ) : null}
+                                    {rotuloAcaoRevisao(item.tipo, 'trocar') ? (
                                     <button
                                       type="button"
                                       className="btn btn-secondary btn-sm"
@@ -968,24 +972,29 @@ export function BaseCorretoresRevisaoPage() {
                                         setTrocarItem(item);
                                       }}
                                     >
-                                      Trocar
+                                      {rotuloAcaoRevisao(item.tipo, 'trocar')}
                                     </button>
+                                    ) : null}
+                                    {rotuloAcaoRevisao(item.tipo, 'nova') ? (
                                     <button
                                       type="button"
                                       className="btn btn-secondary btn-sm"
                                       disabled={isBusy}
                                       onClick={() => executarDecisao(item, 'nova')}
                                     >
-                                      Nova
+                                      {rotuloAcaoRevisao(item.tipo, 'nova')}
                                     </button>
+                                    ) : null}
+                                    {rotuloAcaoRevisao(item.tipo, 'ignorar') ? (
                                     <button
                                       type="button"
                                       className="btn btn-ghost btn-sm"
                                       disabled={isBusy}
                                       onClick={() => executarDecisao(item, 'ignorar')}
                                     >
-                                      Ignorar
+                                      {rotuloAcaoRevisao(item.tipo, 'ignorar')}
                                     </button>
+                                    ) : null}
                                   </div>
                                 )}
                               </td>

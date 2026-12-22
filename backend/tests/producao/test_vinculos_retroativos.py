@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 import tests.test_carteira_db as carteira
+from app.cadastros.leitura_portais import _revincular_producao
 from app.cli import main as cli
 from tests.conftest import criar_usuario, novo_cliente
 from tests.producao.test_corretoras_db import (
@@ -268,3 +269,25 @@ def test_revincular_arquivo_grava_depara_manual(
         assert (
             conn.execute(text("SELECT count(*) FROM auditoria_producao")).scalar_one() == auditoria
         )
+
+
+def test_leitura_dos_portais_liga_a_producao_pendente(
+    app_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretores: dict[str, uuid.UUID],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Spec 043, regra 13: quem a leitura criou ou a revisão ligou recebe a produção pendente."""
+    gestor, y = equipe["gestor"], corretores["y"]
+    importacao = publicar_pel(app_engine, gestor, "2026-11-20", [(NOME, 1, 10)])
+    with owner_engine.begin() as conn:
+        alias(conn, gestor.tenant, y, NOME, "1")
+        sessoes = conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one()
+    assert donos(owner_engine) == {importacao: {None}}
+
+    _revincular_producao(owner_engine, gestor.tenant)
+    assert donos(owner_engine) == {importacao: {y}}
+    assert capsys.readouterr().out == "revinculo: linhas 2 premio_aceito 0\n"
+    with owner_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one() == sessoes

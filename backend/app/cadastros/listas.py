@@ -7,9 +7,10 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from fcntl import LOCK_EX, flock
+from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote, urlsplit
@@ -29,7 +30,9 @@ from app.db import sqlalchemy_url
 _CDP = "http://127.0.0.1:9224"
 _PASTA = Path.home() / ".local/state/crm/listas"
 _CAB = ("codigo", "nome", "cnpj", "status_no_portal")
-_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos)_[\w-]+\.csv")
+_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse)_[\w-]+\.csv")
+# um processo por vez no Chrome 9224 (listas, vistoria, Drive): spec 043, ajuste 14
+_TRAVA_CHROME = Path.home() / ".local/state/crm/chrome-9224.trava"
 _HOSTS = {
     "zurich": "zurich.com.br",
     "ezze": "portal.ezzeseguros.com.br",
@@ -59,6 +62,81 @@ def _sessao(pagina: Page) -> None:
         raise FalhaLista("navegador_sem_login")
 
 
+_CAPTCHA = re.compile(r"captcha|não sou um robô", re.I)
+_CODIGO = re.compile(
+    r"token|código de (verificação|segurança|acesso)|autenticação em (dois|2)", re.I
+)
+_SENHA = re.compile(
+    r"senha (expirada|expirou|vencida|inv[aá]lida|incorreta)|troca de senha|usu[aá]rio ou senha"
+    r"|(troque|altere|crie|cadastre) (a |sua |uma )*nova senha",
+    re.I,
+)
+
+
+def motivo_login(texto: str) -> str | None:
+    """Por que o login não pode seguir, só pelos textos da tela (nada é lido de campo)."""
+    for motivo, padrao in (("captcha", _CAPTCHA), ("codigo", _CODIGO), ("senha", _SENHA)):
+        if padrao.search(texto):
+            return f"login_{motivo}"
+    return None
+
+
+def entrar(pagina: Page) -> None:
+    """Login só por clique (spec 043, regra 4): envia o que o Chrome preencheu; a senha nunca é
+    lida, digitada nem guardada. Captcha, código, senha vencida ou campo vazio param na hora."""
+    captcha = pagina.locator(
+        'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
+        ' input[name*="captcha" i]:visible'
+    )
+    if captcha.count():
+        raise FalhaLista("login_captcha")
+    if motivo := motivo_login(pagina.locator("body").inner_text()):
+        raise FalhaLista(motivo)
+    formulario = pagina.locator('form:visible:has(input[type="password"]:visible)')
+    usuario = formulario.locator(
+        'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
+    )
+    senha = formulario.locator('input[type="password"]:visible')
+    if formulario.count() != 1 or usuario.count() != 1 or senha.count() != 1:
+        raise FalhaLista("login_campo_vazio")
+    usuario.click()
+    senha.click()
+    pagina.wait_for_timeout(1000)
+    preenchido = "e => e.matches(':-webkit-autofill')"
+    if not usuario.evaluate(preenchido) or not senha.evaluate(preenchido):
+        raise FalhaLista("login_campo_vazio")
+    # Se a SPA trocar o formulário, o seletor do Enter também exige os dois preenchidos.
+    formulario.locator(
+        ':scope:has(input:is([type="email"],[type="text"],[type="tel"],:not([type]))'
+        ':visible:-webkit-autofill) input[type="password"]:visible:-webkit-autofill'
+    ).press("Enter")
+    pagina.wait_for_timeout(10000)
+    if motivo := motivo_login(pagina.locator("body").inner_text()):
+        raise FalhaLista(motivo)
+    try:
+        _sessao(pagina)
+    except FalhaLista:
+        raise FalhaLista("login_recusado") from None
+
+
+@contextmanager
+def trava_chrome(espera: float = 600, arquivo: Path | None = None) -> Iterator[None]:
+    """Uma leitura por vez no Chrome dedicado; desiste depois de `espera` segundos."""
+    caminho = arquivo or _TRAVA_CHROME
+    caminho.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with caminho.open("a") as trava:
+        limite = time.monotonic() + espera
+        while True:
+            try:
+                flock(trava, LOCK_EX | LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= limite:
+                    raise FalhaLista("chrome_ocupado") from None
+                time.sleep(5)
+        yield
+
+
 def _linha(codigo: object, nome: str, documento: object, status: str) -> Linha:
     doc = normalizar_documento(documento)
     codigo = str(codigo or "").strip()
@@ -68,7 +146,8 @@ def _linha(codigo: object, nome: str, documento: object, status: str) -> Linha:
         raise FalhaLista("registro_invalido")
     if doc.motivo in {"invalido", "ambiguo"}:
         raise FalhaLista("documento_invalido")
-    return codigo, nome.strip(), (doc.digitos or "") if doc.tipo == "pj" else "", status
+    # spec 043, regra 10: o CPF fica no CSV de 30 dias (pasta 0700) para casar por documento
+    return codigo, nome.strip(), doc.digitos or "", status
 
 
 def _total_texto(pagina: Page, padrao: re.Pattern[str]) -> int:
@@ -325,7 +404,8 @@ def _ativar_aba(host: str) -> None:
         return
 
 
-def coletar(seguradora: str) -> Coleta:
+def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None) -> Coleta:
+    """login: com a sessão caída, tenta uma vez o login pelo preenchimento do Chrome."""
     host = _HOSTS[seguradora]
     _ativar_aba(host)
     with sync_playwright() as pw:
@@ -341,6 +421,14 @@ def coletar(seguradora: str) -> Coleta:
                     pagina.set_default_timeout(15000)
                     try:
                         pagina.wait_for_function("document.readyState !== 'loading'")
+                        if reservar_login is not None:
+                            try:
+                                _sessao(pagina)
+                            except FalhaLista as falha:
+                                if str(falha) != "navegador_sem_login":
+                                    raise FalhaLista("login_captcha") from None
+                                reservar_login()
+                                entrar(pagina)
                         return LEITORES[seguradora](pagina)
                     except PlaywrightError:
                         _sessao(pagina)
@@ -371,7 +459,11 @@ def processar(
     cruzar_arquivo: Callable[[str, Path, UUID], int],
     *,
     pasta: Path = _PASTA,
+    coletor: Callable[[str], Coleta] | None = None,
+    ensaio: Callable[[list[Linha]], None] | None = None,
 ) -> int:
+    """coletor: quem lê o portal (a Youse vem da vistoria). ensaio: no dry-run, recebe a lista
+    já conferida (travas de total e 80%) sem nada gravado."""
     if not dry_run:
         pasta.mkdir(parents=True, mode=0o700, exist_ok=True)
     descritor = os.open(pasta, os.O_DIRECTORY | os.O_NOFOLLOW) if pasta.exists() else None
@@ -386,13 +478,16 @@ def processar(
         marcador = pasta / f"{prefixo}total"
         anteriores = [arq for arq in arquivos if arq.name.startswith(prefixo)]
         anterior = 0
-        if anteriores:
-            ultimo = max(anteriores, key=lambda arq: arq.stat().st_mtime)
-            with ultimo.open(encoding="utf-8", newline="") as fonte:
-                anterior = sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1
-        elif marcador.is_file():
+        for arquivo in anteriores:
+            with arquivo.open(encoding="utf-8", newline="") as fonte:
+                anterior = max(anterior, sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1)
+        if (
+            not anteriores
+            and marcador.is_file()
+            and marcador.stat().st_mtime >= (agora - timedelta(days=30)).timestamp()
+        ):
             anterior = int(marcador.read_text(encoding="ascii"))
-        linhas, esperado = coletar(seguradora)
+        linhas, esperado = (coletor or coletar)(seguradora)
         print(f"coletadas={len(linhas)} esperadas={esperado} anteriores={anterior}")
         if len(linhas) != esperado:
             raise FalhaLista("total_incompleto")
@@ -401,6 +496,8 @@ def processar(
         if 5 * len(linhas) < 4 * anterior:
             raise FalhaLista("total_abaixo_de_80_por_cento")
         if dry_run:
+            if ensaio is not None:
+                ensaio(linhas)
             return 0
         destino = pasta / f"{prefixo}{agora:%Y%m%dT%H%M%S%f}.csv"
         with NamedTemporaryFile(
@@ -456,7 +553,8 @@ def listas_cli(
                 tenant_id = _tenant(conn, tenant)
         finally:
             engine.dispose()
-        return processar(seguradora, tenant_id, dry_run, cruzar_arquivo)
+        with trava_chrome():
+            return processar(seguradora, tenant_id, dry_run, cruzar_arquivo)
     except (FalhaLista, FalhaVistoria) as erro:
         print(str(erro), file=sys.stderr)
     except SQLAlchemyError:
