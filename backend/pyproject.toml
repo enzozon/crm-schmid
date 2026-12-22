@@ -57,5 +57,5 @@ pythonpath = ["."]
 timeout = 300
 timeout_method = "signal"
 markers = [
-    "navegador: usa Chromium (Playwright); sem navegador pula com aviso no CI (spec 017i)",
+    "navegador: exige Chromium (Playwright, spec 017i)",
 ]
