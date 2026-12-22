@@ -39,9 +39,9 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos import mapfre_email as me
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
@@ -626,6 +626,7 @@ def verificar_canario(
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

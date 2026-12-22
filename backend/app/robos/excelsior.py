@@ -56,7 +56,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
-from app.robos import historico
+from app.robos import configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
@@ -1255,6 +1255,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

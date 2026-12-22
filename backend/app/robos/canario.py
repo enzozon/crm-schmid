@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import feriados
 from app.db import sqlalchemy_url
-from app.robos import historico
+from app.robos import configurar_logs, historico
 from app.robos.batimento import VERSAO, bater, proxima_do_timer
 from app.robos.excelsior import DINAMICOS, ESPERA_PAGINA_MS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
@@ -216,6 +216,7 @@ def rodar_todos(
 
 
 def main() -> int:
+    configurar_logs()
     settings = get_settings()
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
