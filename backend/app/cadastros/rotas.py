@@ -16,10 +16,12 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie, usuario_atual
 from app.cadastros import consultas as q
-from app.cadastros import dashboard, funil
+from app.cadastros import dashboard, equipe, funil
 from app.cadastros import schemas as s
 from app.cadastros.disparo import recusa_robo
 from app.cadastros.documentos import LINKS
+from app.cadastros.leitura_pdf import TIPOS as TIPOS_LEGIVEIS
+from app.cadastros.leitura_pdf import Ilegivel, SemTexto
 from app.publico import cep as consulta_cep
 from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
@@ -33,6 +35,7 @@ InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
 _edita_par = exige_papel("gestor", "administrativo")
 _gestor = exige_papel("gestor")
 EMAIL_SIMPLES = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+TRAVAS = ("sem_aceite", "enviado_por_fora", "divergencia_bloqueia")  # spec 044
 router = APIRouter(
     prefix="/cadastros",
     tags=["cadastros"],
@@ -107,7 +110,7 @@ def erros_edicao() -> Iterator[None]:
             codigo = getattr(diag, "message_primary", None)
             if getattr(erro.orig, "sqlstate", None) != "P0001":
                 raise
-            if codigo == "pedido_encerrado":
+            if codigo in ("pedido_encerrado", "pedido_aberto", "divergencia_bloqueia"):
                 raise HTTPException(409, detail=codigo) from None
             if codigo == "robo_em_execucao":
                 raise HTTPException(409, detail="robo_em_execucao") from None
@@ -163,7 +166,11 @@ def ler_socios(id: UUID, db: DbDep) -> list[s.SocioCompleto]:
 )
 def editar_complemento(id: UUID, dados: s.EditarComplemento, db: DbDep) -> s.PedidoEditado:
     """Spec 026: substitui sócios e perguntas e corrige os dados da Receita."""
-    if campo := campo_complemento(dados, capital=dados.capital_social):
+    # spec 044: no pedido da equipe, pergunta sem resposta fica em aberto e vai para o link
+    da_equipe = db.execute(
+        text("SELECT origem = 'equipe' FROM pedidos_cadastro WHERE id = :id"), {"id": id}
+    ).scalar()
+    if campo := campo_complemento(dados, capital=dados.capital_social, parcial=bool(da_equipe)):
         raise HTTPException(422, detail={"campo": campo})
     # chave ausente não muda (data de fundação, capital e fantasia ficam como estão)
     return _editar(
@@ -218,6 +225,8 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
     # A função rejeita estados exclusivos do robô antes de resolver o par.
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
+    if dados.para == "pronto_para_envio":
+        equipe.ler_pendentes(db, id)
     with erros_cadastro():
         try:
             db.execute(
@@ -240,6 +249,10 @@ def mudar_status(id: UUID, dados: s.AlterarStatus, db: DbDep) -> s.StatusAlterad
                 == "motivo de recusa inválido"
             ):
                 raise HTTPException(422, detail={"campo": "motivo_recusa"}) from None
+            trava = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if estado == "P0001" and trava in TRAVAS:
+                db.rollback()
+                return JSONResponse(status_code=409, content={"codigo": trava})
             if estado not in {"22023", "23505"}:
                 raise
             db.rollback()
@@ -326,7 +339,7 @@ def dashboard_cadastro(
     competência que se sobreponha aos últimos 30 dias.
     """
     inicio, fim = _periodo(de, ate)
-    if origem not in ("portal", "importado", "todos"):
+    if origem not in ("portal", "importado", "equipe", "todos"):
         raise HTTPException(422, detail={"campo": "origem"})
     if dias_parado != "30":
         raise HTTPException(422, detail={"campo": "dias_parado"})
@@ -390,6 +403,7 @@ def revisar_extracao(id: UUID, db: DbDep) -> s.ExtracaoIA:
 )
 def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
     """Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403."""
+    equipe.ler_pendentes(db, id)
     with erros_cadastro():
         try:
             execucao = db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": id})
@@ -791,3 +805,102 @@ def _link_do_portal(db: DbDep, id: UUID, consulta: str, pagina: str) -> s.LinkCo
         expira = db.execute(text(consulta), {"id": id, "h": token_hash}).scalar_one()
         db.commit()  # antes de devolver o link
     return s.LinkContinuar(link=f"{origem}/cadastro/{pagina}#{token}", expira_em=expira)
+
+
+# --- spec 044: pedido criado pela equipe (gestor e administrativo) ---
+
+
+@router.get("/corretores/{id}/novo-pedido", dependencies=[Depends(_edita_par)], responses={404: {}})
+def novo_pedido(id: UUID, db: DbDep) -> s.NovoPedido:
+    """Ficha, seguradoras com a situação do corretor e o pedido em aberto do CNPJ, se houver."""
+    dados = equipe.novo_pedido(db, id)
+    if dados is None:
+        raise indisponivel()
+    return dados
+
+
+@router.post(
+    "/pedidos",
+    status_code=201,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 422: {}},
+)
+def criar_pedido_equipe(dados: s.CriarPedidoEquipe, db: DbDep) -> s.PedidoEquipeCriado:
+    """Nasce sem aceite: só a corretora aceita, pelo link (`POST /cadastros/pedidos/{id}/link`)."""
+    with erros_edicao():
+        linha = (
+            db.execute(
+                text("SELECT * FROM cadastro_criar_pedido_equipe(CAST(:d AS jsonb))"),
+                {"d": dados.model_dump_json()},
+            )
+            .mappings()
+            .one()
+        )
+    return s.PedidoEquipeCriado.model_validate(linha)
+
+
+@router.post(
+    "/pedidos/{id}/ler-documento/{documento}",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 422: {}},
+)
+def ler_documento_pedido(id: UUID, documento: UUID, db: DbDep) -> s.DocumentoLido:
+    """Leitura local do PDF, sem IA. Foto ou digitalização: 422 `sem_texto`; cifrado, corrompido
+    ou acima do limite: 422 `documento_ilegivel`."""
+    pedido = db.execute(
+        text("""
+            SELECT p.cnpj, d.tipo FROM pedido_documentos d
+              JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (d.tenant_id, d.pedido_id)
+             WHERE d.id = :d AND p.id = :p AND d.situacao = 'ok'
+        """),
+        {"d": documento, "p": id},
+    ).one_or_none()
+    if pedido is None:
+        raise indisponivel()
+    if pedido.tipo not in TIPOS_LEGIVEIS:
+        raise HTTPException(422, detail="tipo_nao_lido")
+    with erros_cadastro():
+        try:
+            lidos = equipe.ler_documento(db, documento, pedido.cnpj)
+        except SemTexto:
+            raise HTTPException(422, detail="sem_texto") from None
+        except Ilegivel:
+            raise HTTPException(422, detail="documento_ilegivel") from None
+    if lidos is None:
+        raise indisponivel()
+    db.commit()  # a auditoria vale antes de o dado sair
+    return s.DocumentoLido.model_validate({"campos": [lido._asdict() for lido in lidos]})
+
+
+@router.get("/pedidos/{id}/divergencias", dependencies=[Depends(_edita_par)], responses={404: {}})
+def listar_divergencias(id: UUID, db: DbDep) -> list[s.Divergencia]:
+    """Compara documentos legíveis, ficha, pedido e os dados da Receita já gravados na ficha."""
+    with erros_cadastro():
+        itens = equipe.divergencias(db, id)
+    if itens is None:
+        raise indisponivel()
+    db.commit()  # a auditoria da leitura vale antes de o dado sair
+    return [d for d, _ in itens]
+
+
+@router.post(
+    "/pedidos/{id}/divergencias/{campo}/conferir",
+    status_code=204,
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}},
+)
+def conferir_divergencia(id: UUID, campo: Annotated[str, Path(max_length=40)], db: DbDep) -> None:
+    """Vale para os valores vistos agora: se um deles mudar, a divergência reabre."""
+    if campo not in s.CAMPOS_DIVERGENCIA:
+        raise indisponivel()
+    with erros_edicao():
+        itens = equipe.divergencias(db, id)
+        if itens is None:
+            raise indisponivel()
+        atual = next(((d, h) for d, h in itens if d.campo == campo), None)
+        if atual is None:
+            raise HTTPException(409, detail="sem_divergencia")
+        db.execute(
+            text("SELECT cadastro_conferir_divergencia(:id, :campo, :h)"),
+            {"id": id, "campo": campo, "h": atual[1]},
+        )
