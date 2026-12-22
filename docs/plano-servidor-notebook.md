@@ -40,7 +40,7 @@ nunca lê os segredos, nunca copia dados reais e nunca roda `sudo`.
      fora da sessão, fique só com a de logon. O Autologon cobre o caso.
 6. Dentro do WSL: `/etc/wsl.conf` com `systemd=true`, e `sudo loginctl enable-linger enzozon`.
    Copie o `%UserProfile%\.wslconfig` do notebook atual: rede `mirrored`, da qual o CDP
-   127.0.0.1:9223 e o robô Excelsior dependem, e o limite de memória.
+   em 127.0.0.1 nas portas 9223 e 9224 e o robô Excelsior dependem, e o limite de memória.
 7. Desligue o "Gerenciamento de energia" da placa de rede: "permitir desligar para economizar
    energia" desmarcado.
 
@@ -67,7 +67,13 @@ nunca lê os segredos, nunca copia dados reais e nunca roda `sudo`.
 8. [Enzo] Chrome do Bradesco: abra o perfil `chrome-bradesco` com `--remote-debugging-port=9223`
    (ou rode `crm-bradesco-atualizar`, que o abre pelo `garantir_chrome`). Entre no portal e salve
    o login no gerenciador de senhas. Se o Bradesco pedir token para o aparelho novo, resolva
-   agora, não na janela de corte.
+   agora, não na janela de corte. Em `~/.config/crm/bradesco.env`, configure os dois caminhos
+   para a pasta de downloads da conta do Windows no servidor, por exemplo:
+   `CRM_BRADESCO_DL=/mnt/c/Users/Usuario/Downloads/crm-bradesco` e
+   `CRM_BRADESCO_DL_WIN='C:\Users\Usuario\Downloads\crm-bradesco'`.
+   Abra também o perfil dedicado `chrome-drive` com `--remote-debugging-port=9224` e autentique
+   as sessões usadas pelos documentos legados e pela vistoria. Confira os dois perfis pelo WSL
+   em `http://127.0.0.1:9223/json/version` e `http://127.0.0.1:9224/json/version`.
 9. [Orq] Roteiro de conferência sem dados: `systemctl --user list-timers` e `pg_isready`.
    O `curl http://127.0.0.1:8080/api/health` só depois do passo 4.4: a API sobe no `atualizar.sh`.
 
@@ -80,11 +86,21 @@ Ensaio antes [Enzo]: só `restaurar.sh` de um `.age` já existente (o backup di�
 1. [Orq] Anote o SHA da `main` em produção (`basename "$(readlink -f ~/.local/state/crm/current)"`) e avise a
    equipe do horário.
 2. [Enzo] No notebook **antigo**, nesta ordem:
-   - `systemctl --user stop crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-robo-canario.timer crm-robo-excelsior`;
+   - `systemctl --user stop crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-robo-canario.timer`;
+   - anote quais workers estavam habilitados e confirme com a equipe que os trabalhos em curso
+     terminaram. Pare e desabilite os seis workers e o timer do canário:
+     ```bash
+     robos=(crm-robo-{bradesco-cadastro,excelsior,mapfre,suhai,youse,zurich}.service)
+     systemctl --user disable --now "${robos[@]}" crm-robo-canario.timer
+     systemctl --user stop crm-robo-canario.service
+     systemctl --user show -p Id -p ActiveState "${robos[@]}" crm-robo-canario.service crm-robo-canario.timer
+     ```
+     Só siga se todos os seis workers, o serviço e o timer do canário estiverem em
+     `ActiveState=inactive`;
    - pare também os oneshot que estiverem rodando:
      `systemctl --user stop crm-bradesco.service crm-bradesco-pedidos.service crm-bradesco-sessao.service`;
    - `systemctl --user stop crm-api`, para que nada mais escreva;
-   - `systemctl --user is-active crm-api crm-bradesco crm-bradesco-pedidos crm-bradesco-sessao crm-robo-excelsior`
+   - `systemctl --user is-active crm-api crm-bradesco crm-bradesco-pedidos crm-bradesco-sessao`
      precisa mostrar só `inactive` (ou `failed`); senão, não siga;
    - `systemctl --user start crm-backup.service`, que gera o `AAAA-MM-DD.dump.age` e o
      `AAAA-MM-DD.uploads.tar.age` em `~/.local/state/crm/backup/`.
@@ -112,14 +128,16 @@ Ensaio antes [Enzo]: só `restaurar.sh` de um `.age` já existente (o backup di�
      CNAME. Só vale a pena se o `<id>.json` antigo tiver se perdido.
 6. [Enzo] No novo, ligue os timers desligados no passo 3.6:
    `systemctl --user enable --now crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-backup.timer`.
-   O canário e o Excelsior não vêm do `instalar.sh`: instale-os à mão (README-local.md, seções
-   11 e 11.1) só se já estavam ligados no antigo.
+   Instale as units dos workers habilitados no antigo que ainda faltarem (veja as seções dos
+   robôs no README-local.md). Habilite e inicie apenas os workers e o timer do canário
+   anotados no passo 4.2.
 7. [Orq + Enzo] Rode o checklist da seção 5. Se estiver verde, o corte terminou.
 
 **Rollback** (até a primeira escrita relevante no novo, de preferência na mesma janela):
 1. no novo: `systemctl --user disable --now crm-cloudflared` e `stop crm-api`;
 2. no antigo: `systemctl --user enable --now crm-cloudflared`, depois
-   `start crm-api` e os timers.
+   `start crm-api`, reabilite os timers e restaure os workers anotados no passo 4.2.
+   Antes de ligá-los no antigo, pare e desabilite os workers e o timer do canário no novo.
 O banco antigo ficou intacto (API parada antes do backup). O que foi gravado no novo depois do
 corte se perde. Se o rollback vier depois de horas de uso, faça o caminho inverso (backup do
 novo, restauração no antigo) em vez de só trocar o túnel.
