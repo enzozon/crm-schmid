@@ -5622,6 +5622,12 @@ dialog.crm-dialog:not([open]) {
   }
 }
 
+.regioes-exportar:disabled {
+  opacity: 1;
+  background: var(--bg-surface-subtle);
+  color: var(--text-muted);
+}
+
 .regioes-ranking th[scope='row'] {
   padding: 11px 14px;
   font-size: 13.5px;
