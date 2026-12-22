@@ -618,7 +618,10 @@ export function BaseCorretoresRevisaoPage() {
       showFeedback({
         kind: 'success',
         text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso. ${avisoPedidos(res)}`.trim(),
-        hint: 'Você pode desfazer em até 90 dias.',
+        hint:
+          res.pedidos_concluidos > 0
+            ? 'Você pode desfazer em até 90 dias, mas isso não reabre pedido concluído.'
+            : 'Você pode desfazer em até 90 dias.',
         undoItemId: item.id,
       });
     } catch (error: unknown) {
@@ -680,11 +683,13 @@ export function BaseCorretoresRevisaoPage() {
       const res = await aprovarPreAprovadosRevisao();
       const resumoErros =
         res.erros.length > 0 ? ` (${res.erros.length} com erro não aplicados)` : '';
-      const resumo =
-        res.aplicados > 0
-          ? `${res.aplicados} ${res.aplicados === 1 ? 'item pré-aprovado confirmado' : 'itens pré-aprovados confirmados'}${resumoErros}.`
-          : `Nenhum item pré-aprovado pendente${resumoErros}.`;
-      showFeedback({ kind: 'success', text: `${resumo} ${avisoPedidos(res)}`.trim() });
+      showFeedback({
+        kind: 'success',
+        text:
+          res.aplicados > 0
+            ? `${res.aplicados} ${res.aplicados === 1 ? 'item pré-aprovado confirmado' : 'itens pré-aprovados confirmados'}${resumoErros}.`
+            : `Nenhum item pré-aprovado pendente${resumoErros}.`,
+      });
       setDecisoesSessao({});
       setPagina(1);
       setReloadKey((prev) => prev + 1);

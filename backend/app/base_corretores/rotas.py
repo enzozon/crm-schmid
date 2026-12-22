@@ -215,6 +215,7 @@ def fila(
 @router.post("/revisao/{fila_id}/decisao", responses={404: {}, 409: {}, 422: {}})
 def decidir(fila_id: int, corpo: s.DecisaoEntrada, gestor: GestorDep, db: DbDep) -> s.DecisaoSaida:
     with erros_fila():
+        q.travar_decisao(db, fila_id, corpo)
         decisao = q.decidir(db, gestor.tenant_id, gestor.id, fila_id, corpo)
     pedidos = q.concluir_pedidos(db)
     return s.DecisaoSaida(id=fila_id, decisao=decisao, **pedidos.model_dump())
@@ -230,12 +231,9 @@ def desfazer(fila_id: int, _gestor: GestorDep, db: DbDep) -> None:
 
 @router.post("/revisao/pre-aprovados/aprovar")
 def aprovar_pre_aprovados(gestor: GestorDep, db: DbDep) -> s.LoteSaida:
+    # não conclui pedidos: o casamento é por nome e concluído não tem volta (spec 033, regra 5)
     aplicados, erros = q.aprovar_pre_aprovados(db, gestor.tenant_id, gestor.id)
-    return s.LoteSaida(
-        aplicados=aplicados,
-        erros=[s.ErroLote(id=i, codigo=c) for i, c in erros],
-        **q.concluir_pedidos(db).model_dump(),
-    )
+    return s.LoteSaida(aplicados=aplicados, erros=[s.ErroLote(id=i, codigo=c) for i, c in erros])
 
 
 @router.get("/inativacoes")
@@ -370,6 +368,7 @@ def gravar_vinculo(
         text("SELECT 1 FROM seguradoras WHERE codigo = :seguradora"), {"seguradora": seguradora}
     ).scalar():
         raise HTTPException(404, detail="seguradora_inexistente")
+    q.travar_corretor(db, corretor_id)
     try:
         db.execute(
             text("SELECT public.vinculo_gravar_manual(:corretor, :seguradora, :status)"),

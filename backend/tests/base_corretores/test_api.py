@@ -266,7 +266,6 @@ def test_lote_dos_pre_aprovados_e_isolamento(
     assert lote.status_code == 200, lote.text
     assert lote.json() == {
         "aplicados": 1,
-        **SEM_PEDIDOS,
         "erros": [{"id": quebrado, "codigo": "seguradora_desconhecida"}],
     }
     assert fila_aberta(owner_engine, "match_nome")[0].id == quebrado

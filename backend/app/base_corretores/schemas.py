@@ -162,7 +162,7 @@ class ErroLote(BaseModel):
     codigo: str
 
 
-class LoteSaida(PedidosConcluidos):
+class LoteSaida(BaseModel):
     aplicados: int
     erros: list[ErroLote]
 

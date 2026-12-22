@@ -127,7 +127,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(toast101).toHaveTextContent(
       '2 pedidos de cadastro concluídos. 1 pedido continua aberto: robô em andamento.',
     );
-    expect(toast101).toHaveTextContent(/até 90 dias/i);
+    expect(toast101).toHaveTextContent(/até 90 dias, mas isso não reabre pedido concluído\./i);
     expect(within(row101).getByText('Aprovado')).toBeInTheDocument();
     expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
@@ -148,7 +148,8 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
 
     const toast102 = await screen.findByRole('status');
     expect(toast102).toHaveTextContent(/Item #102: ignorado com sucesso\./i);
-    expect(toast102).toHaveTextContent(/até 90 dias/i);
+    expect(toast102).toHaveTextContent(/até 90 dias\./i);
+    expect(toast102).not.toHaveTextContent(/não reabre/i);
     expect(within(row102).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
     const desfazer102 = within(toast102).getByRole('button', { name: 'Desfazer' });

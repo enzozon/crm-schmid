@@ -939,6 +939,7 @@ export function BaseCorretorCadastroPage({
               break;
             }
           }
+          setVinculoNotice(avisoPedidos(pedidos) || null); // o erro em si sai no formulário
           throw error;
         }
       }

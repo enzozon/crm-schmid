@@ -25554,14 +25554,6 @@
       },
       "LoteSaida": {
         "properties": {
-          "pedidos_concluidos": {
-            "type": "integer",
-            "title": "Pedidos Concluidos"
-          },
-          "pedidos_com_robo": {
-            "type": "integer",
-            "title": "Pedidos Com Robo"
-          },
           "aplicados": {
             "type": "integer",
             "title": "Aplicados"
@@ -25576,8 +25568,6 @@
         },
         "type": "object",
         "required": [
-          "pedidos_concluidos",
-          "pedidos_com_robo",
           "aplicados",
           "erros"
         ],

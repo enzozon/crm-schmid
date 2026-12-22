@@ -28,6 +28,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                       AND (e.situacao IN ('pendente', 'rodando')
                            OR (e.intencao_clique_em IS NOT NULL AND e.reconciliada_em IS NULL
                                AND e.situacao <> 'enviado')))
+        OR EXISTS (SELECT 1 FROM public.metlife_acoes a
+                    WHERE a.tenant_id = p_tenant AND a.par_id = p_par
+                      AND a.situacao IN ('pendente', 'rodando'))
 $$;
 
 CREATE FUNCTION public.cadastro_concluir_pela_base()
@@ -46,9 +49,9 @@ BEGIN
       JOIN public.corretores c ON c.tenant_id = v.tenant_id AND c.id = v.corretor_id
      WHERE v.tenant_id = v_tenant AND v.verificado_por = v_usuario AND v.verificado_em = now()
        AND v.status_verificado IN ('cadastrado', 'filial') AND c.anonimizado_em IS NULL;
-    -- mesma ordem de travas da conciliação: CNPJ, pedidos, pares
-    -- shortcut: o vínculo já está travado aqui; um cadastro_mudar_status concorrente no mesmo
-    -- corretor e seguradora dá deadlock (o banco desfaz um dos dois; repetir resolve)
+    -- mesma ordem de travas da conciliação: CNPJ, pedidos, pares. Quem chama já pegou a do CNPJ
+    -- antes de gravar o vínculo (consultas.travar_*), na ordem de cadastro_mudar_status; aqui ela
+    -- só é repetida
     PERFORM pg_advisory_xact_lock(
                hashtextextended(format('cadastro:%s:%s', v_tenant, x), 0))
        FROM unnest(v_cnpjs) x;
@@ -69,6 +72,8 @@ BEGIN
          WHERE v.tenant_id = v_tenant AND v.verificado_por = v_usuario AND v.verificado_em = now()
            AND v.status_verificado IN ('cadastrado', 'filial') AND c.anonimizado_em IS NULL
            AND s.status IN ('solicitado', 'pendente', 'em_analise', 'pronto_para_envio')
+           -- spec 044: o comercial não sabe que o pedido da equipe existe (RLS da 0074)
+           AND (p.origem <> 'equipe' OR public.app_current_papel() <> 'comercial')
          ORDER BY s.id
     LOOP
         IF public.cadastro_par_com_robo(v_tenant, r.id) THEN

@@ -418,6 +418,42 @@ def decidir(
     return e.acao
 
 
+# Chave de cadastro_mudar_status, que trava o CNPJ antes do corretor e do vínculo. Mesma ordem
+# aqui, senão as duas transações se cruzam (deadlock).
+_TRAVAR_CNPJS = """
+    SELECT pg_advisory_xact_lock(
+               hashtextextended(format('cadastro:%s:%s', app_current_tenant(), x.cnpj), 0))
+      FROM (SELECT DISTINCT d.cnpj FROM ({documentos}) d(cnpj)
+             WHERE d.cnpj IS NOT NULL ORDER BY d.cnpj) x
+"""
+
+
+def travar_corretor(db: Session, corretor_id: uuid.UUID) -> None:
+    """Antes de gravar o vínculo do corretor."""
+    db.execute(
+        text(_TRAVAR_CNPJS.format(documentos="SELECT documento FROM corretores WHERE id = :c")),
+        {"c": corretor_id},
+    )
+
+
+def travar_decisao(db: Session, fila_id: int, e: s.DecisaoEntrada) -> None:
+    """Antes da decisão individual: todo corretor que ela pode ligar, e o documento do novo."""
+    db.execute(
+        text(
+            _TRAVAR_CNPJS.format(
+                documentos="""
+            SELECT c.documento FROM corretores c JOIN fila_revisao f ON f.id = :f
+             WHERE c.id = f.corretor_id OR c.id = CAST(:c AS uuid)
+                OR c.id::text IN (SELECT k->>'corretor_id'
+                                    FROM jsonb_path_query(f.payload, '$.candidatos[*]') k)
+            UNION ALL
+            SELECT payload->>'documento' FROM fila_revisao WHERE id = :f"""
+            )
+        ),
+        {"f": fila_id, "c": e.corretor_id},
+    )
+
+
 def concluir_pedidos(db: Session) -> s.PedidosConcluidos:
     """Na transação da gravação: conclui os pedidos que as situações gravadas nela resolvem."""
     linha = db.execute(text("SELECT * FROM cadastro_concluir_pela_base()")).mappings().one()

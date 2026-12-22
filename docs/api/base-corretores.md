@@ -313,7 +313,7 @@ Cookie: __Host-crm_sessao=<sessão fictícia>
 HTTP/1.1 200
 Content-Type: application/json
 
-{"aplicados": 1, "erros": [], "pedidos_concluidos": 0, "pedidos_com_robo": 0}
+{"aplicados": 1, "erros": []}
 ```
 
 ### GET /base-corretores/inativacoes
@@ -626,8 +626,6 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 - `aplicados` (inteiro; obrigatório).
 - `erros` (lista de [`ErroLote`](#errolote); obrigatório).
-- `pedidos_concluidos` (inteiro; obrigatório).
-- `pedidos_com_robo` (inteiro; obrigatório).
 
 #### ErroLote
 

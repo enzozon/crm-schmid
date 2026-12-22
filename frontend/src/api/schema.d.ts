@@ -7463,10 +7463,6 @@ export interface components {
         };
         /** LoteSaida */
         LoteSaida: {
-            /** Pedidos Concluidos */
-            pedidos_concluidos: number;
-            /** Pedidos Com Robo */
-            pedidos_com_robo: number;
             /** Aplicados */
             aplicados: number;
             /** Erros */
