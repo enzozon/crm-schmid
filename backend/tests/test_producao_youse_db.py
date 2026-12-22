@@ -1,5 +1,5 @@
 # ruff: noqa: F811, E402
-"""Produção Youse (spec 046): só valores fictícios, PostgreSQL com RLS."""
+"""Produção Youse (spec 047): só valores fictícios, PostgreSQL com RLS."""
 
 import io
 import json

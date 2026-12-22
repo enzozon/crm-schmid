@@ -1,4 +1,4 @@
-# Spec 046 — Produção Youse
+# Spec 047 — Produção Youse
 
 - **Status:** implementada em branch; homologação da coleta pendente
 - **Issue:** a abrir

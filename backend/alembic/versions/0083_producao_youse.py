@@ -1,4 +1,4 @@
-"""Produção Youse: coletas do portal, indicadores mensais e relatórios originais (spec 046)
+"""Produção Youse: coletas do portal, indicadores mensais e relatórios originais (spec 047)
 
 Revision ID: 0083
 Revises: 0082

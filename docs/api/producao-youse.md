@@ -1,6 +1,6 @@
 # Youse: produção mensal
 
-Números mensais da assessoria no portal da Youse, conforme a [spec 046](../specs/046-producao-youse.md). O CRM não acessa o portal: recebe o pacote gerado pelo coletor em [`bots/youse`](../../bots/youse/README.md).
+Números mensais da assessoria no portal da Youse, conforme a [spec 047](../specs/047-producao-youse.md). O CRM não acessa o portal: recebe o pacote gerado pelo coletor em [`bots/youse`](../../bots/youse/README.md).
 
 Valores em reais. Apólices ativas é estoque; no ano, vale o último mês. Nada importado é apagado.
 

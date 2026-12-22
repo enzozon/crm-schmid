@@ -1,4 +1,4 @@
-"""Produção Youse (spec 046): importa o pacote do coletor, publica os meses e guarda os originais.
+"""Produção Youse (spec 047): importa o pacote do coletor, publica os meses e guarda os originais.
 
 O CRM não acessa o portal nem confia no pacote: `ler_pacote` confere os hashes e refaz a
 conferência de cada mês. Nada do conteúdo vai para log ou mensagem de erro.
