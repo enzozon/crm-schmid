@@ -34,6 +34,7 @@ MOTIVOS = {
     "lote_invalido": "O lote do pacote não segue o contrato",
     "pacote_grande": "O pacote passa do limite",
     "relatorio_ausente": "Falta um relatório no pacote",
+    "relatorio_ilegivel": "Um relatório do pacote não segue o formato esperado",
     "relatorio_diferente": "Um relatório do pacote foi alterado",
     "arquivo_inesperado": "O pacote tem arquivo que não pertence ao lote",
     "conferencia_diferente": "A conferência refeita não bate com a do pacote",

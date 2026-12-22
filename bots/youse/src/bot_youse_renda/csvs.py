@@ -89,12 +89,19 @@ class Cancelamento:
     premio_liquido: Decimal
 
 
+def _sem_erro_do_csv(leitor: Iterator[list[str]]) -> Iterator[list[str]]:
+    try:
+        yield from leitor
+    except csv.Error as erro:
+        raise ErroCsv("formato") from erro
+
+
 def _linhas(dados: bytes, cabecalho: tuple[str, ...]) -> Iterator[tuple[int, dict[str, str]]]:
     try:
         texto = dados.decode("utf-8-sig")
     except UnicodeDecodeError as erro:
         raise ErroCsv("codificacao") from erro
-    leitor = csv.reader(io.StringIO(texto))
+    leitor = _sem_erro_do_csv(csv.reader(io.StringIO(texto)))
     topo = next(leitor, None)
     if topo is None or tuple(c.strip() for c in topo) != cabecalho:
         raise ErroCsv("cabecalho", "colunas diferentes das esperadas")

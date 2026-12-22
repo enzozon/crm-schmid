@@ -6,6 +6,7 @@ nomes, tamanhos e SHA-256 dos relatórios e refaz a conferência de cada mês.
 
 import hashlib
 import io
+import struct
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -19,7 +20,20 @@ from bot_youse_renda.csvs import Cancelamento, ErroCsv, Venda, ler_cancelamentos
 
 LOTE = "lote.json"
 MAX_ARQUIVO = 8 * 1024 * 1024
+MAX_TOTAL = 32 * 1024 * 1024  # descompactado
 MAX_ARQUIVOS = 1 + 2 * 60  # cinco anos de meses
+
+COMPRESSOES = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+# ZIP corrompido: o zipfile não tem uma exceção única.
+ERROS_ZIP = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    OSError,
+    ValueError,
+    RuntimeError,  # com senha; inclui NotImplementedError
+    struct.error,
+)
 
 
 class ErroPacote(ValueError):
@@ -83,10 +97,19 @@ def ler_pacote(dados: bytes) -> Pacote:
     try:
         with zipfile.ZipFile(io.BytesIO(dados)) as z:
             itens = z.infolist()
-            if len(itens) > MAX_ARQUIVOS or any(i.file_size > MAX_ARQUIVO for i in itens):
+            tamanhos = [i.file_size for i in itens]
+            if (
+                len(itens) > MAX_ARQUIVOS
+                or max(tamanhos, default=0) > MAX_ARQUIVO
+                or sum(tamanhos) > MAX_TOTAL
+            ):
                 raise ErroPacote("pacote_grande")
+            if any(i.compress_type not in COMPRESSOES for i in itens):
+                raise ErroPacote("nao_e_zip")
             arquivos = {i.filename: z.read(i) for i in itens}
-    except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError) as erro:
+    except ErroPacote:
+        raise
+    except ERROS_ZIP as erro:
         raise ErroPacote("nao_e_zip") from erro
     if LOTE not in arquivos:
         raise ErroPacote("lote_ausente")
@@ -99,6 +122,9 @@ def ler_pacote(dados: bytes) -> Pacote:
         raise ErroPacote("arquivo_inesperado")
     for mes in lote.meses:
         falhas, avisos = conferir_relatorios(mes, *(arquivos[n] for n in nomes_do_mes(mes)))
+        # Relatório fora do formato pode trazer dado pessoal: recusa em vez de guardar como prévia.
+        if any(f.startswith("csv:") for f in falhas):
+            raise ErroPacote(f"relatorio_ilegivel:{mes.competencia:%Y-%m}")
         esperado = ("nao_confere" if falhas else "ok", falhas, avisos)
         if (mes.conferencia, mes.regras_falhas, mes.avisos) != esperado:
             raise ErroPacote(f"conferencia_diferente:{mes.competencia:%Y-%m}")

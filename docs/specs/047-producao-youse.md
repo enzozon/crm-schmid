@@ -11,7 +11,7 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar para 
 ## Regras de negócio
 1. **Origem.** O pacote `bots/youse` (repositório e revisão em `origem.json`) entra no portal, lê os 9 indicadores de cada mês, baixa os relatórios de vendas e de cancelamentos e grava um ZIP por coleta. Só leitura no portal.
 2. **Granularidade.** Total da assessoria por mês, sem quebra por corretora. O número publicado é o do indicador do portal; os relatórios servem para conferir.
-3. **O CRM não confia no pacote.** Confere nomes, tamanhos e SHA-256 e refaz a conferência de cada mês. Diferença recusa o pacote inteiro, sem gravar nada.
+3. **O CRM não confia no pacote.** Confere nomes, tamanhos e SHA-256 e refaz a conferência de cada mês. Diferença recusa o pacote inteiro, sem gravar nada. Também recusa relatório fora do formato conhecido, que poderia trazer dado pessoal; mês fechado que não vai até o último dia; período posterior à coleta; e valor fora dos limites do banco.
 4. **Mês que confere** vira o ativo da competência e substitui o anterior, que fica no histórico. **Mês que não confere** entra como prévia, o ativo continua valendo e gestor e administrativo veem o motivo.
 5. **Ordem.** Coleta mais antiga que a ativa é catalogada, mas não substitui. Coleta com data futura é recusada.
 6. **Repetição.** O mesmo lote importado de novo não grava nada.
@@ -45,6 +45,7 @@ Operador: `python -m app.cli importar-youse PACOTE.zip --tenant T`. Sai 0 (publi
 ## Casos de borda
 - Mês sem venda → publica zeros.
 - Linhas do relatório que o portal deixa fora do indicador → o mês confere se a diferença for explicada por linhas inteiras; a tela mostra um aviso.
+- Portal muda as colunas do relatório → o pacote é recusado até o bot ser ajustado; a cópia fica só na máquina do coletor.
 - Mês corrente → aparece como parcial, com a data do corte.
 
 ## Dados pessoais envolvidos

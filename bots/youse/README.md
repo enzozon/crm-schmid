@@ -37,13 +37,13 @@ flowchart LR
 
 | Módulo | Responsabilidade |
 |---|---|
-| `config.py` | Variáveis `YOUSE_*`; a senha é `SecretStr` e não aparece em `repr` nem em erro |
+| `config.py` | Variáveis `YOUSE_*`; a senha é `SecretStr` e não aparece em `repr` nem em erro; o usuário também sai mascarado das mensagens |
 | `navegador.py` | Chromium com perfil persistente; **guarda de rede** que aborta `mutation` GraphQL e PUT/PATCH/DELETE |
 | `sessao.py` | Confere a sessão e entra sozinho; captcha, código por e-mail, senha recusada ou tela desconhecida → `PrecisaLogin` |
 | `relatorios.py` | Aplica o período, espera o portal confirmar o filtro, lê os 9 cards, baixa os 2 CSVs e relê os cards |
 | `csvs.py` | Lê os CSVs (formato BR); erros só com motivo, linha e coluna, nunca com o conteúdo |
 | `conferencia.py` | Regras de estrutura, sanidade e as fixadas na calibração; agregados para calibrar |
-| `pacote.py` | ZIP com o lote e os CSVs, o arquivo que o CRM importa; quem lê refaz a conferência |
+| `pacote.py` | ZIP com o lote e os CSVs, o arquivo que o CRM importa; quem lê refaz a conferência e recusa relatório fora do formato, que poderia trazer dado pessoal |
 | `contrato_crm.py` | `LoteYouse` / `MesYouse`, versionados, com `conteudo_sha256` para detectar "sem novidade" |
 | `rodada.py` | Trava, tentativas, decisão do código de saída |
 | `tools/exportar_crm.py` | Copia o pacote para `crm-schmid/bots/youse` com `origem.json` (SHA-256 por arquivo) |
@@ -110,7 +110,7 @@ python -m bot_youse_renda calibrar --meses 2026-09,2026-10,2026-11,2026-12
 
 Os cards do portal e as somas dos CSVs não coincidem de forma óbvia. Numa amostra, o cancelamento de apólices vendidas no próprio período explicou só parte da diferença. Por isso, o valor publicado é sempre o do card, e as regras que amarram card e CSV só ficam fixas depois de medir.
 
-`calibrar` captura cards e CSVs no mesmo instante e imprime, para cada card, quais agregados têm o mesmo valor:
+`calibrar` captura cards e CSVs no mesmo instante e imprime, para cada card, quais agregados têm o mesmo valor (números fictícios):
 
 ```
 2026-11-01 cancelamentos_qtd = 2 :: cancelamentos.linhas

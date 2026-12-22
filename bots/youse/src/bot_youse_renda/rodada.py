@@ -17,21 +17,19 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import IO
-from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
 from bot_youse_renda.conferencia import agregados
 from bot_youse_renda.config import Config
-from bot_youse_renda.contrato_crm import LoteYouse, MesYouse
+from bot_youse_renda.contrato_crm import FUSO, LoteYouse, MesYouse
 from bot_youse_renda.csvs import ler_cancelamentos, ler_vendas
 from bot_youse_renda.navegador import abrir
 from bot_youse_renda.pacote import conferir_relatorios, empacotar
 from bot_youse_renda.relatorios import ColetaMes, ErroPortal, coletar_mes, ler_assessoria
 from bot_youse_renda.sessao import garantir_sessao
 
-FUSO = ZoneInfo("America/Sao_Paulo")
 OK, ERRO, SEM_NOVIDADE, NAO_CONFERE, PRECISA_LOGIN = 0, 1, 5, 6, 7
 ESPERAS: tuple[float, ...] = (30, 120)  # entre as tentativas de um mês (3 no total)
 

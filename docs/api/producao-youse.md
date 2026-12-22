@@ -14,7 +14,7 @@ Gestor, administrativo e comercial. Devolve `meses` (os ativos, em ordem), `anos
 
 Gestor. Multipart, campo `arquivo`: o ZIP `pacotes/youse-AAAAMMDD-HHMMSS.zip` do coletor, até 10 MB. Confere os hashes e refaz a conferência antes de gravar. Tudo entra ou nada entra.
 
-Devolve `repetida` e a situação de cada mês: `ativo`, `previa` (não conferiu) ou `substituido` (há coleta mais nova). 409: pacote de outra assessoria. 422: pacote inválido, alterado ou com data futura.
+Devolve `repetida` e a situação de cada mês: `ativo`, `previa` (não conferiu) ou `substituido` (há coleta mais nova). 409: pacote de outra assessoria. 413: arquivo acima de 10 MB. 422: pacote inválido, alterado, com data futura, acima de 32 MB descompactado ou com relatório fora do formato conhecido.
 
 ### GET /producao/youse/coletas
 

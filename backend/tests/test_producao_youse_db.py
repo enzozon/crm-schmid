@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import zipfile
+from collections.abc import Callable
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +132,67 @@ def test_recusa_pacote_invalido_sem_gravar(
     r = importar(time_a.cliente("gestor"), dados)
     assert r.status_code == 422
     assert "9000000000777" not in r.text
+    assert [contar(owner_engine, t) for t in TABELAS] == [0, 0, 0]
+
+
+def _reescrito(mudar: Callable[[dict[str, Any], dict[str, bytes]], None]) -> bytes:
+    """Pacote com `lote.json` e relatórios alterados, sem passar pela validação do bot."""
+    with zipfile.ZipFile(io.BytesIO(pacote(mes(NOV)))) as z:
+        arquivos = {n: z.read(n) for n in z.namelist()}
+    lote = json.loads(arquivos["lote.json"])
+    mudar(lote, arquivos)
+    arquivos["lote.json"] = json.dumps(lote).encode()
+    saida = io.BytesIO()
+    with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as novo:
+        for nome, conteudo in arquivos.items():
+            novo.writestr(nome, conteudo)
+    return saida.getvalue()
+
+
+def _colunas_desconhecidas(lote: dict[str, Any], arquivos: dict[str, bytes]) -> None:
+    """Hash e conferência coerentes: só o formato denuncia o relatório com dado pessoal."""
+    conteudo = b"Nome,CPF\nPESSOA FICTICIA,00000000000\n"
+    arquivos["2026-11-vendas.csv"] = conteudo
+    lote["meses"][0] |= {
+        "csv_vendas_sha256": sha256(conteudo).hexdigest(),
+        "conferencia": "nao_confere",
+        "regras_falhas": ["csv:cabecalho"],
+    }
+
+
+@pytest.mark.parametrize(
+    "mudar",
+    [
+        _colunas_desconhecidas,
+        lambda lote, _: lote.update(coletado_em="2026-12-01T12:00:00"),
+        lambda lote, _: lote.update(assessoria="a\x00"),
+        lambda lote, _: lote["meses"][0].update(premio_emitido="1e400"),
+        lambda lote, _: lote["meses"][0].update(cotacoes_realizadas=2**31),
+        lambda lote, _: lote["meses"][0].update(competencia="2026-11-02"),
+        lambda lote, _: lote["meses"][0].update(periodo_fim="2026-11-20"),
+        lambda lote, _: lote.update(coletado_em="2026-11-20T12:00:00-03:00"),
+        lambda _, arquivos: arquivos.update({f"{i}.csv": b" " * 7_000_000 for i in range(5)}),
+    ],
+    ids=[
+        "colunas_desconhecidas",
+        "sem_fuso",
+        "caractere_nulo",
+        "expoente_enorme",
+        "inteiro_enorme",
+        "fora_do_dia_1",
+        "parcial_como_fechado",
+        "periodo_depois_da_coleta",
+        "zip_enorme",
+    ],
+)
+def test_pacote_malformado_e_422_sem_gravar(
+    time_a: Time,
+    owner_engine: Engine,
+    mudar: Callable[[dict[str, Any], dict[str, bytes]], None],
+) -> None:
+    r = importar(time_a.cliente("gestor"), _reescrito(mudar))
+    assert r.status_code == 422, r.text
+    assert "PESSOA" not in r.text
     assert [contar(owner_engine, t) for t in TABELAS] == [0, 0, 0]
 
 

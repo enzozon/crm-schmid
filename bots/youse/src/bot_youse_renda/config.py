@@ -26,4 +26,4 @@ class Config(BaseSettings):
     @property
     def segredos(self) -> tuple[str, ...]:
         """Textos que nunca podem sair em mensagem (usado por `sessao.saneado`)."""
-        return (self.senha.get_secret_value(),)
+        return (self.senha.get_secret_value(), self.usuario)
