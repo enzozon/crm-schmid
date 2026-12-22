@@ -6,7 +6,7 @@ import secrets
 import subprocess
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,16 +16,51 @@ os.environ.setdefault("TOTP_ENCRYPTION_KEYS", "teste:" + "A" * 43)
 # Origem fictícia do portal público (spec 017e): CORS e Origin das rotas /publico.
 os.environ.setdefault("PORTAL_ORIGIN", "http://portal.exemplo.test")
 
-from urllib.parse import urlsplit  # noqa: E402
+from urllib.parse import unquote, urlsplit  # noqa: E402
 
 import psycopg  # noqa: E402
+import pytest  # noqa: E402
 from psycopg import sql  # noqa: E402
+from psycopg.conninfo import conninfo_to_dict  # noqa: E402
 
 # pytest-xdist (#251): cada worker (gw0, gw1...) usa <base>_gwN, cópia do banco já migrado.
 # Migração, papéis e ACL são por banco, então downgrade/upgrade de um worker não afeta os outros.
 # Sem -n nada muda. Admin: superusuário (local: socket do PGHOST; CI: TEST_ADMIN_DATABASE_URL).
 _ADMIN_URL = os.environ.get("TEST_ADMIN_DATABASE_URL", "dbname=postgres")
 _URLS = ("DATABASE_URL", "MIGRATION_DATABASE_URL", "AUTH_DATABASE_URL", "PUBLICO_DATABASE_URL")
+
+
+def _validar_bancos_de_teste(env: Mapping[str, str]) -> None:
+    prefixos_bloqueados = ("crm_producao", "crm_restaurad")
+    for var in (*_URLS, "TEST_ADMIN_DATABASE_URL"):
+        url = env.get(var)
+        if url is None:
+            continue
+        dsn = url
+        if dsn.startswith("postgresql+psycopg://"):
+            dsn = dsn.replace("postgresql+psycopg://", "postgresql://", 1)
+        try:
+            params = conninfo_to_dict(dsn)
+            # O xdist usa o caminho da URL como nome do banco a copiar.
+            caminho = (
+                unquote(urlsplit(dsn).path.lstrip("/"))
+                if dsn.startswith(("postgresql://", "postgres://"))
+                else ""
+            )
+        except (psycopg.ProgrammingError, ValueError):
+            raise pytest.UsageError(f"{var}: conexão PostgreSQL inválida para os testes") from None
+        if not params.get("dbname") and (params.get("service") or env.get("PGSERVICE")):
+            raise pytest.UsageError(f"{var}: informe o banco de teste explicitamente")
+        banco = (
+            params.get("dbname") or env.get("PGDATABASE") or params.get("user") or env.get("PGUSER")
+        )
+        if str(banco).lower().startswith(prefixos_bloqueados) or caminho.lower().startswith(
+            prefixos_bloqueados
+        ):
+            raise pytest.UsageError(f"{var}: banco de produção ou restaurado bloqueado nos testes")
+
+
+_validar_bancos_de_teste(os.environ)
 
 
 def _vivo(pid: int) -> bool:
@@ -124,7 +159,6 @@ def pytest_sessionfinish() -> None:
 
 
 import pyotp  # noqa: E402
-import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import Engine, create_engine, text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
@@ -194,7 +228,12 @@ def volta_ao_head() -> Iterator[None]:
         assert sobe.returncode == 0, sobe.stderr
 
 
+@pytest.hookimpl(tryfirst=True)  # antes do filtro do -m
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # todo teste que usa o Chromium vai para o job navegador do CI, mesmo sem o marcador escrito
+    for item in items:
+        if {"chromium", "navegador"} & set(getattr(item, "fixturenames", ())):
+            item.add_marker("navegador")
     # todo teste que desce migração ganha o volta_ao_head (inclusive os que vierem depois)
     for item in items:
         funcao = getattr(item, "function", None)
@@ -281,8 +320,9 @@ def publico_engine() -> Iterator[Engine]:
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "metlife_acoes, metlife_dados, metlife_auditoria, "
     "ponto_eventos, ponto_fechamentos, ponto_saldo_ancora, ponto_jornadas_referencia, "
-    "ponto_jornadas, "
+    "ponto_dias_decisoes, ponto_jornadas, "
     "metas_financeiras, metas_desafio_historico, metas_atividades, metas_desafios, "
     "metas_leituras_coleta, metas_coleta_vinculos, "
     "metas_importacoes_previas, metas_acumulados, metas_vendas, "

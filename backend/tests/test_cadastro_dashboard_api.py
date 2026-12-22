@@ -452,3 +452,91 @@ def test_motivo_recusa_rejeitado_pelo_banco(
         with owner_engine.begin() as conn:
             conn.execute(text("DROP TRIGGER teste_motivo_recusa ON pedido_seguradoras"))
             conn.execute(text("DROP FUNCTION teste_motivo_recusa()"))
+
+
+def test_dashboard_importado_parados_e_pares_no_periodo(
+    owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    gestor = equipe["gestor"]
+    t = gestor.tenant
+    ate = hoje()
+    pedido_em = ate - timedelta(days=45)
+    with owner_engine.begin() as conn:
+        p_id = sql(
+            conn,
+            """
+            INSERT INTO pedidos_cadastro (
+                tenant_id, protocolo, cnpj, razao_social, origem, criado_em
+            ) VALUES (
+                :t, 'ABCDEF0009', '11222333000181', 'Importada Fictícia', 'importado',
+                (CAST(:dia AS date) + time '10:00') AT TIME ZONE 'America/Sao_Paulo'
+            ) RETURNING id, criado_em
+        """,
+            t=t,
+            dia=pedido_em,
+        )[0]
+        pares = sql(
+            conn,
+            """
+            INSERT INTO pedido_seguradoras (
+                tenant_id, pedido_id, seguradora, cnpj, status, criado_em
+            ) VALUES
+              (:t, :p, 'axa', '11222333000181', 'solicitado', now()),
+              (:t, :p, 'excelsior', '11222333000181', 'solicitado', now())
+            RETURNING id, seguradora
+        """,
+            t=t,
+            p=p_id["id"],
+        )
+        por_seg = {r["seguradora"]: r["id"] for r in pares}
+        conn.execute(
+            text("""
+            INSERT INTO pedido_historico (tenant_id, par_id, para, origem, criado_em)
+            SELECT :t, id, 'solicitado', 'importacao', now()
+              FROM pedido_seguradoras WHERE pedido_id = :p
+        """),
+            {"t": t, "p": p_id["id"]},
+        )
+
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        # Nos últimos 30 dias: nem o pedido nem os pares importados há 45 dias entram no período.
+        atual = cliente.get(URL).json()
+        assert atual["pedidos"]["total"] == 0
+        assert atual["por_status_seguradora"] == []
+        # Parados conta desde a data do pedido (45d atrás), ignorando criado_em da importação.
+        assert atual["parados"]["total"] == 2
+        assert {i["seguradora"]: i["mais_antigo_em"] for i in atual["parados"]["itens"]} == {
+            "axa": p_id["criado_em"].isoformat().replace("+00:00", "Z"),
+            "excelsior": p_id["criado_em"].isoformat().replace("+00:00", "Z"),
+        }
+        # Matriz com dias_parado=30 coincide com Parados do dashboard.
+        acomp = cliente.get("/cadastros/acompanhamento", params={"dias_parado": 30}).json()
+        assert acomp["total"] == 1
+        assert acomp["itens"][0]["pares"]["axa"]["dias_no_status"] >= 44
+
+        # Período que inclui a data do pedido traz o pedido e os 2 pares.
+        amplo = cliente.get(
+            URL, params={"de": (ate - timedelta(days=50)).isoformat(), "ate": ate.isoformat()}
+        ).json()
+        assert amplo["pedidos"]["total"] == 1
+        assert sum(item["total"] for item in amplo["por_status_seguradora"]) == 2
+
+        # Aviso (de = para) não tira de Parados; primeira mudança no CRM zera o contador.
+        assert (
+            cliente.post(
+                f"/cadastros/pares/{por_seg['axa']}/aviso",
+                json={"em": f"{ate.isoformat()}T12:00:00-03:00"},
+            ).status_code
+            == 200
+        )
+        assert cliente.get(URL).json()["parados"]["total"] == 2
+        assert (
+            cliente.post(
+                f"/cadastros/pares/{por_seg['axa']}/status", json={"para": "em_analise"}
+            ).status_code
+            == 200
+        )
+        depois = cliente.get(URL).json()
+        assert depois["parados"]["total"] == 1
+        assert [i["seguradora"] for i in depois["parados"]["itens"]] == ["excelsior"]

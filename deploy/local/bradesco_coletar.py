@@ -159,9 +159,9 @@ async def guardar_print(pg: Page, prefixo: str = "login") -> None:
         limpar_prints()
         pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
         pasta.mkdir(mode=0o700, exist_ok=True)
-        await pg.screenshot(  # CPF/CNPJ preenchido pelo Chrome não vai para o disco
+        await pg.screenshot(  # sem máscara (#370): só os papéis internos leem no CRM
             path=str(pasta / f"{prefixo}-{time.strftime('%H%M%S')}.png"),
-            mask=[pg.locator("input")],
+            full_page=True,
         )
     except Exception:  # o print só ajuda a entender; nunca derruba a coleta
         pass
@@ -742,7 +742,7 @@ async def _na_aba[T](
     p: Playwright, acao: Callable[[Page], Awaitable[T]], final: bool = False
 ) -> T:
     """Conecta de novo a cada tentativa: aba ou conexão fechada não contamina a próxima.
-    final: print da tela ao terminar (histórico da coleta, spec 031; inputs mascarados)."""
+    final: print da tela ao terminar (histórico da coleta, spec 031)."""
     garantir_chrome()
     navegador = await p.chromium.connect_over_cdp(CDP)
     cdp = await navegador.new_browser_cdp_session()

@@ -244,12 +244,17 @@ def test_comercial_nao_decide_revisao(
         " WHERE id = :id"
     )
     aprovar = "UPDATE aliases_seguradora SET status_revisao = 'aprovado' WHERE id = :id"
-    inativar = "UPDATE solicitacoes_inativacao SET status = 'aprovada' WHERE id = :id"
+    inativar = (
+        "UPDATE solicitacoes_inativacao SET status = 'aprovada', decidido_por = :u,"
+        " decidido_em = now() WHERE id = :id"
+    )
     for papel in ("comercial", "comercial_b", "administrativo"):
         p = equipe[papel]
         assert sqlstate_de(app_engine, p, decidir, u=p.id, id=base["revisao"]) == "42501", papel
         assert sqlstate_de(app_engine, p, aprovar, id=base["alias"]) == "42501", papel
-        assert sqlstate_de(app_engine, p, inativar, id=base["inativacao"]) == "42501", papel
+        assert sqlstate_de(app_engine, p, inativar, u=p.id, id=base["inativacao"]) == ("42501"), (
+            papel
+        )
     g = equipe["gestor"]
     # gestor não decide em nome de outro
     assert sqlstate_de(app_engine, g, decidir, u=equipe["comercial"].id, id=base["revisao"]) == (
@@ -260,7 +265,11 @@ def test_comercial_nao_decide_revisao(
     redecidir = "UPDATE fila_revisao SET decisao = 'ignorar' WHERE id = :id"
     assert executar(app_engine, g, redecidir, id=base["revisao"]).rowcount == 0
     assert executar(app_engine, g, aprovar, id=base["alias"]).rowcount == 1
-    assert executar(app_engine, g, inativar, id=base["inativacao"]).rowcount == 1
+    outro = equipe["comercial"].id
+    assert sqlstate_de(app_engine, g, inativar, u=outro, id=base["inativacao"]) == "42501"
+    assert executar(app_engine, g, inativar, u=g.id, id=base["inativacao"]).rowcount == 1
+    reabrir = "UPDATE solicitacoes_inativacao SET status = 'pendente' WHERE id = :id"
+    assert executar(app_engine, g, reabrir, id=base["inativacao"]).rowcount == 0
     # inserir na fila, alias, seguradora e procedência é só do importador (crm_owner)
     for sql in (
         "INSERT INTO fila_revisao (tenant_id, tipo) VALUES (:t, 'sem_cnpj')",

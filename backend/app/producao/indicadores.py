@@ -588,9 +588,14 @@ def comparativo(
     def base_do_grupo(
         p: s.ProdutoProducao | None, campo: str = "realizado", crescimento: str = "pct_cresc_real"
     ) -> tuple[float | None, bool]:
-        """(base, estimada) do total publicado do grupo: % oficial ou a regra da issue #93."""
+        """(base, estimada) do total publicado do grupo: ano cheio, % oficial ou issue #93."""
         g = q.grupo(db, ref, "ano", p) or {}
         if g.get(campo) is None:
+            return None, False
+        if modo == "ano_cheio":
+            g_c = q.grupo(db, cheio, "ano", p) if cheio is not None else None
+            if g_c and g_c.get(campo) is not None:
+                return float(g_c[campo]), False
             return None, False
         oficial = base_oficial(g.get(campo), g.get(crescimento))
         a = ancoras[campo]
@@ -659,9 +664,7 @@ def comparativo(
     grupo_ano = q.grupo(db, ref, "ano", produto) if usa_grupo else None
     grupo_mes = q.grupo(db, ref, "mes", produto) if usa_grupo else None
     g_ano, g_mes = grupo_ano or {}, grupo_mes or {}
-    base_grupo, grupo_estimado = (
-        base_do_grupo(produto) if usa_grupo and modo == "proporcional" else (None, False)
-    )
+    base_grupo, grupo_estimado = base_do_grupo(produto) if usa_grupo else (None, False)
     somente_total_grupo = not linhas and g_ano.get("realizado") is not None
     if (
         modo == "proporcional"
@@ -683,7 +686,13 @@ def comparativo(
     cartao_base: float | None
     if base_grupo is not None:
         cartao_base = base_grupo
-        base_fonte = "ultima_oficial" if grupo_estimado else "crescimento_oficial"
+        base_fonte = (
+            "ano_cheio"
+            if modo == "ano_cheio"
+            else "ultima_oficial"
+            if grupo_estimado
+            else "crescimento_oficial"
+        )
     elif total_base is None:
         cartao_base, base_fonte = None, None
     else:
@@ -792,7 +801,7 @@ def comparativo(
             "itens",
         )
     )
-    if usa_grupo and modo == "proporcional":
+    if usa_grupo:
         b, _ = base_do_grupo(produto, *ITENS)
         if b is not None:
             itens_base, itens_atual = b, g_ano["itens"]
@@ -801,7 +810,7 @@ def comparativo(
     for p in (produto,) if produto else q.PRODUTOS:
         # spec 007: mesma regra do cartão por produto, mesmo sem base do total geral;
         # recorte comparável só quando o produto do grupo não tem base
-        base_prod = base_do_grupo(p)[0] if usa_grupo and modo == "proporcional" else None
+        base_prod = base_do_grupo(p)[0] if usa_grupo else None
         if base_prod is not None:
             valor_prod = float((q.grupo(db, ref, "ano", p) or {})["realizado"])
             por_produto.append(
@@ -845,7 +854,10 @@ def comparativo(
         ano_atual=ref.year,
         modo=modo,
         permite_ano_cheio=cheio is not None,
-        usa_crescimento_oficial=(base_grupo is not None and not grupo_estimado) or qtd_oficiais > 0,
+        usa_crescimento_oficial=(
+            modo == "proporcional" and base_grupo is not None and not grupo_estimado
+        )
+        or qtd_oficiais > 0,
         base_fonte=base_fonte,
         base_referencia=(
             anterior

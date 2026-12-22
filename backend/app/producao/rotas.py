@@ -16,6 +16,8 @@ from app.producao import schemas as s
 from app.producao.coletas import router as coletas_router
 from app.producao.importacoes import erros_producao
 from app.producao.importacoes import router as importacoes_router
+from app.producao.regioes.calculo import FiltrosRegioes, calcular_regioes
+from app.producao.regioes.planilha import planilha_regioes
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
@@ -253,3 +255,26 @@ def comparativo_csv(
         for r in dados.linhas
     )
     return csv_resposta("comparativo", rows)
+
+
+@router.get("/regioes")
+def regioes(
+    db: DbDep, usuario: InternoDep, filtros: Annotated[FiltrosRegioes, Query()]
+) -> s.RegioesProducao:
+    return calcular_regioes(db, usuario, filtros)
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/regioes.xlsx", response_class=Response, responses={200: {"content": {XLSX: {}}}})
+def regioes_xlsx(
+    db: DbDep, usuario: InternoDep, filtros: Annotated[FiltrosRegioes, Query()]
+) -> Response:
+    dados = calcular_regioes(db, usuario, filtros)
+    nome = f"producao-regioes-{dados.referencia or 'sem-referencia'}-{dados.periodo}.xlsx"
+    return Response(
+        planilha_regioes(dados),
+        media_type=XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+    )

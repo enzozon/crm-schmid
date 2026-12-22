@@ -393,6 +393,51 @@ def decidir(
     return e.acao
 
 
+def inativacoes(db: Session, status: s.StatusInativacao) -> list[s.SolicitacaoInativacao]:
+    linhas = db.execute(
+        text(
+            "SELECT i.id, i.corretor_id, c.nome AS corretor_nome, c.etapa::text AS etapa,"
+            " i.motivo, i.seguradoras, i.data_pedido, i.status, p.nome AS criado_por_nome,"
+            " d.nome AS decidido_por_nome, i.decidido_em, i.motivo_decisao"
+            " FROM solicitacoes_inativacao i JOIN corretores c ON c.id = i.corretor_id"
+            " LEFT JOIN usuarios p ON p.id = i.criado_por"
+            " LEFT JOIN usuarios d ON d.id = i.decidido_por"
+            " WHERE i.status = :s ORDER BY i.decidido_em DESC NULLS LAST, i.data_pedido, i.id"
+        ),
+        {"s": status},
+    ).mappings()
+    return [s.SolicitacaoInativacao.model_validate(dict(i)) for i in linhas]
+
+
+def decidir_inativacao(
+    db: Session, gestor: uuid.UUID, solicitacao: uuid.UUID, e: s.InativacaoDecisao
+) -> None:
+    """A política solicitacoes_inativacao_aprovar garante "só gestor" e "decisão final"."""
+    corretor = db.execute(
+        text(
+            "UPDATE solicitacoes_inativacao i SET status = :s, motivo_decisao = :m,"
+            " decidido_por = :u, decidido_em = now(), etapa_anterior ="
+            " (SELECT c.etapa FROM corretores c WHERE c.id = i.corretor_id)"
+            " WHERE i.id = :i AND i.status = 'pendente' RETURNING i.corretor_id"
+        ),
+        {"s": e.decisao, "m": e.motivo, "u": gestor, "i": solicitacao},
+    ).scalar()
+    if corretor is None:
+        existe = db.execute(
+            text("SELECT 1 FROM solicitacoes_inativacao WHERE id = :i"), {"i": solicitacao}
+        ).scalar()
+        raise ErroDecisao("ja_resolvido" if existe else "item_inexistente")
+    if e.decisao == "aprovada":
+        # encerrado/perdido ficam: trocar a etapa limparia fim_parceria_em (prazo de retenção)
+        db.execute(
+            text(
+                "UPDATE corretores SET etapa = 'inativo' WHERE id = :c"
+                " AND etapa NOT IN ('inativo', 'encerrado', 'perdido')"
+            ),
+            {"c": corretor},
+        )
+
+
 def codigo_sql(erro: DBAPIError) -> str:
     sqlstate = getattr(erro.orig, "sqlstate", None) or ""
     return {"42501": "sem_permissao", "CR404": "item_inexistente", "CR409": "conflito"}.get(

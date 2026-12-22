@@ -316,6 +316,60 @@ Content-Type: application/json
 {"aplicados": 1, "erros": []}
 ```
 
+### GET /base-corretores/inativacoes
+
+Lista as solicitações de inativação de corretoras.
+
+**Acesso.** `gestor`, `administrativo` ou `comercial`.
+
+**Parâmetros e corpo.**
+- `status` na consulta · texto (`pendente` ou `aprovada` ou `rejeitada`) · opcional · padrão `pendente`.
+
+**Resposta.**
+- `200` · `application/json` de lista de [`SolicitacaoInativacao`](#solicitacaoinativacao).
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `422` · Parâmetros inválidos.
+
+**Efeitos.** Não altera dados.
+
+### POST /base-corretores/inativacoes/{solicitacao_id}/decisao
+
+Aprova ou recusa uma solicitação de inativação. A decisão é final.
+
+**Acesso.** `gestor`.
+
+**Parâmetros e corpo.**
+- `solicitacao_id` no caminho · texto (uuid) · obrigatório.
+- Corpo `application/json` · [`InativacaoDecisao`](#inativacaodecisao).
+
+**Resposta.**
+- `204` · Sem corpo.
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · Solicitação inexistente ou de outro tenant.
+- `409` · Solicitação já decidida.
+- `422` · Recusa sem motivo ou dados inválidos.
+
+**Efeitos.** Grava autor, horário, motivo e etapa anterior. Aprovar muda a etapa da corretora para `inativo`, exceto se ela já estiver `encerrado` ou `perdido`.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/base-corretores/inativacoes/00000000-0000-4000-8000-000000000001/decisao HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Cookie: __Host-crm_sessao=<sessão fictícia>
+Content-Type: application/json
+
+{"decisao": "rejeitada", "motivo": "Voltou a operar"}
+```
+
 ### GET /base-corretores/{corretor_id}
 
 Abre a ficha com contatos e vínculos de uma corretora visível.
@@ -537,6 +591,11 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `itens` (lista de [`ItemRevisao`](#itemrevisao); obrigatório).
 - `total` (inteiro; obrigatório).
 
+#### InativacaoDecisao
+
+- `decisao` (texto (`aprovada` ou `rejeitada`); obrigatório).
+- `motivo` (texto · 1 a 500 caracteres ou nulo; obrigatório na recusa).
+
 #### ItemRevisao
 
 - `id` (inteiro; obrigatório).
@@ -605,6 +664,16 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `seguradora` (texto; obrigatório).
 - `situacao` (texto (`cadastrado` ou `filial` ou `em_processo` ou `outra_assessoria` ou `nao_tem_interesse` ou `sem_cadastro` ou `nao_aprovado` ou `produtor`) ou nulo; obrigatório).
 - `fonte` (texto ou nulo; obrigatório).
+
+#### SolicitacaoInativacao
+
+- `id` e `corretor_id` (texto (uuid); obrigatórios).
+- `corretor_nome`, `etapa` e `motivo` (texto; obrigatórios).
+- `seguradoras` (lista de texto; obrigatório).
+- `data_pedido` (texto (date); obrigatório).
+- `status` (texto (`pendente` ou `aprovada` ou `rejeitada`); obrigatório).
+- `criado_por_nome`, `decidido_por_nome` e `motivo_decisao` (texto ou nulo; obrigatórios).
+- `decidido_em` (texto (date-time) ou nulo; obrigatório).
 
 #### Vinculo
 

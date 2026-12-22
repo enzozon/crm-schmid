@@ -49,9 +49,9 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
+from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha
@@ -59,6 +59,7 @@ from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
 from app.robos.previa import (
     UrlRecusada,
     _do_dominio,
+    caminhos_prints,
     limpar_prints,
     pode_requisitar,
     previa_sha256,
@@ -1134,6 +1135,7 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô suhai %s: lease perdida, resultado descartado", execucao.id)
@@ -1539,6 +1541,7 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> tuple[int, bool]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)

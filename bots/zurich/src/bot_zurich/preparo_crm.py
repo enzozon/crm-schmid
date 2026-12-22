@@ -1,4 +1,5 @@
 """Preparação documental na fila do CRM; nenhum navegador ou efeito na Zurich."""
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -9,6 +10,9 @@ from .crm import preparar, socio_responsavel
 from .modelos import Cadastro, Documento, Evidencia, Pendencia
 from .validacao import OBRIGATORIOS, separar_evidencias, validar, validar_antes_da_ia
 from .worker import fingerprint
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -111,7 +115,8 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
             if crm.versao(trabalho) == hash_:
                 previa = montar_previa(c, docs)
                 situacao, motivo = "previa_pronta", None
-    except Exception:
+    except Exception as erro:
+        log.warning("robô zurich: falha no preparo (%s)", type(erro).__name__)
         # Erros do SDK, paths e conteúdo de documentos nunca viram mensagens no CRM.
         previa = None
     ok = crm.concluir(

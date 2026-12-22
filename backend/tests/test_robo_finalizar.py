@@ -173,6 +173,38 @@ def test_fluxo_feliz_finaliza_com_protocolo(
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
+@pytest.mark.parametrize("falha", ["consulta_abortada", "etapa1_travada"])
+def test_finalizar_recupera_etapa1_e_clica_uma_vez(
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    falha: str,
+) -> None:
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    ligar(owner_engine)
+    assert (
+        confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado)).status_code
+        == 202
+    )
+    falsa.chamadas.clear()
+    if falha == "consulta_abortada":
+        falsa.consultas_abortadas = 1
+    else:
+        monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
+        falsa.travas = 1
+
+    site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+    assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert finalizar.processar_um(owner_engine, site) is None
+    assert falsa.chamadas.count("existe-cnpj") == 2
+    assert falsa.chamadas.count("submit") == 1
+    assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
 @pytest.mark.parametrize("cenario", ["timeout", "erro"])
 def test_sem_protocolo_vira_indeterminado_e_nao_reenvia(
     disparado: str,
@@ -866,3 +898,34 @@ def test_pausa_recusa_confirmacao(
     assert not _owner(
         owner_engine, "SELECT count(*) FROM robo_execucoes WHERE etapa='finalizar'"
     ).scalar_one()
+
+
+def test_canario_agendado_retenta_ate_quatro_vezes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    engine = Mock()
+    rodar = Mock(return_value={uuid.uuid4(): "falha"})
+    dormir = Mock()
+    monkeypatch.setattr(
+        canario,
+        "get_settings",
+        lambda: SimpleNamespace(
+            migration_database_url="postgresql://crm_owner@localhost/teste", app_env="test"
+        ),
+    )
+    monkeypatch.setattr(canario, "verificar_no_navegador", Mock())
+    monkeypatch.setattr(canario, "dia_util", lambda _: True)
+    monkeypatch.setattr(canario, "create_engine", Mock(return_value=engine))
+    monkeypatch.setattr(canario, "rodar_todos", rodar)
+    monkeypatch.setattr(canario, "registrar", Mock())
+    monkeypatch.setattr(canario, "bater", Mock())
+    monkeypatch.setattr(canario, "proxima_do_timer", Mock(return_value=None))
+    import time
+
+    monkeypatch.setattr(time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(time, "sleep", dormir)
+
+    assert canario.main() == 1
+    assert rodar.call_count == 4
+    assert [c.args for c in dormir.call_args_list] == [(900,), (900,), (900,)]

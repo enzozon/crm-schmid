@@ -17,7 +17,7 @@ MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na f
 6. grava a prévia (campos lidos de volta da página) e o hash imutável; expira em 24 h.
    Grava também o tempo de cada passo, em ms e por tentativa (robo_execucoes.tempos), para
    calibrar as esperas com o site real.
-   Tira um print (viewport) de cada etapa preenchida e da tela final, antes de "Finalizar"
+   Tira um print da página inteira de cada etapa preenchida e da tela final, antes de "Finalizar"
    (spec 024), em $CRM_RAIZ/robo-prints/<execução>/<n>.png; só os nomes vão para o banco.
    Na falha final (revisão manual) guarda os prints já tirados e o da tela no momento da
    falha ("falha"), para o gestor ver o porquê; valem 24 h, como os da prévia.
@@ -47,21 +47,22 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
+from playwright.sync_api import BrowserContext, Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
-from app.robos import historico
+from app.robos import configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
     caminho_print,
+    caminhos_prints,
     limpar_prints,
     pasta_prints,
     pode_requisitar,
@@ -344,17 +345,20 @@ def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes,
     return linha.snap, bytes(linha.hash), linha.status
 
 
-def canario_falhou(engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior") -> bool:
+def canario_falhou(
+    engine: Engine, tenant: uuid.UUID, seguradora: str = "excelsior", *, so_fixtures: bool = False
+) -> bool:
     """Regra 13 (F4b): canário do tenant em falha recusa o preparar; nunca rodou não bloqueia."""
     with Session(engine) as s:
         return bool(
             s.execute(
                 text(
-                    "SELECT coalesce((SELECT situacao = 'falha' FROM robo_canario_execucoes"
+                    "SELECT coalesce((SELECT CASE WHEN :so_fixtures THEN NOT fixtures_ok"
+                    " ELSE situacao = 'falha' END FROM robo_canario_execucoes"
                     " WHERE tenant_id = :t AND seguradora = :s"
                     " ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
                 ),
-                {"t": tenant, "s": seguradora},
+                {"t": tenant, "s": seguradora, "so_fixtures": so_fixtures},
             ).scalar_one()
         )
 
@@ -941,7 +945,7 @@ def _anotar_tempos(passos: Cronometro, motivo: str | None) -> None:
 
 
 def fotografar_previa(page: Page, nome: str) -> None:
-    png = historico.capturar_png(page.screenshot)
+    png = historico.capturar_png(lambda: page.screenshot(full_page=True))
     if png is not None:
         guardar_print(nome, png)
 
@@ -1013,7 +1017,9 @@ def consulta_de_leitura(url: str, host_do_site: str | None) -> bool:
     )
 
 
-def repassar_consulta(route: Route) -> None:
+def repassar_consulta(
+    route: Route, *, sessao: bool = False, bloquear_redirect: Callable[[], None] | None = None
+) -> None:
     """Faz a consulta pelo Playwright, fora da pilha de rede do Chromium.
 
     No WSL (rede "mirrored") o Chromium aborta requisições em voo com net::ERR_NETWORK_CHANGED;
@@ -1022,41 +1028,104 @@ def repassar_consulta(route: Route) -> None:
     padrão do route.fetch, 30 s, cortava a consulta SUSEP e o site ficava "Aguardando consulta").
     """
     fim = time.monotonic() + ESPERA_CONSULTA_MS / 1000
-    for tentativa in range(1, TENTATIVAS_CONSULTA + 1):
+    tentativas = 1 if sessao else TENTATIVAS_CONSULTA
+    for tentativa in range(1, tentativas + 1):
         resta = (fim - time.monotonic()) * 1000
         try:
-            route.fulfill(response=route.fetch(timeout=max(1.0, resta)))
+            resposta = route.fetch(timeout=max(1.0, resta), max_redirects=0)
+            if 300 <= resposta.status < 400:
+                if bloquear_redirect:
+                    bloquear_redirect()
+                route.abort()
+                return
+            route.fulfill(response=resposta)
             return
         except PlaywrightError:
-            if tentativa == TENTATIVAS_CONSULTA or fim - time.monotonic() < 2:
+            if tentativa == tentativas or fim - time.monotonic() < 2:
                 route.abort()
                 return
             time.sleep(2)
 
 
+def instalar_guarda(
+    contexto: BrowserContext, url: str, app_env: str, *, preparo: bool = False
+) -> Callable[[], None]:
+    site = urlparse(url)
+    prefixos = {urlparse(urljoin(url, "api/")).path, "/cadastrocorretorupd/api/"}
+    sessoes = {prefixo + "login" for prefixo in prefixos}
+    consultas = {
+        prefixo + rota.rsplit("/", 1)[-1] for prefixo in prefixos for rota in CONSULTAS_DE_LEITURA
+    }
+    bloqueada = False
+
+    def marcar_bloqueio() -> None:
+        nonlocal bloqueada
+        if not bloqueada:
+            log.warning(
+                "robô %s: preparo barrou requisição de formulário inesperada", _EXECUCAO.get()
+            )
+        bloqueada = True
+
+    def guarda(route: Route) -> None:
+        destino = route.request.url
+        partes = urlparse(destino)
+        mesmo_site = (partes.scheme, partes.netloc) == (site.scheme, site.netloc)
+        if not pode_requisitar(destino, app_env) or rastreador(destino, site.hostname):
+            route.abort()
+        elif preparo and route.request.method not in {"GET", "HEAD", "OPTIONS"}:
+            sessao = partes.path in sessoes
+            if (
+                mesmo_site
+                and route.request.method == "POST"
+                and (partes.path in consultas or sessao)
+            ):
+                repassar_consulta(route, sessao=sessao, bloquear_redirect=marcar_bloqueio)
+            else:
+                marcar_bloqueio()
+                route.abort()
+        elif mesmo_site and consulta_de_leitura(destino, site.hostname):
+            repassar_consulta(route)
+        else:
+            route.continue_()
+
+    def conferir() -> None:
+        if bloqueada:
+            raise Parada("revisao_manual", "tela")
+
+    contexto.route("**/*", guarda)
+    return conferir
+
+
+def abrir_pagina(
+    page: Page, url: str, timeout: float | None = None, *, situacao: str = "revisao_manual"
+) -> None:
+    limite = ESPERA_PAGINA_MS if timeout is None else min(ESPERA_PAGINA_MS, timeout)
+    resposta = page.goto(url, timeout=limite)
+    if resposta and resposta.status >= 500:
+        raise Parada(situacao, "site_fora")
+
+
+def recarregar_etapa1(page: Page, url: str, timeout: float) -> None:
+    try:
+        page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    except PlaywrightError as erro:
+        log.warning("robô %s: armazenamento não limpo (%s)", _EXECUCAO.get(), type(erro).__name__)
+    page.context.clear_cookies()
+    abrir_pagina(page, url, timeout)
+
+
 def preencher_no_navegador(url: str, app_env: str) -> Preencher:
     validar_url(url, app_env)
-    host = urlparse(url).hostname
 
     def tentar(snap: dict[str, Any], n: int, ultima: bool) -> list[dict[str, Any]]:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
             try:
-                contexto = navegador.new_context()  # sem storage_state: nenhuma sessão salva
+                contexto = navegador.new_context(service_workers="block")
                 contexto.set_default_timeout(TIMEOUT_MS)
                 contexto.tracing.start(screenshots=True, snapshots=True)
 
-                def guarda(route: Route) -> None:
-                    destino = route.request.url
-                    # rastreador de outro host é abortado sem marcar falha; o próprio host passa
-                    if not pode_requisitar(destino, app_env) or rastreador(destino, host):
-                        route.abort()
-                    elif consulta_de_leitura(destino, host):
-                        repassar_consulta(route)
-                    else:
-                        route.continue_()
-
-                contexto.route("**/*", guarda)
+                conferir_guarda = instalar_guarda(contexto, url, app_env, preparo=True)
                 page = contexto.new_page()
                 reiniciar_prints()  # nova tentativa: os prints da anterior não valem
                 falha_de_rede = recarregando = False
@@ -1078,46 +1147,35 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
                 def recarregar(timeout: float) -> None:
                     nonlocal falha_de_rede, recarregando
+                    conferir_guarda()
                     _print_local(page, f"tentativa-{n}-recarga.png")
                     passos.append("recarregar")
-                    # sessão limpa: a página volta à etapa 1 como na abertura
-                    try:
-                        page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
-                    except PlaywrightError as erro:
-                        log.warning(
-                            "robô %s: armazenamento não limpo (%s)",
-                            _EXECUCAO.get(),
-                            type(erro).__name__,
-                        )
-                    contexto.clear_cookies()
                     # falhas da página antiga não contam; as da nova (5xx inclusive), sim
                     falha_de_rede, recarregando = False, True
                     try:
-                        resposta = page.goto(url, timeout=min(ESPERA_PAGINA_MS, timeout))
+                        recarregar_etapa1(page, url, timeout)
                     finally:
                         recarregando = False
-                    if resposta and resposta.status >= 500:
-                        raise Parada("revisao_manual", "site_fora")
                     passos.append("documento")
 
                 try:
                     passos.append("abrir")
-                    resposta = page.goto(url, timeout=ESPERA_PAGINA_MS)
-                    if resposta and resposta.status >= 500:
-                        raise Parada("revisao_manual", "site_fora")
                     try:
+                        abrir_pagina(page, url)
+                        conferir_guarda()
                         previa = preencher_pagina(
                             page,
                             snap,
                             passos,
-                            # viewport, não full_page: a página do site é longa
                             lambda nome: fotografar_previa(page, nome),
                             recarregar,
                         )
                     except (Parada, PlaywrightError):
+                        conferir_guarda()
                         if falha_de_rede:
                             raise Parada("revisao_manual", "site_fora") from None
                         raise
+                    conferir_guarda()
                     if falha_de_rede:
                         raise Parada("revisao_manual", "site_fora")
                     _anotar_tempos(passos, None)
@@ -1149,17 +1207,17 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
 
 
 def _print_da_falha(page: Page) -> None:
-    """Print (viewport) da tela no momento da falha final, junto dos já tirados (spec 024)."""
+    """Acrescenta a página inteira no momento da falha final (spec 024)."""
     fotografar_previa(page, "falha")
 
 
 def _print_local(page: Page, nome: str) -> None:
-    """Print (viewport) só no disco, em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
+    """Print local em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
     banco. Recarga da página travada e falha de tentativa que vai ser refeita."""
     execucao = _EXECUCAO.get()
     try:
         pasta = pasta_da_falha(pasta_falhas(), str(execucao or uuid.uuid4()))
-        page.screenshot(path=str(pasta / nome))
+        page.screenshot(path=str(pasta / nome), full_page=True)
     except (OSError, PlaywrightError) as erro:
         log.warning("robô %s: print %s não salvo (%s)", execucao, nome, type(erro).__name__)
         return
@@ -1189,7 +1247,6 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     if execucao is None:
         return None
     inicio = datetime.now(UTC)
-    snap, dados_sha256, status = snapshot(engine, execucao)
     previa: list[dict[str, Any]] | None = None
     campos_erro: list[CampoComErro] = []
     marca = _EXECUCAO.set(execucao.id)
@@ -1200,6 +1257,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     tempos: list[dict[str, Any]] = []
     marca_tempos = _TEMPOS.set(tempos)
     try:
+        snap, dados_sha256, status = snapshot(engine, execucao)
         if canario_falhou(engine, execucao.tenant_id):
             raise Parada("bloqueado", "canario_falhou")
         conferir_antes(snap, status)
@@ -1211,6 +1269,9 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
     except PlaywrightError as erro:
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
+    except Exception as erro:  # noqa: BLE001 — a execução de preparo precisa ser concluída
+        log.warning("robô %s: falha no preparo (%s)", execucao.id, type(erro).__name__)
+        situacao, motivo, previa = "revisao_manual", "tela", None
     finally:
         _EXECUCAO.reset(marca)
         _FALHAS.reset(marca_falhas)
@@ -1239,6 +1300,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
         log.warning("robô %s: lease perdida, resultado descartado", execucao.id)
@@ -1252,6 +1314,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
 
 
 def main(argv: list[str] | None = None) -> int:
+    configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--uma-vez", action="store_true", help="esvazia a fila e sai")
     parser.add_argument("--intervalo", type=float, default=30.0)
@@ -1277,13 +1340,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ultima_batida = float("-inf")
         while True:
-            if time.monotonic() - ultima_batida >= 60:
-                bater(engine, "excelsior", "ok")
-                limpar_prints()  # prévia vale 24 h; os prints dela também
-                ultima_batida = time.monotonic()
-            canario_processado = canario.consumir_pedido(engine, verificar)
-            preparado = processar_um(engine, preencher)
-            finalizado = finalizar.processar_um(engine, finalizador)
+            try:
+                if time.monotonic() - ultima_batida >= 60:
+                    bater(engine, "excelsior", "ok")
+                    limpar_prints()  # prévia vale 24 h; os prints dela também
+                    ultima_batida = time.monotonic()
+                canario_processado = canario.consumir_pedido(engine, verificar)
+                preparado = processar_um(engine, preencher)
+                finalizado = finalizar.processar_um(engine, finalizador)
+            except Exception as erro:  # noqa: BLE001 — recupera na próxima volta
+                log.warning("robô excelsior: volta do laço falhou (%s)", type(erro).__name__)
+                if args.uma_vez:
+                    return 1
+                time.sleep(args.intervalo)
+                continue
             if canario_processado or preparado is not None or finalizado is not None:
                 continue
             if args.uma_vez:

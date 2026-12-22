@@ -1,0 +1,29 @@
+[project]
+name = "metlife-bot"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2,<3",
+    "playwright>=1.50,<2",
+    "pypdf>=7.4,<8",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.9,<1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["ensaio_local: ciclo completo com dados fictícios e portais loopback"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/metlife_bot"]

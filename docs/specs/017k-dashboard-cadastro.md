@@ -93,7 +93,7 @@ SELECT s.seguradora,
 FROM pedido_seguradoras s
 JOIN pedidos_cadastro p ON (p.tenant_id, p.id) = (s.tenant_id, s.pedido_id)
 WHERE s.tenant_id = app_current_tenant()
-  AND (s.criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
+  AND (p.criado_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate
   AND (:seguradora IS NULL OR s.seguradora = :seguradora)
   AND (:origem IS NULL OR p.origem = :origem)
 GROUP BY s.seguradora, s.status

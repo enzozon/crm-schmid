@@ -703,7 +703,15 @@ def test_ano_cheio_aceita_bi_com_corte_a_partir_de_30_12(
         assert dados["base_fonte"] == "ano_cheio"
         assert dados["base_referencia"] == corte
         assert f"BI até {corte[-2:]}/12/2025" in dados["nota_metodo"]
-        assert dados["kpis"]["realizado_base"] == pytest.approx(9e6)
+        kpis = dados["kpis"]
+        assert kpis["realizado_atual"] == pytest.approx(11_719_951)
+        assert kpis["realizado_atual_fonte"] == "grupo"
+        assert kpis["realizado_base"] == pytest.approx(10_874_885)
+        assert kpis["variacao_fonte"] == "grupo"
+        assert kpis["variacao_pct"] == pytest.approx(100 * (11_719_951 - 10_874_885) / 10_874_885)
+        assert kpis["comparaveis_atual"] == pytest.approx(11_619_951)
+        assert kpis["comparaveis_base"] == pytest.approx(9e6)
+        assert kpis["comparaveis_variacao_pct"] == pytest.approx(100 * (11_619_951 - 9e6) / 9e6)
 
 
 def test_ano_cheio_mapa_31_12_prevalece_sobre_bi(
@@ -723,7 +731,29 @@ def test_ano_cheio_mapa_31_12_prevalece_sobre_bi(
         assert dados["base_fonte"] == "ano_cheio"
         assert dados["base_referencia"] is None
         assert dados["nota_metodo"] == "Base do Mapa de 31/12 do ano anterior"
-        assert dados["kpis"]["realizado_base"] == pytest.approx(95e5)
+        kpis = dados["kpis"]
+        assert kpis["realizado_base"] == pytest.approx(11e6)
+        assert kpis["variacao_fonte"] == "grupo"
+        assert kpis["comparaveis_base"] == pytest.approx(95e5)
+
+
+def test_ano_cheio_sem_total_grupo_usa_mesmas_corretoras(
+    equipe: dict[str, Pessoa], app_engine: Engine
+) -> None:
+    gestor = equipe["gestor"]
+    snapshot_bi(app_engine, gestor, "2025-12-30", {}, [(ANTIGA, 9e6)])
+    snapshot_bi(app_engine, gestor, "2026-11-24", {"ano": (11_719_951, None)}, ATUAIS)
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        dados = cliente.get(f"{BASE}/comparativo", params={"modo": "ano_cheio"}).json()
+        kpis = dados["kpis"]
+        assert kpis["realizado_atual_fonte"] == "corretoras"
+        assert kpis["realizado_atual"] == pytest.approx(11_619_951)
+        assert kpis["realizado_base"] == pytest.approx(9e6)
+        assert kpis["variacao_fonte"] == "comparaveis"
+        esperado = 100 * (11_619_951 - 9e6) / 9e6
+        assert kpis["variacao_pct"] == pytest.approx(esperado)
+        assert kpis["comparaveis_variacao_pct"] == pytest.approx(esperado)
 
 
 def test_coletas_permissoes_ultima_e_conflito(equipe: dict[str, Pessoa]) -> None:

@@ -1,10 +1,10 @@
-"""Histórico dos robôs (spec 031): as 3 últimas rodadas por robô e tenant, com até 5 prints.
+"""Histórico dos robôs (spec 031): as 3 últimas rodadas por robô e tenant, com até 21 prints.
 
 Rodada é um ciclo que fez algo (processou, coletou, fez backup ou falhou); ciclo vazio não
 registra. Os prints vão para $CRM_RAIZ/robo-historico/<robo>/<id>/<n>.png; o banco só guarda os
-nomes. Prévia e envio não copiam os prints da prévia (têm dado pessoal): só o print final
-mascarado (fotografar_final). registrar_rodada nunca derruba o robô: erro aqui vira log sem dado
-pessoal.
+nomes. Os prints vão sem máscara (#370): os da prévia mais o da tela final (fotografar_final). Só
+os papéis internos leem, com registro de quem abriu; nenhum print vai para a IA.
+registrar_rodada nunca derruba o robô: erro aqui vira log sem dado pessoal.
 """
 
 import json
@@ -32,7 +32,7 @@ if TYPE_CHECKING:  # a API importa este módulo sem carregar o navegador
 log = logging.getLogger(__name__)
 
 Resultado = Literal["ok", "parcial", "erro"]
-MAX_PRINTS = 5
+MAX_PRINTS = 21
 # (quando, PNG, tentativa de imagem local); registrar_execucao consome.
 _PRINT_FINAL: ContextVar[tuple[datetime, bytes | None, bool] | None] = ContextVar(
     "print_final", default=None
@@ -73,6 +73,11 @@ MOTIVOS: dict[str, tuple[str, str, str]] = {
         "Execução tomada por outra",
         "A execução passou do prazo e outra rodada assumiu; o resultado desta foi descartado.",
         "Nada a fazer se a próxima rodada concluir; se repetir, veja se o computador está lento.",
+    ),
+    "teste_restauracao_falhou": (
+        "Teste de restauração falhou",
+        "O ensaio semanal encontrou um problema na cópia ou na validação do banco.",
+        "Veja o journal do crm-teste-restauracao.service.",
     ),
     "backup_falhou": (
         "Backup falhou",
@@ -119,9 +124,8 @@ def guardar_print_final(png: bytes | None, *, local: bool = False) -> None:
 
 
 def fotografar_final(page: "Page") -> None:
-    """Capture a página no ponto da parada, com campos e imagens cobertos."""
-    png = capturar_png(lambda: page.screenshot(mask=[page.locator("input, textarea, select, img")]))
-    guardar_print_final(png)
+    """Página inteira no ponto da parada, sem máscara (#370)."""
+    guardar_print_final(capturar_png(lambda: page.screenshot(full_page=True)))
 
 
 def _sem_dado_pessoal(texto: str) -> str:
@@ -141,7 +145,7 @@ def registrar_rodada(
     *,
     tenant: uuid.UUID | None,
 ) -> uuid.UUID | None:
-    """Copia os PNGs (arquivo ou bytes; os 5 últimos), grava e poda; nunca levanta.
+    """Copia os PNGs (arquivo ou bytes; os 21 últimos), grava e poda; nunca levanta.
     tenant None é rodada global (backup, canário): todos os tenants veem, então vai sem print."""
     if tenant is None:
         prints = ()
@@ -201,8 +205,9 @@ def registrar_execucao(
     campos: Sequence[CampoComErro] = (),
     *,
     par_id: uuid.UUID | None = None,
+    previa: Sequence[Path] = (),
 ) -> None:
-    """Registra a página final ou gera uma imagem com a situação da rodada."""
+    """Registra os prints da prévia e a página final (ou uma imagem com a situação da rodada)."""
     sucesso = situacao in ("previa_pronta", "enviado")
     motivo = None if sucesso else motivo or situacao
     info = motivo_info(robo, motivo)
@@ -245,7 +250,7 @@ def registrar_execucao(
         f"{etapa}: 1 par, {situacao}",
         motivo,
         detalhe,
-        [png] if png is not None else [],
+        [*previa, *([png] if png is not None else [])],
         tenant=tenant,
     )
 

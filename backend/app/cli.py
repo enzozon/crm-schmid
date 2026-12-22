@@ -33,6 +33,8 @@ uv run python -m app.cli metas-conta-historica --tenant <id> --codigo <c> --nome
 uv run python -m app.cli metas-vinculo-bradesco --tenant <id> --email ... [--automatico on|off]
     (spec 021e; vínculo novo começa em conferência: a leitura não conta no acumulado)
 uv run python -m app.cli metas-sincronizar-bradesco --tenant <id>  (spec 021e; idempotente)
+uv run python -m app.cli producao-completar-segmentos [--tenant <id>] [--dry-run]
+    (completa segmentos do grupo no histórico BI e reprocessa leituras pendentes)
 uv run python -m app.cli corrigir-susep-uuid --tenant <id> [--aplicar]
     (troca o UUID interno da SUSEP gravado como número; padrão é ensaio; só contagens)
 
@@ -54,7 +56,7 @@ import sys
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import httpx
@@ -86,6 +88,8 @@ from app.metas import coleta
 from app.producao.coletas import travar_fila
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, impressao_conteudo, publicar
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
+from app.producao.importadores.bi_xlsx import SegmentosPeriodo, completar_segmentos
+from app.producao.importadores.modelos import LinhaGrupo, Periodo, Produto
 from app.producao.revincular import abrir_sessao, fechar_sessao, revincular
 from app.producao.schemas import (
     ConfirmarImportacaoRequest,
@@ -225,6 +229,180 @@ def metas_sincronizar_bradesco(tenant: UUID) -> int:
     finally:
         engine.dispose()
     return 0
+
+
+def _motivo_segmento_pulado(periodo: SegmentosPeriodo) -> str:
+    if periodo.motivo_pulado == "soma_divergente":
+        return (
+            f"soma_divergente (total={periodo.total_grupo},"
+            f" soma={periodo.soma_segmentos}, tolerancia={periodo.tolerancia})"
+        )
+    if periodo.motivo_pulado == "sem_segmentos_corretoras":
+        return f"sem_segmentos_corretoras (total={periodo.total_grupo})"
+    return periodo.motivo_pulado or "sem_segmentos"
+
+
+def _linhas_grupo_db(
+    conn: Connection, tabela: str, tenant_id: UUID, importacao_id: UUID
+) -> list[LinhaGrupo]:
+    rows = conn.execute(
+        text(
+            f"SELECT produto::text AS produto, periodo::text AS periodo, realizado, itens"
+            f" FROM {tabela} WHERE tenant_id = :t AND importacao_id = :i"
+        ),
+        {"t": tenant_id, "i": importacao_id},
+    ).mappings()
+    return [
+        LinhaGrupo(
+            produto=cast(Produto, row["produto"]),
+            periodo=cast(Periodo, row["periodo"]),
+            realizado=row["realizado"],
+            itens=row["itens"],
+        )
+        for row in rows
+    ]
+
+
+def producao_completar_segmentos(tenant: UUID | None, dry_run: bool) -> int:
+    """Completa segmentos do grupo em importações BI antigas e reprocessa leituras pendentes."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with engine.connect() as conn:
+            if conn.scalar(text("SELECT current_user")) != "crm_owner":
+                print("O comando exige conexão como crm_owner.", file=sys.stderr)
+                return 2
+        relatorio_imp: list[dict[str, Any]] = []
+        completadas = 0
+        puladas = 0
+        segmentos_gravados = 0
+        with engine.begin() as conn:
+            alvo = conn.execute(
+                text("""
+                    SELECT i.id, i.tenant_id, i.referencia
+                      FROM importacoes_producao i
+                     WHERE (CAST(:tenant AS uuid) IS NULL OR i.tenant_id = CAST(:tenant AS uuid))
+                       AND i.fonte = 'bi_xlsx'
+                       AND i.seguradora = 'bradesco'
+                       AND i.situacao = 'ativo'
+                       AND EXISTS (
+                           SELECT 1 FROM producao_grupo g
+                            WHERE g.tenant_id = i.tenant_id AND g.importacao_id = i.id
+                              AND g.produto = 'total'
+                       )
+                       AND NOT EXISTS (
+                           SELECT 1 FROM producao_grupo g
+                            WHERE g.tenant_id = i.tenant_id AND g.importacao_id = i.id
+                              AND g.produto <> 'total'
+                       )
+                     ORDER BY i.referencia NULLS LAST, i.confirmado_em, i.id
+                """),
+                {"tenant": tenant},
+            ).all()
+            for imp in alvo:
+                grupo = _linhas_grupo_db(conn, "producao_grupo", imp.tenant_id, imp.id)
+                producao = _linhas_grupo_db(conn, "producao_corretor", imp.tenant_id, imp.id)
+                novos, periodos = completar_segmentos(grupo, producao)
+                referencia = imp.referencia.isoformat() if imp.referencia else None
+                totais = {
+                    p.periodo: {
+                        "total": str(p.total_grupo),
+                        "soma_segmentos": str(p.soma_segmentos),
+                    }
+                    for p in periodos
+                }
+                pulados = {
+                    p.periodo: _motivo_segmento_pulado(p) for p in periodos if p.motivo_pulado
+                }
+                if novos:
+                    if not dry_run:
+                        conn.execute(
+                            text("""
+                                INSERT INTO producao_grupo
+                                    (tenant_id, importacao_id, produto, periodo, realizado, itens)
+                                VALUES (:t, :i, CAST(:produto AS produto_producao),
+                                        CAST(:periodo AS periodo_producao), :realizado, :itens)
+                                ON CONFLICT (importacao_id, produto, periodo) DO NOTHING
+                            """),
+                            [
+                                {
+                                    "t": imp.tenant_id,
+                                    "i": imp.id,
+                                    "produto": g.produto,
+                                    "periodo": g.periodo,
+                                    "realizado": g.realizado,
+                                    "itens": g.itens,
+                                }
+                                for g in novos
+                            ],
+                        )
+                    completadas += 1
+                    segmentos_gravados += len(novos)
+                    item: dict[str, Any] = {
+                        "referencia": referencia,
+                        "situacao": "completada",
+                        "segmentos_gravados": len(novos),
+                        "totais": totais,
+                    }
+                    if pulados:
+                        item["periodos_pulados"] = pulados
+                    relatorio_imp.append(item)
+                else:
+                    puladas += 1
+                    motivo = "; ".join(f"{k}: {v}" for k, v in pulados.items()) or "sem_segmentos"
+                    relatorio_imp.append(
+                        {
+                            "referencia": referencia,
+                            "situacao": "pulada",
+                            "motivo": motivo,
+                            "totais": totais,
+                        }
+                    )
+        with engine.begin() as conn:
+            pendentes = conn.execute(
+                text("""
+                    SELECT l.tenant_id, l.importacao_producao_id
+                      FROM metas_leituras_coleta l
+                      JOIN importacoes_producao i
+                        ON (i.tenant_id, i.id) = (l.tenant_id, l.importacao_producao_id)
+                     WHERE (CAST(:tenant AS uuid) IS NULL OR l.tenant_id = CAST(:tenant AS uuid))
+                       AND l.situacao = 'pendente'
+                       AND l.motivo IN ('segmentos_incompletos', 'falha')
+                       AND i.situacao = 'ativo'
+                     ORDER BY i.referencia, i.confirmado_em, l.importacao_producao_id
+                """),
+                {"tenant": tenant},
+            ).all()
+        resultados_sinc: dict[str, int] = {}
+        if not dry_run:
+            for item_pendente in pendentes:
+                situacao = coleta.sincronizar(
+                    engine, item_pendente.tenant_id, item_pendente.importacao_producao_id
+                )
+                resultados_sinc[situacao] = resultados_sinc.get(situacao, 0) + 1
+    finally:
+        engine.dispose()
+    print(
+        json.dumps(
+            {
+                "dry_run": dry_run,
+                "analisadas": len(relatorio_imp),
+                "completadas": completadas,
+                "puladas": puladas,
+                "segmentos_gravados": segmentos_gravados,
+                "importacoes": relatorio_imp,
+                "sincronizacao": {
+                    "pendentes_encontradas": len(pendentes),
+                    "resultados": resultados_sinc,
+                },
+            },
+            sort_keys=True,
+        )
+    )
+    return 1 if resultados_sinc.get("falha") else 0
 
 
 def metas_vinculo_bradesco(tenant: UUID, email: str, automatico: bool | None) -> int:
@@ -1352,6 +1530,64 @@ def baixar_documentos_legados_cli(limite: int, pausa: float, *, navegador: bool 
     return int(bool(resultado.falhas))
 
 
+def regioes_cobertura(tenant: UUID) -> int:
+    """O dono abre a sessão temporária. As contagens usam crm_app sob RLS."""
+    from app.db import tenant_session
+    from app.producao import consultas as q
+    from app.producao.regioes.calculo import FiltrosRegioes, carteira, endereco
+    from app.producao.regioes.municipios import carregar_municipios, normalizar_cidade
+
+    url = get_settings().migration_database_url
+    if not url:
+        return 2
+    dono = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    token = secrets.token_bytes(32)
+    try:
+        with dono.begin() as conn:
+            gestor = conn.execute(
+                text("""
+              INSERT INTO sessoes(token_hash,tenant_id,usuario_id)
+              SELECT :h,tenant_id,id FROM usuarios WHERE tenant_id=:t AND papel='gestor'
+                AND ativo AND NOT pendente AND NOT sistema AND senha_hash IS NOT NULL
+              ORDER BY id LIMIT 1 RETURNING usuario_id
+            """),
+                {"h": token, "t": tenant},
+            ).scalar_one_or_none()
+        if gestor is None:
+            print("É necessário um gestor ativo no tenant.", file=sys.stderr)
+            return 2
+        with tenant_session(tenant) as db:
+            db.execute(text("SELECT set_config('app.sessao', :s, true)"), {"s": token.hex()})
+            municipios = carregar_municipios(db)
+            locais = [endereco(c) for c in carteira(db, None, FiltrosRegioes()).values()]
+            no_es = sum(uf == "ES" for _, uf in locais)
+            fora = sum(bool(uf) and uf != "ES" for _, uf in locais)
+            casados = sum(
+                uf == "ES" and normalizar_cidade(nome) in municipios for nome, uf in locais
+            )
+            ref = q.contexto(db, None, None)[0]
+            livres = sum(k[0] is None for k in q.agrupar(q.pel(db, ref, "mes")))
+            print(
+                json.dumps(
+                    dict(
+                        total=len(locais),
+                        no_es=no_es,
+                        localizados=casados,
+                        sem_municipio=len(locais) - fora - casados,
+                        fora_es=fora,
+                        nao_vinculados=livres,
+                    )
+                )
+            )
+        return 0
+    finally:
+        try:
+            with dono.begin() as conn:
+                conn.execute(text("DELETE FROM sessoes WHERE token_hash=:h"), {"h": token})
+        finally:
+            dono.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     comandos = parser.add_subparsers(dest="comando", required=True)
@@ -1390,6 +1626,12 @@ def main(argv: list[str] | None = None) -> int:
         "metas-sincronizar-bradesco", help="reaplica o acumulado Bradesco da coleta (operador)"
     )
     sinc.add_argument("--tenant", required=True, type=UUID)
+    comp_seg = comandos.add_parser(
+        "producao-completar-segmentos",
+        help="completa segmentos do grupo em BI antigos e reprocessa leituras pendentes (operador)",
+    )
+    comp_seg.add_argument("--tenant", type=UUID)
+    comp_seg.add_argument("--dry-run", action="store_true")
     vinc = comandos.add_parser(
         "metas-vinculo-bradesco", help="define o titular do acumulado da coleta (operador)"
     )
@@ -1408,6 +1650,9 @@ def main(argv: list[str] | None = None) -> int:
     alertas = comandos.add_parser("alertas-gerar", help="recalcula alertas comerciais")
     alertas.add_argument("--tenant", required=True, type=UUID)
     alertas.add_argument("--competencia", metavar="AAAA-MM")
+    resumo = comandos.add_parser("resumo-diario", help="envia o resumo diário ao gestor")
+    resumo.add_argument("--tenant", type=UUID, help="padrão: o único inquilino do banco")
+    resumo.add_argument("--dry-run", action="store_true")
     iniciar = comandos.add_parser("coleta-iniciar", help="assume um pedido de coleta Bradesco")
     iniciar.add_argument("--tenant", required=True, type=UUID)
     iniciar.add_argument("--agenda", action="store_true")
@@ -1538,7 +1783,37 @@ def main(argv: list[str] | None = None) -> int:
     revinculo.add_argument("--tenant", required=True, type=UUID)
     revinculo.add_argument("--arquivo", type=Path)
     revinculo.add_argument("--dry-run", action="store_true")
+    cobertura = comandos.add_parser("regioes-cobertura")
+    cobertura.add_argument("--tenant", required=True, type=UUID)
     args = parser.parse_args(argv)
+    if args.comando == "regioes-cobertura":
+        return regioes_cobertura(args.tenant)
+    if args.comando == "resumo-diario":
+        from app.robos.resumo_diario import enviar_resumo
+
+        config = get_settings()
+        if not (config.database_url and config.migration_database_url):
+            print("Defina DATABASE_URL e MIGRATION_DATABASE_URL.", file=sys.stderr)
+            return 2
+        aplicacao = make_app_engine(config.database_url, pool_size=1, max_overflow=0)
+        operador = create_engine(
+            sqlalchemy_url(config.migration_database_url), hide_parameters=True
+        )
+        try:
+            tenant = args.tenant
+            if tenant is None:
+                with operador.connect() as conn:
+                    tenants = (
+                        conn.execute(text("SELECT id FROM inquilinos LIMIT 2")).scalars().all()
+                    )
+                if len(tenants) != 1:
+                    print("Informe --tenant: o banco não tem um único inquilino.", file=sys.stderr)
+                    return 2
+                tenant = tenants[0]
+            return enviar_resumo(aplicacao, operador, tenant, dry_run=args.dry_run)
+        finally:
+            aplicacao.dispose()
+            operador.dispose()
     if args.comando == "telegram-teste":
         from app.robos.avisos import testar
 
@@ -1699,6 +1974,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.comando == "metas-sincronizar-bradesco":
         return metas_sincronizar_bradesco(args.tenant)
+    if args.comando == "producao-completar-segmentos":
+        return producao_completar_segmentos(args.tenant, args.dry_run)
     if args.comando == "metas-vinculo-bradesco":
         return metas_vinculo_bradesco(
             args.tenant, args.email, None if args.automatico is None else args.automatico == "on"

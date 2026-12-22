@@ -263,6 +263,19 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
   Se o Drive estiver fechado, o backup local fica feito e o serviço marca falha no journal.
 - Copie também para o HD externo com o `backup-hd.sh` de sempre.
 
+O timer opcional `crm-teste-restauracao.timer` agenda o ensaio para domingo às 13h30,
+com recuperação do horário perdido e limite de 30 minutos. O ensaio usa as travas
+do backup e da atualização. Envia um dump novo diretamente ao banco descartável
+`crm_restauro_teste`, com acesso fechado aos papéis da aplicação. Confere a revisão
+Alembic e imprime apenas as contagens de inquilinos, usuários e corretores.
+
+O banco é removido ao final. Se uma interrupção impedir a limpeza, o ensaio seguinte
+recupera o destino pela marca no comentário. Um banco sem a marca exige inspeção
+manual. Consulte a rodada “teste semanal de restauração” no histórico do Backup em
+`/robos` ou o journal de `crm-teste-restauracao.service`. O ensaio verifica o dump
+lógico recém-gerado. Para verificar a decifragem de um arquivo guardado, use o
+procedimento manual abaixo.
+
 Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive:
 
 ```bash
@@ -404,3 +417,21 @@ Para trocar a produção por um backup, siga esta ordem:
   ```
   Desligar: `systemctl --user stop crm-robo-youse.service`. Log (só ids, situação, motivo e passo): `journalctl --user -u crm-robo-youse`.
 - Rodada única, para testar: `uv run python -m app.robos.youse --uma-vez`.
+
+### Resumo diário do gestor
+
+O timer `crm-resumo-diario.timer` roda de segunda a sexta às 08:05 de São Paulo.
+A CLI pula os feriados do calendário do CRM. Para conferir o texto localmente,
+rode `python -m app.cli resumo-diario --tenant UUID --dry-run` com a configuração do CRM.
+
+O serviço carrega `DATABASE_URL` (papel `crm_app`) e `MIGRATION_DATABASE_URL`
+(papel `crm_owner`) dos arquivos da API e dos robôs, e usa o mesmo bot e chat dos
+avisos dos robôs. Para mandar a outro chat, crie `~/.config/secrets/crm-resumo-diario.env`
+(modo 0600) com `TELEGRAM_CHAT_ID`. O resumo usa uma sessão temporária de gestor ativo,
+priorizando quem tem permissão de edição de Metas para ler os totais da equipe.
+
+A marca por tenant e data fica no `StateDirectory` da unit. Na CLI avulsa,
+usa `STATE_DIRECTORY` ou `XDG_RUNTIME_DIR`. Uma tentativa com erro no Telegram
+mantém a marca do dia porque o destino pode ter aceitado a mensagem.
+O `instalar.sh` instala as units sem habilitar. O texto traz o realizado do mês:
+confira quem lê o chat e só então rode `systemctl --user enable --now crm-resumo-diario.timer`.
