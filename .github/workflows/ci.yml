@@ -57,10 +57,10 @@ jobs:
     needs: detectar
     if: needs.detectar.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    defaults:
+    defaults: &backend_defaults
       run:
         working-directory: backend
-    services:
+    services: &backend_services
       postgres:
         image: pgvector/pgvector:pg16
         env:
@@ -70,7 +70,7 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
+    env: &backend_env
       # papéis de teste iguais aos de dev: app sem dono/superusuário (RLS vale), migrações como dono
       DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/app_test
       MIGRATION_DATABASE_URL: postgresql://crm_owner:crm_owner@localhost:5432/app_test
@@ -87,11 +87,14 @@ jobs:
       # pytest-xdist (#251): superusuário só para criar/apagar os bancos app_test_gwN dos workers
       TEST_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - &backend_checkout
+        uses: actions/checkout@v4
+      - &backend_uv
+        uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - name: papéis e extensão
+      - &backend_papeis
+        name: papéis e extensão
         env:
           PGPASSWORD: postgres
         run: |
@@ -106,7 +109,8 @@ jobs:
           ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO crm_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO crm_app;
           SQL
-      - run: uv sync --locked
+      - &backend_sync
+        run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy .
@@ -120,7 +124,8 @@ jobs:
           grep -q "Papel 'crm_auth' não existe no cluster" saida.log
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic current | grep -q "0004"
           DATABASE_URL="$MIGRATION_DATABASE_URL" uv run alembic downgrade base
-      - name: papéis crm_auth e crm_publico e TEMP (specs 009 e 017a)
+      - &backend_papeis_publicos
+        name: papéis crm_auth e crm_publico e TEMP (specs 009 e 017a)
         env:
           PGPASSWORD: postgres
         run: |
@@ -146,7 +151,7 @@ jobs:
           tar -xzf "caddy_${v}_linux_amd64.tar.gz" caddy
           echo "CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
       # 4 workers, cada um com banco próprio copiado do app_test migrado (tests/conftest.py)
-      - run: uv run pytest -q -n 4 --dist loadfile
+      - run: uv run pytest -q -n 4 --dist loadfile -m "not navegador"
       - name: testes do deploy local (bradesco.sh e coletor, com fakes; sem portal real)
         working-directory: deploy/local
         run: |
@@ -154,6 +159,23 @@ jobs:
             --with pytest-timeout python -m pytest -q -p no:cacheprovider --timeout 300 \
             --timeout-method signal testes/test_bradesco_coletar.py
           bash testes/test_bradesco.sh
+
+  navegador:
+    needs: detectar
+    if: needs.detectar.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    defaults: *backend_defaults
+    services: *backend_services
+    env: *backend_env
+    steps:
+      - *backend_checkout
+      - *backend_uv
+      - *backend_papeis
+      - *backend_papeis_publicos
+      - *backend_sync
+      - run: uv run alembic upgrade head
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run pytest -q -m navegador
 
   frontend:
     needs: detectar
@@ -209,7 +231,7 @@ jobs:
     # único check obrigatório: falha se qualquer parte falhar; partes puladas (pasta ausente) contam como ok.
     # !cancelled() em vez de always(): execução cancelada por um push mais novo não vira um "ci" vermelho falso.
     if: ${{ !cancelled() }}
-    needs: [detectar, backend, frontend, portal]
+    needs: [detectar, backend, navegador, frontend, portal]
     runs-on: ubuntu-24.04
     steps:
       - run: |

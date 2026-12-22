@@ -1,8 +1,8 @@
 """Spec 017i (F4a): robô Excelsior até a prévia.
 
 Só a página FALSA local (tests/fixtures/excelsior_falsa), servida aqui em 127.0.0.1. Nunca o
-site real. Só dados fictícios. Os testes com navegador levam o marcador `navegador`: sem
-Chromium, pulam com aviso no CI e falham fora dele (rode `uv run playwright install chromium`).
+site real. Só dados fictícios. Os testes marcados com `navegador` exigem Chromium
+(rode `uv run playwright install chromium`).
 """
 
 import json
@@ -10,7 +10,6 @@ import os
 import threading
 import time
 import uuid
-import warnings
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -200,14 +199,8 @@ def sem_espera(monkeypatch: pytest.MonkeyPatch) -> Path:
 def chromium() -> None:
     from playwright.sync_api import sync_playwright
 
-    try:
-        with sync_playwright() as pw:
-            pw.chromium.launch(headless=True).close()
-    except Exception as erro:
-        if os.environ.get("CI"):
-            warnings.warn(f"Chromium indisponível no CI: robô pulado ({erro})", stacklevel=2)
-            pytest.skip("Chromium indisponível no CI")
-        raise
+    with sync_playwright() as pw:
+        pw.chromium.launch(headless=True).close()
 
 
 def url_da(falsa: Falsa) -> str:
