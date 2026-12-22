@@ -194,3 +194,24 @@ def test_nao_repete_envio_no_dia(
     assert len(mensagens) == 2
     with owner_engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM sessoes")).scalar_one() == 0
+
+
+@pytest.mark.usefixtures("dados")
+def test_gestor_sem_carencia_so_vale_com_2fa_dispensado(
+    app_engine: Engine, owner_engine: Engine, tenant: UUID, tmp_path: Path, mensagens: list[str]
+) -> None:
+    def exigir(valor: bool) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(text("UPDATE usuarios SET mfa_carencia_ate = NULL"))
+            conn.execute(text("UPDATE inquilinos SET mfa_exigido = :v"), {"v": valor})
+
+    exigir(True)
+    with pytest.raises(RuntimeError, match="2FA"):
+        resumo_diario.enviar_resumo(app_engine, owner_engine, tenant, hoje=DIA, estado=tmp_path)
+    assert not mensagens and not list(tmp_path.iterdir())
+    exigir(False)
+    assert (
+        resumo_diario.enviar_resumo(app_engine, owner_engine, tenant, hoje=DIA, estado=tmp_path)
+        == 0
+    )
+    assert "parados há 30 dias ou mais: 1" in mensagens[0]

@@ -125,6 +125,8 @@ def _montar_como_gestor(engine: Engine, operador: Engine, tenant: UUID, hoje: da
                 SELECT :hash, tenant_id, id, now() + interval '5 minutes'
                 FROM usuarios u WHERE tenant_id = :tenant AND papel = 'gestor'
                     AND ativo AND NOT pendente AND NOT sistema AND senha_hash IS NOT NULL
+                    -- mesma regra de app_current_usuario(): esta sessão não passou pelo 2FA
+                    AND (mfa_carencia_ate > now() OR auth_mfa_dispensado(tenant_id, id))
                 ORDER BY EXISTS (
                     SELECT 1 FROM metas_usuarios m
                     WHERE (m.tenant_id, m.usuario_id) = (u.tenant_id, u.id) AND m.editor_metas_ponto
@@ -133,13 +135,16 @@ def _montar_como_gestor(engine: Engine, operador: Engine, tenant: UUID, hoje: da
             {"hash": sessao, "tenant": tenant},
         ).scalar_one_or_none()
     if gestor is None:
-        raise RuntimeError("O resumo diário exige um gestor ativo no tenant.")
+        raise RuntimeError("O resumo diário exige um gestor ativo dispensado do 2FA no tenant.")
 
     try:
         with tenant_session(tenant, engine) as db:
             db.execute(
                 text("SELECT set_config('app.sessao', :sessao, true)"), {"sessao": sessao.hex()}
             )
+            # Sem sessão válida o RLS esconde tudo e o resumo sairia "sem dado" sem avisar.
+            if db.execute(text("SELECT app_current_usuario()")).scalar_one() is None:
+                raise RuntimeError("O resumo diário não conseguiu abrir a sessão de gestor.")
             return montar(db, hoje)
     finally:
         with operador.begin() as conn:
