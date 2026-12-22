@@ -16,7 +16,7 @@ Trazer o bot Python já testado para o monorepo e conectar a conferência dos da
 5. Não cadastrar, gerar PDF no site, enviar documentos ou e-mail, nem consultar o portal nesta etapa.
 
 ## Modelo de dados
-Continuação autorizada: migração 0064 registra MetLife na fila comum e cria complementos privados e fila das ações locais com RLS, lease e auditoria. Leitura de pedidos, pares, aceite e metadados pela consulta existente, com crm_app e RLS. Sem banco operacional SQLite compartilhado no servidor web.
+Continuação autorizada: migração 0069 registra MetLife na fila comum e cria complementos privados e fila das ações locais com RLS, lease e auditoria. Leitura de pedidos, pares, aceite e metadados pela consulta existente, com crm_app e RLS. Sem banco operacional SQLite compartilhado no servidor web.
 
 ## Contrato da API
 GET /cadastros/pedidos/{id}/metlife/conferencia: gestor/administrativo. Resposta estrutural com campos mapeados, pendências, versão da fonte e bloqueio de homologação. 401 sem sessão; 403 sem papel; 404 para pedido invisível ou sem par MetLife. Cache-Control: no-store. Sem valores pessoais na resposta.
@@ -25,7 +25,7 @@ GET /cadastros/pedidos/{id}/metlife/conferencia: gestor/administrativo. Resposta
 Página do pedido: seção MetLife com ação Conferir dados. Exibe carregamento, falha recuperável e pendências em linguagem operacional. Sem botão de envio real.
 
 ## Casos de borda
-Sem ciência MetLife, duplicado, status cancelado/enviado ou documentos em quarentena: bloqueios explícitos. Sócio do CRM não vira controlador automaticamente. Ação pendente há mais de 24 h, ou rodando com lease vencida, é encerrada como erro na primeira edição ou expurgo do pedido: não trava o expurgo diário. Troca de tenant é resolvida pela sessão, nunca por parâmetro.
+Sem ciência MetLife, duplicado, status cancelado/enviado ou documentos em quarentena: bloqueios explícitos. Sócio do CRM não vira controlador automaticamente. Ação pendente há mais de 24 h, ou rodando com lease vencida, é encerrada como erro na primeira edição do pedido ou no expurgo. Ação viva só bloqueia mudança que entra no snapshot da MetLife (409; 503 `repetir` no portal público); promoção à carteira, renovação do link e expurgo passam. Troca de tenant é resolvida pela sessão, nunca por parâmetro.
 
 ## Permissões e dados pessoais
 Reutilizar os papéis e a consulta RLS existentes. Nenhum CPF, contato, banco ou documento em resposta operacional, logs ou fixtures reais. Não ler conteúdo dos anexos neste diagnóstico.
@@ -57,7 +57,7 @@ Homologação no site, liberação de ações externas e implantação. A contin
 - Rascunho e PDF baixados só pelo gestor sob sessão/RLS, com no-store, hash e tamanho; nome e caminho gerados no servidor. Sem SMTP. Um formulário original confirmado é pré-requisito para assinatura e rascunho; antes de homologar, a UI informa a pendência.
 - Envio real e consulta ao portal indisponíveis inclusive se alguém alterar flags de configuração: gatilhos recusam finalização, ativação e ações externas. O executor oferece conexões ao núcleo para testes injetados sem portal real; o worker instalado não recebe adaptadores externos.
 - Tipos documentais MetLife oferecidos no anexo interno para os pares MetLife; não alterar automaticamente requisitos do site público.
-- Downgrade sem dados é testado; com complementos, ações, execuções ou telemetria MetLife, recusa para preservar evidências. Retenção dos complementos acompanha expurgo do pedido; artefatos privados precisam de expurgo operacional documentado.
+- Downgrade sem dados é testado; com complementos, ações, execuções ou telemetria MetLife, recusa para preservar evidências. O expurgo do CRM (`app.cadastros.expurgo`) apaga complementos e artefatos privados pelo prazo do próprio par (6 meses abandonado, 12 encerrado) ou do pedido expurgado, com ou sem worker.
 
 ## Configuração
 

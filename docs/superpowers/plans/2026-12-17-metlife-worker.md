@@ -6,7 +6,7 @@
 **Architecture:** Fila comum para preparo, fila específica e limitada para ações locais. Complementos com RLS, hash da fonte, ator da sessão, artefatos privados e bloqueios externos em três camadas.
 **Tech Stack:** Python 3.12, PostgreSQL/RLS/Alembic, FastAPI, pacote metlife_bot, React/TypeScript.
 
-- [ ] T1: testes RED de modelos, isolamento e migração; implementar 0064 e modelos de complementos/ações. Expected: validações locais e CI de migração/RLS verdes.
+- [ ] T1: testes RED de modelos, isolamento e migração; implementar 0069 e modelos de complementos/ações. Expected: validações locais e CI de migração/RLS verdes.
 - [ ] T2: testes RED de preparo e executor injetado; implementar worker, lease/fencing, verificação de fonte/anexos, diário privado e ações do núcleo. Expected: nenhum transporte externo por padrão; hashes e tenant preservados.
 - [ ] T3: rotas autenticadas e testes de papéis, download e cancelamento; interface para complementos, preparo, fila, conferência e rascunho. Expected: estados de espera/erro, atualização após ação e bloqueios de homologação claros.
 - [ ] T4: registro no painel/catálogo, serviço opcional e documentação; revisão independente, regressões RED→GREEN e CI completo. Publicar commits na mesma PR, sem main/merge.
