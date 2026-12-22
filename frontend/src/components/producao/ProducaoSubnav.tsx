@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { Link, useRouter } from '../../router';
 import { podeGerenciarRamosInternos, podeImportarProducao } from '../../utils/producaoFormat';
@@ -7,6 +8,7 @@ import {
   IconBarChart,
   IconHistory,
   IconLink,
+  IconSettings,
   IconTag,
   IconTarget,
   IconTrendingUp,
@@ -16,40 +18,78 @@ import {
 
 interface ProducaoSubnavProps {
   atualizadoAte?: string | null;
+  /** Só na Justos: mostra a aba Configurar. */
+  editorJustos?: boolean;
+  /** Só na Justos: controle à direita das abas. */
+  acaoJustos?: ReactNode;
 }
 
-export function ProducaoSubnav({ atualizadoAte }: ProducaoSubnavProps) {
+export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: ProducaoSubnavProps) {
   const { user } = useAuth();
   const { location } = useRouter();
   const canImport = podeImportarProducao(user?.papel);
   const canManageRamos = podeGerenciarRamosInternos(user?.papel);
 
   const path = location.pathname;
-  const isJustos = path === '/producao/justos' || path === '/producao/justos/';
+  const justos = /^\/producao\/justos(?:\/(analise|configurar))?\/?$/.exec(path);
 
-  if (isJustos) {
+  if (justos) {
+    const aba = justos[1];
     return (
-      <div className="p1-seg-header">
-        <div className="p1-seg-title-wrap">
-          <span className="seg-logo-plate seg-logo-plate-sm">
-            <img src="/seguradoras/justos.svg" alt="Justos" />
-          </span>
-          <div>
-            <p className="p1-seg-brand-title">Produção · Justos</p>
-            <p className="p1-seg-brand-desc">
-              Prêmio cheio na emissão das apólices, contado uma única vez.
-            </p>
+      <>
+        <div className="p1-seg-header">
+          <div className="p1-seg-title-wrap">
+            <span className="seg-logo-plate seg-logo-plate-sm">
+              <img src="/seguradoras/justos.svg" alt="Justos" />
+            </span>
+            <div>
+              <h1 className="p1-seg-brand-title">Produção · Justos</h1>
+              <p className="p1-seg-brand-desc">
+                Prêmio cheio na emissão das apólices, contado uma única vez.
+              </p>
+            </div>
+          </div>
+          <div className="p1-seg-actions">
+            <Link to="/producao" className="btn btn-secondary btn-sm">
+              ← Trocar seguradora
+            </Link>
+            <Link to="/producao/bradesco" className="btn btn-secondary btn-sm">
+              Ir para Bradesco
+            </Link>
           </div>
         </div>
-        <div className="p1-seg-actions">
-          <Link to="/producao" className="btn btn-secondary btn-sm">
-            ← Trocar seguradora
-          </Link>
-          <Link to="/producao/bradesco" className="btn btn-secondary btn-sm">
-            Ir para Bradesco
-          </Link>
+        <div className="producao-subnav just-subnav">
+          <SubnavLinks ariaLabel="Navegação da Justos">
+            <Link
+              to="/producao/justos"
+              className="producao-subnav-link"
+              aria-current={aba === undefined ? 'page' : undefined}
+            >
+              {IconBarChart}
+              <span>Visão geral</span>
+            </Link>
+            <Link
+              to="/producao/justos/analise"
+              className="producao-subnav-link"
+              aria-current={aba === 'analise' ? 'page' : undefined}
+            >
+              {IconTrendingUp}
+              <span>Análise</span>
+            </Link>
+            {editorJustos ? (
+              <Link
+                to="/producao/justos/configurar"
+                className="producao-subnav-link"
+                aria-current={aba === 'configurar' ? 'page' : undefined}
+              >
+                {IconSettings}
+                <span>Configurar</span>
+              </Link>
+            ) : null}
+          </SubnavLinks>
+          {acaoJustos}
         </div>
-      </div>
+      </>
     );
   }
 

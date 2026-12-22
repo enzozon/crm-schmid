@@ -119,6 +119,7 @@ FUNCOES = (
     "cadastro_ia_liberada_equipe(uuid, uuid)",
     "cadastro_pares_ja_cadastrado()",  # 0077
     "cadastro_mascarar_palavras(text)",
+    "cadastro_ler_conferencia_robo(uuid, uuid, boolean)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)

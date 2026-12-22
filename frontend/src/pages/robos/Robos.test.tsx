@@ -464,7 +464,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(api.chamadas.some((c) => c.includes('/robos'))).toBe(false);
   });
 
-  it('atualiza a cada 30 s, acelera para 5 s com disparo, pausa com aba escondida e atualiza ao voltar', async () => {
+  it('atualiza a cada 5 s mesmo sem disparo em curso, pausa com aba escondida e atualiza ao voltar', async () => {
     vi.useFakeTimers();
     mudar('suhai', {
       etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 },
@@ -476,7 +476,7 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(api.total('/robos/visao')).toBe(1);
     expect(api.total('/robos')).toBe(0);
     expect(api.chamadas.some((c) => /\/robos\/[^/]+\/(fila|rodadas)/.test(c))).toBe(false);
-    await avancar(29_000);
+    await avancar(4_000);
     expect(api.total('/robos/visao')).toBe(1);
     await avancar(1_000);
     expect(api.total('/robos/visao')).toBe(2);

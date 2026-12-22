@@ -179,19 +179,21 @@ def modelo_ficha() -> bytes | None:
 # --- banco ---
 
 
-def conferir_antes(snap: dict[str, Any], status: str) -> None:
+def conferir_antes(
+    snap: dict[str, Any], status: str, erros: list[base.Parada] | None = None
+) -> None:
     if snap["par"]["seguradora"] != SEGURADORA:
-        raise base.Parada("bloqueado", "seguradora_sem_robo")
+        base.registrar_parada(erros, base.Parada("bloqueado", "seguradora_sem_robo"))
     if status != "pronto_para_envio":
-        raise base.Parada("bloqueado", "status_invalido")
+        base.registrar_parada(erros, base.Parada("bloqueado", "status_invalido"))
     if not (snap.get("aceite") or {}).get("ciencia"):
-        raise base.Parada("bloqueado", "sem_aceite")
+        base.registrar_parada(erros, base.Parada("bloqueado", "sem_aceite"))
     if (snap.get("pedido") or {}).get("duplicado_de"):
-        raise base.Parada("bloqueado", "duplicado")
+        base.registrar_parada(erros, base.Parada("bloqueado", "duplicado"))
     try:
         me.conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
     except me.Recusa as recusa:
-        raise base.Parada("revisao_manual", recusa.motivo, recusa.campos) from None
+        base.registrar_parada(erros, base.Parada("revisao_manual", recusa.motivo, recusa.campos))
 
 
 def ler_documentos(engine: Engine, tenant: uuid.UUID, pedido: uuid.UUID) -> list[me.Documento]:

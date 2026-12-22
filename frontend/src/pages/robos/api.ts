@@ -96,6 +96,7 @@ export interface ItemFila {
 export interface Recusado {
   par_id: string;
   motivo: string;
+  faltas?: { rotulo: string }[] | null;
 }
 
 export interface RespostaDisparo {

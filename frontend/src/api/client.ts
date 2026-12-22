@@ -45,11 +45,13 @@ export class ApiError extends Error {
   readonly campo: string | undefined;
   /** Domínio de e-mail permitido devolvido num erro de domínio. */
   readonly dominio: string | undefined;
+  /** Rótulos do que falta num disparo recusado (`falta_dado`). */
+  readonly faltas: string[] | undefined;
 
   constructor(
     status: number,
     message: string,
-    options?: { detail?: string; retryAfter?: number; campo?: string; dominio?: string },
+    options?: { detail?: string; retryAfter?: number; campo?: string; dominio?: string; faltas?: string[] },
   ) {
     super(message);
     this.name = 'ApiError';
@@ -58,6 +60,7 @@ export class ApiError extends Error {
     this.retryAfter = options?.retryAfter;
     this.campo = options?.campo;
     this.dominio = options?.dominio;
+    this.faltas = options?.faltas;
   }
 }
 
@@ -94,6 +97,12 @@ function dominioDoErro(parsed: unknown): string | undefined {
     return typeof dominio === 'string' ? dominio : undefined;
   }
   return undefined;
+}
+
+function faltasDoErro(parsed: unknown): string[] | undefined {
+  const faltas = (parsed as { faltas?: unknown } | null | undefined)?.faltas;
+  if (!Array.isArray(faltas)) return undefined;
+  return faltas.flatMap((f: { rotulo?: unknown } | null) => (typeof f?.rotulo === 'string' ? [f.rotulo] : []));
 }
 
 function parseRetryAfter(headerValue: string | null): number | undefined {
@@ -198,6 +207,7 @@ export async function apiFetch(path: string, options: ApiRequestOptions = {}): P
       retryAfter,
       campo: response.status === 422 ? campoDoErro(corpo) : undefined,
       dominio: dominioDoErro(corpo),
+      faltas: faltasDoErro(corpo),
     });
   }
 

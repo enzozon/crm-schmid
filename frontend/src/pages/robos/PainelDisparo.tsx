@@ -3,7 +3,7 @@ import { ModalDialog } from '../../components/ModalDialog';
 import type { Catalogo, ItemFila, NomeRobo, RespostaDisparo } from './api';
 import { SeloEstado } from './Chips';
 import type { Envio } from './disparo';
-import { contar, falhaPreparo, motivoFila, NOME, useFocoDialogo } from './robosUtils';
+import { contar, falhaPreparo, motivoRecusado, NOME, useFocoDialogo } from './robosUtils';
 
 const LIMITE_SELECAO = 100;
 
@@ -50,7 +50,7 @@ function estadoPedidoNoLote(
     return {
       tom: 'error',
       rotulo: 'Ignorado',
-      detalhe: motivoFila(ignorado.motivo, robo, catalogo),
+      detalhe: motivoRecusado(ignorado, robo, catalogo),
     };
   }
 

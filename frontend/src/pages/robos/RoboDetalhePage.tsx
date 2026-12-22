@@ -14,7 +14,6 @@ import {
   listarRodadas,
   pausarRobo,
   REFETCH_DISPARO_MS,
-  REFETCH_ROBOS_MS,
   SEGURADORAS,
   useCatalogo,
   useConsulta,
@@ -27,7 +26,7 @@ import {
 } from './api';
 import { CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipResultado, SeloEstado } from './Chips';
-import { emAndamento, situacaoDe, useDisparo } from './disparo';
+import { useDisparo } from './disparo';
 import { FalhasRobo30Dias, SeletoresPropostos } from './ErrosRobos';
 import { PainelDisparo } from './PainelDisparo';
 import { AcessoRestrito } from './RobosPage';
@@ -530,7 +529,6 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
   const catalogo = useCatalogo();
 
   const [recarga, setRecarga] = useState(0);
-  const [rapido, setRapido] = useState(false);
   const [painelDisparo, setPainelDisparo] = useState(false);
   const [dialogoPausa, setDialogoPausa] = useState(false);
   const [religando, setReligando] = useState(false);
@@ -549,16 +547,13 @@ function RoboDetalheConteudo({ robo }: { robo: NomeRobo }) {
   const { dados: visao, erro: erroLeitura, ciclo } = useConsulta(ler, {
     onUnauthorized,
     recarga,
-    intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS,
+    intervaloMs: REFETCH_DISPARO_MS,
   });
   const { envios, disparar, limparEnvio } = useDisparo(onUnauthorized, recarregar);
 
   const leitura = visao?.robos[robo];
   const envio = envios[robo];
   const cartao = visao?.cartoes?.find((c) => c.robo === robo) ?? null;
-  const situacao = cartao ? situacaoDe(cartao, leitura, envio) : null;
-  const correndo = situacao !== null && emAndamento(situacao);
-  if (rapido !== correndo) setRapido(correndo);
 
   const rodadas = leitura?.rodadas ?? null;
 

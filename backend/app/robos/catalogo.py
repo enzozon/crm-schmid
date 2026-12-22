@@ -34,10 +34,24 @@ def _item(robo: Robo, tipo: Tipo, titulo: str, descricao: str, correcao: str) ->
 
 
 CATALOGO = {
+    "excelsior.formato_invalido": _item(
+        "excelsior",
+        "dado",
+        "CNPJ fora do formato",
+        "O CNPJ do pedido não tem 14 dígitos.",
+        "Confira o CNPJ no pedido antes de tentar a consulta de novo.",
+    ),
+    "suhai.formato_invalido": _item(
+        "suhai",
+        "dado",
+        "Data de fundação inválida",
+        "A data de fundação do pedido não pôde ser interpretada.",
+        "Informe uma data de fundação válida no pedido.",
+    ),
     "ja_cadastrado": _item(
         "excelsior",
         "dado",
-        "Ja cadastrado",
+        "Já cadastrado",
         "A Excelsior diz que o CNPJ já tem cadastro; o robô parou sem alterar nada.",
         "Confira o cadastro existente com a seguradora.",
     ),
@@ -112,10 +126,31 @@ CATALOGO = {
         "O pedido não tem aceite com a Ciência da Excelsior.",
         "Solicite o aceite da Ciência da Excelsior.",
     ),
+    "divergencia_bloqueia": _item(
+        "excelsior",
+        "bloqueio",
+        "Divergência de CNPJ ou situação na Receita",
+        "O CNPJ de um documento ou a situação na Receita impede o preparo.",
+        "Resolva a divergência na página do pedido.",
+    ),
+    "enviado_por_fora": _item(
+        "excelsior",
+        "bloqueio",
+        "Enviado por fora do CRM",
+        "O pedido foi marcado como enviado por fora e não entra na fila do robô.",
+        "Confira o envio com a seguradora.",
+    ),
+    "robo_indisponivel": _item(
+        "excelsior",
+        "bloqueio",
+        "Robô indisponível",
+        "Não há robô para esta seguradora.",
+        "Faça o cadastro à mão.",
+    ),
     "status_invalido": _item(
         "excelsior",
         "bloqueio",
-        "Status invalido",
+        "Status inválido",
         'O par saiu de "Pronto para envio".',
         "Confira a situação do par e gere uma nova prévia se o cadastro estiver pronto.",
     ),
@@ -318,7 +353,7 @@ CATALOGO = {
     "seguradora_sem_robo": _item(
         "excelsior",
         "bloqueio",
-        "Seguradora sem robo",
+        "Seguradora sem robô",
         "Esta seguradora ainda não tem robô.",
         "Siga pelo cadastro manual da seguradora.",
     ),

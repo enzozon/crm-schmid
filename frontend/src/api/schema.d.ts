@@ -1954,6 +1954,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/robo/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Conferencia Robo */
+        get: operations["conferencia_robo_cadastros_pares__id__robo_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/robo": {
         parameters: {
             query?: never;
@@ -1965,7 +1982,7 @@ export interface paths {
         put?: never;
         /**
          * Disparar Robo
-         * @description Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403.
+         * @description Confere e põe o par na fila do worker.
          */
         post: operations["disparar_robo_cadastros_pares__id__robo_post"];
         delete?: never;
@@ -4516,6 +4533,13 @@ export interface components {
             perguntas: string[];
             equipe?: components["schemas"]["CompletarEquipe"] | null;
         };
+        /** Conferencia */
+        Conferencia: {
+            /** Pronto */
+            pronto: boolean;
+            /** Faltas */
+            faltas: components["schemas"]["Falta"][];
+        };
         /** ConferenciaJustos */
         ConferenciaJustos: {
             /**
@@ -5654,6 +5678,16 @@ export interface components {
             /** Ignorados */
             ignorados: components["schemas"]["Ignorado"][];
         };
+        /** DisparoRecusado */
+        DisparoRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "falta_dado" | "conferencia_indisponivel";
+            /** Faltas */
+            faltas?: components["schemas"]["Falta"][] | null;
+        };
         /** Divergencia */
         Divergencia: {
             /**
@@ -6296,6 +6330,15 @@ export interface components {
             /** Diferenca Nao Discriminada */
             diferenca_nao_discriminada: number | null;
         };
+        /** Falta */
+        Falta: {
+            /** Codigo */
+            codigo: string;
+            /** Rotulo */
+            rotulo: string;
+            /** Onde */
+            onde: string;
+        };
         /** Fechamento */
         Fechamento: {
             /**
@@ -6691,6 +6734,8 @@ export interface components {
             par_id: string;
             /** Motivo */
             motivo: string;
+            /** Faltas */
+            faltas?: components["schemas"]["Falta"][] | null;
         };
         /** ImportacaoItem */
         ImportacaoItem: {
@@ -16147,6 +16192,67 @@ export interface operations {
             };
         };
     };
+    conferencia_robo_cadastros_pares__id__robo_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conferencia"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisparoRecusado"];
+                };
+            };
+        };
+    };
     disparar_robo_cadastros_pares__id__robo_post: {
         parameters: {
             query?: never;
@@ -16194,7 +16300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoboRecusado"];
+                    "application/json": components["schemas"]["RoboRecusado"] | components["schemas"]["DisparoRecusado"];
                 };
             };
             /** @description Validation Error */
@@ -16211,7 +16317,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DisparoRecusado"];
+                };
             };
         };
     };
