@@ -23,6 +23,7 @@ export type AcaoRevisao = DecisaoEntrada['acao'];
 export type DecisaoSaida = Schemas['DecisaoSaida'];
 export type ErroLote = Schemas['ErroLote'];
 export type LoteSaida = Schemas['LoteSaida'];
+export type PedidosConcluidos = Schemas['PedidosConcluidos'];
 export type SolicitacaoInativacao = Schemas['SolicitacaoInativacao'];
 export type StatusInativacao = SolicitacaoInativacao['status'];
 export type InativacaoDecisao = Schemas['InativacaoDecisao'];
@@ -376,12 +377,24 @@ export async function gravarVinculoBase(
   corretorId: string,
   seguradora: string,
   situacao: SituacaoPlanilha | null,
-): Promise<void> {
-  await apiFetch(
+): Promise<PedidosConcluidos> {
+  const response = await apiFetch(
     `/base-corretores/${encodeURIComponent(corretorId)}/vinculos/${encodeURIComponent(seguradora)}`,
     {
       method: 'PUT',
       body: { situacao } satisfies VinculoEditar,
     },
   );
+  return (await response.json()) as PedidosConcluidos;
+}
+
+export function avisoPedidos({ pedidos_concluidos: n, pedidos_com_robo: r }: PedidosConcluidos) {
+  return [
+    n === 1 ? '1 pedido de cadastro concluído.' : n > 1 && `${n} pedidos de cadastro concluídos.`,
+    r === 1
+      ? '1 pedido continua aberto: robô em andamento.'
+      : r > 1 && `${r} pedidos continuam abertos: robô em andamento.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }

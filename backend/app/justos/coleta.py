@@ -23,9 +23,11 @@ from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
 from app.cadastros.listas import FalhaLista, _reservar_login
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import texto_falha
+from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
 from app.justos.rotas import CONFIGURACAO_MUDOU, gravar
 from app.justos.schemas import PacoteJustos, PendenciasJustos
 from app.metas.contexto import Contexto
+from app.metas.motor import janela_venda
 from app.robos.avisos import avisar
 
 _RESOLVE_NA_TELA = {"login_captcha", "captcha_no_portal", "login_codigo"}
@@ -157,9 +159,11 @@ def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
 
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, pacote: PacoteJustos,
-    contagens: PendenciasJustos,
-) -> int:  # fmt: skip
-    """Grava e, com a automática ativa, publica: tudo ou nada. Devolve quantos meses pulou."""
+    contagens: PendenciasJustos, detalhes: list[Detalhe] | str,
+) -> tuple[int, str | None]:  # fmt: skip
+    """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
+    se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
+    quantos meses pulou e a falha do detalhe."""
     with Session(engine) as db, db.begin():
         try:
             ident = gravar(
@@ -175,30 +179,51 @@ def _gravar(
             )
         except SQLAlchemyError:
             raise FalhaLista("publicacao_falhou") from None
+        falha_detalhe = detalhes if isinstance(detalhes, str) else None
+        if not isinstance(detalhes, str):
+            try:
+                with db.begin_nested():
+                    falha_detalhe = gravar_detalhes(
+                        db, tenant, detalhes, janela_venda(pacote.end).replace(day=1)
+                    )
+            except SQLAlchemyError:
+                falha_detalhe = "falha_banco"
+            except Exception:  # noqa: BLE001 — o detalhe nunca derruba a coleta total
+                falha_detalhe = "falha_no_detalhe"
         db.execute(
             text(
                 "UPDATE justos_coleta_config SET ultima_coleta_em=now(), falha=NULL,"
-                " pendencias=CAST(:p AS jsonb), meses_pulados=CAST(:m AS jsonb)"
+                " pendencias=CAST(:p AS jsonb), meses_pulados=CAST(:m AS jsonb),"
+                " corretoras_falha=:d"
                 " WHERE tenant_id=:t"
             ),
             {
                 "t": tenant,
                 "p": contagens.model_dump_json(),
+                "d": falha_detalhe,
                 "m": None if puladas is None else json.dumps(puladas),
             },
         )
-    return len(puladas or {})
+    return len(puladas or {}), falha_detalhe
 
 
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
-) -> tuple[PendenciasJustos, int]:
+) -> tuple[PendenciasJustos, int, str | None]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
-    apuracao = apurar(_ler_portal(engine, tenant, hoje), hoje)
+    extratos = _ler_portal(engine, tenant, hoje)
+    apuracao = apurar(extratos, hoje)
+    detalhes: list[Detalhe] | str
+    try:
+        detalhes = detalhar(extratos, apuracao)
+    except FalhaLista as falha:
+        detalhes = str(falha)
+    except Exception:  # noqa: BLE001 — o detalhe nunca derruba a coleta total
+        detalhes = "falha_no_detalhe"
     contagens = pendencias(apuracao, hoje)
     pacote = montar_pacote(apuracao, hoje, agora)
-    return contagens, _gravar(engine, tenant, titular, por, pacote, contagens)
+    return contagens, *_gravar(engine, tenant, titular, por, pacote, contagens, detalhes)
 
 
 def rodar(engine: Engine, tenant: UUID) -> bool:
@@ -213,7 +238,7 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens, pulados = _coletar(engine, tenant, titular, por)
+            contagens, pulados, sem_detalhe = _coletar(engine, tenant, titular, por)
         except FalhaLista as erro:
             falha = str(erro)
         except SQLAlchemyError:
@@ -224,6 +249,17 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             print(f"justos_renda: concluida {contagens.model_dump_json()}")
             if pulados:
                 print(f"justos_renda: meses pulados na publicação {pulados}")
+            if sem_detalhe:
+                print(f"justos_renda: por corretora falha {sem_detalhe}")
+                texto = texto_falha(sem_detalhe)
+                if sem_detalhe.startswith(FORA_DO_OFICIAL):
+                    # Mês fechado não volta a bater sozinho: um aviso só por conjunto de meses.
+                    avisar(
+                        engine, tenant, ROBO, "justos_corretoras", texto,
+                        chave=sem_detalhe, desde=datetime.min.replace(tzinfo=UTC),
+                    )  # fmt: skip
+                else:
+                    avisar(engine, tenant, ROBO, "justos_corretoras", texto)
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True

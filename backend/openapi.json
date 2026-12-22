@@ -2290,8 +2290,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidosConcluidos"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -7461,13 +7468,75 @@
         }
       }
     },
+    "/cadastros/pares/{id}/robo/conferencia": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Conferencia Robo",
+        "operationId": "conferencia_robo_cadastros_pares__id__robo_conferencia_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conferencia"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisparoRecusado"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/pares/{id}/robo": {
       "post": {
         "tags": [
           "cadastros"
         ],
         "summary": "Disparar Robo",
-        "description": "Spec 017i: \"Disparar (preparar)\" p\u00f5e o par na fila do worker; o comercial recebe 403.",
+        "description": "Confere e p\u00f5e o par na fila do worker.",
         "operationId": "disparar_robo_cadastros_pares__id__robo_post",
         "parameters": [
           {
@@ -7505,13 +7574,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoboRecusado"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RoboRecusado"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DisparoRecusado"
+                    }
+                  ],
+                  "title": "Response 409 Disparar Robo Cadastros Pares  Id  Robo Post"
                 }
               }
             },
             "description": "Conflict"
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisparoRecusado"
+                }
+              }
+            },
             "description": "Service Unavailable"
           },
           "422": {
@@ -9457,6 +9541,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ColetaJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/corretoras": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Ranking",
+        "description": "Corretoras da nossa base por pr\u00eamio emitido no m\u00eas, ou de janeiro at\u00e9 ele. O comercial\nrecebe s\u00f3 a pr\u00f3pria carteira, com a posi\u00e7\u00e3o dentro dela; a comiss\u00e3o \u00e9 s\u00f3 do editor de Metas.",
+        "operationId": "ranking_justos_corretoras_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/corretoras/nao-vinculadas": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Nao Vinculadas",
+        "description": "CNPJs com produ\u00e7\u00e3o e sem cadastro na nossa base, e a soma das corretoras pessoa f\u00edsica.",
+        "operationId": "nao_vinculadas_justos_corretoras_nao_vinculadas_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NaoVinculadasJustos"
                 }
               }
             }
@@ -14640,6 +14840,17 @@
             "type": "array",
             "title": "Meses Pulados",
             "default": []
+          },
+          "corretoras_falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras Falha"
           }
         },
         "type": "object",
@@ -14663,6 +14874,29 @@
           "nome"
         ],
         "title": "ComercialAcompanhamento"
+      },
+      "ComissaoVaziaJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "provisoria",
+              "diverge"
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "ComissaoVaziaJustos"
       },
       "ComparativoKpis": {
         "properties": {
@@ -15993,6 +16227,27 @@
         ],
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
+      },
+      "Conferencia": {
+        "properties": {
+          "pronto": {
+            "type": "boolean",
+            "title": "Pronto"
+          },
+          "faltas": {
+            "items": {
+              "$ref": "#/components/schemas/Falta"
+            },
+            "type": "array",
+            "title": "Faltas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pronto",
+          "faltas"
+        ],
+        "title": "Conferencia"
       },
       "ConferenciaJustos": {
         "properties": {
@@ -18549,6 +18804,51 @@
         ],
         "title": "CorretoraBase"
       },
+      "CorretoraJustos": {
+        "properties": {
+          "posicao": {
+            "type": "integer",
+            "title": "Posicao"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "premio_centavos": {
+            "type": "integer",
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "posicao",
+          "corretor_id",
+          "nome",
+          "premio_centavos",
+          "quantidade"
+        ],
+        "title": "CorretoraJustos"
+      },
       "CorretorasSemProducao": {
         "properties": {
           "dias_limite": {
@@ -19284,6 +19584,14 @@
       },
       "DecisaoSaida": {
         "properties": {
+          "pedidos_concluidos": {
+            "type": "integer",
+            "title": "Pedidos Concluidos"
+          },
+          "pedidos_com_robo": {
+            "type": "integer",
+            "title": "Pedidos Com Robo"
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -19295,6 +19603,8 @@
         },
         "type": "object",
         "required": [
+          "pedidos_concluidos",
+          "pedidos_com_robo",
           "id",
           "decisao"
         ],
@@ -19771,6 +20081,37 @@
           "ignorados"
         ],
         "title": "Disparo"
+      },
+      "DisparoRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "falta_dado",
+              "conferencia_indisponivel"
+            ],
+            "title": "Detail"
+          },
+          "faltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Falta"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faltas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "DisparoRecusado"
       },
       "Divergencia": {
         "properties": {
@@ -21845,6 +22186,29 @@
         ],
         "title": "FaixasRegioes"
       },
+      "Falta": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "rotulo": {
+            "type": "string",
+            "title": "Rotulo"
+          },
+          "onde": {
+            "type": "string",
+            "title": "Onde"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "rotulo",
+          "onde"
+        ],
+        "title": "Falta"
+      },
       "Fechamento": {
         "properties": {
           "id": {
@@ -23164,6 +23528,20 @@
           "motivo": {
             "type": "string",
             "title": "Motivo"
+          },
+          "faltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Falta"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faltas"
           }
         },
         "type": "object",
@@ -25918,6 +26296,110 @@
         ],
         "title": "MotivoInfo"
       },
+      "NaoVinculadaJustos": {
+        "properties": {
+          "documento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento"
+          },
+          "premio_centavos": {
+            "type": "integer",
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento",
+          "premio_centavos",
+          "quantidade"
+        ],
+        "title": "NaoVinculadaJustos"
+      },
+      "NaoVinculadasJustos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "competencias_sem_detalhe": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Sem Detalhe"
+          },
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "comissao_vazia": {
+            "items": {
+              "$ref": "#/components/schemas/ComissaoVaziaJustos"
+            },
+            "type": "array",
+            "title": "Comissao Vazia"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/NaoVinculadaJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "atualizado_em",
+          "competencias_sem_detalhe",
+          "comissao_visivel",
+          "comissao_vazia",
+          "itens"
+        ],
+        "title": "NaoVinculadasJustos"
+      },
       "NaoVinculadoItem": {
         "properties": {
           "chave_origem": {
@@ -28555,6 +29037,25 @@
         ],
         "title": "PedidoFechamento"
       },
+      "PedidosConcluidos": {
+        "properties": {
+          "pedidos_concluidos": {
+            "type": "integer",
+            "title": "Pedidos Concluidos"
+          },
+          "pedidos_com_robo": {
+            "type": "integer",
+            "title": "Pedidos Com Robo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pedidos_concluidos",
+          "pedidos_com_robo"
+        ],
+        "title": "PedidosConcluidos",
+        "description": "Pedidos de cadastro fechados pela situa\u00e7\u00e3o gravada (spec 033, regra 5)."
+      },
       "Pendencia": {
         "properties": {
           "campo": {
@@ -29298,6 +29799,69 @@
           "premio_aceito_ano"
         ],
         "title": "RankingCorretoraItem"
+      },
+      "RankingJustos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "competencias_sem_detalhe": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Sem Detalhe"
+          },
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "comissao_vazia": {
+            "items": {
+              "$ref": "#/components/schemas/ComissaoVaziaJustos"
+            },
+            "type": "array",
+            "title": "Comissao Vazia"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "atualizado_em",
+          "competencias_sem_detalhe",
+          "comissao_visivel",
+          "comissao_vazia",
+          "itens"
+        ],
+        "title": "RankingJustos"
       },
       "RascunhoCriado": {
         "properties": {

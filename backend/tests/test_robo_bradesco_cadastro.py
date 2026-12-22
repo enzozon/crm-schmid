@@ -131,7 +131,7 @@ class Falsa(ThreadingHTTPServer):
     doc_status: int
     receita: str  # ok | falha
     receita_cpf: str  # ok | nao_localizado (CPF do sócio)
-    susep_erro: str | None  # invalida | indisponivel
+    susep_erro: str | None  # invalida | invalida_socio | indisponivel
     susep_atraso: float  # só na consulta do formulário
     ceps: dict[str, tuple[str, str] | None]
     cfg: dict[str, Any]
@@ -223,7 +223,11 @@ class Manipulador(BaseHTTPRequestHandler):
             self._json({"erro": "falha"} if servidor.receita == "falha" else {"situacao": "ATIVA"})
         elif op == "consulta-susep":
             documento = str(corpo.get("documento") or "")
-            if servidor.susep_erro:
+            if servidor.susep_erro == "invalida_socio":
+                if len(documento) == 11:
+                    self._json({"erro": "invalida"})
+                    return
+            elif servidor.susep_erro:
                 self._json({"erro": servidor.susep_erro})
                 return
             if corpo.get("formulario") and servidor.susep_atraso:
@@ -304,14 +308,22 @@ def config(owner_engine: Engine, **mudar: Any) -> None:
     )
 
 
-def documento(owner_engine: Engine, tipo: str, conteudo: bytes, socio: int | None = None) -> None:
+def documento(
+    owner_engine: Engine,
+    tipo: str,
+    conteudo: bytes,
+    socio: int | None = None,
+    par: str | None = None,
+) -> None:
     """Documento ok no storage temporário (CRM_RAIZ do conftest), com tamanho e SHA-256."""
     linha = _owner(
         owner_engine,
         "SELECT s.tenant_id, s.pedido_id, (SELECT id FROM pedido_socios WHERE pedido_id ="
         " s.pedido_id AND ordem = :o) AS socio FROM pedido_seguradoras s"
-        " WHERE s.seguradora = 'bradesco'",
+        " WHERE s.seguradora = 'bradesco'"
+        " AND (CAST(:par AS uuid) IS NULL OR s.id = CAST(:par AS uuid))",
         o=socio or 0,
+        par=par,
     ).one()
     chave = f"{linha.tenant_id}/{uuid.uuid4()}"
     caminho = raiz_uploads() / chave
@@ -337,23 +349,37 @@ def pedido_update(owner_engine: Engine, **campos: Any) -> None:
     _owner(owner_engine, f"UPDATE pedidos_cadastro SET {sets}", **campos)
 
 
-@pytest.fixture
-def par(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
-    resposta = portal.post("/publico/pedidos", json=pedido(seguradoras=("bradesco",)))
-    assert resposta.status_code == 201, resposta.text
+def completar(owner_engine: Engine) -> None:
+    """Dados, configuração e documentos que deixam todo par Bradesco pronto para envio."""
     pedido_update(owner_engine, **PEDIDO_EXTRA)
     _owner(owner_engine, "UPDATE pedido_socios SET susep = :s WHERE ordem = 1", s=SUSEP_PF)
     config(owner_engine)
     _owner(owner_engine, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio'")
-    documento(owner_engine, "cartao_cnpj", pdf(1))
-    documento(owner_engine, "contrato_social", pdf(2))
-    documento(owner_engine, "contrato_social", pdf(3))
-    documento(owner_engine, "comprovante_susep", pdf(4))
-    documento(owner_engine, "inscricao_municipal", pdf(5))
-    documento(owner_engine, "socio_rg", pdf(6), socio=1)
-    documento(owner_engine, "socio_cpf", pdf(7), socio=1)
-    documento(owner_engine, "socio_susep", pdf(8), socio=1)
-    documento(owner_engine, "socio_rg", pdf(9), socio=2)
+    pares = _owner(
+        owner_engine, "SELECT id::text FROM pedido_seguradoras WHERE seguradora = 'bradesco'"
+    ).scalars()
+    for p in list(pares):
+        for n, tipo in enumerate(
+            (
+                "cartao_cnpj",
+                "contrato_social",
+                "contrato_social",
+                "comprovante_susep",
+                "inscricao_municipal",
+            ),
+            1,
+        ):
+            documento(owner_engine, tipo, pdf(n), par=p)
+        for n, tipo in enumerate(("socio_rg", "socio_cpf", "socio_susep"), 6):
+            documento(owner_engine, tipo, pdf(n), socio=1, par=p)
+        documento(owner_engine, "socio_rg", pdf(9), socio=2, par=p)
+
+
+@pytest.fixture
+def par(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
+    resposta = portal.post("/publico/pedidos", json=pedido(seguradoras=("bradesco",)))
+    assert resposta.status_code == 201, resposta.text
+    completar(owner_engine)
     return str(
         _owner(
             owner_engine, "SELECT id FROM pedido_seguradoras WHERE seguradora = 'bradesco'"
@@ -737,6 +763,7 @@ def test_url_fora_do_loopback_recusada_fora_de_producao() -> None:
 MOTIVOS = (
     "ja_cadastrado", "cadastro_em_andamento", "filial_nao_suportada", "receita_nao_localizada",
     "susep_invalida", "susep_indisponivel", "susep_consulta_lenta", "susep_divergente",
+    "susep_socio_invalida",
     "ramo_susep_vazio", "limite_consultas", "servico_indisponivel", "sucursal_nao_encontrada",
     "razao_social_longa", "formato_invalido", "celular_ausente", "cep_invalido", "cep_divergente",
     "endereco_divergente", "capital_ausente", "capital_diferente_das_quotas", "faltam_dados_socios",
@@ -1401,6 +1428,19 @@ def test_cpf_do_socio_nao_localizado_para_com_motivo(
     assert preparar(owner_engine, falsa) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "socio_cpf_nao_localizado" and exe["previa"] is None
+
+
+@pytest.mark.navegador
+def test_susep_do_socio_invalida_tem_motivo_proprio(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.susep_erro = "invalida_socio"  # #464: o site recusa só a SUSEP ligada ao CPF do sócio
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["motivo"] == "susep_socio_invalida" and exe["previa"] is None
+    diag = exe["diagnostico"]
+    assert [c["rotulo"] for c in diag["campos"]] == ["CPF (sócio 1)", "SUSEP (sócio 1)"]
+    assert "CPF (sócio 1)" in diag["explicacao_pt"]
 
 
 @pytest.mark.navegador

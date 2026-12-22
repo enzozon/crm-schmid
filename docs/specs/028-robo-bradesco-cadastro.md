@@ -259,6 +259,7 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
     | `filial_nao_suportada` | dado | CNPJ que não é matriz |
     | `receita_nao_localizada` | dado | Receita não achou o CNPJ ativo |
     | `susep_invalida` | dado | SUSEP da corretora não ativa no site |
+    | `susep_socio_invalida` | dado | passo do sócio: site recusa a SUSEP ligada ao CPF dele |
     | `susep_indisponivel`, `susep_consulta_lenta` | técnico | consulta SUSEP fora ou lenta |
     | `susep_divergente` | dado | SUSEP do site ≠ do pedido |
     | `ramo_susep_vazio` | dado | ramo não marcado pela consulta |

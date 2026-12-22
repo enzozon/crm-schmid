@@ -38,13 +38,27 @@ Nenhum disparo com dado faltando, nova tentativa automática quando o site falha
 ## Modelo de dados
 Nenhuma tabela nova. A espera usa a execução existente. Se a situação `espera_humana` exigir mudança de restrição no banco, a migração é reversível e espera o ok do Enzo.
 
+A conferência usa `cadastro_ler_conferencia_robo` (migração 0086), com `SECURITY
+DEFINER`, `search_path` fixo e execução concedida só a `crm_app`. A função
+restringe a leitura ao tenant e à carteira autorizados para o disparo e registra
+uma ação `conferir_disparo` por leitura, sem valores de campos. O retrato fica em
+memória na API. A leitura devolve tipo, vínculo e tamanho gravados no banco para
+a conferência dos documentos. Em pedidos da equipe, o estado de leitura
+gravado sinaliza os PDFs que ainda aguardam conferência de divergências. A API devolve apenas código, rótulo e local da falta.
+
 ## Contrato da API
 | Método | Rota | Permissão | Response | Erros |
 |---|---|---|---|---|
-| GET | conferência do par, junto das rotas de robôs do pedido | a mesma do disparo | `{pronto, faltas: [{codigo, rotulo, onde}]}` | 404 fora do RLS |
+| GET | `/cadastros/pares/{id}/robo/conferencia` | a mesma do disparo | `{pronto, faltas: [{codigo, rotulo, onde}]}` | 404 fora do RLS, 403 sem permissão, 503 conferência indisponível |
 | POST | disparo atual, individual e em lote | a atual | acrescenta `faltas` nos ignorados com motivo `falta_dado` | os atuais |
 
-As faltas nunca trazem o valor do campo.
+As faltas nunca trazem o valor do campo. `onde` indica a seção e, quando
+disponível, o campo ou tipo de documento, como `pedido.cep` ou
+`documentos.contrato_social`. O disparo individual devolve 409 com
+`detail: falta_dado` e `faltas` quando o preparo requer correção. A falha interna
+de conferência devolve `conferencia_indisponivel` no individual e no item ignorado
+do lote. Na Youse, a retomada de uma execução que só precisa anexar documentos
+usa a prévia já aprovada e mantém as verificações de bloqueio do par.
 
 ## Telas
 - **Pedido:** "Falta para a <seguradora>" com cada item e o link para o campo ou documento. O botão de preparar fica desativado e diz o motivo.
@@ -59,7 +73,9 @@ As faltas nunca trazem o valor do campo.
 - Função de conferência falha por erro interno → não dispara e mostra "não consegui conferir".
 
 ## Dados pessoais envolvidos
-Os já usados pelos robôs. Aviso, log e resposta da conferência levam só código e rótulo do campo.
+Os já usados pelos robôs. A resposta da conferência identifica a falta por código, rótulo e
+local. Em caso de indisponibilidade, o log registra o tipo da exceção, o robô e o ID do par.
+A mensagem da exceção e os valores dos campos ficam fora do log.
 
 ## Critérios de aceite
 - **Dado** um par sem um campo exigido **quando** disparo **então** ele não entra na fila e a tela diz o que falta e onde corrigir. Um teste por seguradora, com campo ausente, formato errado e documento ausente.

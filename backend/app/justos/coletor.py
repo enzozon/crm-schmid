@@ -4,7 +4,8 @@
 
 Lê o extrato mês a mês pela aba já logada do Chrome dos robôs, calcula as Metas e confere com o
 resumo do portal. Não grava nada e não faz login. A saída só tem contagens e motivos; valores em
-reais apenas com --valores. Token, nome, placa e documento nunca chegam ao Python.
+reais apenas com --valores. Token, segurado, placa e CPF nunca chegam ao Python; da corretora, só o
+CNPJ.
 """
 
 import argparse
@@ -27,6 +28,7 @@ from app.justos.schemas import DiaJustos, MesJustos
 FUSO = ZoneInfo("America/Sao_Paulo")
 PRIMEIRO_MES = date(2025, 4, 1)  # começo do histórico no portal
 METAS_DESDE = date(2026, 1, 1)
+PESSOA_FISICA = "pf"  # corretora com CPF: o número fica na página
 _CENTAVO = Decimal("0.01")
 
 # Os números saem como texto (a menor forma decimal exata) para a conta nunca passar por float.
@@ -35,6 +37,8 @@ _LER_MES = """async (mes) => {
     if (!token) return {erro: 'navegador_sem_login'};
     const num = v => ['number', 'string'].includes(typeof v) ? String(v) : null;
     const txt = v => typeof v === 'string' ? v : null;
+    const cnpj = v => typeof v !== 'string' ? null
+        : /^[0-9]{14}$/.test(v) ? v : /^[0-9]{11}$/.test(v) ? 'pf' : null;
     const linhas = [];
     let total = null, resumo = null;
     for (let pagina = 1; pagina <= 1000; pagina++) {
@@ -70,7 +74,7 @@ _LER_MES = """async (mes) => {
             const p = l?.installment;
             linhas.push({tipo: txt(l?.leg), apolice: txt(l?.policy_uuid),
                 premio: num(l?.signed_premium_base), comissao: num(l?.commission),
-                movido_em: txt(l?.moved_at),
+                movido_em: txt(l?.moved_at), corretora: cnpj(l?.partner?.cpf_cnpj),
                 parcela: p === null ? null : [num(p?.current), num(p?.total)]});
         }
         if (linhas.length === total) return {linhas, total, resumo};
@@ -88,6 +92,8 @@ class Linha:
     dia: date  # moved_at no fuso de São Paulo
     movido_em: datetime
     parcela: tuple[int, int] | None  # (atual, total); None na mensal
+    # CNPJ, PESSOA_FISICA ou None quando o portal não disse: só o detalhe por corretora falha.
+    corretora: str | None = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,8 @@ class Apuracao:
     mensais_sem_cobranca: int  # primeiro mês só com estorno: não há prêmio para as Metas
     mensais_com_duas_cobrancas: int  # no primeiro mês; só a primeira entra nas Metas
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
+    # (corretora, dia, centavos) de cada emissão das Metas, para o detalhe da spec 051
+    emissoes: list[tuple[str | None, date, int]] = field(repr=False)
 
 
 def _numero(valor: Any, campo: str) -> Decimal:
@@ -148,6 +156,7 @@ def _linha(bruta: dict[str, Any]) -> Linha:
         dia=movido_em.astimezone(FUSO).date(),
         movido_em=movido_em,
         parcela=parcela,
+        corretora=bruta["corretora"],
     )
 
 
@@ -218,7 +227,7 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
         for li in e.linhas:
             apolices[li.apolice].append((e.mes, li))
 
-    emissoes: dict[date, list[int]] = defaultdict(list)
+    emissoes: list[tuple[str | None, date, int]] = []
     sem_parcela_1 = sem_cobranca = duas_cobrancas = 0
     for movimentos in apolices.values():
         if len({li.tipo for _, li in movimentos}) != 1:
@@ -246,13 +255,17 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
         if emissao.dia > hoje:
             raise FalhaLista("emissao_futura")
         if emissao.dia >= METAS_DESDE:
-            emissoes[emissao.dia].append(_centavos(emissao.premio * parcelas))
+            centavos = _centavos(emissao.premio * parcelas)
+            emissoes.append((emissao.corretora, emissao.dia, centavos))
 
+    por_dia: dict[date, list[int]] = defaultdict(list)
+    for _, dia, centavos in emissoes:
+        por_dia[dia].append(centavos)
     do_ano = [e for e in extratos if e.mes >= METAS_DESDE]
     try:
         dias = [
             DiaJustos(date=dia, premium_cents=sum(v), adjustment_cents=0, documents=len(v))
-            for dia, v in sorted(emissoes.items())
+            for dia, v in sorted(por_dia.items())
         ]
         meses = []
         for e in do_ano:
@@ -285,6 +298,7 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
             for li in e.linhas
             if li.parcela is None or li.parcela[0] == 1
         ),
+        emissoes=emissoes,
     )
 
 
@@ -341,6 +355,18 @@ def main(argv: list[str] | None = None) -> int:
         print("falha_na_coleta", file=sys.stderr)
         return 1
     imprimir(extratos, apuracao, args.valores)
+    from app.justos.corretoras import detalhar  # importa este módulo
+
+    try:
+        detalhes = detalhar(extratos, apuracao)
+    except FalhaLista as falha:
+        print(f"por corretora: falha {falha}")
+        return 0
+    for d in detalhes:
+        print(
+            f"por corretora {d.mes:%Y-%m}: corretoras={len(d.corretoras)}"
+            f" comissao={d.comissao_vazia or 'confere'}"
+        )
     return 0
 
 

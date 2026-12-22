@@ -11,9 +11,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.cadastros.disparo import recusa_robo
+from app.cadastros.disparo import enfileirar, recusa_robo
 from app.robos.campos import CampoComErro, ler_campos
 from app.robos.catalogo import Robo
+from app.robos.conferencia import ConferenciaIndisponivel, Falta, conferir_par
 
 SEGURADORAS: dict[Robo, str] = {
     "excelsior": "excelsior",
@@ -46,6 +47,7 @@ class ItemFila(BaseModel):
 class Ignorado(BaseModel):
     par_id: UUID
     motivo: str
+    faltas: list[Falta] | None = None
 
 
 class Disparo(BaseModel):
@@ -128,16 +130,33 @@ def preparar_lote(db: Session, seguradora: str, par_ids: list[UUID]) -> Disparo:
             motivo = "par_nao_encontrado"
         elif item.situacao in ("na_fila", "rodando"):
             motivo = "ja_na_fila"
-        elif item.situacao != "esperando" and item.motivo != "faltam_documentos":
-            # spec 038: em faltam_documentos o disparo volta a mesma execução, que só anexa
+        elif item.situacao != "esperando" and item.motivo not in (
+            "faltam_documentos",
+            "sem_relacionamento",
+            "divergencia_bloqueia",
+        ):
+            # Em faltam_documentos o disparo volta a mesma execução, que só anexa.
             motivo = item.motivo or item.situacao or "status_invalido"
         if motivo:
             resultado.ignorados.append(Ignorado(par_id=par_id, motivo=motivo))
             continue
         try:
-            with db.begin_nested():
-                db.execute(text("SELECT cadastro_disparar_robo(:id)"), {"id": par_id})
+            conferencia = conferir_par(db, par_id, seguradora)
+            if not conferencia.pronto:
+                resultado.ignorados.append(
+                    Ignorado(
+                        par_id=par_id,
+                        motivo="falta_dado",
+                        faltas=conferencia.faltas,
+                    )
+                )
+                continue
+            enfileirar(db, par_id)
+        except ConferenciaIndisponivel:
+            resultado.ignorados.append(Ignorado(par_id=par_id, motivo="conferencia_indisponivel"))
         except DBAPIError as erro:
+            if getattr(erro.orig, "sqlstate", None) == "42501":
+                raise HTTPException(403, "Sem permissão") from None
             motivo = recusa_robo(erro)
             if motivo in ("robo_pausado", "robo_parado"):
                 raise HTTPException(409, motivo) from erro

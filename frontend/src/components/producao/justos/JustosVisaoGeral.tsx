@@ -1,0 +1,409 @@
+import { useMemo, useState } from 'react';
+import type { EChartsCoreOption } from 'echarts/core';
+import { reais } from '../../../pages/metas/api';
+import { formatarData, formatarDataHora } from '../../../utils/documentos';
+import {
+  formatarEixoCurto,
+  formatarInteiro,
+  formatarMoeda,
+  formatarPctPontos,
+} from '../../../utils/producaoFormat';
+import { IconBarChart, IconChevronDown, IconTrendingUp, IconWarning } from '../../Icons';
+import { buildAxisStyle, buildTooltipStyle, getChartPalette } from '../chartTheme';
+import { EChart } from '../EChart';
+import {
+  fimDoMes,
+  gerarInsights,
+  mesAno,
+  mesMenos,
+  producaoDe,
+  totalizar,
+  type Analise,
+  type Consulta,
+  type Mes,
+  type Serie,
+} from './contas';
+import { diaMes, listaMeses, situacao, type Coleta } from './textos';
+
+export function Variacao({ pct }: { pct: number }) {
+  if (Math.abs(pct) < 0.05) return <span>= 0%</span>;
+  return (
+    <span className={pct > 0 ? 'val-up' : 'val-down'}>
+      {pct > 0 ? '▲' : '▼'} {formatarPctPontos(Math.abs(pct))}
+    </span>
+  );
+}
+
+/** Uma linha: o que vale, de quando é e até que dia vai. */
+function Situacao({ consulta, serie, ultimaColeta }: {
+  consulta: Consulta; serie: Serie; ultimaColeta: string | null;
+}) {
+  const { vigente } = consulta;
+  const selo = situacao(consulta);
+  const bloqueios = vigente?.origem === 'arquivo' ? vigente.pacote.blockers : null;
+  const parciais = consulta.oficial.filter((o) => o.aberta && o.corte < fimDoMes(o.mes.month));
+  const quando = ultimaColeta ?? vigente?.importado_em;
+  return (
+    <div className="just-situacao">
+      <p className="just-situacao-linha">
+        <span className={selo.classe}>
+          <span className="badge-dot" aria-hidden="true" />
+          {selo.texto}
+        </span>
+        <span>
+          {quando
+            ? `${vigente?.origem === 'arquivo' ? 'Arquivo importado em' : 'Última coleta:'} ${formatarDataHora(quando)}`
+            : 'Só os meses publicados'}
+          {' · '}dados até {formatarData(serie.corte)}
+        </span>
+      </p>
+      {vigente && vigente.competencias_pendentes.length > 0 ? (
+        <p className="chart-note" role="status">
+          {vigente.competencias_publicadas.length > 0
+            ? `Nas Metas: ${listaMeses(vigente.competencias_publicadas)}. Em conferência, ainda sem contar para a meta: ${listaMeses(vigente.competencias_pendentes)}.`
+            : 'Valores em conferência: ainda não contam para a meta.'}
+        </p>
+      ) : null}
+      {parciais.map((o) => (
+        <p key={o.mes.month} className="chart-note" role="status">
+          {mesAno(o.mes.month)} está nas Metas só até {formatarData(o.corte)}. Sem nova publicação até o
+          dia 1 do mês seguinte, o mês fecha com esse corte.
+        </p>
+      ))}
+      {bloqueios && Object.values(bloqueios).some((n) => n > 0) ? (
+        <p className="chart-note">
+          Pendências do arquivo: {bloqueios.documents} documentos, {bloqueios.unlinked_movements}{' '}
+          movimentos sem vínculo, {bloqueios.source_absences} ausências na fonte e{' '}
+          {bloqueios.technical_errors} erros técnicos.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function GraficoMensal({ serie, analise }: { serie: Serie; analise: Analise }) {
+  const palette = getChartPalette();
+  const meses = useMemo(
+    () => serie.meses.filter((m) => m.month > mesMenos(analise.mes, 12)),
+    [serie, analise.mes],
+  );
+  const emAndamento = !analise.mesCompleto;
+  const option = useMemo<EChartsCoreOption>(() => {
+    const axis = buildAxisStyle(palette);
+    const estreita = window.innerWidth <= 640;
+    return {
+      animationDuration: 300,
+      grid: { left: 8, right: 8, top: 26, bottom: 6, containLabel: true },
+      tooltip: {
+        ...buildTooltipStyle(palette, 'axis'),
+        valueFormatter: (v: unknown) => (typeof v === 'number' ? formatarMoeda(v) : '—'),
+      },
+      xAxis: {
+        type: 'category',
+        data: meses.map((m) => mesAno(m.month)),
+        ...axis,
+        axisLabel: {
+          ...axis.axisLabel,
+          interval: estreita ? 'auto' : 0,
+          showMaxLabel: true,
+          formatter: (v: string) => v.replace('/', '\n'),
+        },
+      },
+      yAxis: {
+        type: 'value',
+        ...axis,
+        axisLabel: { ...axis.axisLabel, formatter: (v: number) => formatarEixoCurto(v) },
+      },
+      series: [
+        {
+          name: 'Produção',
+          type: 'bar',
+          barWidth: '52%',
+          barMaxWidth: 56,
+          data: meses.map((m) => ({
+            value: producaoDe(m) / 100,
+            label: { opacity: 1 },
+            itemStyle: {
+              color: palette.auto,
+              opacity: emAndamento && m.month === analise.mes ? 0.5 : 1,
+              borderRadius: [4, 4, 0, 0],
+            },
+          })),
+          label: {
+            show: !estreita,
+            position: 'top',
+            color: palette.fg3,
+            fontSize: 11,
+            formatter: (q: { value: number }) => formatarEixoCurto(q.value),
+          },
+        },
+      ],
+    };
+  }, [palette, meses, emAndamento, analise.mes]);
+  return (
+    <section className="chart-card col-7">
+      <div className="chart-card-head">
+        <div>
+          <h2 className="chart-card-title">Produção mês a mês</h2>
+          <p className="chart-card-sub">Prêmio emitido, já com os ajustes</p>
+        </div>
+        {emAndamento ? (
+          <div className="chart-legend">
+            <span className="chart-legend-item">
+              <span className="chart-legend-swatch" style={{ background: 'var(--s-auto)' }} aria-hidden="true" />
+              <span>Mês completo</span>
+            </span>
+            <span className="chart-legend-item">
+              <span
+                className="chart-legend-swatch"
+                style={{ background: 'var(--s-auto)', opacity: 0.5 }}
+                aria-hidden="true"
+              />
+              <span>Até {diaMes(serie.corte)}</span>
+            </span>
+          </div>
+        ) : null}
+      </div>
+      <EChart
+        option={option}
+        ariaLabel={`Produção da Justos por mês, de ${mesAno(meses[0]?.month ?? analise.mes)} a ${mesAno(analise.mes)}. Os valores estão na tabela abaixo.`}
+        height={260}
+      />
+    </section>
+  );
+}
+
+function Comissao({ centavos, provisoria }: { centavos: number | null; provisoria: boolean }) {
+  return (
+    <>
+      {centavos === null ? 'Não informada' : reais(centavos)}
+      {provisoria ? ' · provisória' : ''}
+    </>
+  );
+}
+
+/** Uma tabela só: o que a coleta leu e, ao lado, o que conta nas Metas. */
+function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) {
+  const { vigente, oficial, comissao_visivel: comissao } = consulta;
+  const [periodo, setPeriodo] = useState('');
+  const porMes = new Map<string, Mes>(oficial.map((o) => [o.mes.month, o.mes]));
+  serie.meses.forEach((m) => porMes.set(m.month, m));
+  const todos = [...porMes.values()].sort((a, b) => b.month.localeCompare(a.month));
+  const anos = [...new Set(todos.map((m) => m.month.slice(0, 4)))];
+  const meses = periodo ? todos.filter((m) => m.month.startsWith(periodo)) : todos.slice(0, 12);
+  const total = totalizar(meses);
+  const nasMetas = new Map(oficial.map((o) => [o.mes.month, o]));
+  const situacaoMes = (mes: string) => {
+    const o = nasMetas.get(mes);
+    if (o) {
+      const novo = vigente?.competencias_pendentes.includes(mes) ? ' · há leitura nova' : '';
+      return o.aberta ? `Aberta, até ${diaMes(o.corte)}${novo}` : 'Fechada';
+    }
+    return vigente?.competencias_pendentes.includes(mes) ? 'Em conferência' : 'Fora das Metas';
+  };
+  return (
+    <details className="surface-card just-recolhida">
+      <summary>
+        <span className="chart-card-title">Tabela dos meses</span>
+        <span className="chart-card-sub">Produção, ajustes e o que está nas Metas</span>
+        <span className="just-seta" aria-hidden="true">{IconChevronDown}</span>
+      </summary>
+      <div className="just-recolhida-corpo">
+        <p className="chart-note">
+          <strong>Nas Metas</strong> é o valor que conta para a meta. <strong>Produção</strong> é o que a
+          última leitura trouxe, já com os ajustes.
+          {vigente && vigente.competencias_fora.length > 0
+            ? ` Meses fechados que esta leitura não altera: ${listaMeses(vigente.competencias_fora)}.`
+            : ''}
+        </p>
+        {anos.length > 1 ? (
+          <label className="field just-ano">
+            <span className="field-label">Período</span>
+            <select className="select select-compact" value={periodo} onChange={(e) => setPeriodo(e.target.value)}>
+              <option value="">Últimos 12 meses</option>
+              {anos.map((a) => <option key={a}>{a}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {/* A rolagem fica na caixa da tabela e precisa de foco para o teclado. */}
+        <div className="table-wrap table-scroll" role="region" aria-label="Meses da Justos" tabIndex={0}>
+          <table className="data-table">
+            <caption className="sr-only">Produção da Justos por mês e valor publicado nas Metas</caption>
+            <thead>
+              <tr>
+                <th scope="col">Mês</th>
+                <th scope="col">Situação</th>
+                <th scope="col" className="num-col">Nas Metas</th>
+                <th scope="col" className="num-col">Produção</th>
+                <th scope="col" className="num-col">Prêmio emitido</th>
+                <th scope="col" className="num-col">Ajustes</th>
+                <th scope="col" className="num-col">Movimentação</th>
+                {comissao ? <th scope="col" className="num-col">Comissão</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {meses.map((m) => {
+                const o = nasMetas.get(m.month);
+                return (
+                  <tr key={m.month}>
+                    <th scope="row">{mesAno(m.month)}</th>
+                    <td>{situacaoMes(m.month)}</td>
+                    <td className="num-col"><strong>{o ? reais(producaoDe(o.mes)) : '—'}</strong></td>
+                    <td className="num-col">{reais(producaoDe(m))}</td>
+                    <td className="num-col">{reais(m.premium_cents)}</td>
+                    <td className="num-col">{reais(m.adjustment_cents)}</td>
+                    <td className="num-col">{reais(m.movement_cents)}</td>
+                    {comissao ? (
+                      <td className="num-col">
+                        <Comissao centavos={m.commission_panel_cents} provisoria={m.commission_provisional} />
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Total</th>
+                <td />
+                <td className="num-col">
+                  {reais(meses.reduce((s, m) => {
+                    const o = nasMetas.get(m.month);
+                    return s + (o ? producaoDe(o.mes) : 0);
+                  }, 0))}
+                </td>
+                <td className="num-col">{reais(total.producao)}</td>
+                <td className="num-col">{reais(total.premio)}</td>
+                <td className="num-col">{reais(total.ajustes)}</td>
+                <td className="num-col">{reais(meses.reduce((s, m) => s + m.movement_cents, 0))}</td>
+                {comissao ? (
+                  <td className="num-col">
+                    <Comissao centavos={total.comissao} provisoria={total.comissaoProvisoria} />
+                  </td>
+                ) : null}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p className="chart-note">
+          Movimentação {comissao ? 'e comissão são indicadores à parte' : 'é um indicador à parte'} e não
+          entra{comissao ? 'm' : ''} na produção.
+          {comissao && meses.some((m) => m.commission_csv_cents === null)
+            ? ' Detalhamento de comissão não informado em um ou mais meses; vale o total do painel.'
+            : ''}
+        </p>
+      </div>
+    </details>
+  );
+}
+
+export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }: {
+  consulta: Consulta; serie: Serie; analise: Analise; coleta: Coleta | null;
+  /** Publicar nas Metas, quando há o que publicar. */
+  publicar?: { meses: string[]; reativa: boolean; bloqueio: string | null; ocupado: boolean; acao: () => void };
+}) {
+  const { noMes, noAno, comparacao } = analise;
+  const mes = mesAno(analise.mes);
+  const insights = gerarInsights(analise);
+  return (
+    <>
+      <Situacao consulta={consulta} serie={serie} ultimaColeta={coleta?.ultima_coleta_em ?? null} />
+      {coleta?.falha ? (
+        <div className="alert alert-warn just-aviso" role="alert">
+          {IconWarning}
+          <span>
+            {coleta.ultima_tentativa_em ? `Tentativa de ${formatarDataHora(coleta.ultima_tentativa_em)}: ` : ''}
+            {coleta.falha} Os números abaixo são da última leitura que deu certo.
+          </span>
+        </div>
+      ) : null}
+      {publicar ? (
+        <section className="just-publicar" aria-label="Publicar nas Metas">
+          <div>
+            <h2 className="just-publicar-titulo">
+              {publicar.meses.length > 0
+                ? `Falta publicar nas Metas: ${listaMeses(publicar.meses)}`
+                : 'Atualização automática das Metas suspensa'}
+            </h2>
+            <p className="chart-card-sub">
+              {publicar.bloqueio ?? 'Mês com lançamento manual ou publicado para outro titular fica de fora.'}
+              {publicar.reativa ? ' Publicar também liga a atualização automática das próximas coletas.' : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={publicar.ocupado || publicar.bloqueio !== null}
+            onClick={publicar.acao}
+          >
+            Publicar nas Metas
+          </button>
+        </section>
+      ) : null}
+
+      <section className="kpi-grid just-kpis" aria-label="Indicadores principais">
+        <article className="kpi-card kpi-hero">
+          <div className="kpi-label">Produção em {mes}</div>
+          <div className="kpi-value">{formatarMoeda(noMes.producao / 100)}</div>
+          <div className="kpi-sub">
+            {comparacao?.pct != null ? (
+              <>
+                <Variacao pct={comparacao.pct} /> contra {mesAno(comparacao.mes)}, até o dia {comparacao.ateDia}
+              </>
+            ) : (
+              `Até ${formatarData(analise.corte)}`
+            )}
+          </div>
+        </article>
+        <article className="kpi-card">
+          <div className="kpi-label">Produção em {mes.slice(4)}</div>
+          <div className="kpi-value">{formatarMoeda(noAno.producao / 100)}</div>
+          <div className="kpi-sub">Acumulado até {mes}</div>
+        </article>
+        {consulta.comissao_visivel ? (
+          <article className="kpi-card">
+            <div className="kpi-label">Comissão em {mes}</div>
+            <div className="kpi-value">
+              {noMes.comissao === null ? '—' : formatarMoeda(noMes.comissao / 100)}
+            </div>
+            <div className="kpi-sub">
+              {noMes.comissao === null ? 'Não informada' : noMes.comissaoProvisoria ? 'Provisória' : 'Confirmada'}
+              {noAno.comissao === null ? '' : ` · no ano ${formatarMoeda(noAno.comissao / 100)}`}
+            </div>
+          </article>
+        ) : null}
+        <article className="kpi-card">
+          <div className="kpi-label">Apólices em {mes}</div>
+          <div className="kpi-value">{formatarInteiro(noMes.apolices)}</div>
+          <div className="kpi-sub">No ano: {formatarInteiro(noAno.apolices)}</div>
+        </article>
+      </section>
+
+      <div className="prod-grid">
+        <GraficoMensal serie={serie} analise={analise} />
+        <section className="chart-card col-5">
+          <div>
+            <h2 className="chart-card-title">Insights</h2>
+            <p className="chart-card-sub">Calculados com os dados até {formatarData(analise.corte)}</p>
+          </div>
+          {insights.length > 0 ? (
+            <ul className="insights-list">
+              {insights.map((i) => (
+                <li key={i.codigo} className="insights-item">
+                  <span className="insights-badge" aria-hidden="true">
+                    {i.codigo === 'comparacao' || i.codigo === 'projecao' ? IconTrendingUp : IconBarChart}
+                  </span>
+                  <span>{i.texto}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="chart-note">Ainda não há dados suficientes para destacar algo.</p>
+          )}
+        </section>
+      </div>
+
+      <TabelaMeses consulta={consulta} serie={serie} />
+    </>
+  );
+}

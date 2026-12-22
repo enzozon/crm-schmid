@@ -213,20 +213,24 @@ def _telefone(valor: Any) -> str | None:
     return d if len(d) in (10, 11) else None
 
 
-def conferir_antes(snap: dict[str, Any], status: str) -> None:
+def conferir_antes(
+    snap: dict[str, Any], status: str, erros: list[base.Parada] | None = None
+) -> None:
     if snap["par"]["seguradora"] != SEGURADORA:
-        raise base.Parada("bloqueado", "seguradora_sem_robo")
+        base.registrar_parada(erros, base.Parada("bloqueado", "seguradora_sem_robo"))
     if status != "pronto_para_envio":
-        raise base.Parada("bloqueado", "status_invalido")
+        base.registrar_parada(erros, base.Parada("bloqueado", "status_invalido"))
     if not (snap.get("aceite") or {}).get("ciencia"):
-        raise base.Parada("bloqueado", "sem_aceite")
+        base.registrar_parada(erros, base.Parada("bloqueado", "sem_aceite"))
     if (snap.get("pedido") or {}).get("duplicado_de"):
-        raise base.Parada("bloqueado", "duplicado")
+        base.registrar_parada(erros, base.Parada("bloqueado", "duplicado"))
     if snap["pedido"].get("relacao_youse") is None:  # o robô nunca supõe "não" (decisão 3)
-        raise base.Parada("revisao_manual", "sem_relacionamento")
+        base.registrar_parada(
+            erros, base.Parada("revisao_manual", "sem_relacionamento", ["relacao_youse"])
+        )
 
 
-def montar_valores(snap: dict[str, Any]) -> Valores:
+def montar_valores(snap: dict[str, Any], *, erros: list[base.Parada] | None = None) -> Valores:
     """Os valores de cada campo, só a partir do snapshot. Qualquer falta para aqui."""
     p = snap["pedido"]
     b = snap.get("bancario") or {}
@@ -257,24 +261,52 @@ def montar_valores(snap: dict[str, Any]) -> Valores:
         faltam.append("simples")
     elif p["simples"] and p.get("aliquota_iss") is None:
         faltam.append("aliquota_iss")
-    if p["relacao_youse"]:
+    if p.get("relacao_youse"):
         faltam += [
             k
             for k in ("relacao_youse_tipo", "relacao_youse_nome", "relacao_youse_area")
             if not str(p.get(k) or "").strip()
         ]
     if faltam:
-        raise Faltam(faltam)
-    aliquota = float(p["aliquota_iss"]) if p["simples"] else 0.0
-    if p["simples"] and not 2 <= aliquota <= 5:  # o portal só aceita 0 ou de 2 a 5
-        raise base.Parada("revisao_manual", "aliquota_fora_da_faixa")
-    if not (str(b["agencia_digito"]).isdigit() and str(b["digito"]).isdigit()):
-        raise base.Parada("revisao_manual", "digito_conta_x")  # o portal só aceita número
-    banco, agencia, conta = (_digitos(b[k]) for k in ("banco_codigo", "agencia", "conta"))
+        base.registrar_parada(erros, Faltam(faltam))
+    aliquota = 0.0
+    if p.get("simples") and p.get("aliquota_iss") is not None:
+        try:
+            aliquota = float(p["aliquota_iss"])
+        except (ValueError, TypeError):
+            base.registrar_parada(
+                erros, base.Parada("revisao_manual", "aliquota_fora_da_faixa", ["aliquota_iss"])
+            )
+        else:
+            if not 2 <= aliquota <= 5:
+                base.registrar_parada(
+                    erros,
+                    base.Parada("revisao_manual", "aliquota_fora_da_faixa", ["aliquota_iss"]),
+                )
+    # Os dígitos da conta e da agência só aceitam números.
+    digitos_invalidos = [
+        k for k in ("agencia_digito", "digito") if b.get(k) and not str(b[k]).isdigit()
+    ]
+    if digitos_invalidos:
+        base.registrar_parada(
+            erros, base.Parada("revisao_manual", "digito_conta_x", digitos_invalidos)
+        )
+    banco, agencia, conta = (_digitos(b.get(k)) for k in ("banco_codigo", "agencia", "conta"))
     if banco.zfill(3) == CAIXA:  # o pedido não guarda se é corrente (003) ou poupança (022)
-        raise base.Parada("revisao_manual", "caixa_operacao")
-    if not 1 <= len(agencia) <= 4 or not 1 <= len(conta) <= 20:
-        raise base.Parada("revisao_manual", "conta_fora_do_formato")
+        base.registrar_parada(
+            erros, base.Parada("revisao_manual", "caixa_operacao", ["banco_codigo"])
+        )
+    fora_do_formato = [
+        k
+        for k, numero, teto in (("agencia", agencia, 4), ("conta", conta, 20))
+        if b.get(k) and not 1 <= len(numero) <= teto
+    ]
+    if fora_do_formato:
+        base.registrar_parada(
+            erros, base.Parada("revisao_manual", "conta_fora_do_formato", fora_do_formato)
+        )
+    if erros:
+        return {}
     v: Valores = {
         "cnpj": _digitos(p["cnpj"]),
         "susep": _digitos(p["susep"]),

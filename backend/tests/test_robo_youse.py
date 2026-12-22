@@ -499,8 +499,8 @@ def test_para_antes_de_abrir_o_site(
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "faltam_dados" and "numero" in exe["diagnostico"]["explicacao_pt"]
     mudar_pedido(owner_engine, numero="100")
-    sql(owner_engine, "DELETE FROM pedido_documentos WHERE tipo = 'contrato_social'")
     disparar(equipe["gestor"], disparado)
+    sql(owner_engine, "DELETE FROM pedido_documentos WHERE tipo = 'contrato_social'")
     assert robo.preparar_um(owner_engine, nunca) == "revisao_manual"
     assert execucao(owner_engine, "preparar")["motivo"] == "documento_ausente"
 

@@ -1954,6 +1954,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/robo/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Conferencia Robo */
+        get: operations["conferencia_robo_cadastros_pares__id__robo_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/robo": {
         parameters: {
             query?: never;
@@ -1965,7 +1982,7 @@ export interface paths {
         put?: never;
         /**
          * Disparar Robo
-         * @description Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403.
+         * @description Confere e põe o par na fila do worker.
          */
         post: operations["disparar_robo_cadastros_pares__id__robo_post"];
         delete?: never;
@@ -2588,6 +2605,47 @@ export interface paths {
          *     mudança suspende a atualização automática até o editor publicar de novo.
          */
         put: operations["configurar_justos_coleta_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/corretoras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ranking
+         * @description Corretoras da nossa base por prêmio emitido no mês, ou de janeiro até ele. O comercial
+         *     recebe só a própria carteira, com a posição dentro dela; a comissão é só do editor de Metas.
+         */
+        get: operations["ranking_justos_corretoras_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/corretoras/nao-vinculadas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Nao Vinculadas
+         * @description CNPJs com produção e sem cadastro na nossa base, e a soma das corretoras pessoa física.
+         */
+        get: operations["nao_vinculadas_justos_corretoras_nao_vinculadas_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4138,6 +4196,8 @@ export interface components {
              * @default []
              */
             meses_pulados: components["schemas"]["CompetenciaPulada"][];
+            /** Corretoras Falha */
+            corretoras_falha?: string | null;
         };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {
@@ -4148,6 +4208,19 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** ComissaoVaziaJustos */
+        ComissaoVaziaJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "provisoria" | "diverge";
         };
         /** ComparativoKpis */
         ComparativoKpis: {
@@ -4515,6 +4588,13 @@ export interface components {
             /** Perguntas */
             perguntas: string[];
             equipe?: components["schemas"]["CompletarEquipe"] | null;
+        };
+        /** Conferencia */
+        Conferencia: {
+            /** Pronto */
+            pronto: boolean;
+            /** Faltas */
+            faltas: components["schemas"]["Falta"][];
         };
         /** ConferenciaJustos */
         ConferenciaJustos: {
@@ -5266,6 +5346,24 @@ export interface components {
                 [key: string]: components["schemas"]["Vinculo"];
             };
         };
+        /** CorretoraJustos */
+        CorretoraJustos: {
+            /** Posicao */
+            posicao: number;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Premio Centavos */
+            premio_centavos: number;
+            /** Quantidade */
+            quantidade: number;
+            /** Comissao Centavos */
+            comissao_centavos?: number | null;
+        };
         /** CorretorasSemProducao */
         CorretorasSemProducao: {
             /**
@@ -5496,6 +5594,10 @@ export interface components {
         };
         /** DecisaoSaida */
         DecisaoSaida: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
             /** Id */
             id: number;
             /** Decisao */
@@ -5649,6 +5751,16 @@ export interface components {
             disparados: number;
             /** Ignorados */
             ignorados: components["schemas"]["Ignorado"][];
+        };
+        /** DisparoRecusado */
+        DisparoRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "falta_dado" | "conferencia_indisponivel";
+            /** Faltas */
+            faltas?: components["schemas"]["Falta"][] | null;
         };
         /** Divergencia */
         Divergencia: {
@@ -6292,6 +6404,15 @@ export interface components {
             /** Diferenca Nao Discriminada */
             diferenca_nao_discriminada: number | null;
         };
+        /** Falta */
+        Falta: {
+            /** Codigo */
+            codigo: string;
+            /** Rotulo */
+            rotulo: string;
+            /** Onde */
+            onde: string;
+        };
         /** Fechamento */
         Fechamento: {
             /**
@@ -6687,6 +6808,8 @@ export interface components {
             par_id: string;
             /** Motivo */
             motivo: string;
+            /** Faltas */
+            faltas?: components["schemas"]["Falta"][] | null;
         };
         /** ImportacaoItem */
         ImportacaoItem: {
@@ -7588,6 +7711,40 @@ export interface components {
             /** Acao */
             acao: string;
         };
+        /** NaoVinculadaJustos */
+        NaoVinculadaJustos: {
+            /** Documento */
+            documento: string | null;
+            /** Premio Centavos */
+            premio_centavos: number;
+            /** Quantidade */
+            quantidade: number;
+            /** Comissao Centavos */
+            comissao_centavos?: number | null;
+        };
+        /** NaoVinculadasJustos */
+        NaoVinculadasJustos: {
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Atualizado Em */
+            atualizado_em: string | null;
+            /** Competencias Sem Detalhe */
+            competencias_sem_detalhe: string[];
+            /** Comissao Visivel */
+            comissao_visivel: boolean;
+            /** Comissao Vazia */
+            comissao_vazia: components["schemas"]["ComissaoVaziaJustos"][];
+            /** Itens */
+            itens: components["schemas"]["NaoVinculadaJustos"][];
+        };
         /** NaoVinculadoItem */
         NaoVinculadoItem: {
             /** Chave Origem */
@@ -8375,6 +8532,16 @@ export interface components {
             /** Competencia */
             competencia: string;
         };
+        /**
+         * PedidosConcluidos
+         * @description Pedidos de cadastro fechados pela situação gravada (spec 033, regra 5).
+         */
+        PedidosConcluidos: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
+        };
         /** Pendencia */
         Pendencia: {
             /** Campo */
@@ -8657,6 +8824,29 @@ export interface components {
             nome_bradesco: string | null;
             /** Premio Aceito Ano */
             premio_aceito_ano: number | null;
+        };
+        /** RankingJustos */
+        RankingJustos: {
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Atualizado Em */
+            atualizado_em: string | null;
+            /** Competencias Sem Detalhe */
+            competencias_sem_detalhe: string[];
+            /** Comissao Visivel */
+            comissao_visivel: boolean;
+            /** Comissao Vazia */
+            comissao_vazia: components["schemas"]["ComissaoVaziaJustos"][];
+            /** Itens */
+            itens: components["schemas"]["CorretoraJustos"][];
         };
         /**
          * RascunhoCriado
@@ -12350,11 +12540,13 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PedidosConcluidos"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -16131,6 +16323,67 @@ export interface operations {
             };
         };
     };
+    conferencia_robo_cadastros_pares__id__robo_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conferencia"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisparoRecusado"];
+                };
+            };
+        };
+    };
     disparar_robo_cadastros_pares__id__robo_post: {
         parameters: {
             query?: never;
@@ -16178,7 +16431,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoboRecusado"];
+                    "application/json": components["schemas"]["RoboRecusado"] | components["schemas"]["DisparoRecusado"];
                 };
             };
             /** @description Validation Error */
@@ -16195,7 +16448,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DisparoRecusado"];
+                };
             };
         };
     };
@@ -17843,6 +18098,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ColetaJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ranking_justos_corretoras_get: {
+        parameters: {
+            query: {
+                competencia: string;
+                periodo?: "mes" | "ano";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RankingJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    nao_vinculadas_justos_corretoras_nao_vinculadas_get: {
+        parameters: {
+            query: {
+                competencia: string;
+                periodo?: "mes" | "ano";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NaoVinculadasJustos"];
                 };
             };
             /** @description Validation Error */

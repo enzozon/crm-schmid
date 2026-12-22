@@ -11,7 +11,7 @@ import {
   type Recusado,
   type RespostaDisparo,
 } from './api';
-import { contar, ehEtapasValidas, falhaPreparo, motivoFila, orientacaoDoCodigo } from './robosUtils';
+import { contar, ehEtapasValidas, falhaPreparo, motivoRecusado, orientacaoDoCodigo } from './robosUtils';
 
 export interface Envio {
   fase: 'enviando' | 'aceito' | 'falhou';
@@ -174,7 +174,7 @@ export function detalheSituacao(
     motivos.length ? [`${contar(motivos.length, um, varios)}: ${[...new Set(motivos)].join('; ')}.`] : [];
   const problemas = [
     ...resumir(
-      (envio?.recusados ?? []).map((r) => motivoFila(r.motivo, cartao.robo, catalogo)),
+      (envio?.recusados ?? []).map((r) => motivoRecusado(r, cartao.robo, catalogo)),
       'pedido ignorado',
       'pedidos ignorados',
     ),
