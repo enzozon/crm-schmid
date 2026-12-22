@@ -259,6 +259,19 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
   Se o Drive estiver fechado, o backup local fica feito e o serviço marca falha no journal.
 - Copie também para o HD externo com o `backup-hd.sh` de sempre.
 
+O timer opcional `crm-teste-restauracao.timer` agenda o ensaio para domingo às 13h30,
+com recuperação do horário perdido e limite de 30 minutos. O ensaio usa as travas
+do backup e da atualização. Envia um dump novo diretamente ao banco descartável
+`crm_restauro_teste`, com acesso fechado aos papéis da aplicação. Confere a revisão
+Alembic e imprime apenas as contagens de inquilinos, usuários e corretores.
+
+O banco é removido ao final. Se uma interrupção impedir a limpeza, o ensaio seguinte
+recupera o destino pela marca no comentário. Um banco sem a marca exige inspeção
+manual. Consulte a rodada “teste semanal de restauração” no histórico do Backup em
+`/robos` ou o journal de `crm-teste-restauracao.service`. O ensaio verifica o dump
+lógico recém-gerado. Para verificar a decifragem de um arquivo guardado, use o
+procedimento manual abaixo.
+
 Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive:
 
 ```bash

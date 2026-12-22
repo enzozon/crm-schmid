@@ -79,6 +79,7 @@ class Falsa(ThreadingHTTPServer):
     chamadas: list[str]
     # depois de "Finalizar" (017j): sucesso, timeout (responde tarde demais) ou erro
     cenario: str
+    consultas_abortadas: int
     # SUSEP recusa o documento: o site não abre sessão nem vai para a etapa 2
     susep_invalida: bool
     # layout de 10/12: o site para na etapa 1 e só abre a 2 no "Próximo"
@@ -106,27 +107,51 @@ class Manipulador(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.server.cenario == "site_fora":
             self.send_error(503)
+        elif self.path == "/index.html":
+            html = (FALSA / "index.html").read_text()
+            # Sondas da Falsa para contar cliques e simular falha de transporte.
+            for sonda in ("quebrada", "proximo-manual"):
+                html = html.replace(f'api("{sonda}")', f'fetch("api/{sonda}")')
+            if self.server.cenario == "formulario_inesperado":
+                html += """<script>
+                  fetch('/api/formulario-novo', {method: 'POST', body: new FormData()})
+                    .catch(() => {});
+                </script>"""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(html.encode())
+        elif self.path in {"/api/quebrada", "/api/proximo-manual"}:
+            rota = self.path.rsplit("/", 1)[-1]
+            self.server.chamadas.append(rota)
+            if rota == "proximo-manual":
+                self.send_response(204)
+                self.end_headers()
+            elif self.server.quebrada_503:
+                self.send_error(503)
+            else:
+                self.close_connection = True
         else:
             super().do_GET()
 
     def do_POST(self) -> None:
-        tamanho = int(self.headers.get("Content-Length") or 0)
-        corpo = json.loads(self.rfile.read(tamanho) or b"{}")
         rota, _, consulta = self.path.rsplit("/", 1)[-1].partition("?")
         self.server.chamadas.append(rota)
+        if rota == "formulario-novo":
+            self.send_error(400)
+            return
+        tamanho = int(self.headers.get("Content-Length") or 0)
+        corpo = json.loads(self.rfile.read(tamanho) or b"{}")
         cnpj = corpo.get("cnpj", "")
-        if rota == "existe-cnpj" and self.server.cenario == "consulta_cai":
-            self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
-            return
-        if rota == "existe-cnpj" and self.server.cenario == "consulta_503":
-            self.send_error(503)
-            return
-        if rota == "quebrada":
-            if self.server.quebrada_503:
-                self.send_error(503)
-            else:
+        if rota == "existe-cnpj":
+            if self.server.cenario == "consulta_cai" or self.server.consultas_abortadas > 0:
+                if self.server.consultas_abortadas > 0:
+                    self.server.consultas_abortadas -= 1
                 self.close_connection = True  # sem resposta: o navegador vê net::ERR_*
-            return
+                return
+            if self.server.cenario == "consulta_503":
+                self.send_error(503)
+                return
         resposta: dict[str, Any] = {"ok": True}
         if rota == "existe-cnpj":
             resposta = {"exists": cnpj in self.server.cadastrados}
@@ -176,6 +201,7 @@ def falsa() -> Iterator[Falsa]:
     servidor.atraso_cartao = servidor.atraso_susep = servidor.avanca_sozinho = 0.0
     servidor.susep_numero = "FICT-0001"
     servidor.cenario = "sucesso"
+    servidor.consultas_abortadas = 0
     servidor.susep_invalida = False
     servidor.etapa1_manual, servidor.rotulo_botao = False, ""
     servidor.travas, servidor.cadastra_na_trava, servidor.atraso_susep1 = 0, False, 0.0
@@ -715,7 +741,6 @@ def test_etapa1_5xx_da_pagina_recarregada_e_site_fora(
 def test_sem_recarregar_o_vigia_nao_reabre_a_pagina(
     falsa: Falsa, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # finalizar chama preencher_pagina sem recarregar: espera o teto, como antes
     from playwright.sync_api import sync_playwright
 
     monkeypatch.setattr(robo, "ESPERA_TRAVADA_MS", 1000)
@@ -801,6 +826,20 @@ def test_erro_de_rede_na_consulta_do_documento_e_site_fora(
     falsa.cenario = "consulta_cai"
     assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
     assert execucao(owner_engine)["motivo"] == "site_fora"  # não modo_incerto
+
+
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_preparo_barra_post_desconhecido_sem_repetir(
+    disparado: str, falsa: Falsa, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    falsa.cenario = "formulario_inesperado"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    linha = execucao(owner_engine)
+    assert linha["motivo"] == "tela"
+    assert caplog.text.count("preparo barrou requisição de formulário inesperada") == 1
+    assert len(linha["tempos"]) == 1
+    assert "formulario-novo" not in falsa.chamadas and "submit" not in falsa.chamadas
 
 
 # mensagens no formato do Playwright, só para o classificador (nenhuma sai da API)
@@ -1388,13 +1427,16 @@ class RotaFalsa:
         self.falhas, self.abortada, self.entregue = falhas, False, False
         self.timeouts: list[float] = []
 
-    def fetch(self, timeout: float) -> str:
+    def fetch(self, timeout: float, max_redirects: int) -> "RotaFalsa":
+        assert max_redirects == 0
         self.timeouts.append(timeout)
         if len(self.timeouts) <= self.falhas:
             raise PlaywrightError("net::ERR_NETWORK_CHANGED")
-        return "resposta"
+        return self
 
-    def fulfill(self, response: str) -> None:
+    status = 200
+
+    def fulfill(self, response: "RotaFalsa") -> None:
         self.entregue = True
 
     def abort(self) -> None:

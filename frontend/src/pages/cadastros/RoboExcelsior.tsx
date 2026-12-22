@@ -11,9 +11,8 @@ import { useCatalogo, type Catalogo } from '../robos/api';
 import {
   confirmarEnvio,
   dispararRobo,
-  lerCanario,
-  lerFinalizacao,
   lerPrevia,
+  lerRobosPedido,
   reconciliarEnvio,
   type CampoPrevia,
   type Canario,
@@ -21,6 +20,8 @@ import {
   type Finalizacao,
   type RecusaEnvio,
   type RecusaRobo,
+  type ResumoParRobo,
+  type ResumoRobosPedido,
   type StatusPar,
 } from './api';
 
@@ -137,16 +138,160 @@ function valorTexto({ valor: v }: CampoPrevia) {
   return v === '' ? '—' : v;
 }
 
+function execucaoAtiva(situacao: 'pendente' | 'rodando', motivo: string | null): ExecucaoRobo {
+  return {
+    id: '',
+    etapa: 'preparar',
+    situacao,
+    motivo,
+    previa: null,
+    previa_sha256: null,
+    config_versao: null,
+    expira_em: null,
+    expirada: false,
+    invalidada: false,
+    pedido_por_nome: null,
+    criado_em: '',
+    concluido_em: null,
+    campos: [],
+    prints: null,
+    diagnostico: null,
+  };
+}
+
+/** P8 (#390): lê situação de todos os robôs do pedido numa chamada e acompanha em andamento. */
+export function useRobosPedido(
+  pedidoId: string | null,
+  {
+    ativo,
+    onUnauthorized,
+    onTerminar,
+  }: { ativo: boolean; onUnauthorized: () => void; onTerminar?: () => void },
+): {
+  resumo: ResumoRobosPedido | null;
+  carregando: boolean;
+  erro: boolean;
+  recarregar: () => void;
+} {
+  const [resumo, setResumo] = useState<ResumoRobosPedido | null>(null);
+  const [erro, setErro] = useState(false);
+  const [versao, setVersao] = useState(0);
+
+  const recarregar = useCallback(() => setVersao((n) => n + 1), []);
+
+  const ler = useCallback(
+    (signal?: AbortSignal) => {
+      if (!ativo || !pedidoId) return Promise.resolve();
+      return lerRobosPedido(pedidoId, signal).then(
+        (dados) => {
+          if (signal?.aborted) return;
+          setResumo(dados);
+          setErro(false);
+        },
+        (error: unknown) => {
+          if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
+          if (error instanceof ApiError && error.status === 401) {
+            onUnauthorized();
+            return;
+          }
+          setErro(true);
+        },
+      );
+    },
+    [ativo, pedidoId, onUnauthorized],
+  );
+
+  useEffect(() => {
+    if (!ativo || !pedidoId) return;
+    const controller = new AbortController();
+    void ler(controller.signal);
+    return () => controller.abort();
+  }, [ativo, pedidoId, versao, ler]);
+
+  // ids dos pares com robô trabalhando; texto para o efeito só rodar quando o conjunto muda
+  const paresAtivos = (resumo?.pares ?? [])
+    .filter((p) =>
+      [p.previa?.situacao, p.finalizacao?.situacao].some((x) => x === 'pendente' || x === 'rodando'),
+    )
+    .map((p) => p.par_id)
+    .join(' ');
+  const emAndamento = paresAtivos !== '';
+
+  useEffect(() => {
+    if (!ativo || !pedidoId || !emAndamento) return;
+    const controller = new AbortController();
+    let atraso = POLL_INICIAL_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lendo = false; // uma leitura por vez: voltar à aba no meio dela não abre outro ciclo
+    const lerEAgendar = (proximo: () => number) => {
+      lendo = true;
+      void ler(controller.signal).then(() => {
+        lendo = false;
+        if (controller.signal.aborted) return;
+        atraso = proximo();
+        agendar();
+      });
+    };
+    const agendar = () => {
+      timer = setTimeout(() => {
+        if (document.hidden) agendar();
+        else lerEAgendar(() => Math.min(atraso * 2, POLL_MAXIMO_MS));
+      }, atraso);
+    };
+    const aoMudarVisibilidade = () => {
+      if (document.hidden || lendo) return;
+      if (timer !== undefined) clearTimeout(timer);
+      lerEAgendar(() => POLL_INICIAL_MS);
+    };
+    document.addEventListener('visibilitychange', aoMudarVisibilidade);
+    agendar();
+    return () => {
+      document.removeEventListener('visibilitychange', aoMudarVisibilidade);
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [ativo, pedidoId, emAndamento, ler]);
+
+  // cada robô que termina recarrega o pedido, mesmo com outro ainda trabalhando
+  const ativosAntes = useRef('');
+  useEffect(() => {
+    const agora = paresAtivos.split(' ');
+    if (ativosAntes.current && ativosAntes.current.split(' ').some((id) => !agora.includes(id))) {
+      onTerminar?.();
+    }
+    ativosAntes.current = paresAtivos;
+  }, [paresAtivos, onTerminar]);
+
+  return {
+    resumo,
+    carregando: ativo && Boolean(pedidoId) && resumo === null && !erro,
+    erro,
+    recarregar,
+  };
+}
+
 export function RoboExcelsior({
   seguradora = 'excelsior',
   parId,
+  pedidoId,
   status,
+  resumoPar,
+  canarioResumo,
+  carregandoResumo,
+  erroResumo,
+  onRecarregarResumo,
   onUnauthorized,
   onRecarregar,
 }: {
   seguradora?: SeguradoraRobo;
   parId: string;
+  pedidoId?: string;
   status: StatusPar;
+  resumoPar?: ResumoParRobo;
+  canarioResumo?: Canario | null;
+  carregandoResumo?: boolean;
+  erroResumo?: boolean;
+  onRecarregarResumo?: () => void;
   onUnauthorized: () => void;
   onRecarregar?: () => void;
 }) {
@@ -159,51 +304,84 @@ export function RoboExcelsior({
   const bradesco = seguradora === 'bradesco';
   const zurich = seguradora === 'zurich';
   const youse = seguradora === 'youse';
-  const [execucao, setExecucao] = useState<ExecucaoRobo | null | undefined>(undefined);
-  const [envio, setEnvio] = useState<Finalizacao | null>(null);
-  const [canario, setCanario] = useState<Canario | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
+  const geridoExterno = onRecarregarResumo !== undefined;
+  const proprio = useRobosPedido(geridoExterno ? null : (pedidoId ?? null), {
+    ativo: !geridoExterno && Boolean(pedidoId),
+    onUnauthorized,
+    onTerminar: onRecarregar,
+  });
+  const resumoEfetivo = geridoExterno
+    ? resumoPar
+    : proprio.resumo?.pares.find((p) => p.par_id === parId);
+  const canario = geridoExterno
+    ? (canarioResumo ?? null)
+    : (proprio.resumo?.canarios[seguradora] ?? null);
+  const envio = resumoEfetivo?.finalizacao ?? null;
+  const carregandoEfetivo = geridoExterno ? Boolean(carregandoResumo) : proprio.carregando;
+  const erroResumoEfetivo = geridoExterno ? Boolean(erroResumo) : proprio.erro;
+  const recarregarResumoEfetivo = geridoExterno ? onRecarregarResumo : proprio.recarregar;
+
+  const resumoPrevia = resumoEfetivo?.previa ?? null;
+  const chavePrevia =
+    resumoPrevia && resumoPrevia.situacao !== 'pendente' && resumoPrevia.situacao !== 'rodando'
+      ? `${parId}:${resumoPrevia.execucao_id ?? ''}:${resumoPrevia.situacao}:${resumoPrevia.motivo ?? ''}:${String(resumoPrevia.valida ?? '')}`
+      : null;
+
+  const [previaState, setPreviaState] = useState<{
+    chave: string;
+    dados: ExecucaoRobo | null;
+  } | null>(null);
+  const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const [disparando, setDisparando] = useState(false);
   const [dialogo, setDialogo] = useState<'confirmar' | 'reconciliar' | null>(null);
 
-  const carregar = useCallback(
-    (signal?: AbortSignal) =>
-      Promise.all([lerPrevia(parId, signal), lerFinalizacao(parId, signal), lerCanario(signal, seguradora)])
-        .then(([previa, final, saude]) => {
-          setExecucao(previa);
-          setEnvio(final);
-          setCanario(saude);
-        })
-        .catch((error: unknown) => {
-          if (error instanceof DOMException && error.name === 'AbortError') return;
-          if (error instanceof ApiError && error.status === 401) {
-            onUnauthorized();
-            return;
-          }
-          setErro('Não foi possível carregar a prévia do robô.');
-        }),
-    [parId, seguradora, onUnauthorized],
-  );
-
   useEffect(() => {
+    if (!chavePrevia || previaState?.chave === chavePrevia) return;
     const controller = new AbortController();
-    void carregar(controller.signal);
+    lerPrevia(parId, controller.signal)
+      .then((dados) => {
+        if (controller.signal.aborted) return;
+        setPreviaState({ chave: chavePrevia, dados });
+        setErroPrevia(null);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
+        if (error instanceof ApiError && error.status === 401) {
+          onUnauthorized();
+          return;
+        }
+        setErroPrevia('Não foi possível carregar a prévia do robô.');
+      });
     return () => controller.abort();
-  }, [carregar]);
+  }, [chavePrevia, previaState?.chave, parId, onUnauthorized]);
+
+  const execucao: ExecucaoRobo | null | undefined = carregandoEfetivo
+    ? undefined
+    : resumoPrevia === null
+      ? null
+      : resumoPrevia.situacao === 'pendente' || resumoPrevia.situacao === 'rodando'
+        ? execucaoAtiva(resumoPrevia.situacao, resumoPrevia.motivo ?? null)
+        : previaState?.chave === chavePrevia
+          ? previaState.dados
+          : erroPrevia
+            ? null
+            : undefined;
+
+  const erro = erroPrevia ?? (erroResumoEfetivo ? 'Não foi possível carregar a prévia do robô.' : null);
 
   async function disparar() {
     setDisparando(true);
-    setErro(null);
+    setErroPrevia(null);
     try {
       await dispararRobo(parId);
-      await carregar();
+      recarregarResumoEfetivo();
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
         onUnauthorized();
         return;
       }
       const codigo = error instanceof ApiError ? (error.detail as RecusaRobo | undefined) : undefined;
-      setErro(
+      setErroPrevia(
         codigo && codigo in RECUSA ? RECUSA[codigo].replace('Excelsior', nome) : 'Não foi possível disparar o robô.',
       );
     } finally {
@@ -214,35 +392,6 @@ export function RoboExcelsior({
   const ativo = execucao?.situacao === 'pendente' || execucao?.situacao === 'rodando';
   const enviando = envio?.situacao === 'pendente' || envio?.situacao === 'rodando';
   const emAndamento = ativo || enviando;
-
-  // Enquanto o robô trabalha, relê a execução com backoff; para ao sair da tela ou num estado final.
-  useEffect(() => {
-    if (!emAndamento) return;
-    const controller = new AbortController();
-    let atraso = POLL_INICIAL_MS;
-    let timer: ReturnType<typeof setTimeout>;
-    const agendar = () => {
-      timer = setTimeout(() => {
-        void carregar(controller.signal).then(() => {
-          if (controller.signal.aborted) return;
-          atraso = Math.min(atraso * 2, POLL_MAXIMO_MS);
-          agendar();
-        });
-      }, atraso);
-    };
-    agendar();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [emAndamento, carregar]);
-
-  // Ao terminar, o robô pode ter mudado o status do par: recarrega o pedido.
-  const estavaEmAndamento = useRef(false);
-  useEffect(() => {
-    if (estavaEmAndamento.current && !emAndamento) onRecarregar?.();
-    estavaEmAndamento.current = emAndamento;
-  }, [emAndamento, onRecarregar]);
 
   // A reconciliação depende da execução, não do status do par (que pode ter sido mudado à mão).
   // Youse (spec 038): o cadastro já existe e falta documento; disparar de novo só anexa
@@ -495,7 +644,7 @@ export function RoboExcelsior({
           execucaoId={execucao.id}
           hash={execucao.previa_sha256}
           onClose={() => setDialogo(null)}
-          onFeito={() => void carregar()}
+          onFeito={recarregarResumoEfetivo}
           onUnauthorized={onUnauthorized}
         />
       ) : null}
@@ -506,7 +655,7 @@ export function RoboExcelsior({
           jaCriado={faltamDocumentos}
           onClose={() => setDialogo(null)}
           onFeito={() => {
-            void carregar();
+            recarregarResumoEfetivo();
             onRecarregar?.();
           }}
           onUnauthorized={onUnauthorized}

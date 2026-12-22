@@ -23,6 +23,7 @@ from app.robos.fila import (
     Selecao,
     itens,
     preparar_lote,
+    todas_filas,
 )
 from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
 from app.robos.previa import caminho_print
@@ -172,6 +173,14 @@ class SeletorProposto(BaseModel):
 class Erros(BaseModel):
     itens: list[ErroRobo]
     proximo: str | None
+
+
+class VisaoRobos(BaseModel):
+    """P3 (#390): estado, filas e rodadas numa chamada; comercial recebe só rodadas."""
+
+    cartoes: list[Cartao] | None = None
+    filas: dict[Robo, list[ItemFila]] | None = None
+    rodadas: dict[Robo, list[Rodada]]
 
 
 def orientacao(codigo: str, robo: Robo) -> Orientacao:
@@ -598,6 +607,64 @@ def _robo(robo: str) -> Robo:
     return robo
 
 
+def _montar_rodada(nome: Robo, r: Any) -> Rodada:
+    info = motivo_info(nome, r.motivo)
+    if r.motivo and info is None:
+        info = (r.motivo, "Sem explicação cadastrada.", "Sem explicação cadastrada.")
+    return Rodada(
+        id=r.id,
+        robo=nome,
+        iniciada_em=r.iniciada_em,
+        terminada_em=r.terminada_em,
+        duracao_s=(r.terminada_em - r.iniciada_em).total_seconds(),
+        resultado=r.resultado,
+        resumo=r.resumo,
+        motivo=r.motivo,
+        motivo_info=MotivoInfo(titulo=info[0], explicacao=info[1], acao=info[2]) if info else None,
+        detalhe=r.detalhe,
+        campos=ler_campos(r.detalhe),
+        o_que_aconteceu=r.detalhe.get("o_que_aconteceu") or (info[1] if info else r.resumo),
+        prints=r.prints,
+    )
+
+
+def _todas_rodadas(db: Session, tenant_id: UUID) -> dict[Robo, list[Rodada]]:
+    resultado: dict[Robo, list[Rodada]] = {robo: [] for robo in LIMITES}
+    rows = db.execute(
+        text("""
+        SELECT robo, id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe,
+               cardinality(prints) AS prints
+        FROM (
+            SELECT robo, id, iniciada_em, terminada_em, resultado, resumo, motivo, detalhe, prints,
+                   row_number() OVER (PARTITION BY robo ORDER BY terminada_em DESC, id DESC) AS rn
+            FROM robo_rodadas
+            WHERE (tenant_id IS NULL OR tenant_id = :t)
+              AND terminada_em > now() - interval '30 days'
+        ) r
+        WHERE rn <= 3
+        ORDER BY robo, terminada_em DESC, id DESC
+    """),
+        {"t": tenant_id},
+    )
+    for r in rows:
+        if r.robo in resultado:
+            resultado[r.robo].append(_montar_rodada(r.robo, r))
+    return resultado
+
+
+@router.get("/visao")
+def visao(db: DbDep, usuario: Interno) -> VisaoRobos:
+    """P3 (#390): cartões, filas e rodadas numa chamada com as mesmas permissões por papel."""
+    rodadas_por_robo = _todas_rodadas(db, usuario.tenant_id)
+    if usuario.papel not in ("gestor", "administrativo"):
+        return VisaoRobos(rodadas=rodadas_por_robo)
+    return VisaoRobos(
+        cartoes=saude(db, usuario),
+        filas=todas_filas(db, LIMITES),
+        rodadas=rodadas_por_robo,
+    )
+
+
 @router.get("/{robo}/rodadas", responses={404: {}})
 def rodadas(robo: str, db: DbDep, usuario: Interno) -> list[Rodada]:
     """Spec 031: as 3 últimas rodadas, a mais nova primeiro."""
@@ -613,31 +680,7 @@ def rodadas(robo: str, db: DbDep, usuario: Interno) -> list[Rodada]:
     """),
         {"robo": nome, "t": usuario.tenant_id},
     )
-    itens = []
-    for r in rows:
-        info = motivo_info(nome, r.motivo)
-        if r.motivo and info is None:
-            info = (r.motivo, "Sem explicação cadastrada.", "Sem explicação cadastrada.")
-        itens.append(
-            Rodada(
-                id=r.id,
-                robo=nome,
-                iniciada_em=r.iniciada_em,
-                terminada_em=r.terminada_em,
-                duracao_s=(r.terminada_em - r.iniciada_em).total_seconds(),
-                resultado=r.resultado,
-                resumo=r.resumo,
-                motivo=r.motivo,
-                motivo_info=MotivoInfo(titulo=info[0], explicacao=info[1], acao=info[2])
-                if info
-                else None,
-                detalhe=r.detalhe,
-                campos=ler_campos(r.detalhe),
-                o_que_aconteceu=r.detalhe.get("o_que_aconteceu") or (info[1] if info else r.resumo),
-                prints=r.prints,
-            )
-        )
-    return itens
+    return [_montar_rodada(nome, r) for r in rows]
 
 
 @router.get(
