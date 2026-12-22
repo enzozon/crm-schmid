@@ -416,6 +416,15 @@ def test_alias_com_documento_diferente(owner_engine: Engine, tenant: uuid.UUID) 
     assert [i["motivo"] for i in itens(owner_engine)] == ["documento_diverge"]
 
 
+def test_conflito_na_lista_nao_conta_como_ausencia(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    ler(owner_engine, tenant, [reg("E1", "X", NOVA)])
+    sql(owner_engine, "UPDATE aliases_seguradora SET status_revisao='aprovado'")
+    for dia in range(1, 5):
+        ler(owner_engine, tenant, [reg("E1", "W", OUTRA)], em=DIA + timedelta(dia))
+    assert not sql(owner_engine, "SELECT 1 FROM ausencias_portal")
+    assert not sql(owner_engine, "SELECT 1 FROM fila_revisao WHERE tipo = 'saiu_do_portal'")
+
+
 def test_troca_de_conta_pausa(owner_engine: Engine, tenant: uuid.UUID) -> None:
     ler(owner_engine, tenant, [reg("E1", "X", NOVA)])
     # vínculos sem_cadastro/outra_assessoria/planilha não derrubam a composição dos ativos

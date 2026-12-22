@@ -386,18 +386,22 @@ def _saidas(
     nome_seg: str,
     lista_em: datetime,
     autor: UUID,
+    confirmados: set[UUID],
     presentes: set[UUID],
 ) -> int:
-    """Regra 11 / ajuste 8: só vínculo cadastrado pelo portal, sem candidatos por nome em aberto."""
+    """Regra 11 / ajuste 8: só vínculo cadastrado pelo portal, sem candidatos por nome em aberto.
+
+    Quem está na lista em conflito (código ou documento divergente) não é ausente nem confirmado.
+    """
     hoje = lista_em.astimezone(ZoneInfo("America/Sao_Paulo")).date()
     p: dict[str, Any] = {"t": tenant, "s": seguradora, "n": nome_seg, "em": lista_em, "hoje": hoje}
-    p["presentes"] = list(presentes)
+    p |= {"confirmados": list(confirmados), "presentes": list(presentes | confirmados)}
     conn.execute(
         text(
             "UPDATE fila_revisao SET decisao='retornou_ao_portal', resolvido_por=:u,"
             " resolvido_em=now() WHERE tenant_id=:t AND tipo='saiu_do_portal'"
             " AND resolvido_em IS NULL"
-            " AND payload->>'seguradora'=:n AND corretor_id=ANY(CAST(:presentes AS uuid[]))"
+            " AND payload->>'seguradora'=:n AND corretor_id=ANY(CAST(:confirmados AS uuid[]))"
         ),
         p | {"u": autor},
     )
@@ -485,7 +489,8 @@ def _separar_conflitos(
 
 def _conferir_composicao(
     conn: Connection, tenant: UUID, seguradora: str, registros: list[RegistroFonte]
-) -> None:
+) -> set[UUID]:
+    """Corretores com vínculo ativo que aparecem na lista, por documento ou código."""
     conhecidos = conn.execute(
         text("""
         SELECT v.corretor_id, c.documento, v.codigo_na_seguradora, a.codigo
@@ -503,6 +508,7 @@ def _conferir_composicao(
     presentes = {c for c, d, v, a in conhecidos if d in docs or v in codigos or a in codigos}
     if 10 * len(presentes) < 7 * len({r[0] for r in conhecidos}):
         raise ListaDiferente("conta_ou_lista_diferente")
+    return presentes
 
 
 def _filtrar_pf(conn: Connection, tenant: UUID, avaliacoes: list[Avaliacao]) -> list[Avaliacao]:
@@ -571,7 +577,7 @@ def aplicar(
         ).first()
         if superada:
             return Counter(lista_mais_antiga=1)
-        _conferir_composicao(conn, tenant, seguradora, registros)
+        presentes = _conferir_composicao(conn, tenant, seguradora, registros)
         base = carregar_base(conn, tenant, seguradora)
         livres, conflitos = _separar_conflitos(registros, base)
         cnpjs_conflito = {av.reg.cnpj for av in conflitos if av.reg.cnpj}
@@ -635,7 +641,14 @@ def aplicar(
             contagem["revisao"] += _revisar(conn, tenant, nome_seg, av)
         if seguradora not in SEM_DOCUMENTO:
             contagem["saidas"] = _saidas(
-                conn, tenant, seguradora, nome_seg, lista_em, carga.importacao, confirmados
+                conn,
+                tenant,
+                seguradora,
+                nome_seg,
+                lista_em,
+                carga.importacao,
+                confirmados,
+                presentes,
             )
     return contagem
 
