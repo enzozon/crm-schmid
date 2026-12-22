@@ -142,6 +142,7 @@ REGRAS = {
     "sem_aceite": "O pedido precisa de aceite.",
     "anexo_grande": "O anexo excede o limite de tamanho do site.",
     "documento_ausente": "Anexe o documento obrigatório.",
+    "documento_pendente_leitura": "Confira o PDF na seção de divergências do pedido.",
     "documento_duplicado": "Mantenha somente um documento desse tipo.",
     "integridade": "O arquivo armazenado não corresponde ao original.",
     "arquivo_invalido": "Anexe um arquivo legível no formato esperado.",
@@ -156,6 +157,7 @@ DOCUMENTOS = {"contrato_social", "comprovante_bancario", "inscricao_municipal"}
 MOTIVOS_DOCUMENTAIS = {
     "documento_ausente",
     "documento_duplicado",
+    "documento_pendente_leitura",
     "integridade",
     "arquivo_invalido",
     "evidencia_ausente",

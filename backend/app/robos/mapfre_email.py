@@ -160,19 +160,22 @@ def formatar_cpf(cpf: str) -> str:
 
 def conferir_fixos(fixos: Mapping[str, Any]) -> None:
     """Config `mapfre` completa (regra 5); senão, config_incompleta antes de qualquer arquivo."""
+    faltas = []
     for chave in FIXOS:
         valor = fixos.get(chave)
         if not isinstance(valor, str) or not valor.strip() or len(valor.splitlines()) != 1:
-            raise Recusa("config_incompleta")
+            faltas.append(chave)
     for chave in ("remetente", "destinatario"):
-        if not EMAIL.match(fixos[chave].strip()):
-            raise Recusa("config_incompleta")
+        if chave not in faltas and not EMAIL.match(fixos[chave].strip()):
+            faltas.append(chave)
     for chave in ("cc", "email_adicional_contato"):
         valor = fixos.get(chave)
         if valor is not None and (
             not isinstance(valor, str) or (valor and not EMAIL.match(valor.strip()))
         ):
-            raise Recusa("config_incompleta")
+            faltas.append(chave)
+    if faltas:
+        raise Recusa("config_incompleta", faltas)
 
 
 # --- documentos ---
@@ -260,11 +263,14 @@ def linhas_ficha(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
         "assessoria_documento": formatar_cnpj(fixos.get("assessoria_documento")),
     }
     linhas = []
+    faltas = []
     for campo, rotulo in COLUNAS:
         valor = "" if valores[campo] is None else str(valores[campo]).strip()
         if not valor and campo not in OPCIONAIS:
-            raise Recusa("ficha_campo_ausente", [campo])
+            faltas.append(campo)
         linhas.append((campo, rotulo, valor))
+    if faltas:
+        raise Recusa("ficha_campo_ausente", faltas)
     return tuple(linhas)
 
 
@@ -336,21 +342,34 @@ def _acesso(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
     )
 
 
-def montar_pacote(
-    snap: Mapping[str, Any], documentos: Mapping[str, bytes], ficha_bytes: bytes
-) -> Pacote:
+def dados_corretora(snap: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
     pedido = snap.get("pedido") or {}
-    fixos = (snap.get("config") or {}).get("valores_fixos") or {}
-    conferir_fixos(fixos)
     corretora = (
         ("razao_social", "RAZÃO SOCIAL", str(pedido.get("razao_social") or "")),
         ("cnpj", "CNPJ", formatar_cnpj(pedido.get("cnpj"))),
         ("susep", "SUSEP", str(pedido.get("susep") or "")),
     )
+    invalidos = [c for c, _, v in corretora if not v.strip() or len(v.splitlines()) != 1]
+    if invalidos:
+        raise Recusa("ficha_campo_ausente", invalidos)
+    return corretora
+
+
+def conferir_tamanho_anexos(fixos: Mapping[str, Any], total: int) -> None:
+    limite = fixos.get("anexos_max_mb") or LIMITE_MB_PADRAO
+    if not isinstance(limite, int | float):
+        raise Recusa("config_incompleta", ["anexos_max_mb"])
+    if total > min(limite, LIMITE_MB_TETO) * 1024 * 1024:
+        raise Recusa("anexos_grandes")
+
+
+def montar_pacote(
+    snap: Mapping[str, Any], documentos: Mapping[str, bytes], ficha_bytes: bytes
+) -> Pacote:
+    fixos = (snap.get("config") or {}).get("valores_fixos") or {}
+    conferir_fixos(fixos)
     acesso = _acesso(snap)
-    for campo, _, valor in corretora:
-        if not valor.strip() or len(valor.splitlines()) != 1:
-            raise Recusa("ficha_campo_ausente", [campo])
+    corretora = dados_corretora(snap)
     titulo = str(fixos.get("titulo_acesso") or TITULO_ACESSO).strip()
     corpo = "\n".join(
         [
@@ -370,11 +389,7 @@ def montar_pacote(
     linhas = linhas_ficha(snap)
     anexos = ((FICHA, XLSX, ficha_bytes), *((n, PDF, documentos[n]) for n in ANEXOS[1:]))
     total = sum(len(dados) for _, _, dados in anexos)
-    limite = fixos.get("anexos_max_mb") or LIMITE_MB_PADRAO
-    if not isinstance(limite, int | float):
-        raise Recusa("config_incompleta")
-    if total > min(limite, LIMITE_MB_TETO) * 1024 * 1024:
-        raise Recusa("anexos_grandes")
+    conferir_tamanho_anexos(fixos, total)
     return Pacote(
         de=fixos["remetente"].strip(),
         para=fixos["destinatario"].strip(),
