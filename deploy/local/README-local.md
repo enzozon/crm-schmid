@@ -435,3 +435,23 @@ usa `STATE_DIRECTORY` ou `XDG_RUNTIME_DIR`. Uma tentativa com erro no Telegram
 mantém a marca do dia porque o destino pode ter aceitado a mensagem.
 O `instalar.sh` instala as units sem habilitar. O texto traz o realizado do mês:
 confira quem lê o chat e só então rode `systemctl --user enable --now crm-resumo-diario.timer`.
+
+## Expurgo diário LGPD
+
+O instalador copia as unidades sem habilitar o timer. Depois de atualizar o backend
+e aplicar a migração 0081, rode a simulação como usuário do serviço.
+
+```bash
+~/.local/state/crm/deploy/expurgo.sh --dry-run
+```
+
+Confira as contagens com o responsável. A simulação desfaz a transação e preserva
+o disco. Documentos contam linhas, arquivos contam os anexos presentes e órfãos
+incluem a quarentena vencida. Prints e histórico contam pastas, MetLife conta pares.
+Só depois da aprovação, habilite com `systemctl --user enable --now crm-expurgo.timer`.
+O horário é 03h40 local. Uma execução perdida pode começar logo na ativação.
+
+Consulte `journalctl --user -u crm-expurgo.service` e o batimento `expurgo`.
+Se houver falhas de disco, o comando retorna 1 e algumas linhas já podem ter sido
+apagadas. Confira permissões e espaço, corrija a causa e repita a simulação.
+Arquivos sem linha entram na reconciliação após uma hora.

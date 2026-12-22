@@ -1,6 +1,7 @@
 """Spec 020 (T20-4): expurgo dos leads do funil (regra 11) na transação do expurgo manual.
 Só dados fictícios."""
 
+import os
 import uuid
 from pathlib import Path
 
@@ -63,8 +64,28 @@ def test_expurgo_de_leads(
         funil_antes = conn.execute(text("SELECT * FROM funil_etapas_dia")).all()
     assert velho and recente and com_link
 
-    assert expurgo.main() == 0
-    assert "leads do funil expurgados: 2." in capsys.readouterr().out
+    arquivos = [
+        tmp_path / pasta / "item" for pasta in ("robo-prints/p", "robo-historico/r/p", "uploads/t")
+    ]
+    for arquivo in arquivos:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        arquivo.write_bytes(b"teste")
+        os.utime(arquivo, (1, 1))
+        os.utime(arquivo.parent, (1, 1))
+    consulta = text("SELECT * FROM cadastro_leads ORDER BY id")
+    with owner_engine.connect() as conn:
+        antes = conn.execute(consulta).all()
+    capsys.readouterr()
+    assert expurgo.main(["--dry-run"]) == 0
+    previa = capsys.readouterr().out
+    with owner_engine.connect() as conn:
+        assert conn.execute(consulta).all() == antes
+    assert all(a.read_bytes() == b"teste" for a in arquivos)
+    assert expurgo.main([]) == 0
+    assert capsys.readouterr().out == previa
+    assert "leads=2" in previa and "pastas_historico=1" in previa
+    assert all(not a.exists() for a in arquivos)
+    assert expurgo.executar(owner_engine) == expurgo.Contagens()
 
     with owner_engine.connect() as conn:
         leads = {
@@ -92,3 +113,16 @@ def test_expurgo_de_leads(
     assert anonimo["pedido_id"] is not None and anonimo["observacao"] is None
     assert sorted(observacoes) == ["Com Link", "Recente"] and orfaos == 0
     assert expurgo.expurgar_tudo(owner_engine)[2] == 0  # idempotente
+
+
+def test_batimento_expurgo(owner_engine: Engine) -> None:
+    from app.robos.batimento import bater
+
+    bater(owner_engine, "expurgo", "ok")
+    with owner_engine.begin() as conn:
+        assert (
+            conn.scalar(
+                text("DELETE FROM robo_batimentos WHERE robo='expurgo' RETURNING resultado")
+            )
+            == "ok"
+        )
