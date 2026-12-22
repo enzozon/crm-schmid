@@ -9,6 +9,7 @@ import { PreviaSuhai } from './PreviaSuhai';
 import { PrintsPrevia } from './PrintsPrevia';
 import { useCatalogo, type Catalogo } from '../robos/api';
 import {
+  MENSAGEM_LEITURA_OCUPADA,
   confirmarEnvio,
   dispararRobo,
   lerCanario,
@@ -203,6 +204,10 @@ export function RoboExcelsior({
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
         onUnauthorized();
+        return;
+      }
+      if (error instanceof ApiError && error.status === 503 && error.detail === 'ocupado') {
+        setErro(MENSAGEM_LEITURA_OCUPADA);
         return;
       }
       const codigo = error instanceof ApiError ? (error.detail as keyof typeof RECUSA | undefined) : undefined;

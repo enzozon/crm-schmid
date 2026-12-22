@@ -443,6 +443,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
     const itemSituacao = (await divSecao.findByText('Situação na Receita')).closest('li')!;
     expect(itemSituacao).toHaveClass('cad-div-bloqueia');
     expect(within(itemSituacao).getByText('Bloqueia o preparo')).toBeInTheDocument();
+    expect(within(itemSituacao).getByText(/corrija a ficha ou remova o documento errado/)).toBeInTheDocument();
     expect(within(itemSituacao).queryByRole('button')).not.toBeInTheDocument();
 
     const itemCidade = divSecao.getByText('Cidade').closest('li')!;
@@ -507,5 +508,221 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
     expect(selectTipo).toHaveValue('socio_cpf');
     const selectSocio = dialogo.getByLabelText('Sócio');
     expect(selectSocio).toHaveValue(SOCIO_2);
+  });
+
+  it('pedido equipe permite remover documento com confirmação e recarrega pedido e divergências', async () => {
+    window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
+    let removido = false;
+    let pedidoGets = 0;
+    let divGets = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) {
+        return json({ id: 'u-1', nome: 'Eva Adm', email: 'eva@exemplo.test', papel: 'administrativo' });
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`) && method === 'GET') {
+        pedidoGets += 1;
+        const base = pedidoEquipe('administrativo');
+        return json({
+          ...base,
+          documentos: removido
+            ? base.documentos!.filter((d) => d.id !== DOC_CARTAO)
+            : base.documentos,
+        });
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
+        divGets += 1;
+        return json(
+          removido
+            ? []
+            : [
+                {
+                  campo: 'cnpj',
+                  valores: [
+                    { fonte: 'documento', valor: '99999999000199', documento_id: DOC_CARTAO, documento_tipo: 'cartao_cnpj' },
+                    { fonte: 'pedido', valor: '11444777000161' },
+                  ],
+                  bloqueia: true,
+                  conferida_por: null,
+                  conferida_em: null,
+                },
+              ],
+        );
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
+      if (url.endsWith('/previa')) return json(null);
+      if (url.endsWith('/finalizacao')) return json(null);
+      if (url.includes('/cadastros/robo/canario')) {
+        return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/documentos/${DOC_CARTAO}`) && method === 'DELETE') {
+        removido = true;
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const docsSecao = within(await screen.findByRole('region', { name: 'Documentos' }));
+    expect(docsSecao.getAllByRole('button', { name: 'Remover' })).toHaveLength(5);
+
+    const divSecao = within(screen.getByRole('region', { name: 'Divergências' }));
+    expect(await divSecao.findByText('Bloqueia o preparo')).toBeInTheDocument();
+
+    // Cancela antes de remover
+    fireEvent.click(docsSecao.getAllByRole('button', { name: 'Remover' })[0]!);
+    const dialogoCancelar = within(await screen.findByRole('dialog', { name: 'Remover documento' }));
+    fireEvent.click(dialogoCancelar.getByRole('button', { name: 'Cancelar' }));
+    expect(removido).toBe(false);
+
+    // Confirma remoção e verifica recarga de pedido e divergências
+    const getsAntes = pedidoGets;
+    const divsAntes = divGets;
+    fireEvent.click(docsSecao.getAllByRole('button', { name: 'Remover' })[0]!);
+    const dialogoConfirmar = within(await screen.findByRole('dialog', { name: 'Remover documento' }));
+    fireEvent.click(dialogoConfirmar.getByRole('button', { name: 'Confirmar remoção' }));
+
+    await waitFor(() => expect(removido).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(docsSecao.getAllByRole('button', { name: 'Remover' })).toHaveLength(4));
+    expect(pedidoGets).toBeGreaterThan(getsAntes);
+    expect(divGets).toBeGreaterThan(divsAntes);
+    expect(await divSecao.findByText('Nenhuma divergência encontrada.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [404, 'Sem permissão', 'O documento já não está no pedido.'],
+    [409, 'par_liberado', 'Este documento já valeu para uma seguradora liberada e não pode ser removido.'],
+    [409, 'robo_em_execucao', 'O robô está usando o pedido. Tente quando ele terminar.'],
+  ] as const)('remoção de documento com erro %i %s exibe mensagem clara', async (status, detail, esperado) => {
+    window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) return json({ id: 'u-1', nome: 'Gestor', email: 'g@exemplo.test', papel: 'gestor' });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) return json(pedidoEquipe('gestor'));
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
+      if (url.endsWith('/previa')) return json(null);
+      if (url.endsWith('/finalizacao')) return json(null);
+      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.includes(`/cadastros/pedidos/${PEDIDO_ID}/documentos/`) && method === 'DELETE') {
+        return json({ detail }, status);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const docsSecao = within(await screen.findByRole('region', { name: 'Documentos' }));
+    fireEvent.click(docsSecao.getAllByRole('button', { name: 'Remover' })[0]!);
+    const dialogo = within(await screen.findByRole('dialog', { name: 'Remover documento' }));
+    fireEvent.click(dialogo.getByRole('button', { name: 'Confirmar remoção' }));
+
+    expect(await dialogo.findByRole('alert')).toHaveTextContent(esperado);
+  });
+
+  it.each(['portal', 'importado'] as const)('botão Remover não aparece em pedido de origem %s', async (origem) => {
+    window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return json({ id: 'u-1', nome: 'Gestor', email: 'g@exemplo.test', papel: 'gestor' });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`)) {
+        return json({ ...pedidoEquipe('gestor'), origem });
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`)) return json([]);
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
+      if (url.endsWith('/previa')) return json(null);
+      if (url.endsWith('/finalizacao')) return json(null);
+      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const docsSecao = within(await screen.findByRole('region', { name: 'Documentos' }));
+    await docsSecao.findAllByRole('button', { name: 'Baixar' });
+    expect(docsSecao.queryByRole('button', { name: 'Remover' })).not.toBeInTheDocument();
+  });
+
+  it('503 ocupado exibe mensagem de outra leitura em andamento em status, robô, ler documento, divergências e conferir', async () => {
+    const ocupadoMsg = 'Outra leitura de documento está em andamento. Tente de novo em alguns segundos.';
+    let falharDivergencias = true;
+
+    window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.endsWith('/auth/me')) return json({ id: 'u-1', nome: 'Gestor', email: 'g@exemplo.test', papel: 'gestor' });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}`) && method === 'GET') {
+        const base = pedidoEquipe('gestor');
+        return json({
+          ...base,
+          pares: base.pares.map((p) =>
+            p.id === PAR_AGUARDANDO ? { ...p, status: 'pronto_para_envio', trava: null } : p,
+          ),
+        });
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
+      if (url.endsWith('/previa')) return json(null);
+      if (url.endsWith('/finalizacao')) return json(null);
+      if (url.includes('/cadastros/robo/canario')) return json({ seguradora: 'excelsior', saudavel: true, ultima_execucao: null });
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
+        if (falharDivergencias) return json({ detail: 'ocupado' }, 503);
+        return json([
+          {
+            campo: 'cidade',
+            valores: [{ fonte: 'documento', valor: 'SERRA', documento_id: DOC_CARTAO, documento_tipo: 'cartao_cnpj' }, { fonte: 'ficha', valor: 'Vitória' }],
+            bloqueia: false,
+            conferida_por: null,
+            conferida_em: null,
+          },
+        ]);
+      }
+      if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias/cidade/conferir`) && method === 'POST') {
+        return json({ detail: 'ocupado' }, 503);
+      }
+      if (url.endsWith(`/cadastros/pares/${PAR_AGUARDANDO}/status`) && method === 'POST') {
+        return json({ detail: 'ocupado' }, 503);
+      }
+      if (url.endsWith(`/cadastros/pares/${PAR_AGUARDANDO}/robo`) && method === 'POST') {
+        return json({ detail: 'ocupado' }, 503);
+      }
+      if (url.includes('/ler-documento/') && method === 'POST') {
+        return json({ detail: 'ocupado' }, 503);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    // 1. Divergências GET 503 ocupado
+    const divSecao = within(await screen.findByRole('region', { name: 'Divergências' }));
+    expect(await divSecao.findByText(ocupadoMsg)).toBeInTheDocument();
+
+    // Recarrega divergências e testa 2. Conferir POST 503 ocupado
+    falharDivergencias = false;
+    fireEvent.click(divSecao.getByRole('button', { name: 'Tentar novamente' }));
+    fireEvent.click(await divSecao.findByRole('button', { name: 'Marcar como conferida' }));
+    expect(await divSecao.findByText(ocupadoMsg)).toBeInTheDocument();
+
+    // 3. Robô POST 503 ocupado
+    const excelsior = within(cardDe('Excelsior'));
+    fireEvent.click(excelsior.getByRole('button', { name: 'Disparar (preparar)' }));
+    expect(await excelsior.findByText(ocupadoMsg)).toBeInTheDocument();
+
+    // 4. Status POST 503 ocupado
+    fireEvent.click(excelsior.getByRole('button', { name: 'Mudar status' }));
+    const dialogStatus = within(await screen.findByRole('dialog', { name: /Mudar status — Excelsior/ }));
+    fireEvent.click(dialogStatus.getByRole('radio', { name: 'Em análise' }));
+    fireEvent.click(dialogStatus.getByRole('button', { name: 'Confirmar' }));
+    expect(await dialogStatus.findByRole('alert')).toHaveTextContent(ocupadoMsg);
+    fireEvent.click(dialogStatus.getByRole('button', { name: 'Cancelar' }));
+
+    // 5. Ler documento POST 503 ocupado
+    const docsSecao = within(screen.getByRole('region', { name: 'Documentos' }));
+    fireEvent.click(docsSecao.getAllByRole('button', { name: 'Ler documento' })[0]!);
+    const dialogLeitura = within(await screen.findByRole('dialog', { name: /Leitura do documento/ }));
+    expect(await dialogLeitura.findByRole('alert')).toHaveTextContent(ocupadoMsg);
   });
 });

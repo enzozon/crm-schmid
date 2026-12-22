@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
 import {
+  MENSAGEM_LEITURA_OCUPADA,
   lerBancarios,
   mudarStatus,
   registrarAviso,
@@ -33,6 +34,9 @@ export function mensagemErro(
         return 'Bloqueado: há divergência de CNPJ ou situação na Receita que impede o preparo.';
       }
       return 'O status mudou enquanto você decidia. Recarregamos o pedido; escolha de novo.';
+    }
+    if (error.status === 503 && error.detail === 'ocupado') {
+      return MENSAGEM_LEITURA_OCUPADA;
     }
     if (error.status === 422) {
       const rotulo = error.campo ? rotulos[error.campo] : undefined;

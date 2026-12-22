@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { rotuloTipoDocumento } from '../../pages/cadastros/AnexarDocumentoDialog';
 import {
+  MENSAGEM_LEITURA_OCUPADA,
   conferirDivergencia,
   listarDivergencias,
   type CampoDivergencia,
@@ -74,6 +75,10 @@ export function DivergenciasCard({
           onUnauthorized();
           return;
         }
+        if (error instanceof ApiError && error.status === 503 && error.detail === 'ocupado') {
+          setErroCarga(MENSAGEM_LEITURA_OCUPADA);
+          return;
+        }
         setErroCarga('Não foi possível carregar as divergências.');
       });
     return () => {
@@ -93,6 +98,10 @@ export function DivergenciasCard({
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
         onUnauthorized();
+        return;
+      }
+      if (error instanceof ApiError && error.status === 503 && error.detail === 'ocupado') {
+        setErroAcao(MENSAGEM_LEITURA_OCUPADA);
         return;
       }
       if (error instanceof ApiError && error.status === 409) {
@@ -191,7 +200,7 @@ export function DivergenciasCard({
 
               {d.bloqueia ? (
                 <p className="cad-sub">
-                  Diferença impeditiva (CNPJ ou situação na Receita): corrija a ficha ou o pedido antes de liberar para envio.
+                  Diferença impeditiva (CNPJ ou situação na Receita): corrija a ficha ou remova o documento errado antes de liberar para envio.
                 </p>
               ) : d.conferida_em ? (
                 <p className="cad-sub">

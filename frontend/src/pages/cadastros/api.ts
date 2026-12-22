@@ -432,6 +432,9 @@ export async function criarPedidoEquipe(dados: CriarPedidoEquipe): Promise<Pedid
   return (await response.json()) as PedidoEquipeCriado;
 }
 
+export const MENSAGEM_LEITURA_OCUPADA =
+  'Outra leitura de documento está em andamento. Tente de novo em alguns segundos.';
+
 export async function lerDocumentoPedido(
   pedidoId: string,
   documentoId: string,
@@ -441,6 +444,16 @@ export async function lerDocumentoPedido(
     { method: 'POST' },
   );
   return (await response.json()) as DocumentoLido;
+}
+
+export async function removerDocumentoPedido(
+  pedidoId: string,
+  documentoId: string,
+): Promise<void> {
+  await apiFetch(
+    `/cadastros/pedidos/${encodeURIComponent(pedidoId)}/documentos/${encodeURIComponent(documentoId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 export async function listarDivergencias(

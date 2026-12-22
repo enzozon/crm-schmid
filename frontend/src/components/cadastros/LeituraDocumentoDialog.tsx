@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { rotuloTipoDocumento } from '../../pages/cadastros/AnexarDocumentoDialog';
 import {
+  MENSAGEM_LEITURA_OCUPADA,
   editarPedido,
   lerDocumentoPedido,
   type CampoDivergencia,
@@ -73,6 +74,9 @@ function mensagemErroLeitura(error: unknown): string {
     }
     if (error.status === 404) {
       return 'Documento ou pedido não encontrado.';
+    }
+    if (error.status === 503 && error.detail === 'ocupado') {
+      return MENSAGEM_LEITURA_OCUPADA;
     }
   }
   return 'Não foi possível ler o documento agora. Tente novamente.';

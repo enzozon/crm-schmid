@@ -3,6 +3,7 @@ import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconArrowLeft, IconCopy, IconLink, IconShield, IconWarning } from '../../components/Icons';
+import { ModalDialog } from '../../components/ModalDialog';
 import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHeader';
 import '../../components/cadastros/cadastros.css';
 import {
@@ -49,6 +50,7 @@ const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', st
 import {
   baixarDocumento,
   obterPedido,
+  removerDocumentoPedido,
   type Documento,
   type ParDetalhado,
   type Pedido,
@@ -645,14 +647,58 @@ function DocumentosPedido({
     null,
   );
   const [lendoDoc, setLendoDoc] = useState<Documento | null>(null);
+  const [removendoDoc, setRemovendoDoc] = useState<Documento | null>(null);
+  const [removendo, setRemovendo] = useState(false);
+  const [erroRemocao, setErroRemocao] = useState<string | null>(null);
   const [anuncio, setAnuncio] = useState('');
   const anexarBtnRef = useRef<HTMLButtonElement | null>(null);
   const estavaAnexandoRef = useRef(false);
   const anexando = anexarPreset !== null;
+  const podeRemover = podeEditar && pedido.origem === 'equipe';
   const temDocumentoSocios =
     podeEditar &&
     pedido.origem === 'importado' &&
     documentos.some((d) => d.tipo === 'documento_socios');
+
+  function nomeDocumento(doc: Documento): string {
+    return `${NOME_DOC[doc.tipo] ?? doc.tipo}${doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}`;
+  }
+
+  async function confirmarRemocao() {
+    if (!removendoDoc || removendo) return;
+    setRemovendo(true);
+    setErroRemocao(null);
+    try {
+      await removerDocumentoPedido(pedido.id, removendoDoc.id);
+      setAnuncio(`Documento ${nomeDocumento(removendoDoc)} removido.`);
+      setRemovendoDoc(null);
+      onRecarregar();
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (error instanceof ApiError && error.status === 404) {
+        setErroRemocao('O documento já não está no pedido.');
+        return;
+      }
+      if (error instanceof ApiError && error.status === 409) {
+        if (error.detail === 'par_liberado') {
+          setErroRemocao(
+            'Este documento já valeu para uma seguradora liberada e não pode ser removido.',
+          );
+          return;
+        }
+        if (error.detail === 'robo_em_execucao') {
+          setErroRemocao('O robô está usando o pedido. Tente quando ele terminar.');
+          return;
+        }
+      }
+      setErroRemocao('Não foi possível remover o documento. Tente novamente.');
+    } finally {
+      setRemovendo(false);
+    }
+  }
 
   useLayoutEffect(() => {
     if (estavaAnexandoRef.current && !anexando && anexarBtnRef.current?.isConnected) {
@@ -822,6 +868,18 @@ function DocumentosPedido({
                   >
                     {baixandoId === doc.id ? 'Baixando…' : 'Baixar'}
                   </button>
+                  {podeRemover ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
+                      onClick={() => {
+                        setErroRemocao(null);
+                        setRemovendoDoc(doc);
+                      }}
+                    >
+                      Remover
+                    </button>
+                  ) : null}
                 </div>
               </li>
             );
@@ -853,6 +911,46 @@ function DocumentosPedido({
           onRecarregar={onRecarregar}
           onUnauthorized={onUnauthorized}
         />
+      ) : null}
+      {removendoDoc ? (
+        <ModalDialog
+          open
+          title="Remover documento"
+          description={`Remover “${nomeDocumento(removendoDoc)}” do pedido? Se este arquivo gerava divergência, ela sairá junto.`}
+          onClose={removendo ? () => {} : () => setRemovendoDoc(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setRemovendoDoc(null)}
+                disabled={removendo}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={removendo}
+                aria-busy={removendo}
+                onClick={() => void confirmarRemocao()}
+              >
+                {removendo ? 'Removendo…' : 'Confirmar remoção'}
+              </button>
+            </>
+          }
+        >
+          {erroRemocao ? (
+            <div className="alert alert-error" role="alert">
+              {IconAlert}
+              <span>{erroRemocao}</span>
+            </div>
+          ) : (
+            <p className="surface-card-desc">
+              Esta ação remove o arquivo anexado deste pedido criado pela equipe.
+            </p>
+          )}
+        </ModalDialog>
       ) : null}
     </section>
   );
