@@ -7,8 +7,8 @@ from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
+from playwright.sync_api import Browser, Page
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page
 
 from app import cli
 from app.cadastros import listas
@@ -640,14 +640,15 @@ def test_mapfre_le_o_seletor_sem_todos(navegador) -> None:  # type: ignore[no-un
 
 
 def _portal_mapfre(navegador, tela: str, *, destino: str = ""):  # type: ignore[no-untyped-def]
-    """Portal falso: a aba parada tem a janela vazia; recarregada, entrega `tela`. Qualquer clique
-    em item, botão ou janela fica registrado em window.proibidos."""
+    """Portal falso: a aba parada tem a janela vazia e, ao recarregar, entrega `tela`."""
     pg = navegador.new_page()
     pg.set_default_timeout(1500)
     vigia = (
-        "<script>window.proibidos=[];document.addEventListener('click',e=>{"
-        "if(e.target.closest('lib-rounded-select-filter-popover, ion-modal, ion-button, button'))"
-        "proibidos.push(1)},true)</script>"
+        "<script>window.proibidos=[];window.cliquesCodigo=[];"
+        "document.addEventListener('click',e=>{"
+        "const alvo=e.target.closest('ion-item, ion-button, button');"
+        "if(alvo?.closest('.broker-internal-code-modal')) cliquesCodigo.push(alvo.id);"
+        "else if(!alvo?.matches('#abrir')) proibidos.push(1)},true)</script>"
     )
     recargas: list[str] = []
 
@@ -683,6 +684,46 @@ def test_mapfre_abre_o_seletor_com_um_clique_e_fecha(navegador) -> None:  # type
     assert listas.ler_mapfre(pg)[1] == 1
     assert len(recargas) == 1
     assert pg.evaluate("[window.cliques, window.fechou, window.proibidos.length]") == [1, True, 0]
+    assert pg.evaluate("window.cliquesCodigo") == []
+    pg.close()
+
+
+@pytest.mark.parametrize(
+    ("nome", "fecha", "motivo", "cliques"),
+    [
+        ("123 — Schmíd  Assessoria Ltda.", True, None, ["codigo", "salvar"]),
+        ("Outra assessoria", True, "codigo_interno_nao_encontrado", []),
+        ("Schmid Assessoria", False, "codigo_interno_nao_salvo", ["codigo", "salvar"]),
+    ],
+)
+def test_mapfre_codigo_interno(
+    navegador: Browser, nome: str, fecha: bool, motivo: str | None, cliques: list[str]
+) -> None:
+    lista = _seletor_mapfre("TODOS", "Alfa Ficticia").replace("'", "")
+    janela = (
+        "<button id='fora'>Salvar</button>"
+        "<ion-modal class='broker-internal-code-modal' "
+        "style='position:fixed;inset:0;display:block;background:white'>"
+        "<ion-item id='outro'>999 — Outra corretora</ion-item>"
+        f"<ion-item id='codigo'>{nome}</ion-item>"
+        "<ion-button id='salvar'>Salvar</ion-button>"
+        "<ion-button id='continuar'>Continuar</ion-button></ion-modal>"
+    )
+    if fecha:
+        janela += (
+            "<script>salvar.onclick=()=>{if(cliquesCodigo.includes('codigo')) "
+            "setTimeout(()=>salvar.closest('ion-modal').remove(), 100)}</script>"
+        )
+    pg, _ = _portal_mapfre(navegador, _abridor(lista) + janela)
+    if motivo:
+        with pytest.raises(listas.FalhaLista, match=motivo):
+            listas.ler_mapfre(pg)
+        assert pg.evaluate("window.cliques || 0") == 0
+    else:
+        assert listas.ler_mapfre(pg)[1] == 1
+        assert pg.evaluate("[window.cliques, window.fechou]") == [1, True]
+    assert pg.evaluate("window.cliquesCodigo") == cliques
+    assert pg.evaluate("window.proibidos") == []
     pg.close()
 
 

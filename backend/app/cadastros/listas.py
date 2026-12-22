@@ -1,4 +1,4 @@
-"""Coleta somente leitura dos portais já autenticados no Chrome dedicado."""
+"""Coleta listas no Chrome dedicado e salva o código interno autorizado na MAPFRE."""
 
 import csv
 import hashlib
@@ -482,6 +482,7 @@ def ler_justos(pagina: Page) -> Coleta:
 _MAPFRE_TELA = "https://negocios.mapfre.com.br/tela-principal"
 _MAPFRE_ABRIR = "rounded-select-whith-filter.broker-select-with-icon ion-item"
 _MAPFRE_EXPIROU = "ion-modal.session-expired-modal"
+_MAPFRE_CODIGO = "ion-modal.broker-internal-code-modal:visible"
 _MAPFRE_ITENS = "lib-rounded-select-filter-popover ion-list.select-filter__list ion-item"
 
 
@@ -491,17 +492,56 @@ def _sessao_mapfre(pagina: Page) -> None:
         raise FalhaLista("navegador_sem_login")
 
 
+def _salvar_codigo_interno_mapfre(pagina: Page) -> bool:
+    janela = pagina.locator(_MAPFRE_CODIGO)
+    if not janela.count():
+        return False
+
+    itens = janela.locator("ion-item:visible")
+    indice = next(
+        (
+            i
+            for i, texto in enumerate(itens.all_text_contents())
+            if "SCHMID ASSESSORIA" in normalizar_nome(texto)
+        ),
+        None,
+    )
+    if indice is None:
+        raise FalhaLista("codigo_interno_nao_encontrado")
+
+    try:
+        itens.nth(indice).click()
+        janela.locator("ion-button:visible, button:visible").filter(
+            has_text=re.compile(r"^\s*Salvar\s*$", re.I)
+        ).first.click()
+        janela.wait_for(state="hidden")
+    except PlaywrightError:
+        raise FalhaLista("codigo_interno_nao_salvo") from None
+    return True
+
+
 def ler_mapfre(pagina: Page) -> Coleta:
-    """Só o nome (cortado), sem código nem documento. Se o seletor estiver fechado, recarrega a
-    tela e o abre com um clique; nunca clica em item, código interno ou confirmação."""
+    """Lê os nomes cortados no seletor, sem código nem documento.
+
+    Se a janela do código interno aparecer, salva Schmid Assessoria dentro dela uma vez.
+    Para ler a lista, abre o seletor quando necessário e o fecha com Esc.
+    """
     _sessao_mapfre(pagina)
     itens = pagina.locator(_MAPFRE_ITENS)
     abriu = not itens.count()
     if abriu:
         try:
             pagina.goto(_MAPFRE_TELA, wait_until="domcontentloaded")
-            # sem force: com uma janela por cima, o clique falha em vez de atravessá-la
-            pagina.locator(_MAPFRE_ABRIR).first.click()
+            _sessao_mapfre(pagina)
+            salvou_codigo = _salvar_codigo_interno_mapfre(pagina)
+            seletor = pagina.locator(_MAPFRE_ABRIR).first
+            try:
+                seletor.click()
+            except PlaywrightError:
+                # A janela pode aparecer durante a abertura do seletor.
+                if salvou_codigo or not _salvar_codigo_interno_mapfre(pagina):
+                    raise
+                seletor.click()
             itens.first.wait_for()
             pagina.wait_for_timeout(1000)
         except PlaywrightError:
@@ -510,6 +550,8 @@ def ler_mapfre(pagina: Page) -> Coleta:
             if pagina.locator(_MAPFRE_EXPIROU).count():
                 raise FalhaLista("navegador_sem_login") from None
             raise FalhaLista("tela_inesperada_ou_incompleta") from None
+    else:
+        _salvar_codigo_interno_mapfre(pagina)
     nomes = [n.replace("\u200b", "").strip() for n in itens.all_text_contents()]
     if abriu:
         pagina.keyboard.press("Escape")
