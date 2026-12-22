@@ -18,6 +18,7 @@ from app.justos.schemas import (
     LancamentoManualJustos,
     MesJustos,
     PacoteJustos,
+    PacoteLido,
     PosicaoJustos,
     PublicacaoJustos,
     TipoManual,
@@ -49,7 +50,7 @@ def _posicao(ctx: Contexto, ident: UUID) -> PosicaoJustos:
     )
     if r is None:
         raise HTTPException(404, "Posição não encontrada")
-    pacote = PacoteJustos.model_validate(r["pacote"])
+    pacote = PacoteLido.model_validate(r["pacote"])
     publicadas = list(
         ctx.sql(
             "SELECT competencia FROM justos_renda_competencias WHERE importacao_id=:i ORDER BY 1",
@@ -81,7 +82,8 @@ def _sem_comissao(mes: MesJustos) -> MesJustos:
 
 @router.get("/titulares")
 def titulares(ctx: Ctx) -> list[TitularJustos]:
-    """Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar."""
+    """Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar, ou é o
+    titular da coleta automática."""
     ctx.exige_editor()
     return [
         TitularJustos.model_validate(dict(r))
@@ -91,6 +93,7 @@ def titulares(ctx: Ctx) -> list[TitularJustos]:
             JOIN usuarios u ON u.tenant_id=m.tenant_id AND u.id=m.usuario_id
             WHERE m.comercial_ativo OR EXISTS(
                 SELECT 1 FROM justos_renda_importacoes i WHERE i.usuario_id=u.id)
+                OR EXISTS(SELECT 1 FROM justos_coleta_config c WHERE c.titular_id=u.id)
             ORDER BY u.nome,u.id"""
         ).mappings()
     ]
@@ -101,11 +104,13 @@ def consultar(ctx: Ctx, usuario_id: UUID | None = None) -> ConsultaJustos:
     """Posição vigente e competências oficiais do titular. A comissão da assessoria só sai
     para o editor de Metas."""
     usuario = usuario_id or ctx.usuario
-    # O editor também consulta o titular desativado que deixou posição, para despublicar.
+    # O editor também consulta o titular desativado que `titulares` ainda lista.
     if not (
         ctx.editor
         and ctx.sql(
-            "SELECT 1 FROM justos_renda_importacoes WHERE usuario_id=:u LIMIT 1", u=usuario
+            """SELECT 1 WHERE EXISTS(SELECT 1 FROM justos_renda_importacoes WHERE usuario_id=:u)
+            OR EXISTS(SELECT 1 FROM justos_coleta_config WHERE titular_id=:u)""",
+            u=usuario,
         ).first()
     ):
         ctx.titular(usuario)
@@ -137,6 +142,7 @@ def consultar(ctx: Ctx, usuario_id: UUID | None = None) -> ConsultaJustos:
             o.mes = _sem_comissao(o.mes)
         if vigente:
             vigente.pacote.months = [_sem_comissao(m) for m in vigente.pacote.months]
+            vigente.pacote.financial_snapshot_sha256 = None
     return ConsultaJustos(comissao_visivel=ctx.editor, vigente=vigente, oficial=oficial)
 
 
@@ -331,6 +337,12 @@ def eventos_publicados(
     ]
 
 
+def _emissoes(p: PacoteJustos, mes: date) -> dict[date, int]:
+    """O que o mês soma nas Metas, por dia; dia zerado não conta."""
+    dias = ((d.date, d.premium_cents + d.adjustment_cents) for d in p.days)
+    return {dia: valor for dia, valor in dias if valor and dia.replace(day=1) == mes}
+
+
 def conferencia(
     ctx: Contexto, usuario: UUID, mes: date, dia: date, periodo: str
 ) -> ConferenciaJustos | None:
@@ -338,12 +350,12 @@ def conferencia(
     if mes < _abertura(ctx):
         return None
     # Mês oficial de outro titular também não está em conferência. O comercial vê a competência,
-    # mas a RLS esconde a posição alheia: por isso "não é minha" em vez de comparar o titular.
+    # mas a RLS esconde a posição alheia: sem a publicada do próprio titular, não há conferência.
     row = ctx.sql(
-        """SELECT id,payload FROM justos_renda_importacoes i WHERE usuario_id=:u AND ativa
-        AND NOT EXISTS(SELECT 1 FROM justos_renda_competencias c WHERE c.competencia=:m
-            AND (c.importacao_id=i.id OR NOT EXISTS(SELECT 1 FROM justos_renda_importacoes p
-                WHERE p.id=c.importacao_id AND p.usuario_id=:u)))""",
+        """SELECT i.id,i.payload,p.payload AS publicado FROM justos_renda_importacoes i
+        LEFT JOIN justos_renda_competencias c ON c.competencia=:m
+        LEFT JOIN justos_renda_importacoes p ON p.id=c.importacao_id AND p.usuario_id=i.usuario_id
+        WHERE i.usuario_id=:u AND i.ativa AND (c.importacao_id IS NULL OR p.id<>i.id)""",
         u=usuario,
         m=mes,
     ).first()
@@ -351,6 +363,11 @@ def conferencia(
         return None
     p = PacoteJustos.model_validate(row.payload)
     if not any(m.month == mes for m in p.months):
+        return None
+    # A coleta diária cria versão nova só pelo corte: valor igual ao publicado já está nas Metas.
+    if row.publicado and _emissoes(p, mes) == _emissoes(
+        PacoteJustos.model_validate(row.publicado), mes
+    ):
         return None
     value = sum(
         d.premium_cents + d.adjustment_cents

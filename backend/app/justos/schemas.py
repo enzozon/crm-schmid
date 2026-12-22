@@ -127,6 +127,12 @@ class PacoteJustos(Estrito):
         return self
 
 
+class PacoteLido(PacoteJustos):
+    """O pacote na resposta da API. O hash financeiro deriva da comissão: só o editor recebe."""
+
+    financial_snapshot_sha256: Hash | None  # type: ignore[assignment]
+
+
 class ImportarJustos(Estrito):
     usuario_id: UUID
     pacote: PacoteJustos
@@ -165,7 +171,7 @@ class PosicaoJustos(BaseModel):
     competencias_publicadas: list[date]
     competencias_pendentes: list[date]  # abertas, ainda sem esta posição
     competencias_fora: list[date]  # fechadas nas Metas: esta posição nunca as altera
-    pacote: PacoteJustos
+    pacote: PacoteLido
 
 
 class CompetenciaPulada(BaseModel):

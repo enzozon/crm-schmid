@@ -9115,7 +9115,7 @@
           "renda-justos"
         ],
         "summary": "Titulares",
-        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar.",
+        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar, ou \u00e9 o\ntitular da coleta autom\u00e1tica.",
         "operationId": "titulares_justos_renda_titulares_get",
         "responses": {
           "200": {
@@ -26206,6 +26206,118 @@
         ],
         "title": "PacoteJustos"
       },
+      "PacoteLido": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "insurer": {
+            "type": "string",
+            "const": "justos",
+            "title": "Insurer"
+          },
+          "unit": {
+            "type": "string",
+            "const": "BRL_cent",
+            "title": "Unit"
+          },
+          "concept": {
+            "type": "string",
+            "const": "premio_liquido_por_emissao",
+            "title": "Concept"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Manifest Sha256"
+          },
+          "financial_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Financial Snapshot Sha256"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "conferencia",
+              "homologado"
+            ],
+            "title": "State"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "nao_homologada",
+              "homologada"
+            ],
+            "title": "Coverage"
+          },
+          "blockers": {
+            "$ref": "#/components/schemas/BloqueiosJustos"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DiaJustos"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Days"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MesJustos"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "insurer",
+          "unit",
+          "concept",
+          "generated_at",
+          "start",
+          "end",
+          "manifest_sha256",
+          "financial_snapshot_sha256",
+          "state",
+          "coverage",
+          "blockers",
+          "days",
+          "months"
+        ],
+        "title": "PacoteLido",
+        "description": "O pacote na resposta da API. O hash financeiro deriva da comiss\u00e3o: s\u00f3 o editor recebe."
+      },
       "PaginaAuditoria": {
         "properties": {
           "itens": {
@@ -28623,7 +28735,7 @@
             "title": "Competencias Fora"
           },
           "pacote": {
-            "$ref": "#/components/schemas/PacoteJustos"
+            "$ref": "#/components/schemas/PacoteLido"
           }
         },
         "type": "object",
@@ -28992,7 +29104,7 @@
             "title": "Competencias Fora"
           },
           "pacote": {
-            "$ref": "#/components/schemas/PacoteJustos"
+            "$ref": "#/components/schemas/PacoteLido"
           },
           "competencias_puladas": {
             "items": {

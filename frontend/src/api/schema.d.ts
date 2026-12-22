@@ -2450,7 +2450,8 @@ export interface paths {
         };
         /**
          * Titulares
-         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar.
+         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar, ou é o
+         *     titular da coleta automática.
          */
         get: operations["titulares_justos_renda_titulares_get"];
         put?: never;
@@ -7694,6 +7695,66 @@ export interface components {
             /** Months */
             months: components["schemas"]["MesJustos"][];
         };
+        /**
+         * PacoteLido
+         * @description O pacote na resposta da API. O hash financeiro deriva da comissão: só o editor recebe.
+         */
+        PacoteLido: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Insurer
+             * @constant
+             */
+            insurer: "justos";
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "BRL_cent";
+            /**
+             * Concept
+             * @constant
+             */
+            concept: "premio_liquido_por_emissao";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Financial Snapshot Sha256 */
+            financial_snapshot_sha256: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "conferencia" | "homologado";
+            /**
+             * Coverage
+             * @enum {string}
+             */
+            coverage: "nao_homologada" | "homologada";
+            blockers: components["schemas"]["BloqueiosJustos"];
+            /** Days */
+            days: components["schemas"]["DiaJustos"][];
+            /** Months */
+            months: components["schemas"]["MesJustos"][];
+        };
         /** PaginaAuditoria */
         PaginaAuditoria: {
             /** Itens */
@@ -8391,7 +8452,7 @@ export interface components {
             competencias_pendentes: string[];
             /** Competencias Fora */
             competencias_fora: string[];
-            pacote: components["schemas"]["PacoteJustos"];
+            pacote: components["schemas"]["PacoteLido"];
         };
         /** Presenca */
         Presenca: {
@@ -8546,7 +8607,7 @@ export interface components {
             competencias_pendentes: string[];
             /** Competencias Fora */
             competencias_fora: string[];
-            pacote: components["schemas"]["PacoteJustos"];
+            pacote: components["schemas"]["PacoteLido"];
             /** Competencias Puladas */
             competencias_puladas: components["schemas"]["CompetenciaPulada"][];
         };
