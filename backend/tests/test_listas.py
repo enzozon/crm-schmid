@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
 from app import cli
@@ -118,6 +119,51 @@ def test_leitores_param_antes_da_coleta(
         ler(pagina)
     pagina.evaluate.assert_not_called()
     pagina.expect_response.assert_not_called()
+
+
+@pytest.mark.parametrize("falha", [listas.FalhaLista("navegador_sem_login"), PlaywrightError("x")])
+def test_sessao_vencida_no_meio_da_leitura_entra_uma_vez_e_le(
+    pagina: MagicMock, monkeypatch: pytest.MonkeyPatch, falha: Exception
+) -> None:
+    def vencer(_: Page) -> listas.Coleta:
+        if entrar.called:
+            return [], 7
+        pagina.url = "https://portal.exemplo.test/login"
+        raise falha
+
+    entrar = MagicMock(
+        side_effect=lambda pg: setattr(pg, "url", "https://portal.exemplo.test/lista")
+    )
+    monkeypatch.setattr(listas, "entrar", entrar)
+    reservar = MagicMock()
+    assert listas._ler(pagina, vencer, reservar) == ([], 7)
+    reservar.assert_called_once_with()
+    entrar.assert_called_once_with(pagina)
+
+
+def test_sessao_que_nao_volta_para_sem_insistir(
+    pagina: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entrar = MagicMock()
+    monkeypatch.setattr(listas, "entrar", entrar)
+    leitor = MagicMock(side_effect=listas.FalhaLista("navegador_sem_login"))
+    pagina.url = "https://portal.exemplo.test/login"
+    # a reserva do dia recusa a segunda tentativa de login
+    reservar = MagicMock(side_effect=[None, listas.FalhaLista("login_bloqueado")])
+    with pytest.raises(listas.FalhaLista, match="login_bloqueado"):
+        listas._ler(pagina, leitor, reservar)
+    entrar.assert_called_once_with(pagina)
+    leitor.assert_called_once_with(pagina)
+
+
+def test_sem_reserva_nao_tenta_login(pagina: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    entrar = MagicMock()
+    monkeypatch.setattr(listas, "entrar", entrar)
+    leitor = MagicMock(side_effect=listas.FalhaLista("navegador_sem_login"))
+    with pytest.raises(listas.FalhaLista, match="navegador_sem_login"):
+        listas._ler(pagina, leitor, None)
+    entrar.assert_not_called()
+    leitor.assert_called_once_with(pagina)
 
 
 @pytest.fixture
