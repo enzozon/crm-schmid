@@ -5496,6 +5496,10 @@ export interface components {
         };
         /** DecisaoSaida */
         DecisaoSaida: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
             /** Id */
             id: number;
             /** Decisao */
@@ -7459,6 +7463,10 @@ export interface components {
         };
         /** LoteSaida */
         LoteSaida: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
             /** Aplicados */
             aplicados: number;
             /** Erros */
@@ -8374,6 +8382,16 @@ export interface components {
             membro_id: string;
             /** Competencia */
             competencia: string;
+        };
+        /**
+         * PedidosConcluidos
+         * @description Pedidos de cadastro fechados pela situação gravada (spec 033, regra 5).
+         */
+        PedidosConcluidos: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
         };
         /** Pendencia */
         Pendencia: {
@@ -12350,11 +12368,13 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PedidosConcluidos"];
+                };
             };
             /** @description Unauthorized */
             401: {

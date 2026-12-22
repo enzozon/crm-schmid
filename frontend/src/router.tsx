@@ -12,6 +12,7 @@ import {
 
 export interface RouteState {
   from?: string;
+  aviso?: string;
 }
 
 export interface RouterLocation {
@@ -37,7 +38,10 @@ function readWindowLocation(): RouterLocation {
   const rawState = window.history.state as unknown;
   const state =
     typeof rawState === 'object' && rawState !== null && 'from' in rawState
-      ? { from: typeof rawState.from === 'string' ? rawState.from : undefined }
+      ? {
+          from: typeof rawState.from === 'string' ? rawState.from : undefined,
+          aviso: 'aviso' in rawState && typeof rawState.aviso === 'string' ? rawState.aviso : undefined,
+        }
       : null;
 
   return {

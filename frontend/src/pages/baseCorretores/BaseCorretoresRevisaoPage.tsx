@@ -11,6 +11,7 @@ import {
 import {
   TROCA_POR_CORRETOR_TIPOS,
   aprovarPreAprovadosRevisao,
+  avisoPedidos,
   decidirItemRevisao,
   desfazerItemRevisao,
   formatarErroFila,
@@ -616,7 +617,7 @@ export function BaseCorretoresRevisaoPage() {
       setTrocarItem((prev) => (prev?.id === item.id ? null : prev));
       showFeedback({
         kind: 'success',
-        text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso.`,
+        text: `Item #${item.id}: ${DECISAO_BADGE[acao].label.toLowerCase()} com sucesso. ${avisoPedidos(res)}`.trim(),
         hint: 'Você pode desfazer em até 90 dias.',
         undoItemId: item.id,
       });
@@ -679,13 +680,11 @@ export function BaseCorretoresRevisaoPage() {
       const res = await aprovarPreAprovadosRevisao();
       const resumoErros =
         res.erros.length > 0 ? ` (${res.erros.length} com erro não aplicados)` : '';
-      showFeedback({
-        kind: 'success',
-        text:
-          res.aplicados > 0
-            ? `${res.aplicados} ${res.aplicados === 1 ? 'item pré-aprovado confirmado' : 'itens pré-aprovados confirmados'}${resumoErros}.`
-            : `Nenhum item pré-aprovado pendente${resumoErros}.`,
-      });
+      const resumo =
+        res.aplicados > 0
+          ? `${res.aplicados} ${res.aplicados === 1 ? 'item pré-aprovado confirmado' : 'itens pré-aprovados confirmados'}${resumoErros}.`
+          : `Nenhum item pré-aprovado pendente${resumoErros}.`;
+      showFeedback({ kind: 'success', text: `${resumo} ${avisoPedidos(res)}`.trim() });
       setDecisoesSessao({});
       setPagina(1);
       setReloadKey((prev) => prev + 1);

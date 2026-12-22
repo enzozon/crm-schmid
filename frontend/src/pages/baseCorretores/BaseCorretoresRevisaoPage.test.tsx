@@ -98,7 +98,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
         return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
       }
       if (url.includes('/revisao/101/decisao') && method === 'POST') {
-        return jsonResponse({ id: 101, decisao: 'aprovar' });
+        return jsonResponse({ id: 101, decisao: 'aprovar', pedidos_concluidos: 2, pedidos_com_robo: 1 });
       }
       if (url.includes('/revisao/102/decisao') && method === 'POST') {
         return jsonResponse({ id: 102, decisao: 'ignorar' });
@@ -124,6 +124,9 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(toast101).toHaveAttribute('aria-live', 'polite');
     expect(toast101).toHaveAttribute('aria-atomic', 'true');
     expect(toast101).toHaveTextContent(/Item #101: aprovado com sucesso\./i);
+    expect(toast101).toHaveTextContent(
+      '2 pedidos de cadastro concluídos. 1 pedido continua aberto: robô em andamento.',
+    );
     expect(toast101).toHaveTextContent(/até 90 dias/i);
     expect(within(row101).getByText('Aprovado')).toBeInTheDocument();
     expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();

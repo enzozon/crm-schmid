@@ -6,6 +6,7 @@ import {
   editarContatoBase,
   getFichaBaseCorretor,
   gravarVinculoBase,
+  avisoPedidos,
   listSeguradorasBase,
   type ContatoBase,
   type ContatoCriar,
@@ -913,13 +914,16 @@ export function BaseCorretorCadastroPage({
       }
 
       let vinculoErro: string | null = null;
+      const pedidos = { pedidos_concluidos: 0, pedidos_com_robo: 0 };
       const novosVinculosOriginais: Record<string, SituacaoPlanilha | null> = {
         ...vinculosOriginais,
       };
 
       for (const [segCodigo, sit] of vinculosAlterados) {
         try {
-          await gravarVinculoBase(targetId, segCodigo, sit);
+          const fechados = await gravarVinculoBase(targetId, segCodigo, sit);
+          pedidos.pedidos_concluidos += fechados.pedidos_concluidos;
+          pedidos.pedidos_com_robo += fechados.pedidos_com_robo;
           novosVinculosOriginais[segCodigo] = sit;
         } catch (error: unknown) {
           if (error instanceof ApiError) {
@@ -941,12 +945,14 @@ export function BaseCorretorCadastroPage({
 
       setVinculosOriginais(novosVinculosOriginais);
 
+      const aviso = avisoPedidos(pedidos);
+
       if (vinculoErro) {
-        setVinculoNotice(vinculoErro);
+        setVinculoNotice([vinculoErro, aviso].filter(Boolean).join(' '));
         return;
       }
 
-      navigate(`/corretores/${targetId}`, { state: { from: '/base-corretores' } });
+      navigate(`/corretores/${targetId}`, { state: { from: '/base-corretores', aviso } });
     } catch (error: unknown) {
       if (error instanceof ApiError) {
         if (error.status === 401) {

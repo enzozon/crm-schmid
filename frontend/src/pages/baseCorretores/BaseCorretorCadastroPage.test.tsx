@@ -123,7 +123,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
         );
       }
       if (url.endsWith(`/base-corretores/${createdId}/vinculos/bradesco`) && method === 'PUT') {
-        return new Response(null, { status: 204 });
+        return jsonResponse({ pedidos_concluidos: 1, pedidos_com_robo: 0 });
       }
       if (url.endsWith(`/corretores/${createdId}`) && method === 'GET') {
         return jsonResponse(createdCorretor);
@@ -245,6 +245,7 @@ describe('BaseCorretorCadastroPage (/base-corretores/nova e /:id/editar)', () =>
         }),
       ]),
     );
+    expect(await screen.findByText('1 pedido de cadastro concluído.')).toBeInTheDocument();
   }, 20_000); // fluxo longo (Receita + contato + vínculo): 5 s padrão estoura com a máquina carregada
 
   it('nunca sobrescreve campos já preenchidos sem confirmação e trata erros 404/422/503 da Receita', async () => {
