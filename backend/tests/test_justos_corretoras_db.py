@@ -50,6 +50,8 @@ def coletar(
 ) -> None:  # fmt: skip
     """Uma coleta em um dia novo, que precisa terminar bem."""
     outro_dia(engine)
+    # a posição também envelhece: o relógio do WSL recua ~1 s e a coleta nova pareceria mais antiga
+    sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
     portal(
         [
             extrato(
