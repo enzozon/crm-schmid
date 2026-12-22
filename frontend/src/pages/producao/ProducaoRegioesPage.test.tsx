@@ -132,7 +132,7 @@ describe('Produção por região', () => {
 
   it('renderiza KPIs e regiões e expande o ranking', async () => {
     abrir();
-    expect(await screen.findByText('R$ 1.499,45', {}, { timeout: 4000 })).toBeVisible();
+    expect(await screen.findByText('R$ 1.499,45')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Regiões' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('-R$ 0,55')).toBeVisible();
     const botao = screen.getByRole('button', { name: /Vitória/ });
