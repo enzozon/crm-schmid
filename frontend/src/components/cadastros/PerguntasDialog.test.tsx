@@ -124,7 +124,7 @@ describe('PerguntasDialog (spec 039)', () => {
     await waitFor(() => expect(campo).toBeEnabled());
     expect(campo).toHaveAttribute('aria-invalid', 'true');
     expect(campo).toHaveAccessibleDescription(/exatamente 100%/);
-    expect(campo).toHaveFocus();
+    await waitFor(() => expect(campo).toHaveFocus());
   });
 
   it('omite "Não respondida" nas perguntas que já têm resposta gravada', () => {
