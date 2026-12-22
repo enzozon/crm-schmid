@@ -16,6 +16,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app import cli
+from app.base_corretores.dias_uteis import feriados_nacionais
 from app.metas.ponto import celula_segura, projecao
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import contexto
@@ -111,6 +112,19 @@ class Equipe:
             i=intervalo,
         )
         return uuid.UUID(str(linha["id"]))
+
+    def decisao(self, nome: str, *dias: date, decisao: str = "falta") -> None:
+        for dia in dias:
+            sql(
+                self.owner,
+                "INSERT INTO ponto_dias_decisoes (tenant_id, usuario_id, data, decisao, motivo,"
+                " decidido_por) VALUES (:t, :u, :d, :x, 'Motivo de teste', :e)",
+                t=self.tenant,
+                u=self.ids[nome],
+                d=dia,
+                x=decisao,
+                e=self.ids["editor"],
+            )
 
     def cliente(self, nome: str) -> TestClient:
         return logar(novo_cliente(), self.emails[nome])
@@ -331,6 +345,7 @@ def test_banco_proporcional_almoco_e_encadeado(eq: Equipe) -> None:
         (local(date(2026, 12, 2), "12:00"), local(date(2026, 12, 2), "13:30")),
     )
     eq.jornada("lia", local(date(2026, 12, 5), "09:00"), local(date(2026, 12, 5), "11:00"))
+    eq.decisao("lia", *(date(2026, 12, d) for d in (3, 4, 7, 8, 9)))  # sem batida: faltas
     semanas = sql(
         eq.owner, "SELECT * FROM ponto_semanas(:t, :u, '2026-12-13')", t=eq.tenant, u=eq.ids["lia"]
     )
@@ -354,6 +369,136 @@ def test_banco_proporcional_almoco_e_encadeado(eq: Equipe) -> None:
         "vigente": False,
         "segundos": 0,
     }
+
+
+def decidir(c: TestClient, membro: uuid.UUID, dia: date, decisao: str, motivo: str = "Ok") -> Any:
+    corpo = {"membro_id": str(membro), "data": dia.isoformat(), "decisao": decisao}
+    return c.post("/ponto/dias-sem-batida", json={**corpo, "motivo": motivo})
+
+
+def test_catalogo_de_feriados_igual_ao_do_codigo(eq: Equipe, app_engine: Engine) -> None:
+    banco = {f["data"] for f in sql(eq.owner, "SELECT data FROM feriados_nacionais")}
+    assert banco == {d for ano in range(2015, 2101) for d in feriados_nacionais(ano)}
+    with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+        conn.execute(text("DELETE FROM feriados_nacionais"))
+    assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def test_feriado_nacional_nao_gera_hora_devida(eq: Equipe) -> None:
+    # semana de 07/09/2026 (segunda, feriado); 08/09 é feriado só em Vitória: dia devido
+    eq.vigencia("lia", date(2026, 9, 7), date(2026, 9, 11))
+    eq.decisao("lia", *(date(2026, 9, d) for d in (7, 8, 9, 10)))
+    [s] = sql(
+        eq.owner, "SELECT * FROM ponto_semanas(:t, :u, '2026-09-13')", t=eq.tenant, u=eq.ids["lia"]
+    )
+    assert s["esperado"] == 3 * 30240
+    # trabalhar no feriado é crédito inteiro
+    eq.jornada("lia", local(date(2026, 9, 7), "08:00"), local(date(2026, 9, 7), "12:00"))
+    banco = eq.cliente("lia").get("/ponto/banco", params={"ate": "2026-09-13"}).json()
+    [semana] = banco["semanas"]
+    assert semana["esperado"] == 3 * 30240 and semana["trabalhado"] == 3 * 3600
+    assert [d["util"] for d in semana["dias"]] == [False, True, True, True, True, False, False]
+    assert banco["a_justificar"] == 1  # só 11/09
+
+
+def test_dia_sem_batida_fica_a_justificar_ate_o_editor_decidir(eq: Equipe) -> None:
+    eq.vigencia("lia", date(2026, 9, 14), date(2026, 9, 18))
+    eq.jornada("lia", local(date(2026, 9, 14), "08:00"), local(date(2026, 9, 14), "17:24"))
+    editor, lia, lia_id = eq.cliente("editor"), eq.cliente("lia"), eq.ids["lia"]
+
+    def banco() -> dict[str, Any]:
+        r = lia.get("/ponto/banco", params={"ate": "2026-10-31"})
+        assert r.status_code == 200, r.text
+        return dict(r.json())
+
+    assert (banco()["saldo_atual"], banco()["a_justificar"]) == (0, 4)
+    equipe = {p["nome"]: p["a_justificar"] for p in editor.get("/ponto/participantes").json()}
+    assert equipe == {"Lia": 4}
+    terca, quarta = date(2026, 9, 15), date(2026, 9, 16)
+    for sem_editor in (lia, eq.cliente("davi"), eq.cliente("rui")):
+        assert decidir(sem_editor, lia_id, terca, "abonado").status_code == 403
+    assert decidir(editor, lia_id, terca, "falta", motivo=" ").status_code == 422
+    for fora in (date(2026, 9, 14), date(2026, 9, 19), date(2026, 9, 21), eq.hoje):
+        assert decidir(editor, lia_id, fora, "falta").status_code == 422, fora
+
+    fech = fechar(editor, lia_id, date(2026, 9, 1)).json()
+    assert lia.post(f"/ponto/fechamentos/{fech['id']}/aceite").status_code == 200
+    # abonar não muda horas: o recibo aceito continua vigente
+    assert decidir(editor, lia_id, terca, "abonado").status_code == 200
+    assert (banco()["saldo_atual"], banco()["a_justificar"]) == (0, 3)
+    assert lia.get("/ponto/fechamentos").json()[0]["vigente"] is True
+    # falta desconta 8h24 e reabre o espelho; repetir o pedido não grava de novo
+    for _ in range(2):
+        assert decidir(editor, lia_id, quarta, "falta").status_code == 200
+    assert (banco()["saldo_atual"], banco()["a_justificar"]) == (-30240, 2)
+    assert lia.get("/ponto/fechamentos").json()[0]["vigente"] is False
+    # o editor muda de ideia: vale a última e as anteriores ficam na trilha
+    assert decidir(editor, lia_id, quarta, "abonado", "Atestado").status_code == 200
+    assert banco()["saldo_atual"] == 0
+    assert banco()["sem_batida"][1] == {
+        "data": "2026-09-16",
+        "decisao": "abonado",
+        "motivo": "Atestado",
+    }
+    trilha = sql(eq.owner, "SELECT * FROM ponto_dias_decisoes ORDER BY id")
+    assert [t["decisao"] for t in trilha] == ["abonado", "falta", "abonado"]
+    assert {t["decidido_por"] for t in trilha} == {eq.ids["editor"]}
+    # lançar o dia tira da lista e volta a valer a hora devida
+    quinta = date(2026, 9, 17)
+    assert (
+        corrigir(editor, lia_id, local(quinta, "08:00"), local(quinta, "12:00")).status_code == 200
+    )
+    assert (banco()["saldo_atual"], banco()["a_justificar"]) == (3 * 3600 - 30240, 1)
+
+
+def test_hoje_sem_batida_ainda_nao_e_pendencia(eq: Equipe) -> None:
+    eq.vigencia("lia", eq.hoje)
+    banco = eq.cliente("lia").get("/ponto/banco").json()
+    assert (banco["saldo_atual"], banco["a_justificar"]) == (0, 0)
+
+
+def test_decisao_de_dia_rls_no_banco(eq: Equipe, eq_b: Equipe, app_engine: Engine) -> None:
+    eq.decisao("rui", date(2026, 9, 15))
+    inserir = text(
+        "INSERT INTO ponto_dias_decisoes (tenant_id, usuario_id, data, decisao, motivo,"
+        " decidido_por) VALUES (:t, :u, '2026-09-16', 'abonado', 'x', :por)"
+    )
+
+    def visto(equipe: Equipe, nome: str) -> int:
+        with app_engine.begin() as conn:
+            contexto(conn, equipe.tenant, criar_sessao(eq.owner, equipe.tenant, equipe.ids[nome]))
+            return int(conn.execute(text("SELECT count(*) FROM ponto_dias_decisoes")).scalar_one())
+
+    assert [visto(eq, n) for n in ("editor", "rui", "lia", "davi")] == [1, 1, 0, 0]
+    assert visto(eq_b, "editor") == 0
+    # titular, gestor sem editor e autoria de outro: recusados no banco
+    for quem, por in (("davi", "davi"), ("lia", "lia"), ("lia", "editor"), ("editor", "lia")):
+        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+            contexto(conn, eq.tenant, criar_sessao(eq.owner, eq.tenant, eq.ids[quem]))
+            conn.execute(inserir, {"t": eq.tenant, "u": eq.ids["davi"], "por": eq.ids[por]})
+        assert getattr(erro.value.orig, "sqlstate", None) == "42501", (quem, por)
+    # a trilha não é editável nem pelo editor
+    for comando in (
+        "UPDATE ponto_dias_decisoes SET motivo = 'y'",
+        "DELETE FROM ponto_dias_decisoes",
+    ):
+        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+            contexto(conn, eq.tenant, criar_sessao(eq.owner, eq.tenant, eq.ids["editor"]))
+            conn.execute(text(comando.format("ponto_dias_decisoes")))
+        assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def test_jornada_fechada_acima_de_16h_so_aparece_para_o_editor(eq: Equipe, eq_b: Equipe) -> None:
+    dia = date(2026, 9, 15)
+    eq.jornada("rui", local(dia, "06:00"), local(dia, "22:00"))  # 16 h exatas: não avisa
+    longa = eq.jornada("lia", local(dia, "06:00"), local(dia, "22:01"), origem="legado_migrado")
+    eq.aberta_ha("davi", "17 hours")  # aberta: já tem o alerta de pendente
+    r = eq.cliente("editor").get("/ponto/jornadas-longas")
+    assert r.status_code == 200, r.text
+    assert [(j["id"], j["nome"]) for j in r.json()] == [(str(longa), "Lia")]
+    assert eq_b.cliente("editor").get("/ponto/jornadas-longas").json() == []
+    for nome in ("lia", "davi"):
+        assert eq.cliente(nome).get("/ponto/jornadas-longas").status_code == 403
 
 
 # --- espelho, semana entre meses e reabertura ---
@@ -408,7 +553,8 @@ def test_participante_sem_batidas_e_ex_participante(eq: Equipe) -> None:
     editor = eq.cliente("editor")
     davi = fechar(editor, eq.ids["davi"], m)
     assert davi.status_code == 200, davi.text
-    assert davi.json()["segundos_trabalhados"] == 0 and davi.json()["saldo_semanal_segundos"] < 0
+    # dias sem batida ficam a justificar: sem débito até o editor decidir
+    assert davi.json()["segundos_trabalhados"] == 0 and davi.json()["saldo_semanal_segundos"] == 0
     assert fechar(editor, eq.ids["rui"], m).status_code == 422
     assert fechar(eq.cliente("davi"), eq.ids["davi"], m).status_code == 403
     assert fechar(editor, eq.ids["davi"], eq.hoje.replace(day=1)).status_code == 409  # mês aberto
@@ -649,6 +795,7 @@ def test_anonimizar_na_fronteira_de_5_anos_preserva_saldo(eq: Equipe) -> None:
             )[0]["saldo_final"]
         )
 
+    eq.decisao("lia", date(2021, 5, 5), date(2021, 7, 7))
     antes = saldo()
     # 30/06/2026: junho/2021 ainda não completou 5 anos fechado; só maio/2021 vence
     sql(eq.owner, "SELECT ponto_anonimizar_vencidos('2026-06-30 12:00-03')")
@@ -667,6 +814,9 @@ def test_anonimizar_na_fronteira_de_5_anos_preserva_saldo(eq: Equipe) -> None:
     assert jornadas[date(2021, 6, 15)]["justificativa"] is None
     assert jornadas[date(2021, 6, 15)]["criado_por"] is None
     assert jornadas[date(2021, 7, 6)]["justificativa"] == "=PII 2021-07-06"
+    d1, d2 = sql(eq.owner, "SELECT * FROM ponto_dias_decisoes ORDER BY data")
+    assert (d1["decisao"], d1["motivo"], d1["decidido_por"]) == ("falta", None, None)
+    assert d2["motivo"] == "Motivo de teste"
     fech = {f["competencia"]: f for f in sql(eq.owner, "SELECT * FROM ponto_fechamentos")}
     assert fech[date(2021, 6, 1)]["assinado_por"] is None
     assert fech[date(2021, 6, 1)]["saldo_semanal_segundos"] == -1  # agregado anônimo mantido

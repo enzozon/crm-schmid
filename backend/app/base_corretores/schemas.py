@@ -1,7 +1,7 @@
 """Contrato HTTP da base de corretores (telas da spec 011)."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
@@ -158,6 +158,39 @@ class ErroLote(BaseModel):
 class LoteSaida(BaseModel):
     aplicados: int
     erros: list[ErroLote]
+
+
+StatusInativacao = Literal["pendente", "aprovada", "rejeitada"]
+
+
+class SolicitacaoInativacao(BaseModel):
+    id: uuid.UUID
+    corretor_id: uuid.UUID
+    corretor_nome: str
+    etapa: str
+    motivo: str
+    seguradoras: list[str]
+    data_pedido: date
+    status: StatusInativacao
+    criado_por_nome: str | None
+    decidido_por_nome: str | None
+    decidido_em: datetime | None
+    motivo_decisao: str | None
+
+
+class InativacaoDecisao(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decisao: Literal["aprovada", "rejeitada"]
+    motivo: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+        | None
+    ) = None
+
+    @model_validator(mode="after")
+    def _recusa_com_motivo(self) -> Self:
+        if self.decisao == "rejeitada" and self.motivo is None:
+            raise PydanticCustomError("motivo_obrigatorio", "Informe o motivo da recusa")
+        return self
 
 
 class ReceitaEntrada(BaseModel):
