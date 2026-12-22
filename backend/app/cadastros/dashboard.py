@@ -208,6 +208,8 @@ SELECT c.tenant_id, c.id
        SELECT 1 FROM pedidos_cadastro p
        JOIN pedido_seguradoras s ON (s.tenant_id, s.pedido_id) = (p.tenant_id, p.id)
        WHERE (p.tenant_id, p.corretor_id) = (c.tenant_id, c.id) AND s.status = 'concluido'
+         -- só há produção importada do Bradesco; outra seguradora apareceria sempre como parada
+         AND s.seguradora = 'bradesco'
          AND (CAST(:seguradora AS text) IS NULL OR s.seguradora = :seguradora)
          AND (CAST(:origem AS text) IS NULL OR p.origem = :origem)
    )

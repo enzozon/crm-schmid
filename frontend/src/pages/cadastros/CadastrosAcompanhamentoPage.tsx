@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -189,7 +189,7 @@ function Indicadores({ dados, periodo, soParados, alternarParados }: {
           <span className="acomp-kpi-value">{corretoras_sem_producao.total}</span>
           <span className="acomp-kpi-unit">corretoras</span>
         </div>
-        <p className="acomp-kpi-sub">Com cadastro concluído e 0 apólices em {corretoras_sem_producao.dias_limite}d</p>
+        <p className="acomp-kpi-sub">Cadastro concluído no Bradesco e 0 apólices em {corretoras_sem_producao.dias_limite}d</p>
       </article>
       <article className="acomp-kpi">
         <div className="acomp-kpi-head">
@@ -451,7 +451,7 @@ function Matriz({ visao }: { visao: Visao }) {
                       <span className="acomp-mono">{formatarCnpj(linha.cnpj)}</span>
                       {linha.comercial && <span>· {linha.comercial}</span>}
                       {linha.sem_producao && (
-                        <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
+                        <span className="acomp-selo-sem-producao" title="Sem produção no Bradesco há 30 dias">0 prod.</span>
                       )}
                     </span>
                   </th>
@@ -513,7 +513,7 @@ function ListaMovel({ visao }: { visao: Visao }) {
                 <span className="acomp-mono">{formatarCnpj(linha.cnpj)}</span>
                 {linha.comercial && <span>· {linha.comercial}</span>}
                 {linha.sem_producao && (
-                  <span className="acomp-selo-sem-producao" title="Sem produção há 30 dias">0 prod.</span>
+                  <span className="acomp-selo-sem-producao" title="Sem produção no Bradesco há 30 dias">0 prod.</span>
                 )}
               </div>
             </div>
@@ -629,6 +629,7 @@ export function CadastrosAcompanhamentoPage() {
   const podeEditar = user?.papel === 'gestor' || user?.papel === 'administrativo';
   const [busca, setBusca] = useState('');
   const [filtros, setFiltros] = useState<FiltrosAcompanhamento>(filtrosIniciais);
+  const periodoAnterior = useRef<Pick<FiltrosAcompanhamento, 'desde' | 'ate'>>(ultimosDias(PERIODO_PADRAO));
   const [diasParado, setDiasParado] = useState(DIAS_PARADO);
   const [dados, setDados] = useState<Acompanhamento | null>(null);
   const [dashboard, setDashboard] = useState<DashboardCadastro | null>(null);
@@ -719,7 +720,15 @@ export function CadastrosAcompanhamentoPage() {
           <ListaJaCadastrados
             itens={jaCadastrados}
             filtrado={Boolean(filtros.ja_cadastrado)}
-            alternarFiltro={() => filtrar({ ja_cadastrado: filtros.ja_cadastrado ? undefined : true })}
+            alternarFiltro={() => {
+              if (filtros.ja_cadastrado) {
+                filtrar({ ja_cadastrado: undefined, ...(filtros.desde ? {} : periodoAnterior.current) });
+                return;
+              }
+              // par antigo não pode sumir atrás do período
+              periodoAnterior.current = { desde: filtros.desde, ate: filtros.ate };
+              filtrar({ ja_cadastrado: true, desde: undefined, ate: undefined });
+            }}
             decidir={(item) =>
               setSelecao({
                 linha: {

@@ -1572,7 +1572,7 @@ describe('Cadastros — acompanhamento', () => {
     expect(within(tabela).getByText('11.444.777/0001-61')).toBeInTheDocument();
     expect(within(tabela).getByText('0/13', { selector: '.acomp-progresso-fracao' })).toBeInTheDocument();
     expect(within(tabela).getByText('31d')).toBeInTheDocument();
-    expect(within(tabela).getByText('0 prod.')).toHaveAttribute('title', 'Sem produção há 30 dias');
+    expect(within(tabela).getByText('0 prod.')).toHaveAttribute('title', 'Sem produção no Bradesco há 30 dias');
     const lista = screen.getByLabelText('Lista de corretoras e status por seguradora');
     for (const visao of [lista, tabela]) {
       expect(within(visao).getByTitle('Robô · Revisão manual · timeout')).toBeInTheDocument();
@@ -1675,8 +1675,18 @@ describe('Cadastros — acompanhamento', () => {
     expect(within(lista).getByRole('link', { name: 'Abrir pedido' }))
       .toHaveAttribute('href', `/cadastros/pedidos/${PEDIDO_ID}`);
 
+    fireEvent.click(screen.getByRole('button', { name: '30d' }));
     fireEvent.click(within(lista).getByRole('button', { name: 'Filtrar na matriz' }));
     expect(fetch.mock.calls.some(([u]) => new URL(String(u), 'http://localhost').searchParams.get('ja_cadastrado') === 'true')).toBe(true);
+    const consultas = () => fetch.mock.calls.map(([u]) => new URL(String(u), 'http://localhost'))
+      .filter((u) => u.pathname.endsWith('/cadastros/acompanhamento'));
+    expect(consultas().at(-1)!.searchParams.has('desde')).toBe(false);
+    expect(consultas().at(-1)!.searchParams.has('ate')).toBe(false);
+    fireEvent.click(within(lista).getByRole('button', { name: 'Mostrando só já cadastrados' }));
+    await waitFor(() => expect(consultas().at(-1)!.searchParams.has('ja_cadastrado')).toBe(false));
+    expect(consultas().at(-1)!.searchParams.has('desde')).toBe(true);
+    // volta ao período escolhido antes, não ao padrão
+    expect(screen.getByRole('button', { name: '30d' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(within(lista).getByRole('button', { name: 'Decidir' }));
     expect(await screen.findByRole('dialog', { name: 'Excelsior' })).toBeInTheDocument();

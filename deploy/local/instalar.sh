@@ -39,6 +39,7 @@ caddy=$("$mise_bin" -C "$DEPLOY" which caddy)
 cloudflared=$("$mise_bin" -C "$DEPLOY" which cloudflared)
 for unit in crm-postgres.service crm-api.service crm-caddy.service crm-cloudflared.service crm-backup.service crm-backup.timer \
   crm-expurgo.service crm-expurgo.timer \
+  crm-leitura-portais.service crm-leitura-portais.timer \
   crm-teste-restauracao.service crm-teste-restauracao.timer \
   crm-bradesco.service crm-bradesco.timer crm-bradesco-pedidos.service crm-bradesco-pedidos.timer \
   crm-bradesco-sessao.service crm-bradesco-sessao.timer crm-robo-mapfre.service \

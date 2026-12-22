@@ -13,6 +13,7 @@ FUNCOES = (
     "revisao_gravar_vinculo(bigint,uuid)",
     "revisao_estado(bigint)",
     "revisao_registrar_estado(bigint)",
+    "fila_revisao_expurgar()",
 )
 ESTADO = """
 SELECT
@@ -81,6 +82,18 @@ def test_downgrade_recusa_com_dado_e_volta_igual(
         assert _estado(owner_engine) == no_topo
     finally:
         assert _alembic("upgrade", "head").returncode == 0
+
+
+@pytest.mark.parametrize("tabela", ["leituras_portal", "ausencias_portal"])
+def test_app_so_le_as_tabelas_da_leitura(owner_engine: Engine, tabela: str) -> None:
+    with owner_engine.connect() as conn:
+        pode = {
+            p: conn.execute(
+                text("SELECT has_table_privilege('crm_app', :t, :p)"), {"t": tabela, "p": p}
+            ).scalar_one()
+            for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
+        }
+    assert [p for p, tem in pode.items() if tem] == ["SELECT"]
 
 
 @pytest.mark.parametrize("tabela", ["robo_avisos", "robo_batimentos"])
