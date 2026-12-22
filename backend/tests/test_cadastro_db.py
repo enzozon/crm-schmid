@@ -117,6 +117,7 @@ FUNCOES = (
     "cadastro_trava_equipe(uuid, uuid, text, date)",
     "cadastro_aguardam_aceite(uuid, uuid)",
     "cadastro_ia_liberada_equipe(uuid, uuid)",
+    "cadastro_pares_ja_cadastrado()",  # 0077
     "cadastro_mascarar_palavras(text)",
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
