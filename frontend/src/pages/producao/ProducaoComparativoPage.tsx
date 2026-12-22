@@ -16,6 +16,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconDownload } from '../../components/Icons';
 import { EChart } from '../../components/producao/EChart';
+import { NomeCorretora } from '../../components/producao/NomeCorretora';
 import {
   ProducaoErro,
   ProducaoSkeleton,
@@ -603,7 +604,7 @@ export function ProducaoComparativoPage() {
               id={buscaInputId}
               type="search"
               className="input prod-search-input"
-              placeholder="Buscar corretora"
+              placeholder="Nome, fantasia ou nome no Bradesco"
               aria-label="Buscar corretora"
               value={buscaInput}
               onChange={(e) => setBuscaInput(e.target.value)}
@@ -987,17 +988,23 @@ export function ProducaoComparativoPage() {
                           }
                         }}
                       >
-                        <td>
+                        <td className="corretor-col">
                           {linha.corretor_id ? (
                             <Link
                               to={`/producao/corretoras/${encodeURIComponent(linha.corretor_id)}`}
                               className="corretor-link"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {linha.nome}
+                              <NomeCorretora
+                                nome={linha.nome}
+                                nomeBradesco={linha.nome_bradesco}
+                              />
                             </Link>
                           ) : (
-                            <span>{linha.nome}</span>
+                            <NomeCorretora
+                              nome={linha.nome}
+                              nomeBradesco={linha.nome_bradesco}
+                            />
                           )}
                         </td>
                         {dados.permite_ano_cheio ? (

@@ -134,6 +134,7 @@ interface Opcoes {
   tiposDocumento?: () => Response;
   anexarDocumento?: (url: string, init?: RequestInit) => Response | Promise<Response>;
   extracoes?: () => Response;
+  divergencias?: () => Response;
   revisar?: () => Response;
   previa?: () => Response;
   robo?: () => Response;
@@ -142,6 +143,7 @@ interface Opcoes {
   canario?: unknown;
   confirmar?: () => Response;
   reconciliar?: () => Response;
+  jaCadastrados?: unknown[];
 }
 
 const ROBOS_MOCK = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse']);
@@ -159,6 +161,7 @@ function mockApi({
   tiposDocumento,
   anexarDocumento,
   extracoes,
+  divergencias,
   revisar,
   previa,
   robo,
@@ -167,6 +170,7 @@ function mockApi({
   canario,
   confirmar,
   reconciliar,
+  jaCadastrados = [],
 }: Opcoes) {
   let paresPedido = pedido(papel).pares;
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -197,6 +201,7 @@ function mockApi({
         ],
         totais_por_seguradora: combina ? [{ seguradora: 'excelsior', status: 'em_analise', total: 1 }] : [],
         comerciais: [{ id: 'u-2', nome: 'Comercial Teste' }],
+        ja_cadastrados: jaCadastrados,
       });
     }
     if (url.includes('/cadastros/dashboard?')) {
@@ -271,6 +276,9 @@ function mockApi({
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) {
       return extracoes ? extracoes() : json([]);
+    }
+    if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/divergencias`) && method === 'GET') {
+      return divergencias ? divergencias() : json([]);
     }
     if (url.includes('/cadastros/extracoes/') && method === 'POST') {
       return revisar ? revisar() : json({}, 500);
@@ -420,7 +428,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
   it('lista tipo, tamanho e data dos documentos', async () => {
     await abrirPedido({ papel: 'gestor' });
     const documentos = within(screen.getByRole('region', { name: 'Documentos' }));
-    expect(documentos.getByText('contrato_social')).toBeInTheDocument();
+    expect(documentos.getByText('Contrato social')).toBeInTheDocument();
     expect(documentos.getByText(/200 KB · 01\/12\/2026/)).toBeInTheDocument();
     expect(documentos.getByRole('button', { name: 'Baixar' })).toBeEnabled();
   });
@@ -471,7 +479,7 @@ describe('Cadastros — telas internas (spec 017d)', () => {
 
   it('oferece só as transições válidas para o par em análise', async () => {
     await abrirPedido({ papel: 'gestor' });
-    expect(screen.getByText('contrato_social')).toBeInTheDocument();
+    expect(screen.getByText('Contrato social')).toBeInTheDocument();
 
     fireEvent.click(within(cardDe('Excelsior')).getByRole('button', { name: 'Mudar status' }));
     const dialogo = await screen.findByRole('dialog');
@@ -1639,6 +1647,39 @@ describe('Cadastros — acompanhamento', () => {
       .toHaveAttribute('href', `/cadastros/pedidos/${PEDIDO_ID}`);
     fireEvent.click(within(painel).getByRole('button', { name: 'Fechar diálogo' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('exibe lista de decisão para pares já cadastrados, abre painel e filtra na matriz (D14)', async () => {
+    const fetch = mockApi({
+      papel: 'gestor',
+      jaCadastrados: [
+        {
+          par_id: PAR_ANALISE,
+          pedido_id: PEDIDO_ID,
+          protocolo: 'ABCD1234',
+          razao_social: 'Corretora Fictícia',
+          cnpj: '11444777000161',
+          seguradora: 'excelsior',
+          status: 'pronto_para_envio',
+          origem_sinal: 'robo',
+          detectado_em: '2026-12-21T12:00:00Z',
+        },
+      ],
+    });
+    window.history.replaceState(null, '', '/cadastros');
+    render(<App />);
+
+    const lista = await screen.findByRole('region', { name: 'Pares já cadastrados para decisão' });
+    expect(within(lista).getByText('Já cadastrado — decidir (1)')).toBeInTheDocument();
+    expect(within(lista).getByText('Pronto para envio')).toBeInTheDocument();
+    expect(within(lista).getByRole('link', { name: 'Abrir pedido' }))
+      .toHaveAttribute('href', `/cadastros/pedidos/${PEDIDO_ID}`);
+
+    fireEvent.click(within(lista).getByRole('button', { name: 'Filtrar na matriz' }));
+    expect(fetch.mock.calls.some(([u]) => new URL(String(u), 'http://localhost').searchParams.get('ja_cadastrado') === 'true')).toBe(true);
+
+    fireEvent.click(within(lista).getByRole('button', { name: 'Decidir' }));
+    expect(await screen.findByRole('dialog', { name: 'Excelsior' })).toBeInTheDocument();
   });
 });
 

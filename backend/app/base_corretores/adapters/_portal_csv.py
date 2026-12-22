@@ -41,9 +41,10 @@ def ler_coletado(
                 if doc is None or doc.tipo != "pj" or re.sub(r"\D", "", linha[2]) != doc.digitos:
                     raise ValueError(f"Registro malformado na linha {n}")
             codigo = linha[0].strip()
-            if documento is not None and doc and doc.tipo == "pf":
+            if doc and doc.tipo == "pf":  # CPF nunca vira código
                 codigo = "pf-" + hashlib.sha256(str(doc.digitos).encode()).hexdigest()[:12]
             cnpj = doc.digitos if doc and doc.tipo == "pj" else None
+            cpf = doc.digitos if doc and doc.tipo == "pf" else None
             status = None if sem_status else linha[3].strip()
-            registros.append(RegistroFonte(codigo, linha[1].strip(), cnpj, status, None))
+            registros.append(RegistroFonte(codigo, linha[1].strip(), cnpj, status, None, cpf=cpf))
     return registros

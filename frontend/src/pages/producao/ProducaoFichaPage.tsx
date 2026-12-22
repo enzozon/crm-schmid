@@ -17,6 +17,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconArrowLeft, IconExternalLink } from '../../components/Icons';
 import { EChart } from '../../components/producao/EChart';
+import { formatarNomeCorretora, NomeCorretora } from '../../components/producao/NomeCorretora';
 import { ProducaoErro, ProducaoSkeleton } from '../../components/producao/ProducaoStates';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import {
@@ -95,7 +96,14 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
   const compSelectId = useId();
   const buscaInputId = useId();
 
-  useDocumentTitle(ficha ? `${ficha.nome} · Produção` : 'Ficha da corretora');
+  const nomeBradesco =
+    ficha && 'nome_bradesco' in ficha && typeof ficha.nome_bradesco === 'string'
+      ? ficha.nome_bradesco
+      : null;
+
+  useDocumentTitle(
+    ficha ? `${formatarNomeCorretora(ficha.nome, nomeBradesco)} · Produção` : 'Ficha da corretora',
+  );
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -421,7 +429,7 @@ export function ProducaoFichaPage({ corretorId }: ProducaoFichaPageProps) {
               <div className="detail-title-group">
                 <div className="detail-title-row">
                   <h1 id="ficha-corretora-nome" className="page-title">
-                    {ficha.nome}
+                    <NomeCorretora nome={ficha.nome} nomeBradesco={nomeBradesco} />
                   </h1>
                   {ficha.fonte_pel === 'bi_xlsx' ? (
                     <span className="bi-tag" title="Dados de PEL complementados pelo BI">

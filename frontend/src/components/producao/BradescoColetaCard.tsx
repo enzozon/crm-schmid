@@ -19,6 +19,7 @@ const SITUACAO_COLETA_LABEL: Record<SituacaoColeta, string> = {
   pendente: 'Pendente',
   rodando: 'Em andamento',
   concluida: 'Concluída',
+  parcial: 'Parcial',
   precisa_login: 'Precisa de login',
   erro: 'Erro',
 };
@@ -27,6 +28,7 @@ const SITUACAO_COLETA_BADGE: Record<SituacaoColeta, string> = {
   pendente: 'badge badge-warn',
   rodando: 'badge',
   concluida: 'badge badge-success',
+  parcial: 'badge badge-warn',
   precisa_login: 'badge badge-warn',
   erro: 'badge badge-error',
 };
@@ -88,7 +90,7 @@ function descreverMomento(coleta: ColetaBradesco): string | null {
   if (coleta.situacao === 'concluida' && coleta.concluido_em) {
     return `Concluída em ${formatarDataHora(coleta.concluido_em)}`;
   }
-  if ((coleta.situacao === 'precisa_login' || coleta.situacao === 'erro') && coleta.concluido_em) {
+  if (['precisa_login', 'erro', 'parcial'].includes(coleta.situacao) && coleta.concluido_em) {
     return `Finalizada em ${formatarDataHora(coleta.concluido_em)}`;
   }
   if (coleta.situacao === 'rodando' && coleta.iniciado_em) {
@@ -315,7 +317,7 @@ export function BradescoColetaCard({
             <span className={SITUACAO_COLETA_BADGE[coleta.situacao]}>
               {coleta.situacao === 'concluida'
                 ? IconCheck
-                : coleta.situacao === 'precisa_login'
+                : coleta.situacao === 'precisa_login' || coleta.situacao === 'parcial'
                   ? IconWarning
                   : coleta.situacao === 'erro'
                     ? IconAlert
@@ -344,6 +346,12 @@ export function BradescoColetaCard({
             </div>
           ) : null}
 
+          {coleta.resumo?.pa === 'erro' ? (
+            <div className="alert alert-warn" role="status">
+              {IconWarning}
+              <span>O Prêmio Aceito falhou nesta coleta.</span>
+            </div>
+          ) : null}
           {coleta.situacao === 'erro' ? (
             <div className="alert alert-error" role="alert">
               {IconAlert}

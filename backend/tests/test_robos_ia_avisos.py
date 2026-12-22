@@ -577,6 +577,139 @@ def test_excelsior_e_canario_mantem_a_janela_de_60_min(
     assert avisos.verificar(owner_engine, cliente) == 2
 
 
+def test_bradesco_parcial_nao_recupera_e_tem_regua_diaria(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    _coleta(owner_engine, tenant, "erro", 10)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    _coleta(owner_engine, tenant, "parcial", 5)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE robo_avisos SET enviado_em = now() - interval '1 day'
+             WHERE motivo = 'parcial'
+        """)
+        )
+    assert avisos.verificar(owner_engine, cliente) == 1
+    textos = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert sum("parcial" in t for t in textos) == 2
+    assert not any("voltou" in t for t in textos)
+
+
+@pytest.mark.parametrize("robo", ["bradesco", "youse"])
+def test_aviso_de_sessao_uma_vez_por_queda(
+    robo: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.robos.batimento import bater
+
+    tenant = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    _coleta(owner_engine, tenant, "concluida", 3)
+    if robo == "youse":
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("""
+                INSERT INTO seguradora_config (tenant_id, seguradora) VALUES (:t, 'youse')
+                ON CONFLICT DO NOTHING
+            """),
+                {"t": tenant},
+            )
+    for _ in range(2):
+        bater(owner_engine, robo, "login", etapa="sessao")
+        if robo == "bradesco":
+            assert avisos.verificar(owner_engine, cliente) == 0
+            with owner_engine.begin() as conn:
+                conn.execute(
+                    text("""
+                    UPDATE robo_batimentos SET resultado_desde = now() - interval '16 minutes'
+                     WHERE robo = 'bradesco' AND etapa = 'sessao'
+                """)
+                )
+            bater(owner_engine, robo, "login", etapa="sessao")
+            cartoes = interno(equipe["gestor"]).get("/robos").json()
+            cartao = next(c for c in cartoes if c["robo"] == "bradesco")
+            assert cartao["estado"] == "com_erro"
+            assert cartao["ultimo_erro"]["codigo"] == "sessao_login"
+        assert avisos.verificar(owner_engine, cliente) == 1
+        assert avisos.verificar(owner_engine, cliente) == 0
+        bater(owner_engine, robo, "ok", etapa="sessao")
+        if robo == "bradesco":
+            _avisos_antigos(owner_engine, 20)
+
+
+def test_avisa_parado_e_coletas_atrasadas(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.robos.batimento import bater
+
+    tenant = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    _coleta(owner_engine, tenant, "concluida", 7 * 24 * 60)
+    bater(owner_engine, "bradesco", "ok")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE robo_batimentos SET ultimo_em = now() - interval '27 hours'
+             WHERE robo = 'bradesco'
+        """)
+        )
+    assert avisos.verificar(owner_engine, cliente) == 3
+    assert avisos.verificar(owner_engine, cliente) == 0
+    mensagens = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert any("robô parado" in m for m in mensagens)
+    assert any("sem Mapa novo" in m for m in mensagens)
+    assert any("sem coleta concluída" in m for m in mensagens)
+
+
+def test_pendencias_da_publicacao_avisam_so_quando_muda(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+
+    def publicar(total: int) -> None:
+        resumo = {"bi_xlsx": [{"situacao": "publicada", "pendencias": total}]}
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("""
+                INSERT INTO coletas_bradesco (tenant_id, situacao, concluido_em, resumo)
+                VALUES (:t, 'concluida', now(), CAST(:resumo AS jsonb))
+            """),
+                {"t": tenant, "resumo": json.dumps(resumo)},
+            )
+
+    publicar(2)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    publicar(2)
+    assert avisos.verificar(owner_engine, cliente) == 0
+    publicar(0)
+    assert avisos.verificar(owner_engine, cliente) == 0
+    publicar(2)
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    with owner_engine.begin() as conn:
+        ultima = conn.execute(
+            text("""
+            SELECT resumo -> 'pendencias_avisadas' FROM coletas_bradesco
+             WHERE tenant_id = :t ORDER BY concluido_em DESC LIMIT 1
+        """),
+            {"t": tenant},
+        ).scalar_one()
+    assert ultima == 2
+    mensagens = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert all("2 pendência(s)" in m and m.endswith("/producao/nao-vinculados") for m in mensagens)
+
+
+def test_atraso_de_coleta_conta_dia_util() -> None:
+    de = datetime(2026, 12, 24, 14, tzinfo=avisos.FUSO)
+    assert not avisos._atrasou(de, datetime(2026, 12, 28, 13, tzinfo=avisos.FUSO))
+    assert avisos._atrasou(de, datetime(2026, 12, 28, 15, tzinfo=avisos.FUSO))
+
+
 def test_canario_leva_a_seguradora_no_aviso_no_erro_e_no_cartao(
     equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

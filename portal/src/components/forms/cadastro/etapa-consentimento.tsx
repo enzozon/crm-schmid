@@ -10,15 +10,17 @@ import type { SeguradoraPublica } from "@/lib/publico";
 import { Aviso, choiceClass, describedBy, ErrorsContext, FieldError, hintClass, type CamposTextoEstado, type CampoTextoNome } from "./comum";
 import { DadosBancarios } from "./dados-bancarios";
 
-function AceiteItem({
+export function AceiteItem({
   name,
   checked,
   onChange,
+  required = true,
   children,
 }: {
   name: string;
   checked: boolean;
   onChange: (marcado: boolean) => void;
+  required?: boolean;
   children: ReactNode;
 }) {
   const error = useContext(ErrorsContext)[name];
@@ -31,7 +33,7 @@ function AceiteItem({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
           className={choiceClass}
-          required
+          required={required}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? name + "-erro" : undefined}
         />

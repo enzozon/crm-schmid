@@ -120,6 +120,10 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
     if filtros.grupo is not None:
         onde += " AND s.status = ANY(CAST(:grupo AS status_pedido_seguradora[]))"
         params["grupo"] = list(s.STATUS_DO_GRUPO[filtros.grupo])
+    if filtros.ja_cadastrado:
+        onde += (
+            " AND EXISTS (SELECT 1 FROM cadastro_pares_ja_cadastrado() jc WHERE jc.par_id = s.id)"
+        )
     params.update(
         comercial=filtros.comercial, hoje=hoje(), origem=None, seguradora=filtros.seguradora
     )
@@ -162,6 +166,8 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
             (SELECT coalesce(jsonb_agg(t ORDER BY seguradora, status), '[]') FROM totais t)
                 AS totais_por_seguradora,
             (SELECT coalesce(jsonb_agg(c ORDER BY nome, id), '[]') FROM comerciais c) AS comerciais,
+            (SELECT coalesce(jsonb_agg(jc ORDER BY detectado_em DESC, par_id), '[]')
+               FROM cadastro_pares_ja_cadastrado() jc) AS ja_cadastrados,
             (SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'pedido_id', p.id, 'razao_social', p.razao_social, 'cnpj', p.cnpj,
                 'comercial', p.comercial, 'pares', celulas.pares,
@@ -227,7 +233,10 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
         s.ParDetalhado.model_validate({**linha, "historico": historicos[linha["id"]]})
         for linha in db.execute(
             text(f"""
-                SELECT {COLUNAS_PAR}, motivo_recusa, motivo_recusa_texto FROM pedido_seguradoras
+                SELECT {COLUNAS_PAR}, motivo_recusa, motivo_recusa_texto, enviado_por_fora_em,
+                       cadastro_trava_equipe(tenant_id, pedido_id, seguradora,
+                                             enviado_por_fora_em) AS trava
+                FROM pedido_seguradoras
                 WHERE pedido_id = :id ORDER BY seguradora
             """),
             {"id": id},

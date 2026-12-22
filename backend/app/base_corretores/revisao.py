@@ -43,7 +43,7 @@ AGUARDAM_CARGA = {("sem_cnpj", "trocar"), ("cnpj_invalido", "trocar"), ("duplica
 # recusa (decisão final)
 DESFAZIVEIS = {
     "match_nome", "divergencia_status", "divergencia_receita", "divergencia_susep",
-    "susep_faltando",
+    "susep_faltando", "saiu_do_portal",
 }  # fmt: skip
 
 
@@ -397,6 +397,27 @@ def _divergencia_planilha(a: _Aplicacao, item: Item, d: Decisao) -> None:
         _adotar(a, item, p["campo"], p["planilha"], p["sistema"])
 
 
+def _novo_no_portal(a: _Aplicacao, item: Item, d: Decisao) -> None:
+    """Spec 043: nova cria o cadastro (SUSEP do item), aprovar:<n>/trocar liga a um existente,
+    ignorar descarta. Nos três o banco guarda o corretor ou apaga o CPF do item."""
+    if d.acao in ("aprovar", "trocar"):
+        a.seguradora(item.payload["seguradora"])
+        corretor = a.candidato(d, item.payload.get("candidatos") or [], False)
+        a.vinculo(item, corretor)
+    else:
+        _so(d, "nova", "ignorar")
+    a.sql("SELECT revisao_portal_aplicar(:f)", f=item.id)
+
+
+def _saiu_do_portal(a: _Aplicacao, item: Item, d: Decisao) -> None:
+    """aprovar marca o vínculo como sem cadastro; ignorar mantém (reabre só se voltar e sumir)."""
+    _so(d, "aprovar", "ignorar")
+    if d.acao == "aprovar":
+        assert item.corretor_id is not None
+        a.seguradora(item.payload["seguradora"])
+        a.vinculo(item, item.corretor_id)
+
+
 def _fora_do_escopo(a: _Aplicacao, item: Item, d: Decisao) -> None:
     raise ErroDecisao("fora_do_escopo")  # vem com a regra comercial × seguradora
 
@@ -415,6 +436,8 @@ EFEITOS: dict[str, Callable[[_Aplicacao, Item, Decisao], None]] = {
     "divergencia_planilha": _divergencia_planilha,
     "sumiu_da_planilha": _informativo,  # nunca inativa sozinha (decisão 5)
     "atribuir_responsavel": _fora_do_escopo,
+    "novo_no_portal": _novo_no_portal,
+    "saiu_do_portal": _saiu_do_portal,
 }
 
 
@@ -425,6 +448,8 @@ def _fixar(conn: Connection, tenant: UUID) -> None:
 def _aplicar_linha(a: _Aplicacao, fila: int, tipo: str, d: Decisao) -> str:
     """Numa transação aberta: resolve o item e aplica o efeito; devolve o resultado."""
     _fixar(a.conn, a.tenant)
+    if tipo in {"novo_no_portal", "saiu_do_portal"}:
+        a.sql("SELECT pg_advisory_xact_lock(hashtext('leitura_portal:' || CAST(:t AS text)))")
     decisao = d.acao if d.arg is None else f"{d.acao}:{d.arg}"
     r = a.sql(
         "UPDATE fila_revisao SET decisao = :d, resolvido_por = :u, resolvido_em = now()"

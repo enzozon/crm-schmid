@@ -35,18 +35,7 @@ Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo")
 Interno = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo", "comercial"))]
 Origem = Literal["canario", "execucao", "pedido", "coleta"]
 Estado = Literal["no_ar", "parado", "sem_dados", "com_erro"]
-LIMITES: dict[Robo, timedelta] = {
-    "excelsior": timedelta(minutes=5),
-    "mapfre": timedelta(minutes=5),
-    "suhai": timedelta(minutes=5),
-    "bradesco_cadastro": timedelta(minutes=5),
-    "zurich": timedelta(minutes=5),
-    "metlife": timedelta(minutes=5),
-    "youse": timedelta(minutes=5),
-    "bradesco": timedelta(hours=26),
-    "canario": timedelta(hours=26),
-    "backup": timedelta(hours=26),
-}
+LIMITES = batimento.LIMITES
 
 
 class UltimoErro(BaseModel):
@@ -219,7 +208,7 @@ def taxas(db: Session, dias: int) -> dict[str, float]:
 
 class Quadro(NamedTuple):
     estados: dict[Robo, Estado]
-    batidas: dict[str, Row[Any]]
+    batidas: dict[tuple[str, str], Row[Any]]
     ultimas: dict[str, Row[Any]]
     erros: Sequence[Row[Any]]  # o mais recente de cada robô
     canario_falhas: list[Robo]
@@ -227,7 +216,8 @@ class Quadro(NamedTuple):
 
 def quadro_saude(db: Session) -> Quadro:
     agora = db.execute(text("SELECT now()")).scalar_one()
-    batidas = {r.robo: r for r in db.execute(text("SELECT * FROM robos_saude()"))}
+    batidas = {(r.robo, r.etapa): r for r in db.execute(text("SELECT * FROM robos_saude()"))}
+    sessao = batidas.get(("bradesco", "sessao"))
     ultimas = {
         r.robo: r
         for r in db.execute(
@@ -256,7 +246,7 @@ def quadro_saude(db: Session) -> Quadro:
     ]
     estados: dict[Robo, Estado] = {}
     for robo, limite in LIMITES.items():
-        b = batidas.get(robo)
+        b = batidas.get((robo, "ciclo"))
         ultima = ultimas.get(robo)
         estado: Estado = "sem_dados"
         if b:
@@ -273,6 +263,10 @@ def quadro_saude(db: Session) -> Quadro:
                 estado = "com_erro"
             else:
                 estado = "no_ar"
+        if robo == "bradesco" and sessao and sessao.resultado == "login":
+            desde = sessao.resultado_desde or sessao.ultimo_em
+            if agora - desde >= timedelta(minutes=15):
+                estado = "com_erro"
         estados[robo] = estado
     return Quadro(estados, batidas, ultimas, linhas_erro, canario_falhas)
 
@@ -329,12 +323,23 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     cartoes = []
+    sessao = batidas.get(("bradesco", "sessao"))
+    sessao_login_desde = None
+    if sessao and sessao.resultado == "login":
+        desde = sessao.resultado_desde or sessao.ultimo_em
+        agora = db.execute(text("SELECT now()")).scalar_one()
+        if agora - desde >= timedelta(minutes=15):
+            sessao_login_desde = desde
     for robo, estado in estados.items():
         seguradora = SEGURADORAS.get(robo)
         config = configs.get(seguradora or "")
-        b = batidas.get(robo)
+        b = batidas.get((robo, "ciclo"))
         rodada = rodadas.get(robo)
         ultima = ultimas.get(robo)
+        if robo == "bradesco" and sessao_login_desde is not None:
+            falhas[robo] = UltimoErro(
+                codigo="sessao_login", em=sessao_login_desde, resolvida=False, campos=[]
+            )
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
@@ -627,6 +632,32 @@ def _entregar_print(db: Session, visto: bool, caminho: Caminho) -> Response:
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
+class LeituraPortal(BaseModel):
+    """Última leitura automática de uma seguradora (spec 043): só contagens, nunca nomes."""
+
+    seguradora: str
+    situacao: Literal["rodando", "concluida", "falha", "precisa_login", "freio"]
+    motivo: str | None
+    iniciada_em: datetime
+    concluida_em: datetime | None
+    total_portal: int | None
+    novos: int
+    revisao: int
+    saidas: int
+
+
+@router.get("/leituras-portal")
+def leituras_portal(db: DbDep, _usuario: Leitor) -> list[LeituraPortal]:
+    linhas = db.execute(
+        text("""
+        SELECT DISTINCT ON (seguradora) seguradora, situacao, motivo, iniciada_em, concluida_em,
+               total_portal, novos, revisao, saidas
+        FROM leituras_portal ORDER BY seguradora, iniciada_em DESC, id DESC
+    """)
+    ).mappings()
+    return [LeituraPortal.model_validate(dict(linha)) for linha in linhas]
+
+
 @router.get("/motivos")
 def motivos(_usuario: Interno) -> dict[str, MotivoInfo]:
     return {
@@ -636,7 +667,7 @@ def motivos(_usuario: Interno) -> dict[str, MotivoInfo]:
 
 
 def _robo(robo: str) -> Robo:
-    if robo not in LIMITES:
+    if robo not in batimento.LIMITES:
         raise HTTPException(404, "Robô desconhecido")
     return robo
 

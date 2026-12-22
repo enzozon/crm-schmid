@@ -139,6 +139,8 @@ def corretoras_csv(db: DbDep, filtros: Annotated[FiltrosLista, Query()]) -> Resp
             "Prêmio aceito",
             "Status",
             "Fonte",
+            "Nome no Bradesco",
+            "Prêmio aceito no ano",
         ],
     ]
     rows.extend(
@@ -155,6 +157,8 @@ def corretoras_csv(db: DbDep, filtros: Annotated[FiltrosLista, Query()]) -> Resp
             r.premio_aceito,
             r.status,
             r.fonte_pel,
+            r.nome_bradesco,
+            r.premio_aceito_ano,
         ]
         for r in tabela.itens
     )
@@ -235,6 +239,7 @@ def comparativo_csv(
             "Base estimada",
             "Base indisponível",
             "Status",
+            "Nome no Bradesco",
         ],
     ]
     if not dados.linhas:
@@ -250,6 +255,7 @@ def comparativo_csv(
             "Sim" if r.base_estimada else "Não",
             "Sim" if r.base_indisponivel else "Não",
             r.status,
+            r.nome_bradesco,
         ]
         for r in dados.linhas
     )

@@ -62,6 +62,7 @@ from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos.batimento import bater
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import limpar_anexos, pasta_anexos
 from app.robos.previa import (
@@ -907,6 +908,8 @@ def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = N
         base.diagnosticar_falhas(engine, execucao.id, falhas)
         if faltam:
             _anotar_falta(engine, execucao.id, faltam)
+    if motivo == "sem_login" or previa is not None:
+        bater(engine, SEGURADORA, "login" if motivo == "sem_login" else "ok", etapa="sessao")
     if motivo == "sem_login":  # regra 7: sem login não gasta tentativa
         with Session(engine) as s, s.begin():
             s.execute(
@@ -1427,7 +1430,10 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> bool:
     erro: str | None = None
     try:
         falhos = verificar()
+        bater(engine, SEGURADORA, "ok", etapa="sessao")
     except (base.Parada, PlaywrightError) as falha:
+        if isinstance(falha, base.Parada) and falha.motivo == "sem_login":
+            bater(engine, SEGURADORA, "login", etapa="sessao")
         if isinstance(falha, base.Parada) and falha.motivo in ("sem_login", "navegador_fora"):
             raise
         erro = f"página não abriu ({base._motivo(falha)})"
@@ -1464,7 +1470,6 @@ def main(argv: list[str] | None = None) -> int:
     if not settings.migration_database_url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
-    from app.robos.batimento import bater
     from app.robos.canario import dia_util
 
     portal = os.environ.get("YOUSE_URL", _PORTAL).rstrip("/")

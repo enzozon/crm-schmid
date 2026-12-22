@@ -344,3 +344,57 @@ def test_importado_sai_de_solicitado_apos_0028(
             conn.scalar(text("SELECT status FROM pedido_seguradoras WHERE id = :p"), {"p": par})
             == para
         )
+
+
+def test_importacao_vincula_corretor_por_cnpj_nao_anonimizado_do_tenant(
+    fixture_cad: Cad,
+    owner_engine: Engine,
+    tmp_path: Path,
+) -> None:
+    _, linha, _ = FORMS.read_text().splitlines()
+    cnpj_forms = "12345678000195"
+    assert "12.345.678/0001-95" in linha
+    tenant_b = criar_inquilino(owner_engine, "Outro tenant vinculacao")
+    with owner_engine.begin() as conn:
+        corretor_t1 = conn.execute(
+            text("""
+                INSERT INTO corretores (tenant_id, tipo, documento, nome, responsavel_id)
+                VALUES (:t, 'pj', :doc, 'Corretora Fictícia T1', :r)
+                RETURNING id
+            """),
+            {"t": fixture_cad.tenant, "doc": cnpj_forms, "r": fixture_cad.com.id},
+        ).scalar_one()
+        com_t2 = conn.execute(
+            text("""
+                INSERT INTO usuarios (tenant_id, email, nome, papel, senha_hash, ativo)
+                VALUES (:t, 'com2-vinc@exemplo.test', 'Comercial 2', 'comercial', '!sem', true)
+                RETURNING id
+            """),
+            {"t": tenant_b},
+        ).scalar_one()
+        conn.execute(
+            text("""
+                INSERT INTO corretores (
+                    tenant_id, tipo, documento, nome, responsavel_id, anonimizado_em
+                ) VALUES (:t, 'pj', :doc, 'Corretora Anonimizada T2', :r, now())
+            """),
+            {"t": tenant_b, "doc": cnpj_forms, "r": com_t2},
+        )
+
+    assert main(_args(fixture_cad.tenant, tmp_path / "rel1.json")) == 0
+    assert main(_args(tenant_b, tmp_path / "rel2.json")) == 0
+    with owner_engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT corretor_id FROM pedidos_cadastro WHERE tenant_id = :t"),
+                {"t": fixture_cad.tenant},
+            )
+            == corretor_t1
+        )
+        assert (
+            conn.scalar(
+                text("SELECT corretor_id FROM pedidos_cadastro WHERE tenant_id = :t"),
+                {"t": tenant_b},
+            )
+            is None
+        )
