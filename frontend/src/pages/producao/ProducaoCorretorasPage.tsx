@@ -6,13 +6,14 @@ import {
   listCorretorasProducao,
   type LinhaCorretora,
   type ListaCorretorasProducao,
-  type PeriodoProducao,
   type ProdutoProducao,
   type ReferenciasProducao,
 } from '../../api/producao';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconDownload, IconWarning } from '../../components/Icons';
+import { NomeCorretora } from '../../components/producao/NomeCorretora';
+import { usePeriodoProducaoUrl } from '../../components/producao/periodoProducao';
 import {
   ProducaoErro,
   ProducaoSkeleton,
@@ -40,7 +41,8 @@ type SortColumn =
   | 'total'
   | 'itens'
   | 'pct_obj'
-  | 'premio_aceito';
+  | 'premio_aceito'
+  | 'premio_aceito_ano';
 
 type SortDir = 'asc' | 'desc';
 
@@ -53,6 +55,9 @@ function statusBadge(linha: LinhaCorretora) {
   }
   if (linha.status === 'fora_pel') {
     return <span className="badge badge-neutral">Fora do Mapa/BI</span>;
+  }
+  if (linha.status === 'sem_mes') {
+    return <span className="badge badge-info">Sem produção no mês</span>;
   }
   return <span className="badge badge-success">Ativa</span>;
 }
@@ -67,7 +72,7 @@ export function ProducaoCorretorasPage() {
   const [referencias, setReferencias] = useState<ReferenciasProducao | null>(null);
   const [refsLoaded, setRefsLoaded] = useState(false);
 
-  const [periodo, setPeriodo] = useState<PeriodoProducao>('mes');
+  const [periodo, setPeriodo] = usePeriodoProducaoUrl();
   const [produto, setProduto] = useState<ProdutoProducao | ''>('');
   const [competenciaPa, setCompetenciaPa] = useState('');
   const [buscaInput, setBuscaInput] = useState('');
@@ -385,7 +390,7 @@ export function ProducaoCorretorasPage() {
                 id={buscaInputId}
                 type="search"
                 className="input prod-search-input"
-                placeholder="Buscar corretora"
+                placeholder="Nome, fantasia ou nome no Bradesco"
                 aria-label="Buscar corretora"
                 value={buscaInput}
                 onChange={(e) => setBuscaInput(e.target.value)}
@@ -564,6 +569,16 @@ export function ProducaoCorretorasPage() {
                           {sortIcon('premio_aceito')}
                         </button>
                       </th>
+                      <th scope="col" className="num-col" aria-sort={ariaSort('premio_aceito_ano')}>
+                        <button
+                          type="button"
+                          className="th-sort-btn"
+                          onClick={() => handleSort('premio_aceito_ano')}
+                        >
+                          Prêmio aceito no ano
+                          {sortIcon('premio_aceito_ano')}
+                        </button>
+                      </th>
                       <th scope="col">Tendência</th>
                       <th scope="col">Status</th>
                     </tr>
@@ -596,7 +611,7 @@ export function ProducaoCorretorasPage() {
                           }}
                         >
                           <td className="tabular">{idx + 1}</td>
-                          <td>
+                          <td className="corretor-col">
                             <div className="corretor-cell-meta">
                               {linha.corretor_id ? (
                                 <Link
@@ -604,10 +619,16 @@ export function ProducaoCorretorasPage() {
                                   className="corretor-link"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  {linha.nome}
+                                  <NomeCorretora
+                                    nome={linha.nome}
+                                    nomeBradesco={linha.nome_bradesco}
+                                  />
                                 </Link>
                               ) : (
-                                <span>{linha.nome}</span>
+                                <NomeCorretora
+                                  nome={linha.nome}
+                                  nomeBradesco={linha.nome_bradesco}
+                                />
                               )}
                               {fonteRealizado === 'bi_xlsx' ? (
                                 <span className="bi-tag" title="Complementado pelo BI">
@@ -694,6 +715,11 @@ export function ProducaoCorretorasPage() {
                             ) : null}
                           </td>
                           <td className="num-col">{formatarMoeda(linha.premio_aceito)}</td>
+                          <td
+                            className={`num-col ${(linha.premio_aceito_ano ?? 0) < 0 ? 'val-down' : ''}`}
+                          >
+                            {formatarMoeda(linha.premio_aceito_ano)}
+                          </td>
                           <td>
                             <Sparkline
                               values={linha.sparkline}

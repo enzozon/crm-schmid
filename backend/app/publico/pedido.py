@@ -186,20 +186,9 @@ def _digitos(valor: str | None) -> str:
     return re.sub(r"\D", "", valor or "")
 
 
-def campo_complemento(
-    c: Complemento, *, cnpj: str | None = None, capital: float | None = None
+def campo_inss_e_outra(
+    c: "Complemento | CompletarPerguntas", *, cnpj: str | None = None
 ) -> str | None:
-    """Primeiro campo inválido das regras 3 a 5 da spec 026 (só o nome); None = ok.
-    No pedido do portal o complemento pode faltar inteiro (portal antigo): aí não há o que
-    conferir; veio uma parte, o resto é obrigatório."""
-    if campo := campo_perguntas(c):
-        return campo
-    partes = {"socios": c.socios, "retem_inss": c.retem_inss, "outra_corretora": c.outra_corretora}
-    if all(v is None for v in partes.values()):
-        return None
-    for nome, valor in partes.items():
-        if valor is None:
-            return nome
     if c.retem_inss and not (c.retem_inss_seguradora or "").strip():
         return "retem_inss_seguradora"
     if c.retem_inss and not cnpj_valido(c.retem_inss_cnpj or ""):
@@ -211,6 +200,32 @@ def campo_complemento(
         or any(not cnpj_valido(x) or x == cnpj for x in lista)
     ):
         return "outras_corretoras_cnpj"
+    return None
+
+
+def campo_complemento(
+    c: Complemento,
+    *,
+    cnpj: str | None = None,
+    capital: float | None = None,
+    parcial: bool = False,
+) -> str | None:
+    """Primeiro campo inválido das regras 3 a 5 da spec 026 (só o nome); None = ok.
+    No pedido do portal o complemento pode faltar inteiro (portal antigo): aí não há o que
+    conferir; veio uma parte, o resto é obrigatório, salvo `parcial` (spec 044: a equipe deixa
+    a pergunta em aberto para o link)."""
+    if campo := campo_perguntas(c):
+        return campo
+    partes = {"socios": c.socios, "retem_inss": c.retem_inss, "outra_corretora": c.outra_corretora}
+    if all(v is None for v in partes.values()):
+        return None
+    for nome, valor in partes.items():
+        if valor is None and not parcial:
+            return nome
+    if campo := campo_inss_e_outra(c, cnpj=cnpj):
+        return campo
+    if not c.socios:
+        return None
     hoje = date.today()
     cpfs: set[str] = set()
     for i, s in enumerate(c.socios):
@@ -292,14 +307,47 @@ class CompletarLer(Fechado):
 
 
 class CompletarEntrada(Fechado):
+    """Spec 044: `erro_apontado` vale sozinho ou junto do aceite, só em pedido da equipe."""
+
     token: TokenCompletar
-    seguradoras: Annotated[list[Codigo], Field(min_length=1, max_length=30)]
-    aceite: Aceite
+    seguradoras: Annotated[list[Codigo], Field(max_length=30)] = []
+    aceite: Aceite | None = None
+    erro_apontado: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, min_length=1, max_length=1000, pattern=r"^[^\u0000]*$"
+            ),
+        ]
+        | None
+    ) = None
 
 
 class DocumentoExigido(BaseModel):
     tipo: str
     max: int
+
+
+class DadosMascarados(BaseModel):
+    cnpj: str
+    razao_social: str
+    susep: str | None
+    cep: str | None
+    logradouro: str | None
+    bairro: str | None
+    cidade: str | None
+    uf: str | None
+    contato_nome: str | None
+    email: str | None
+    telefone: str | None
+    whatsapp: str | None
+
+
+class CompletarEquipe(BaseModel):
+    """Pedido criado pela equipe: dados mascarados e seguradoras que aguardam o aceite."""
+
+    dados: DadosMascarados
+    seguradoras: list[str]
 
 
 class CompletarValido(BaseModel):
@@ -312,6 +360,7 @@ class CompletarValido(BaseModel):
     faltam_dados: bool
     socios_susep: list[int]  # ordens dos sócios com SUSEP ou RT (pedem a habilitação)
     perguntas: list[str]  # spec 039: nomes das perguntas em aberto (nunca as respostas)
+    equipe: CompletarEquipe | None = None  # spec 044
 
 
 class CompletarDados(Complemento):
@@ -321,6 +370,12 @@ class CompletarDados(Complemento):
 
 class CompletarPerguntas(Perguntas):
     token: TokenCompletar
+    # spec 044: em aberto só no pedido da equipe que já tem sócios; nos outros o banco ignora
+    retem_inss: bool | None = None
+    retem_inss_seguradora: Texto | None = None
+    retem_inss_cnpj: Cnpj | None = None
+    outra_corretora: bool | None = None
+    outras_corretoras_cnpj: Annotated[list[Cnpj], Field(max_length=3)] = []
     simples: bool | None = None
 
 

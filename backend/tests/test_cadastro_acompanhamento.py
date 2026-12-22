@@ -334,7 +334,7 @@ def test_ja_cadastrados_no_acompanhamento_e_isolamento(
         assert filtrado["total"] == 1
         assert [i["pedido_id"] for i in filtrado["itens"]] == [str(pedido)]
 
-        # Comercial sem carteira não vê; comercial responsável pelo pedido vê
+        # Só quem decide recebe a lista, mesmo que o pedido seja da carteira do comercial
         entrar(cliente, equipe["comercial"])
         assert cliente.get(URL).json()["ja_cadastrados"] == []
         with owner_engine.begin() as conn:
@@ -342,7 +342,7 @@ def test_ja_cadastrados_no_acompanhamento_e_isolamento(
                 text("UPDATE pedidos_cadastro SET responsavel_id = :u WHERE id = :p"),
                 {"u": equipe["comercial"].id, "p": pedido},
             )
-        assert len(cliente.get(URL).json()["ja_cadastrados"]) == 3
+        assert cliente.get(URL).json()["ja_cadastrados"] == []
 
         entrar(cliente, equipe["comercial_b"])
         assert cliente.get(URL).json()["ja_cadastrados"] == []

@@ -147,6 +147,12 @@ function parseErrorDetail(parsed: unknown): string | undefined {
       }
     }
   }
+  if (typeof parsed === 'object' && parsed !== null && 'codigo' in parsed) {
+    const codigo = (parsed as { codigo: unknown }).codigo;
+    if (typeof codigo === 'string') {
+      return codigo;
+    }
+  }
   return undefined;
 }
 

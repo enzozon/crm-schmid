@@ -85,7 +85,12 @@ class Youse:
         self.runner = runner
         self.registros: dict[str, CorretoraPortal] = {}
 
-    def _conferir_login(self) -> None:
+    async def _conferir_login(self) -> None:
+        if await self.pagina.locator(
+            'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
+            ' input[name*="captcha" i]:visible'
+        ).count():
+            raise FalhaVistoria("captcha_no_portal")
         if sem_login(self.pagina.url):
             raise FalhaVistoria("navegador_sem_login")
 
@@ -93,7 +98,7 @@ class Youse:
         resposta = await self.pagina.goto(
             _PORTAL + caminho, wait_until="domcontentloaded", timeout=_TIMEOUT
         )
-        self._conferir_login()
+        await self._conferir_login()
         if resposta and resposta.status == 401:
             raise FalhaVistoria("navegador_sem_login")
         url = urlsplit(self.pagina.url)
@@ -106,7 +111,7 @@ class Youse:
             raise FalhaVistoria("tela_inesperada")
 
     async def _dados(self, resposta: Response, campo: str) -> dict[str, Any]:
-        self._conferir_login()
+        await self._conferir_login()
         if resposta.status == 401:
             raise FalhaVistoria("navegador_sem_login")
         if not resposta.ok:
@@ -129,7 +134,7 @@ class Youse:
             else:
                 link = self.pagina.locator(f"a:text-is('{numero:02d}')").first
                 await link.click(timeout=_TIMEOUT)
-                self._conferir_login()
+                await self._conferir_login()
                 url = urlsplit(self.pagina.url)
                 if (
                     url.scheme != "https"
@@ -178,7 +183,7 @@ class Youse:
                     ):
                         raise ValueError
                     registros[cnpj] = CorretoraPortal(str(codigo).strip(), nome.strip())
-            if coletados != total:
+            if coletados != total or len(registros) != total:
                 raise ValueError
         except (KeyError, TypeError, ValueError):
             raise FalhaVistoria("lista_inesperada") from None
@@ -207,7 +212,7 @@ class Youse:
         try:
             return self.runner.run(self._nossas())
         except (TimeoutError, PlaywrightTimeout):
-            self._conferir_login()
+            self.runner.run(self._conferir_login())
             raise FalhaVistoria("timeout") from None
         except PlaywrightError:
             raise FalhaVistoria("erro_portal") from None
@@ -216,7 +221,7 @@ class Youse:
         try:
             return self.runner.run(self._consultar(cnpj))
         except (TimeoutError, PlaywrightTimeout):
-            self._conferir_login()
+            self.runner.run(self._conferir_login())
             raise FalhaVistoria("timeout") from None
         except PlaywrightError:
             raise FalhaVistoria("erro_portal") from None
@@ -385,6 +390,8 @@ def vistoriar(
                 SELECT s.id, p.cnpj FROM pedido_seguradoras s
                   JOIN pedidos_cadastro p ON p.tenant_id = s.tenant_id AND p.id = s.pedido_id
                  WHERE s.tenant_id = :t AND s.seguradora = 'youse' AND s.status IN {_ABERTOS}
+                   AND cadastro_trava_equipe(s.tenant_id, s.pedido_id, s.seguradora,
+                                             s.enviado_por_fora_em) IS NULL
                  ORDER BY s.criado_em, s.id LIMIT :limite
             """),
             {"t": tenant, "limite": limite},
@@ -414,7 +421,7 @@ def vistoriar(
         try:
             consulta = adaptador.consultar(cnpj)
         except FalhaVistoria as falha:
-            if str(falha) == "navegador_sem_login":
+            if str(falha) in {"navegador_sem_login", "captcha_no_portal"}:
                 raise
             falhas[str(falha)] += 1
             continue
@@ -461,10 +468,15 @@ def vistoria_cli(
         engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
         with engine.connect() as conn:
             tenant_id = _tenant(conn, tenant)
-        with cliente_youse() as adaptador:
-            resultado = vistoriar(
-                engine, adaptador, tenant_id, dry_run=dry_run, limite=limite, pausa=pausa
-            )
+        from app.cadastros.listas import FalhaLista, trava_chrome  # listas importa este módulo
+
+        try:
+            with trava_chrome(), cliente_youse() as adaptador:
+                resultado = vistoriar(
+                    engine, adaptador, tenant_id, dry_run=dry_run, limite=limite, pausa=pausa
+                )
+        except FalhaLista as falha:  # chrome_ocupado
+            raise FalhaVistoria(str(falha)) from None
     except FalhaVistoria as falha:
         print(str(falha), file=sys.stderr)
         return 2

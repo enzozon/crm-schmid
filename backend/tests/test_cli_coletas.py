@@ -328,3 +328,52 @@ def test_mapa_sem_dados_nao_toca_o_acumulado_do_metas(
         assert conn.execute(
             text("SELECT resumo FROM coletas_bradesco WHERE id = :i"), {"i": coleta}
         ).scalar_one() == {"mapa": "sem_dados"}
+
+
+def test_bi_automatico_compara_filtros_sem_as_datas(
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tenant = equipe["gestor"].tenant
+
+    def importar(dia: str, filtro: str, esperado: int) -> dict[str, object]:
+        livro = load_workbook(BytesIO(xlsx()))
+        aba = livro["Export"]
+        aba["D2"], aba["G2"], aba["G3"], aba["G4"] = -1998, 105, 105, 0
+        aba.append([f"Filtros aplicados:\nSegmento: {filtro}\nAtualizado até: {dia}/12/2026"])
+        arquivo = tmp_path / "bi.xlsx"
+        livro.save(arquivo)
+        args = [
+            "importar-producao",
+            str(arquivo),
+            "--tenant",
+            str(tenant),
+            "--automatico",
+            "--referencia",
+            f"2026-12-{dia}",
+        ]
+        assert cli(args) == esperado
+        registro: dict[str, object] = json.loads(capsys.readouterr().out)
+        return registro
+
+    assert importar("10", "Todos", 0)["situacao"] == "publicada"
+    assert importar("11", "Todos", 0)["situacao"] == "publicada"
+    # Conteúdo e referência iguais aos do ativo, com outro filtro.
+    assert importar("11", "RE", 6)["filtros_bi_alterados"] is True
+    with owner_engine.begin() as conn:
+        ativo, previa = (
+            conn.execute(
+                text("""
+                SELECT resumo ->> 'filtros_bi' FROM importacoes_producao
+                 WHERE tenant_id = :t AND referencia = '2026-12-11'
+                 ORDER BY situacao::text
+            """),
+                {"t": tenant},
+            )
+            .scalars()
+            .all()
+        )
+    assert "Segmento: Todos" in ativo
+    assert "Segmento: RE" in previa

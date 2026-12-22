@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
@@ -112,6 +112,9 @@ class Par(BaseModel):
 class ParDetalhado(Par):
     motivo_recusa: MotivoRecusa | Literal["outra_assessoria"] | None = None
     motivo_recusa_texto: str | None = None
+    # spec 044: por que o par da equipe não pode ir ao robô; None = liberado ou outra origem
+    trava: Literal["sem_aceite", "enviado_por_fora", "divergencia_bloqueia"] | None = None
+    enviado_por_fora_em: date | None = None
     historico: list[Historico]
 
 
@@ -202,7 +205,7 @@ class Pedido(BaseModel):
     simples: bool | None
     aliquota_iss: Decimal | None
     inscricao_municipal: str | None
-    origem: Literal["portal", "importado"]
+    origem: Literal["portal", "importado", "equipe"]
     duplicado_de: UUID | None
     autopreenchimento_falhou: bool
     requisitos_versao: dict[str, Any]
@@ -263,7 +266,10 @@ class StatusAlterado(BaseModel):
 
 
 class TransicaoInvalida(BaseModel):
-    codigo: Literal["transicao_invalida"] = "transicao_invalida"
+    # spec 044: os três últimos só saem para pedido criado pela equipe
+    codigo: Literal[
+        "transicao_invalida", "sem_aceite", "enviado_por_fora", "divergencia_bloqueia"
+    ] = "transicao_invalida"
 
 
 class RegistrarAviso(BaseModel):
@@ -622,7 +628,7 @@ class FiltrosDashboard(BaseModel):
     de: date
     ate: date
     seguradora: str | None
-    origem: Literal["portal", "importado", "todos"]
+    origem: Literal["portal", "importado", "equipe", "todos"]
     dias_parado: Literal[30] = 30
 
 
@@ -917,3 +923,114 @@ class LinkContinuar(BaseModel):
 
     link: str
     expira_em: datetime
+
+
+# --- spec 044: pedido criado pela equipe ---
+
+CampoDivergencia = Literal["razao_social", "cnpj", "susep", "cep", "cidade", "uf", "situacao"]
+CAMPOS_DIVERGENCIA: tuple[CampoDivergencia, ...] = get_args(CampoDivergencia)
+CodigoSeguradora = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,40}$")]
+
+
+class FichaNovoPedido(BaseModel):
+    id: UUID
+    razao_social: str
+    nome_fantasia: str | None
+    cnpj: str
+    susep: str | None
+    cep: str | None
+    logradouro: str | None
+    numero: str | None
+    complemento: str | None
+    bairro: str | None
+    cidade: str | None
+    uf: str | None
+    email: str | None
+    telefone: str | None
+    whatsapp: str | None
+    responsavel_id: UUID
+    responsavel: str | None
+    situacao_receita: str | None
+    receita_consultada_em: datetime | None
+
+
+class SeguradoraNovoPedido(BaseModel):
+    seguradora: str
+    nome: str
+    situacao: str = Field(description="Situação do corretor na seguradora (vínculo da ficha)")
+    situacao_em: datetime | None
+    marcada: bool = Field(description="false = já cadastrado ou em processo: exige `confirmar`")
+
+
+class PedidoAberto(BaseModel):
+    id: UUID
+    protocolo: str
+    origem: Literal["portal", "importado", "equipe"]
+    criado_em: datetime
+
+
+class NovoPedido(BaseModel):
+    ficha: FichaNovoPedido
+    seguradoras: list[SeguradoraNovoPedido]
+    pedido_aberto: PedidoAberto | None
+
+
+class EnviadaPorFora(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seguradora: CodigoSeguradora
+    protocolo: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\u0000]*$"
+        ),
+    ]
+    data: date
+
+
+class CriarPedidoEquipe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    corretor_id: UUID
+    seguradoras: Annotated[list[CodigoSeguradora], Field(max_length=30)] = []
+    enviadas: Annotated[list[EnviadaPorFora], Field(max_length=30)] = []
+    confirmar: Annotated[list[CodigoSeguradora], Field(max_length=30)] = Field(
+        default=[], description="Seguradoras já cadastradas que a equipe confirmou incluir"
+    )
+
+
+class PedidoEquipeCriado(BaseModel):
+    id: UUID
+    protocolo: str
+
+
+class CampoLido(BaseModel):
+    campo: CampoDivergencia
+    valor: str
+    trecho: str
+    pagina: int
+
+
+class DocumentoLido(BaseModel):
+    """Proposta: nada é gravado no pedido; a equipe confere campo a campo e edita."""
+
+    campos: list[CampoLido]
+
+
+class ValorFonte(BaseModel):
+    fonte: Literal["documento", "ficha", "pedido", "receita"]
+    valor: str
+    documento_id: UUID | None = None
+    documento_tipo: str | None = None
+    trecho: str | None = None
+    pagina: int | None = None
+
+
+class Divergencia(BaseModel):
+    campo: CampoDivergencia
+    valores: list[ValorFonte]
+    bloqueia: bool = Field(
+        description="Impede o preparo. CNPJ e situação de pedido `equipe` nunca são conferíveis"
+    )
+    conferida_por: str | None
+    conferida_em: datetime | None

@@ -208,6 +208,17 @@ def test_pel_precedencia_filtros_e_base_ausente(
                 """),
                 {"id": corretores["x"], "bi": bi["id"]},
             )
+            # spec 042, regra 3: só aparece quem tem realizado no ano
+            conn.execute(
+                text("""
+                UPDATE producao_corretor SET corretor_id = :id, realizado = 10,
+                       pct_cresc_real = NULL
+                WHERE id = (SELECT min(c.id) FROM producao_corretor c
+                            WHERE c.importacao_id = :mapa AND c.produto = 'total'
+                              AND c.periodo = 'ano')
+                """),
+                {"id": corretores["x"], "mapa": mapa["id"]},
+            )
         entrar(cliente, equipe["comercial"])
         assert cliente.get(f"{BASE}/referencias").json()["atual"]["referencia"] == ref
         lista = cliente.get(f"{BASE}/corretoras").json()

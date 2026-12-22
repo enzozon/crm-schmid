@@ -2,6 +2,9 @@
 uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
+uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
+    (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
+    cadastro, com ligações aprovadas)
 uv run python -m app.cli limpar-previas-producao  (prévias expiradas, todos os tenants; spec 007).
 uv run python -m app.cli expurgar-auditoria  (auditorias com mais de 5 anos; spec 012).
 uv run python -m app.cli resetar-2fa --email ... (gestor único sem fator; spec 013).
@@ -63,7 +66,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.auth.seguranca import EMAIL_PADRAO, canonizar_email, email_historico, gerar_hash_senha
-from app.base_corretores import relatorios
+from app.base_corretores import leitura_portal, relatorios
 from app.base_corretores.adapters import ADAPTERS, FONTES, PARCIAIS
 from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.cruzamento import cruzar
@@ -88,6 +91,7 @@ from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, impressao_conte
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
 from app.producao.importadores.bi_xlsx import SegmentosPeriodo, completar_segmentos
 from app.producao.importadores.modelos import LinhaGrupo, Periodo, Produto
+from app.producao.revincular import abrir_sessao, fechar_sessao, revincular
 from app.producao.schemas import (
     ConfirmarImportacaoRequest,
     Entrada,
@@ -826,7 +830,7 @@ def _importacao_identica(
         return _sem_novidade(lote.fonte, ref)
     ativa = db.execute(
         text("""
-            SELECT fonte, referencia, resumo,
+            SELECT id, fonte, referencia, resumo,
                    (SELECT count(DISTINCT linha_origem) FROM producao_corretor
                      WHERE tenant_id = :t AND importacao_id = i.id AND corretor_id IS NULL)
                  + (SELECT count(*) FROM premio_aceito_parcelas
@@ -837,7 +841,7 @@ def _importacao_identica(
                AND (arquivo_sha256 = :sha
                     OR (fonte::text = :fonte AND referencia = :ref
                         AND resumo ->> 'conteudo_sha256' = :conteudo))
-             ORDER BY referencia DESC, id LIMIT 1
+             ORDER BY referencia DESC, id
         """),
         {
             "t": tenant,
@@ -846,34 +850,56 @@ def _importacao_identica(
             "ref": ref,
             "conteudo": impressao_conteudo(lote) if lote else None,
         },
-    ).one_or_none()
-    if ativa is None:
-        return None
-    return _sem_novidade(
-        ativa.fonte,
-        ativa.referencia,
-        corretoras=ativa.resumo.get("corretoras", 0),
-        linhas=ativa.resumo.get("linhas", 0),
-        parcelas=ativa.resumo.get("parcelas", 0),
-        pendencias=ativa.pendencias,
     )
+    filtros = lote.filtros_bi if lote else None
+    for linha in ativa:
+        anteriores = linha.resumo.get("filtros_bi")
+        if _filtros_sem_datas(anteriores) != _filtros_sem_datas(filtros):
+            continue
+        return _sem_novidade(
+            linha.fonte,
+            linha.referencia,
+            corretoras=linha.resumo.get("corretoras", 0),
+            linhas=linha.resumo.get("linhas", 0),
+            parcelas=linha.resumo.get("parcelas", 0),
+            pendencias=linha.pendencias,
+        )
+    return None
+
+
+_DATA_FILTRO = re.compile(r"\b(?:\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})\b")
+_FILTRO_ALTERADO = "Os filtros do Power BI mudaram."
+
+
+def _filtros_sem_datas(filtros: str | None) -> str:
+    return " ".join(_DATA_FILTRO.sub("", filtros or "").split())
 
 
 def _publicavel_automaticamente(db: Session, tenant: UUID, previa: PreviaImportacao) -> bool:
-    if not previa.estrutura_completa or previa.referencia is None:
-        return False
-    ultima, confere = db.execute(
+    ultima, anterior, atual, confere = db.execute(
         text("""
-            SELECT
-                (SELECT max(referencia) FROM importacoes_producao
-                  WHERE tenant_id = :t AND seguradora = 'bradesco'
-                    AND fonte = :fonte AND situacao = 'ativo'),
-                producao_total_confere(resumo -> 'total_confere')
-              FROM importacoes_producao WHERE tenant_id = :t AND id = :id
+            SELECT anterior.referencia, anterior.resumo ->> 'filtros_bi',
+                   i.resumo ->> 'filtros_bi', producao_total_confere(i.resumo -> 'total_confere')
+              FROM importacoes_producao i
+              LEFT JOIN LATERAL (
+                SELECT referencia, resumo FROM importacoes_producao
+                 WHERE tenant_id = i.tenant_id AND seguradora = 'bradesco'
+                   AND fonte = i.fonte AND situacao = 'ativo'
+                 ORDER BY referencia DESC, id DESC LIMIT 1
+              ) anterior ON true
+             WHERE i.tenant_id = :t AND i.id = :id
         """),
-        {"t": tenant, "id": previa.id, "fonte": previa.fonte},
+        {"t": tenant, "id": previa.id},
     ).one()
-    return bool(confere and (ultima is None or previa.referencia >= ultima))
+    if anterior and _filtros_sem_datas(anterior) != _filtros_sem_datas(atual):
+        previa.avisos.append(_FILTRO_ALTERADO)
+        return False
+    return bool(
+        previa.estrutura_completa
+        and previa.referencia is not None
+        and confere
+        and (ultima is None or previa.referencia >= ultima)
+    )
 
 
 def alertas_gerar(tenant: UUID, competencia: date | None) -> int:
@@ -938,31 +964,13 @@ def importar_producao(
                 if identica := _importacao_identica(session, tenant, dados, lote, referencia):
                     print(json.dumps(identica))
                     return 5
-            # As funções exigem uma sessão válida e atribuem a publicação ao usuário.
-            sessao_hash = secrets.token_bytes(32)
-            usuario = session.execute(
-                text("""
-                    INSERT INTO sessoes (token_hash, tenant_id, usuario_id)
-                    SELECT :hash, tenant_id, id FROM usuarios
-                    WHERE session_user = 'crm_owner' AND tenant_id = :tenant
-                      AND papel IN ('gestor', 'administrativo') AND ativo AND NOT pendente
-                      AND (NOT :automatico OR (papel = 'gestor' AND NOT sistema))
-                    ORDER BY papel, id LIMIT 1
-                    RETURNING usuario_id
-                """),
-                {"hash": sessao_hash, "tenant": tenant, "automatico": automatico},
-            ).scalar_one_or_none()
-            if usuario is None:
+            sessao = abrir_sessao(
+                session, tenant, ("gestor",) if automatico else ("gestor", "administrativo")
+            )
+            if sessao is None:
                 papel = "gestor ativo" if automatico else "gestor ou administrativo ativo"
                 print(f"A importação exige crm_owner e {papel} no tenant.", file=sys.stderr)
                 return 2
-            session.execute(
-                text(
-                    "SELECT set_config('app.tenant', :tenant, true),"
-                    " set_config('app.sessao', :sessao, true)"
-                ),
-                {"tenant": str(tenant), "sessao": sessao_hash.hex()},
-            )
             previa = gravar_previa(session, tenant, arquivo.name, dados, referencia, automatico)
             publicada = not automatico or _publicavel_automaticamente(session, tenant, previa)
             if publicada:
@@ -975,9 +983,7 @@ def importar_producao(
                         vinculos=[],
                     ),
                 )
-            session.execute(
-                text("DELETE FROM sessoes WHERE token_hash = :hash"), {"hash": sessao_hash}
-            )
+            fechar_sessao(session, sessao)
             previa_id = previa.id if publicada and previa.fonte == "bi_xlsx" else None
         if previa_id is not None:
             # Transação própria, depois do commit: o Metas nunca derruba a Produção (spec 021e).
@@ -1000,6 +1006,7 @@ def importar_producao(
                     "situacao": "publicada" if publicada else "previa",
                     **previa.contagens.model_dump(),
                     "pendencias": len(previa.nao_vinculados),
+                    **({"filtros_bi_alterados": True} if _FILTRO_ALTERADO in previa.avisos else {}),
                 }
             )
         )
@@ -1654,7 +1661,7 @@ def main(argv: list[str] | None = None) -> int:
     finalizar.add_argument("--tenant", required=True, type=UUID)
     finalizar.add_argument("--id", required=True, type=UUID)
     finalizar.add_argument(
-        "--situacao", required=True, choices=("concluida", "precisa_login", "erro")
+        "--situacao", required=True, choices=("concluida", "parcial", "precisa_login", "erro")
     )
     finalizar.add_argument(
         "--codigo", choices=[c for c, v in CATALOGO.items() if v.robo == "bradesco"]
@@ -1752,6 +1759,15 @@ def main(argv: list[str] | None = None) -> int:
     listas_parser.add_argument("--tenant", required=True)
     listas_parser.add_argument("--dry-run", action="store_true")
 
+    leitura = comandos.add_parser(
+        "leitura-portais", help="leitura automática dos portais para a base (spec 043)"
+    )
+    leitura.add_argument("--tenant", required=True)
+    leitura.add_argument(
+        "--seguradora", action="append", choices=leitura_portal.SEGURADORAS, dest="seguradoras"
+    )
+    leitura.add_argument("--dry-run", action="store_true")
+
     vistoria = comandos.add_parser("vistoria", help="confere cadastros pendentes no portal")
     vistoria.add_argument("seguradora", choices=("youse",))
     vistoria.add_argument("--tenant", required=True)
@@ -1777,6 +1793,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     vincular_corretor.add_argument("--tenant", required=True)
     vincular_corretor.add_argument("--dry-run", action="store_true")
+    revinculo = comandos.add_parser(
+        "producao-revincular", help="reaplica o casamento do Bradesco às importações ativas"
+    )
+    revinculo.add_argument("--tenant", required=True, type=UUID)
+    revinculo.add_argument("--arquivo", type=Path)
+    revinculo.add_argument("--dry-run", action="store_true")
     cobertura = comandos.add_parser("regioes-cobertura")
     cobertura.add_argument("--tenant", required=True, type=UUID)
     args = parser.parse_args(argv)
@@ -1812,6 +1834,10 @@ def main(argv: list[str] | None = None) -> int:
         from app.robos.avisos import testar
 
         return testar()
+    if args.comando == "producao-revincular":
+        return revincular(
+            get_settings().migration_database_url, args.tenant, args.arquivo, args.dry_run
+        )
     if args.comando == "catalogo":
         item = CATALOGO[args.codigo]
         print(item.titulo, item.o_que_aconteceu, item.como_corrigir, sep="\n")
@@ -1865,6 +1891,12 @@ def main(argv: list[str] | None = None) -> int:
             lambda seg, arq, tenant: cruzar_cli(
                 seg, arq, tenant, parcial=False, saida=None, coleta_portal=True
             ),
+        )
+    if args.comando == "leitura-portais":
+        from app.cadastros.leitura_portais import leitura_portais_cli
+
+        return leitura_portais_cli(
+            get_settings().migration_database_url, args.tenant, args.seguradoras, args.dry_run
         )
     if args.comando == "vistoria":
         if (

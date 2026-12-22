@@ -35,8 +35,7 @@ avisar() {
 }
 
 # erro da coleta vira issue no GitHub com explicação e provável solução (pedido do usuário);
-# o mesmo erro com issue aberta só ganha comentário. Nunca vai dado real: números longos e nomes
-# configurados saem do texto. Falha ao abrir a issue nunca derruba a coleta.
+# o mesmo erro com issue aberta só ganha comentário. Só códigos e contagens vão para a issue. Falha ao abrir a issue nunca derruba a coleta.
 readonly REPO_ISSUES=${CRM_ISSUES_REPO:-enzozon/crm-schmid}
 codigo_coletor() {
   case $1 in
@@ -51,39 +50,34 @@ codigo_coletor() {
   esac
 }
 
-sanitizar_detalhe() { # texto -> 1ª linha sem e-mails, números longos, vínculo nem empresa
-  local texto=${1:0:300}
-  texto=$(head -n 1 <<< "$texto" \
-    | sed -E 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/<e-mail>/g; s/[0-9][0-9 ./()-]{4,}[0-9]/<número>/g') || return 1
-  if [[ -n "${CRM_BRADESCO_VINCULO:-}" ]]; then
-    texto=${texto//"$CRM_BRADESCO_VINCULO"/<vínculo>}
-  fi
-  if [[ -n "${CRM_BRADESCO_EMPRESA:-}" ]]; then
-    texto=${texto//"$CRM_BRADESCO_EMPRESA"/<empresa>}
-  fi
-  printf '%s' "$texto"
-}
-
 abrir_issue() { # tipo [detalhe]
-  local tipo=$1 detalhe=${2:-} linhas titulo corpo numero
-  if [[ "$tipo" == "$motivo" && -n "${erro_coletor:-}" ]]; then # texto do portal/Playwright: pode trazer números e nomes
-    detalhe=$(sanitizar_detalhe "$detalhe") || return 1
-  fi
+  local tipo=$1 detalhe=${2:-} linhas titulo corpo numero acao= create_args=()
+  local PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH"
   mapfile -t linhas < <(cli catalogo "$tipo") || return 1
   [[ ${#linhas[@]} -eq 3 ]] || return 1
   titulo="Coleta Bradesco: ${linhas[0]}"
-  # shellcheck disable=SC2016 # crases do markdown, não expansão
-  corpo=$(printf '**Quando:** %s (modo %s)\n\n**O que aconteceu:** %s\n\n**Possível solução:** %s\n\n**Erro (sem dados reais):**\n```\n%s\n```\n\n_Aberta automaticamente por deploy/local/bradesco.sh._' \
-    "$(date '+%d/%m/%Y %H:%M')" "$modo" "${linhas[1]}" "${linhas[2]}" "${detalhe:-—}") || return 1
-  command -v gh > /dev/null || return 1
-  numero=$(timeout 30 gh issue list -R "$REPO_ISSUES" --state open --search "in:title \"$titulo\"" \
-    --json number,title -q ".[] | select(.title == \"$titulo\") | .number" 2> /dev/null) || return 1
+  corpo=$(printf '**Quando:** %s (modo %s)\n\n**O que aconteceu:** %s\n\n**Possível solução:** %s\n\n**Código:** %s %s\n' \
+    "$(date '+%d/%m/%Y %H:%M')" "$modo" "${linhas[1]}" "${linhas[2]}" "$tipo" "$detalhe") || return 1
+  if ! command -v gh > /dev/null; then
+    info "gh indisponível para registrar issue da coleta" >&2
+    return 1
+  fi
+  if ! numero=$(timeout 30 gh issue list -R "$REPO_ISSUES" --state open --search "in:title \"$titulo\"" \
+    --json number,title -q ".[] | select(.title == \"$titulo\") | .number" 2> /dev/null); then
+    info "gh issue list falhou ($tipo)" >&2
+    return 1
+  fi
   numero=${numero%%$'\n'*}
   if [[ -n "$numero" ]]; then
-    timeout 30 gh issue comment "$numero" -R "$REPO_ISSUES" --body "$corpo" > /dev/null 2>&1
+    acao=comment
+    create_args=("$numero")
   else
-    timeout 30 gh issue create -R "$REPO_ISSUES" --title "$titulo" --label bug --body "$corpo" \
-      > /dev/null 2>&1
+    acao=create
+    create_args=(--title "$titulo" --label bug)
+  fi
+  if ! timeout 30 gh issue "$acao" "${create_args[@]}" -R "$REPO_ISSUES" --body "$corpo" > /dev/null 2>&1; then
+    info "gh issue $acao falhou ($tipo)" >&2
+    return 1
   fi
 }
 
@@ -122,8 +116,8 @@ rodada_bradesco() { # $1 = resultado do batimento (ok ou código)
   [[ "$n" =~ ^[0-9]+$ ]] || n=0
   if [[ "$codigo" == ok ]]; then
     resultado=ok codigo=""
-  elif [[ "${final:-}" == concluida ]]; then
-    resultado=parcial # Mapa falhou, o resto foi importado
+  elif [[ "${final:-}" == parcial ]]; then
+    resultado=parcial
   fi
   [[ "$codigo" != login || -z "$login_detalhe" ]] || codigo=$login_detalhe
   while IFS= read -r png; do
@@ -224,7 +218,7 @@ if [[ "$modo" == manter ]]; then
       erro_coletor=$(jq -r '.erro // "falha no keep-alive"' <<< "$saida" 2> /dev/null) \
         || erro_coletor="saída do keep-alive com formato inválido"
       motivo=$(codigo_coletor "$erro_coletor")
-      info "keep-alive: $(sanitizar_detalhe "$erro_coletor")" >&2
+      info "keep-alive: $motivo" >&2
       situacao=erro
       ;;
   esac
@@ -304,6 +298,7 @@ elif ! jq -se '
     and (.situacao | IN("ok", "precisa_login", "erro"))
     and (.erro == null or (.erro | type == "string"))
     and (.mapa == null or (.mapa | IN("sem_dados", "erro")))
+    and (.pa == null or (.pa | IN("sem_dados", "erro")))
     and (.tentativas == null
       or (.tentativas | type == "object" and all(.[]; type == "number")
         and all(keys[]; test("^[a-z_]{1,20}$"))))
@@ -341,16 +336,23 @@ if [[ "$situacao" == ok ]]; then
     case $codigo in
       0) resultado=publicada ;;
       5) resultado=sem_novidade ;;
-      6) resultado=previa; avisar "Bradesco: revisar importação" "$fonte $referencia ficou como prévia no CRM" ;;
-      *) resultado=erro; final=erro; motivo=importar; abrir_issue importar "$fonte $referencia, código $codigo" || true ;;
+      6)
+        resultado=previa; motivo=importar
+        if jq -e '.filtros_bi_alterados == true' > /dev/null 2>&1 <<< "$linha"; then
+          avisar "Bradesco: filtros do Power BI mudaram" "Revise a prévia em Produção → Importar no CRM"
+        else
+          avisar "Bradesco: revisar importação" "$fonte $referencia ficou como prévia no CRM"
+        fi
+        ;;
+      *) resultado=erro; motivo=importar; abrir_issue importar "$fonte $referencia, código $codigo" || true ;;
     esac
     # resumo só com contagens (schema ResumoColeta): {fonte: [{fonte, referencia, situacao, ...}]}
     jq --arg f "$fonte" --arg r "$referencia" --arg s "$resultado" --arg l "${linha:-}" \
-      '.[$f] += [(($l | fromjson?) // {} | {corretoras, linhas, parcelas, pendencias}
+      '.[$f] += [(($l | fromjson?) // {} | {corretoras, linhas, parcelas, pendencias, filtros_bi_alterados}
         | with_entries(select(.value != null))) + {fonte: $f, referencia: $r, situacao: $s}]' \
       "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
   done < <(jq -r '.arquivos[] | [.fonte, .caminho, .referencia] | @tsv' <<< "$saida")
-  # Mapa pulado ou com falha: o resto já foi importado; a coleta conclui com aviso no resumo
+  # Registra o estado de cada fonte para distinguir falha e ausência de novidades.
   aviso_mapa=$(jq -r '.mapa // ""' <<< "$saida")
   if [[ -n "$aviso_mapa" ]]; then
     jq --arg m "$aviso_mapa" '.mapa = $m' "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
@@ -359,16 +361,23 @@ if [[ "$situacao" == ok ]]; then
     # só o Mapa foi pedido e veio vazio: não é sucesso silencioso, nada foi importado nem o Metas mudou
     avisar "Bradesco: Mapa sem dados" "Nada foi importado nesta coleta; o acumulado do Metas ficou como estava"
   fi
-  if [[ "$aviso_mapa" == erro ]]; then
-    erro_coletor=$(jq -r 'if (.erro // "") == "" then "falha no Mapa" else .erro end' <<< "$saida")
-    codigo_mapa=$(codigo_coletor "$erro_coletor")
-    erro_coletor=$(sanitizar_detalhe "$erro_coletor")
-    info "coletor (mapa): $erro_coletor" >&2
-    [[ "$motivo" != ok ]] || motivo=$codigo_mapa
-    abrir_issue "$codigo_mapa" "$erro_coletor" || true
-    avisar "Bradesco: Mapa falhou" "O resto da coleta foi importado; veja Produção → Importar no CRM"
+  aviso_pa=$(jq -r '.pa // ""' <<< "$saida")
+  if [[ -n "$aviso_pa" ]]; then
+    jq --arg m "$aviso_pa" '.pa = $m' "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
   fi
-  final=$([[ "$final" == erro ]] && echo erro || echo concluida)
+  if [[ "$aviso_mapa" == erro || "$aviso_pa" == erro ]]; then
+    erro_coletor=$(jq -r '.erro // "falha no coletor"' <<< "$saida")
+    codigo_fonte=$(codigo_coletor "$erro_coletor")
+    info "coletor: falha em $(jq -r '.passo' <<< "$saida") ($codigo_fonte)" >&2
+    [[ "$motivo" != ok ]] || motivo=$codigo_fonte
+    abrir_issue "$codigo_fonte" || true
+  fi
+  final=$(jq -r '
+    [ .[] | arrays | .[].situacao ] as $resultados |
+    if .mapa == "erro" or .pa == "erro" or any($resultados[]; IN("erro", "previa")) then
+      if .pa == "sem_dados" or any($resultados[]; IN("publicada", "sem_novidade"))
+      then "parcial" else "erro" end
+    else "concluida" end' "$resumo")
 elif [[ "$situacao" == precisa_login ]]; then
   motivo=login
   login_detalhe=$(motivo_login "$saida")
@@ -386,9 +395,8 @@ else
   rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" # erro não é login: volta para a agenda normal
   erro_coletor=$(jq -r 'if (.erro // "") == "" then "falha no coletor" else .erro end' <<< "$saida")
   motivo=$(codigo_coletor "$erro_coletor")
-  erro_coletor=$(sanitizar_detalhe "$erro_coletor")
-  info "coletor: $erro_coletor" >&2
-  abrir_issue "$motivo" "$erro_coletor" || true
+  info "coletor: $motivo" >&2
+  abrir_issue "$motivo" || true
   avisar "Bradesco: coleta falhou" "Veja Produção → Importar no CRM"
 fi
 codigo_args=()
@@ -397,7 +405,7 @@ codigo_args=()
 max_tentativas=$(jq -r '[.tentativas // {} | .[]] | max // ""' <<< "$saida" 2> /dev/null) || max_tentativas=""
 [[ "$max_tentativas" =~ ^[0-9]{1,2}$ ]] && codigo_args+=(--tentativas "$max_tentativas")
 # spec 022: a aba que falhou vai saneada para o diagnóstico por IA; o HTML bruto é apagado depois
-if [[ "$final" == erro || "$(jq -r '.mapa // ""' <<< "$saida")" == erro ]]; then
+if [[ "$final" == erro || "$final" == parcial ]]; then
   pagina=$(jq -r '.pagina // ""' <<< "$saida" 2> /dev/null) || pagina=""
   passo=$(jq -r '.passo // ""' <<< "$saida" 2> /dev/null) || passo=""
   # só o arquivo que o coletor gravou: caminho resolvido (sem ..) dentro de $FALHAS/bradesco-*/

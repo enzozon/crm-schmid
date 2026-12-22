@@ -85,6 +85,7 @@ class LoteNormalizado:
     avisos: list[str] = field(default_factory=list)
     duplicatas: int = 0
     estrutura_completa: bool = True
+    filtros_bi: str | None = None
     total_confere: dict[ChaveTotal, bool] | Literal["nao_aplicavel"] = "nao_aplicavel"
 
 

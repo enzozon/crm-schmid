@@ -1,9 +1,11 @@
-"""Função cadastro_pares_ja_cadastrado para fila de decisão no acompanhamento (D14)."""
+"""Função cadastro_pares_ja_cadastrado para fila de decisão no acompanhamento (D14).
+
+Só gestor e administrativo decidem; o comercial não recebe a lista (nem par de pedido `equipe`)."""
 
 from alembic import op
 
-revision = "0076"
-down_revision = "0075"
+revision = "0077"
+down_revision = "0076"
 branch_labels = None
 depends_on = None
 
@@ -44,7 +46,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
            ) AS detectado_em
       FROM public.pedido_seguradoras s
       JOIN public.pedidos_cadastro p ON (p.tenant_id, p.id) = (s.tenant_id, s.pedido_id)
-      LEFT JOIN public.corretores c ON (c.tenant_id, c.id) = (p.tenant_id, p.corretor_id)
       LEFT JOIN LATERAL (
           SELECT r.situacao, r.motivo, r.criado_em, r.concluido_em
             FROM public.robo_execucoes r
@@ -59,13 +60,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
            OR e.situacao = 'ja_cadastrado'
            OR e.motivo = 'ja_cadastrado'
        )
-       AND (
-           public.app_current_papel() IN ('gestor', 'administrativo')
-           OR (
-               public.app_current_papel() = 'comercial'
-               AND coalesce(p.responsavel_id, c.responsavel_id) = public.app_current_usuario()
-           )
-       )
+       AND public.app_current_papel() IN ('gestor', 'administrativo')
      ORDER BY detectado_em DESC, s.id
 $$;
 REVOKE ALL ON FUNCTION public.cadastro_pares_ja_cadastrado() FROM PUBLIC;

@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import Engine, text
 
 from tests.conftest import logar, novo_cliente
+from tests.test_carteira_db import inserir_corretor
 from tests.test_portal_db import Mundo
 from tests.test_portal_db import mundo as mundo
 from tests.test_producao_db import Pessoa
@@ -193,3 +194,48 @@ def test_resumo_robos_pedido_sem_auditoria_e_leitura_previa_audita(
     assert exc_fin["finalizacao"] == adm.get(f"/cadastros/pares/{par}/finalizacao").json()
     assert exc_fin["finalizacao"]["situacao"] == "pendente"
     assert _auditorias_ler_previa(owner_engine, pedido_id) == 2
+
+
+def test_resumo_robos_pedido_preserva_travas_equipe(
+    equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = interno(equipe["gestor"])
+    with owner_engine.begin() as conn:
+        for seg in ("excelsior", "mapfre"):
+            conn.execute(
+                text(
+                    "INSERT INTO seguradora_config (tenant_id, seguradora)"
+                    " VALUES (:t, :s) ON CONFLICT DO NOTHING"
+                ),
+                {"t": equipe["gestor"].tenant, "s": seg},
+            )
+        corretor_id = inserir_corretor(
+            conn,
+            equipe["gestor"].tenant,
+            equipe["comercial"].id,
+            "x",
+            tipo="pj",
+            documento="11444777000161",
+            nome="Corretora Trava Ficticia",
+            situacao_receita="ATIVA",
+        )
+    criado = gestor.post(
+        "/cadastros/pedidos",
+        json={
+            "corretor_id": str(corretor_id),
+            "seguradoras": ["excelsior"],
+            "enviadas": [
+                {"seguradora": "mapfre", "protocolo": "PROT-FORA-1", "data": "2026-01-02"}
+            ],
+        },
+    )
+    assert criado.status_code == 201, criado.text
+    pedido_id = criado.json()["id"]
+
+    resumo = gestor.get(f"/cadastros/pedidos/{pedido_id}/robos")
+    assert resumo.status_code == 200, resumo.text
+    dados = resumo.json()
+    # Par enviado por fora fica de fora do resumo de robôs; sem aceite não tem prévia válida.
+    assert [p["seguradora"] for p in dados["pares"]] == ["excelsior"]
+    assert dados["pares"][0]["previa"] is None
+    assert set(dados["canarios"].keys()) == {"excelsior"}

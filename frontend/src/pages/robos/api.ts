@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { CampoComErro } from '../cadastros/api';
 
 export type NomeRobo =
@@ -543,4 +544,13 @@ export function limparCatalogoEmMemoria() {
 /** Só para testes: esquece os motivos guardados. */
 export function limparMotivosEmMemoria() {
   motivosEmMemoria = null;
+}
+
+export type LeituraPortal = components['schemas']['LeituraPortal'];
+
+/** Última leitura automática de cada seguradora (spec 043): só contagens. */
+export async function listarLeiturasPortal(signal?: AbortSignal): Promise<LeituraPortal[]> {
+  const response = await apiFetch('/robos/leituras-portal', { signal });
+  const data = (await response.json()) as unknown;
+  return Array.isArray(data) ? (data as LeituraPortal[]) : [];
 }

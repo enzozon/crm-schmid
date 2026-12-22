@@ -137,6 +137,7 @@ def xlsx(
 def test_bi_usa_blocos_posicionais_e_mantem_percentual_separado() -> None:
     lote = ler_arquivo("bi_2026-11-24.xlsx", xlsx(data=True, crescimento=True))
     assert lote.referencia == date(2024, 2, 29)
+    assert lote.filtros_bi == "Filtros aplicados:\nAtualizado até: 29/02/2024"
     assert lote.estrutura_completa
     assert lote.total_confere == {("mes", "total"): True, ("ano", "total"): False}
     assert len(lote.grupo) == 2

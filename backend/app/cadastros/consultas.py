@@ -233,7 +233,10 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
         s.ParDetalhado.model_validate({**linha, "historico": historicos[linha["id"]]})
         for linha in db.execute(
             text(f"""
-                SELECT {COLUNAS_PAR}, motivo_recusa, motivo_recusa_texto FROM pedido_seguradoras
+                SELECT {COLUNAS_PAR}, motivo_recusa, motivo_recusa_texto, enviado_por_fora_em,
+                       cadastro_trava_equipe(tenant_id, pedido_id, seguradora,
+                                             enviado_por_fora_em) AS trava
+                FROM pedido_seguradoras
                 WHERE pedido_id = :id ORDER BY seguradora
             """),
             {"id": id},

@@ -1,0 +1,21 @@
+# Leitura automática dos portais para a base de corretores (spec 043, entrega 1).
+# DESABILITADA POR PADRÃO, como o timer: o instalar.sh não instala nem habilita. Cada seguradora
+# também precisa estar em CRM_LEITURA_PORTAIS (desligada por padrão); a primeira leitura de cada
+# uma é --dry-run, conferida antes de ligar.
+[Unit]
+Description=CRM Schmid leitura dos portais para a base de corretores
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner), CRM_TENANT, CRM_LEITURA_PORTAIS e TELEGRAM_*: nunca no repo
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=/bin/sh -c 'exec @RAIZ@/current/backend/.venv/bin/python -m app.cli leitura-portais --tenant "$CRM_TENANT"'
+# uma seguradora por vez; termina antes do Bradesco das 08:45 na leitura das 07:30
+TimeoutStartSec=70min
+NoNewPrivileges=yes
+UMask=0077

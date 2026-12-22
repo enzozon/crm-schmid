@@ -85,6 +85,9 @@ case "$cmd" in
     ;;
   robo-bater | robo-rodada)
     ;;
+  catalogo)
+    printf "Título de teste\nFalha fictícia\nConfira o serviço\n"
+    ;;
   importar-producao)
     printf '{"corretoras": 2, "linhas": 4, "parcelas": 0, "pendencias": 0}\n'
     ;;
@@ -243,14 +246,14 @@ jq -e '.mapa == "sem_dados" and .premio_aceito_xls[0].situacao == "publicada"' \
   "$TMP_BASE/mapa_sem_dados/resumo_final.json" > /dev/null || falhar "mapa_sem_dados: resumo inesperado"
 ! grep -q "^catalogo" "$TMP_BASE/mapa_sem_dados/cli.log" || falhar "mapa_sem_dados não abre issue"
 
-# 3f. Mapa com erro de seletor: importa o resto, conclui com aviso, abre issue e diagnostica
+# 3f. Mapa com erro de seletor: importa o prêmio, registra parcial e diagnostica
 pagina_ia="$TMP_BASE/mapa_erro/falhas/bradesco-2026-12-10/pagina-101010.html"
 preparar_cenario "mapa_erro" \
   "{\"situacao\": \"ok\", \"mapa\": \"erro\", \"arquivos\": [{\"fonte\": \"premio_aceito_xls\", \"caminho\": \"/tmp/falso.xls\", \"referencia\": \"2026-12-01\"}], \"erro\": \"tabela do Mapa não encontrada\", \"passo\": \"mapa\", \"pagina\": \"$pagina_ia\"}" 0
 mkdir -p "$(dirname "$pagina_ia")" && printf '<html></html>' > "$pagina_ia"
 executar_cenario "mapa_erro"
 [[ "$rc" -eq 0 ]] || falhar "mapa_erro: esperava rc=0, obteve $rc"
-assert_finalizou_com "$TMP_BASE/mapa_erro" concluida
+assert_finalizou_com "$TMP_BASE/mapa_erro" parcial
 jq -e '.mapa == "erro" and .premio_aceito_xls[0].situacao == "publicada"' \
   "$TMP_BASE/mapa_erro/resumo_final.json" > /dev/null || falhar "mapa_erro: resumo inesperado"
 grep -q -- "--codigo seletor" "$TMP_BASE/mapa_erro/cli.log" || falhar "mapa_erro: sem código"
@@ -259,6 +262,22 @@ grep -q "^catalogo seletor" "$TMP_BASE/mapa_erro/cli.log" || falhar "mapa_erro: 
 [[ ! -e "$pagina_ia" ]] || falhar "mapa_erro: o HTML bruto não foi apagado"
 grep -qE "^robo-rodada bradesco parcial .*--motivo seletor" "$TMP_BASE/mapa_erro/cli.log" \
   || falhar "mapa_erro: rodada parcial não registrada: $(cat "$TMP_BASE/mapa_erro/cli.log")"
+
+# Prêmio com erro preserva o Mapa.
+preparar_cenario "pa_erro" \
+  '{"situacao":"ok","pa":"erro","arquivos":[{"fonte":"bi_xlsx","caminho":"/tmp/falso.xlsx","referencia":"2026-12-07"}],"erro":"timeout","passo":"pa"}'
+executar_cenario "pa_erro"
+assert_finalizou_com "$TMP_BASE/pa_erro" parcial
+jq -e '.bi_xlsx[0].situacao == "publicada" and .pa == "erro"' \
+  "$TMP_BASE/pa_erro/resumo_final.json" > /dev/null || falhar "pa_erro: resumo inesperado"
+
+mkdir -p "$TMP_BASE/pa_erro/home/.local/share/mise/shims"
+mv "$TMP_BASE/pa_erro/bin/gh" "$TMP_BASE/pa_erro/home/.local/share/mise/shims/gh"
+printf '#!/bin/sh\nexit 1\n' > "$TMP_BASE/pa_erro/home/.local/share/mise/shims/gh"
+rm "$TMP_BASE/pa_erro/situacoes_finais.log"
+executar_cenario "pa_erro"
+grep -q "gh issue list falhou" "$TMP_BASE/pa_erro/stderr.log" || falhar "gh falhou sem log"
+assert_finalizou_com "$TMP_BASE/pa_erro" parcial
 
 # 4. Caminho feliz: situacao ok com arquivo válido
 preparar_cenario "sucesso" \
