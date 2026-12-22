@@ -14,6 +14,7 @@ import { IconAlert } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { BaseCorretoresSubnav } from '../../components/baseCorretores/BaseCorretoresSubnav';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { notificarInativacoesAtualizadas } from '../../hooks/useInativacoesPendentes';
 import { useRouter } from '../../router';
 
 const FILTROS: readonly [StatusInativacao, string][] = [
@@ -202,6 +203,7 @@ export function InativacoesPage() {
             setAlvo(null);
             setAviso(alvo.decisao === 'aprovada' ? 'Inativação aprovada.' : 'Solicitação recusada.');
             setReload((k) => k + 1);
+            notificarInativacoesAtualizadas();
           }}
         />
       ) : null}
