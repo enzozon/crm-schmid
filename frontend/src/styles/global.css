@@ -5958,3 +5958,247 @@ dialog.crm-dialog:not([open]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==========================================================================
+   Produção — Justos (/producao/justos/*)
+   ========================================================================== */
+.just-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+}
+
+.just-aviso {
+  margin-bottom: 16px;
+}
+
+.just-titular {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.just-situacao {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.just-situacao-linha {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.just-publicar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+}
+
+.just-publicar .chart-card-sub {
+  color: var(--text-secondary);
+}
+
+.just-publicar-titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.just-recolhida {
+  display: block;
+  padding: 0;
+  margin-top: 16px;
+}
+
+.just-recolhida > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-height: 52px;
+  padding: 10px 44px 10px 18px;
+  position: relative;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-lg);
+}
+
+.just-recolhida > summary::-webkit-details-marker {
+  display: none;
+}
+
+.just-recolhida > summary:hover {
+  background: var(--bg-hover);
+}
+
+.just-seta {
+  position: absolute;
+  right: 18px;
+  display: inline-flex;
+  transition: transform 160ms var(--ease-out);
+}
+
+.just-recolhida[open] .just-seta {
+  transform: rotate(180deg);
+}
+
+.just-recolhida-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 18px 18px;
+}
+
+.just-ano {
+  align-self: flex-start;
+}
+
+.table-wrap.table-scroll {
+  overflow-x: auto;
+}
+
+.just-recolhida .data-table td,
+.just-recolhida .data-table th {
+  padding-inline: 10px;
+}
+
+.just-recolhida .data-table td,
+.just-manuais td {
+  white-space: nowrap;
+}
+
+.just-recolhida tbody th,
+.just-recolhida tfoot th,
+.just-manuais tbody th,
+.just-compacta tbody th {
+  padding: 11px 14px;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.just-recolhida tfoot tr {
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  font-weight: 700;
+}
+
+.data-table.just-compacta,
+.data-table.just-manuais {
+  min-width: 0;
+}
+
+.just-rodape {
+  margin-top: 14px;
+}
+
+.just-config {
+  gap: 14px;
+}
+
+.just-lateral {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.just-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.just-form .field {
+  flex: 1 1 220px;
+  max-width: 340px;
+  min-width: 0;
+}
+
+.just-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.just-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--schmid-dourado);
+}
+
+.just-subtitulo {
+  margin: 0;
+}
+
+.just-lista {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.just-quebra {
+  white-space: normal;
+  height: auto;
+  text-align: left;
+}
+
+@media (max-width: 640px) {
+  .just-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .just-kpis .kpi-hero {
+    grid-column: span 2;
+  }
+
+  .just-kpis .kpi-hero ~ .kpi-card:last-child:nth-child(even) {
+    grid-column: span 2;
+  }
+
+  .just-subnav .producao-subnav-link {
+    padding: 0 8px;
+  }
+
+  .just-kpis .kpi-value {
+    font-size: 20px;
+  }
+
+  .just-titular .select-compact {
+    min-width: 0;
+    max-width: 190px;
+  }
+
+  .just-publicar .btn,
+  .just-form .btn {
+    width: 100%;
+  }
+
+  .just-compacta td,
+  .just-compacta th,
+  .data-table.just-compacta tbody th {
+    padding-inline: 6px;
+  }
+}
