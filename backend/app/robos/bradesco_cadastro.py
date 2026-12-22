@@ -2070,6 +2070,8 @@ _SONDAGEM_DEVIDA = """
       JOIN seguradora_config g ON (g.tenant_id, g.seguradora) = (s.tenant_id, s.seguradora)
      WHERE s.seguradora = 'bradesco' AND s.status IN ('enviado', 'em_analise')
        AND (s.sondagem_em IS NULL OR s.sondagem_em < :inicio)
+       AND cadastro_trava_equipe(s.tenant_id, s.pedido_id, s.seguradora,
+                                 s.enviado_por_fora_em) IS NULL
      ORDER BY s.sondagem_em NULLS FIRST, s.id
 """
 _FEITAS_HOJE = """

@@ -19,7 +19,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.cadastros import leitura_pdf, vistoria
-from app.robos import avisos
+from app.robos import avisos, bradesco_cadastro
 from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
 from tests.test_ia_extracao import VALIDA, Falso, resposta, rodar
@@ -32,6 +32,7 @@ from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
+from tests.test_robo_bradesco_cadastro import DIA_UTIL_10H
 
 CNPJ = gerar_cnpj("998887770001")
 OUTRO_CNPJ = gerar_cnpj("776665550001")
@@ -919,6 +920,30 @@ def test_vistoria_da_youse_pula_par_sem_aceite(
 
     saida = vistoria.vistoriar(owner_engine, Portal(), tenant, dry_run=True, pausa=0)  # type: ignore[arg-type]
     assert saida["consultados"] == 0
+
+
+def test_sondagem_do_bradesco_pula_par_sem_aceite_ou_enviado_por_fora(
+    adm: TestClient, portal: TestClient, corretor: str, owner_engine: Engine
+) -> None:
+    pedido_id = criar(adm, corretor, seguradoras=["bradesco"])
+    par = pares(adm, pedido_id)["bradesco"]["id"]
+    rota = f"/cadastros/pares/{par}/status"
+    assert adm.post(rota, json={"para": "em_analise"}).status_code == 200
+    vistos: list[str] = []
+
+    def sondar(cnpj: str) -> str:
+        vistos.append(cnpj)
+        return "em_andamento"
+
+    assert bradesco_cadastro.sondar_um(owner_engine, sondar, DIA_UTIL_10H) is None
+    por_fora = "UPDATE pedido_seguradoras SET protocolo_seguradora = 'X', enviado_por_fora_em = :d"
+    aceitar(portal, link(adm, pedido_id), ["bradesco"])
+    sql(owner_engine, por_fora, d="2026-01-02")
+    assert bradesco_cadastro.sondar_um(owner_engine, sondar, DIA_UTIL_10H) is None
+    assert vistos == []
+    sql(owner_engine, por_fora, d=None)
+    assert bradesco_cadastro.sondar_um(owner_engine, sondar, DIA_UTIL_10H) == "em_andamento"
+    assert vistos == [CNPJ]
 
 
 def test_aviso_de_30_dias_sai_uma_vez_por_pedido(
