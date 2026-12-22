@@ -9,9 +9,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth.deps import erros_de_negocio, exige_papel
+from app.justos.configuracao import pulados
 from app.justos.schemas import (
     CompetenciaOficial,
-    CompetenciaPulada,
     ConferenciaJustos,
     ConsultaJustos,
     ImportarJustos,
@@ -262,10 +262,7 @@ def publicar(ident: UUID, ctx: Ctx) -> PublicacaoJustos:
         puladas = ctx.sql("SELECT justos_renda_publicar(:i)", i=ident).scalar_one()
     return PublicacaoJustos(
         **dict(_posicao(ctx, ident)),
-        competencias_puladas=[
-            CompetenciaPulada.model_validate({"competencia": mes, "motivo": motivo})
-            for mes, motivo in sorted(puladas.items())
-        ],
+        competencias_puladas=pulados(puladas),
     )
 
 

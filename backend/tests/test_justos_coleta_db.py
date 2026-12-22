@@ -494,6 +494,7 @@ def test_migracao_desce_e_sobe(
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     recusa = alembic("downgrade", "0083")
     assert recusa.returncode != 0 and "0084 recusado" in recusa.stderr
+    assert alembic("upgrade", "head").returncode == 0  # a 0085 já tinha descido
     configurar(time_a, ligada=False)
     try:
         assert alembic("downgrade", "0083").returncode == 0
