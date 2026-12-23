@@ -121,6 +121,20 @@ BEGIN
                AND c.competencia < v_mes AND NOT i.com_apolices)) THEN
         RETURN;
     END IF;
+    -- A coleta não fecha mês sem publicação (nem a de zero) nem lançamento manual: fecharia vazio.
+    IF p_operador = 'coleta-justos' AND EXISTS (
+        SELECT 1 FROM generate_series(v_antes::timestamp, v_mes - interval '1 month',
+                                      interval '1 month') g(m)
+         WHERE NOT EXISTS (SELECT 1 FROM public.justos_renda_competencias c
+                    WHERE c.tenant_id = p_tenant AND c.competencia = g.m::date)
+           AND NOT EXISTS (SELECT 1 FROM public.metas_vendas v
+                    WHERE v.tenant_id = p_tenant AND v.seguradora_codigo = 'justos'
+                      AND date_trunc('month', v.data) = g.m)
+           AND NOT EXISTS (SELECT 1 FROM public.metas_acumulados a
+                    WHERE a.tenant_id = p_tenant AND a.seguradora_codigo = 'justos'
+                      AND date_trunc('month', a.data) = g.m)) THEN
+        RETURN;
+    END IF;
     UPDATE public.justos_fechamentos SET aberta_desde = v_mes, atualizado_em = clock_timestamp()
      WHERE tenant_id = p_tenant AND aberta_desde < v_mes;
     IF FOUND THEN

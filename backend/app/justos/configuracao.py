@@ -104,6 +104,19 @@ def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos |
         motivo = "A atualização automática está suspensa. Publique a última leitura."
     elif falha := config["apolices_falha"]:
         motivo = texto_falha(falha)
+    elif vazio := ctx.sql(
+        """SELECT min(d) FROM unnest(CAST(:m AS date[])) d
+        WHERE NOT EXISTS(SELECT 1 FROM justos_renda_competencias c WHERE c.competencia=d)
+        AND NOT EXISTS(SELECT 1 FROM metas_vendas v
+            WHERE v.seguradora_codigo='justos' AND date_trunc('month',v.data)=d)
+        AND NOT EXISTS(SELECT 1 FROM metas_acumulados a
+            WHERE a.seguradora_codigo='justos' AND date_trunc('month',a.data)=d)""",
+        m=meses,
+    ).scalar():
+        motivo = (
+            f"{vazio:%m/%Y} não tem leitura publicada nem lançamento manual. "
+            "Publique a última leitura."
+        )
     elif crua := ctx.sql(
         """SELECT min(c.competencia) FROM justos_renda_competencias c
         JOIN justos_renda_importacoes i ON i.id=c.importacao_id

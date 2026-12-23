@@ -294,6 +294,50 @@ def test_automatica_suspensa_espera_o_editor(dezembro: Cenario) -> None:
     assert (c.nas_metas(DEZ), c.aberta) == (30000, JAN)
 
 
+def test_mes_sem_publicacao_nao_fecha_na_coleta(dezembro: Cenario) -> None:
+    """Titular trocado e a leitura do antigo despublicada: dezembro espera a do novo."""
+    c = dezembro
+    [(antiga,)] = sql(c.engine, "SELECT importacao_id FROM justos_renda_competencias")
+    assert configurar(c.time, "davi").status_code == 200
+    assert c.coletar(SABADO, UMA) is True
+    assert c.publicar() == 200  # dezembro é do titular antigo: fica de fora
+    editor = c.time.cliente("editor")
+    assert editor.post(f"/justos/renda/{antiga}/despublicar").status_code == 200
+    assert c.coletar(UTIL, UMA) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (None, DEZ)
+    assert c.publicar() == 200
+    assert c.coletar(date(2027, 1, 5), UMA) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, JAN)
+
+
+def test_mes_publicado_com_zero_fecha(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = Cenario(owner_engine, time_a, portal, monkeypatch)
+    assert c.coletar(date(2026, 12, 30), {}) is True
+    assert c.publicar() == 200
+    assert c.coletar(UTIL, {}) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (0, JAN)
+
+
+def test_mes_com_lancamento_manual_fecha_na_coleta(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = Cenario(owner_engine, time_a, portal, monkeypatch)
+    sql(
+        owner_engine,
+        """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
+        VALUES(:t,:u,'justos','ficticia',:m,1000)""",
+        t=time_a.tenant,
+        u=time_a.ids["davi"],
+        m=DEZ,
+    )
+    assert c.coletar(SABADO, UMA) is True
+    assert c.publicar() == 200
+    assert c.coletar(UTIL, UMA) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (None, JAN)
+
+
 def test_publicar_leitura_anterior_ao_dia_util_nao_fecha(dezembro: Cenario) -> None:
     c = dezembro
     configurar(c.time, ligada=False)
@@ -373,6 +417,18 @@ def test_tela_mostra_o_mes_aberto_e_o_motivo(time_a: Time, owner_engine: Engine)
     assert pendente() is None
     sql(owner_engine, "UPDATE justos_fechamentos SET aberta_desde=:m", m=FECHADA)
     r = pendente(publicar_automatico=True)
+    assert f"{FECHADA:%m/%Y} não tem leitura publicada" in r["motivo"]
+    for mes in (FECHADA, ANTERIOR):
+        sql(
+            owner_engine,
+            """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
+            VALUES(:t,:u,'justos',:v,:m,1000)""",
+            t=time_a.tenant,
+            u=time_a.ids["davi"],
+            v=f"ficticia-{mes:%m}",
+            m=mes,
+        )
+    r = pendente()
     assert r["competencias"] == [str(FECHADA), str(ANTERIOR)]
     assert "coleta conferida" in r["motivo"] and f"{primeiro_util(ABERTA):%d/%m/%Y}" in r["motivo"]
     assert "sem conferir cancelamentos" in pendente(apolices_falha="segredo_ausente")["motivo"]
