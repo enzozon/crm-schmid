@@ -100,17 +100,23 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT r FROM public.justos_renda_importacoes
      WHERE id = p_id AND tenant_id = p_tenant;
-    -- Sem conferir as apólices guardadas, a emissão é a que o portal encolheu ao cancelar.
-    IF r.origem = 'portal' AND NOT r.com_apolices AND EXISTS (
-        SELECT 1 FROM public.justos_apolices a WHERE a.tenant_id = p_tenant) THEN
-        RETURN;
-    END IF;
     v_dia := least(r.fim, (r.gerado_em AT TIME ZONE 'America/Sao_Paulo')::date);
     v_mes := date_trunc('month', v_dia)::date;
     IF v_dia < public.justos_primeiro_dia_util(v_mes) THEN
         v_mes := (v_mes - interval '1 month')::date;
     END IF;
     v_antes := public.justos_abertura(p_tenant);
+    -- Com apólices guardadas, só fecha o que saiu delas: a posição (arquivo nunca confere) e a que
+    -- outro titular deixou publicada no mês. Senão o desconto ou o crédito voltaria em dobro.
+    IF EXISTS (SELECT 1 FROM public.justos_apolices a WHERE a.tenant_id = p_tenant)
+       AND (NOT r.com_apolices OR EXISTS (
+            SELECT 1 FROM public.justos_renda_competencias c
+              JOIN public.justos_renda_importacoes i
+                ON i.tenant_id = c.tenant_id AND i.id = c.importacao_id
+             WHERE c.tenant_id = p_tenant AND c.competencia >= v_antes
+               AND c.competencia < v_mes AND NOT i.com_apolices)) THEN
+        RETURN;
+    END IF;
     UPDATE public.justos_fechamentos SET aberta_desde = v_mes, atualizado_em = clock_timestamp()
      WHERE tenant_id = p_tenant AND aberta_desde < v_mes;
     IF FOUND THEN

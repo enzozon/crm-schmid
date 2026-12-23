@@ -17,7 +17,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 6. **Metas:** o cancelamento entra no mês em que a coleta o vê (na mensal devolvida, no dia do estorno, salvo se o mês do estorno já fechou). Desconta se a emissão é do mesmo mês ou se já contou em mês publicado para o mesmo titular. Mês fechado não muda.
 7. Mês publicado antes desta versão também conta como publicado. Se ele fechou por uma coleta sem conferência, feita depois do cancelamento, o valor da anual já estava encolhido e não desconta de novo; a mensal o portal nunca encolhe, e desconta.
 8. Apólice reativada devolve o desconto no dia em que a coleta a vê ativa.
-9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. A mensal devolvida em mês aberto continua descontando, lida do próprio extrato. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
+9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. A mensal devolvida em mês aberto continua descontando, lida do próprio extrato. Enquanto a conferência não volta, o mês não fecha (spec 045, regra 7): é isso que impede desconto ou crédito em dobro. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
 
 ## Modelo de dados (migração 0090, reversível)
 | Tabela | Conteúdo |

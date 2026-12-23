@@ -104,6 +104,18 @@ def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos |
         motivo = "A atualização automática está suspensa. Publique a última leitura."
     elif falha := config["apolices_falha"]:
         motivo = texto_falha(falha)
+    elif crua := ctx.sql(
+        """SELECT min(c.competencia) FROM justos_renda_competencias c
+        JOIN justos_renda_importacoes i ON i.id=c.importacao_id
+        WHERE c.competencia=ANY(:m) AND i.usuario_id<>:u AND NOT i.com_apolices
+        AND EXISTS(SELECT 1 FROM justos_apolices)""",
+        m=meses,
+        u=config["titular_id"],
+    ).scalar():
+        motivo = (
+            f"{crua:%m/%Y} está publicado para outro titular por uma leitura que não conferiu os "
+            "cancelamentos. Despublique essa leitura e publique a última."
+        )
     else:
         dia = ctx.sql("SELECT justos_primeiro_dia_util(:m)", m=ctx.hoje.replace(day=1)).scalar_one()
         motivo = f"Fecha na primeira coleta conferida a partir de {dia:%d/%m/%Y}."

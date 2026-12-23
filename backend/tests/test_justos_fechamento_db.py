@@ -64,8 +64,12 @@ class Cenario:
         assert configurar(time).status_code == 200
 
     def coletar(
-        self, quando: date | datetime, emissoes: Emissoes | Exception, lista: Any = "vigentes"
+        self,
+        quando: date | datetime,
+        emissoes: Emissoes | list[dict[str, Any]] | Exception,
+        lista: Any = "vigentes",
     ) -> bool:
+        """`emissoes` também aceita as linhas cruas do extrato (cobrança e estorno da mensal)."""
         if not isinstance(quando, datetime):
             quando = datetime(quando.year, quando.month, quando.day, 8, tzinfo=FUSO)
         agora = quando
@@ -80,17 +84,21 @@ class Cenario:
         if isinstance(emissoes, Exception):
             self.portal(emissoes)
         else:
+            linhas = (
+                emissoes
+                if isinstance(emissoes, list)
+                else [
+                    linha_portal(a, valor, str(dia), (1, n), "7.77")
+                    for a, (dia, valor, n) in emissoes.items()
+                ]
+            )
             self.portal(
                 [
                     extrato(
                         m,
                         bruto(
                             f"{m:%Y-%m}",
-                            [
-                                linha_portal(a, valor, str(dia), (1, n), "7.77")
-                                for a, (dia, valor, n) in emissoes.items()
-                                if dia.replace(day=1) == m
-                            ],
+                            [li for li in linhas if li["movido_em"].startswith(f"{m:%Y-%m}")],
                             provisorio=m >= DEZ,
                         ),
                     )
