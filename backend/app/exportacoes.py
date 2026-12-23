@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 def auditar_exportacao(
     db: Session,
-    alvo: Literal["base", "corretoras", "comparativo", "regioes"],
+    alvo: Literal["base", "corretoras", "comparativo", "regioes", "youse"],
     filtros: Mapping[str, object],
     linhas: int,
 ) -> None:

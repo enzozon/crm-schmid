@@ -2,7 +2,13 @@
 <html lang="pt-BR">
 <!-- Página FALSA, escrita a partir do código público do portal (docs/portais/youse.md): mesmos
      nomes de campo, operações GraphQL e ordem de telas. Nenhum dado real. -->
-<head><meta charset="utf-8"><title>Youse falsa</title></head>
+<head>
+<meta charset="utf-8"><title>Youse falsa</title>
+<style>
+  .checkbox-wrapper { display: flex; position: relative; }
+  .checkbox-wrapper input { position: absolute; opacity: 0; height: 0; width: 0; }
+</style>
+</head>
 <body>
 <div id="raiz"></div>
 <script>
@@ -45,6 +51,10 @@ const SUBIR = `mutation brokerDocumentUpload($activityId: String!, $contentType:
 const caixa = (nome, extra = "") => `<p><label>${nome}<input name="${nome}" ${extra}></label></p>`;
 const radio = (nome, opcoes) => opcoes.map((o) =>
   `<label>${o}<input type="radio" name="${nome}" value="${o}" style="opacity:0"></label>`).join("");
+const aceite = (nome, texto) => `<label class="checkbox-wrapper">
+  <input type="checkbox" name="${nome}" role="checkbox"><span class="checkmark"></span>
+  <span class="label">Declaro que li <a href="/corretoras/${nome}" target="_blank">${texto}</a></span>
+</label>`;
 const endereco = (p, uf) => ["Cep", "Street", "Number", "Complement", "Neighborhood", "City"]
   .map((c) => caixa(p + c)).join("") +
   `<select name="${uf}"><option value=""></option><option value="ES">ES</option><option value="SP">SP</option></select>`;
@@ -91,9 +101,9 @@ async function completo() {
     '<select name="bank.operation"><option value=""></option></select>' +
     endereco("commercialAddress", "commercalAddressState") + endereco("address", "addressState") +
     radio("hasRelationship", ["true", "false"]) + '<div id="relacao"></div>' +
-    '<label>Política<input type="checkbox" name="policy"></label>' +
-    (MODOS.sem_termo ? "" : '<label>Li e aceito<input type="checkbox" name="term"></label>') +
-    (MODOS.termo_duplicado ? '<label>Li e aceito<input type="checkbox" name="term"></label>' : "") +
+    aceite("policy", "a política") +
+    (MODOS.sem_termo ? "" : aceite("term", "o termo")) +
+    (MODOS.termo_duplicado ? aceite("term", "o termo") : "") +
     (MODOS.outro_termo ? '<label>Outro termo<input type="checkbox" name="other_term"></label>' : "") +
     '<button type="submit">PRÓXIMO</button>';
   if (MODOS.nomes) {  // o portal repete nomes de gente e da corretora na página

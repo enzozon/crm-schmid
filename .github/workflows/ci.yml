@@ -39,7 +39,7 @@ jobs:
             tudo=true
           fi
           # pastas fora da parte que os testes dela leem (backend: Caddyfile/backup em deploy/, swaggers do 008)
-          caminhos() { case "$1" in backend) echo "backend/ bots/zurich/ bots/metlife/ deploy/ docs/specs/008-apis-bradesco/";; frontend) echo "frontend/ docs/api/ backend/openapi.json";; *) echo "$1/";; esac; }
+          caminhos() { case "$1" in backend) echo "backend/ bots/zurich/ bots/metlife/ bots/youse/ deploy/ docs/specs/008-apis-bradesco/";; frontend) echo "frontend/ docs/api/ backend/openapi.json";; *) echo "$1/";; esac; }
           for parte in backend frontend portal; do
             arq=$([ "$parte" = backend ] && echo pyproject.toml || echo package.json)
             if [ ! -f "$parte/$arq" ]; then r=false

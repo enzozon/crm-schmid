@@ -839,6 +839,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/youse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar
+         * @description Meses ativos, acumulado por ano e os meses que não conferiram depois do ativo.
+         */
+        get: operations["consultar_producao_youse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/youse/coletas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Coletas
+         * @description Catálogo: toda coleta importada, da mais nova para a mais antiga.
+         */
+        get: operations["coletas_producao_youse_coletas_get"];
+        put?: never;
+        /** Importar */
+        post: operations["importar_producao_youse_coletas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/youse/meses/{ident}/{tipo}.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relatorio
+         * @description O CSV original do portal, byte a byte.
+         */
+        get: operations["relatorio_producao_youse_meses__ident___tipo__csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -2621,8 +2682,7 @@ export interface paths {
         };
         /**
          * Ranking
-         * @description Corretoras da nossa base por prêmio emitido no mês, ou de janeiro até ele. O comercial
-         *     recebe só a própria carteira, com a posição dentro dela; a comissão é só do editor de Metas.
+         * @description Prêmio emitido no mês ou no ano e comparação das competências fechadas da Justos.
          */
         get: operations["ranking_justos_corretoras_get"];
         put?: never;
@@ -2645,6 +2705,26 @@ export interface paths {
          * @description CNPJs com produção e sem cadastro na nossa base, e a soma das corretoras pessoa física.
          */
         get: operations["nao_vinculadas_justos_corretoras_nao_vinculadas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/corretoras/{corretor_id}/meses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ficha
+         * @description Série mensal do prêmio emitido da Justos para uma corretora da carteira visível.
+         */
+        get: operations["ficha_justos_corretoras__corretor_id__meses_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3733,6 +3813,31 @@ export interface components {
              */
             id: string;
         };
+        /** AnoProducaoYouse */
+        AnoProducaoYouse: {
+            /** Vendas Novas */
+            vendas_novas: number;
+            /** Premio Emitido */
+            premio_emitido: number;
+            /** Premio Liquido */
+            premio_liquido: number;
+            /** Apolices Ativas */
+            apolices_ativas: number;
+            /** Vendas Realizadas */
+            vendas_realizadas: number;
+            /** Cotacoes Realizadas */
+            cotacoes_realizadas: number;
+            /** Renovacoes */
+            renovacoes: number;
+            /** Cancelamento Valor */
+            cancelamento_valor: number;
+            /** Cancelamentos Qtd */
+            cancelamentos_qtd: number;
+            /** Ano */
+            ano: number;
+            /** Meses */
+            meses: number;
+        };
         /** AtivacaoRecusada */
         AtivacaoRecusada: {
             /**
@@ -3879,6 +3984,11 @@ export interface components {
              * @default {}
              */
             colunas: string;
+        };
+        /** Body_importar_producao_youse_coletas_post */
+        Body_importar_producao_youse_coletas_post: {
+            /** Arquivo */
+            arquivo: string;
         };
         /** BuscaEnviados */
         BuscaEnviados: {
@@ -4241,6 +4351,28 @@ export interface components {
             /** Apolices Falha */
             apolices_falha?: string | null;
             fechamento_pendente?: components["schemas"]["FechamentoPendenteJustos"] | null;
+        };
+        /** ColetaYouse */
+        ColetaYouse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /**
+             * Importado Em
+             * Format: date-time
+             */
+            importado_em: string;
+            /** Importado Por */
+            importado_por: string;
+            /** Meses */
+            meses: components["schemas"]["MesColetaYouse"][];
         };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {
@@ -5391,6 +5523,14 @@ export interface components {
         };
         /** CorretoraJustos */
         CorretoraJustos: {
+            /** Participacao Bp */
+            participacao_bp?: number | null;
+            /** Anterior Premio Centavos */
+            anterior_premio_centavos?: number | null;
+            /** Situacao */
+            situacao?: ("indisponivel" | "nova" | "parou" | "cresceu" | "caiu") | null;
+            /** Variacao Bp */
+            variacao_bp?: number | null;
             /** Posicao */
             posicao: number;
             /**
@@ -5406,6 +5546,16 @@ export interface components {
             quantidade: number;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+        };
+        /** CorretoraSemProducaoJustos */
+        CorretoraSemProducaoJustos: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
         };
         /** CorretorasSemProducao */
         CorretorasSemProducao: {
@@ -6941,6 +7091,18 @@ export interface components {
             /** Automatico */
             automatico?: boolean | null;
         };
+        /** ImportacaoYouse */
+        ImportacaoYouse: {
+            /** Repetida */
+            repetida: boolean;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /** Meses */
+            meses: components["schemas"]["MesColetaYouse"][];
+        };
         /** ImportarJustos */
         ImportarJustos: {
             /**
@@ -6959,6 +7121,16 @@ export interface components {
             decisao: "aprovada" | "rejeitada";
             /** Motivo */
             motivo?: string | null;
+        };
+        /** InsightCorretorasJustos */
+        InsightCorretorasJustos: {
+            /**
+             * Regra
+             * @enum {string}
+             */
+            regra: "a" | "b" | "c" | "d" | "e";
+            /** Texto */
+            texto: string;
         };
         /** InsightProducao */
         InsightProducao: {
@@ -7725,6 +7897,47 @@ export interface components {
             /** A Conferir */
             a_conferir: number;
         };
+        /** MesColetaYouse */
+        MesColetaYouse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "previa" | "ativo" | "substituido";
+            /** Regras Falhas */
+            regras_falhas: string[];
+        };
+        /** MesCorretoraJustos */
+        MesCorretoraJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Premio Centavos */
+            premio_centavos: number | null;
+            /** Quantidade */
+            quantidade: number | null;
+            /**
+             * Situacao Mes
+             * @enum {string}
+             */
+            situacao_mes: "ok" | "sem_detalhe";
+            /** Fechado */
+            fechado: boolean;
+            /** Comissao Centavos */
+            comissao_centavos?: number | null;
+        };
         /** MesJustos */
         MesJustos: {
             /**
@@ -7748,6 +7961,51 @@ export interface components {
             commission_panel_cents: number | null;
             /** Commission Provisional */
             commission_provisional: boolean;
+        };
+        /** MesProducaoYouse */
+        MesProducaoYouse: {
+            /** Vendas Novas */
+            vendas_novas: number;
+            /** Premio Emitido */
+            premio_emitido: number;
+            /** Premio Liquido */
+            premio_liquido: number;
+            /** Apolices Ativas */
+            apolices_ativas: number;
+            /** Vendas Realizadas */
+            vendas_realizadas: number;
+            /** Cotacoes Realizadas */
+            cotacoes_realizadas: number;
+            /** Renovacoes */
+            renovacoes: number;
+            /** Cancelamento Valor */
+            cancelamento_valor: number;
+            /** Cancelamentos Qtd */
+            cancelamentos_qtd: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Periodo Fim
+             * Format: date
+             */
+            periodo_fim: string;
+            /** Fechado */
+            fechado: boolean;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /** Avisos */
+            avisos: string[];
         };
         /** Meta */
         Meta: {
@@ -8811,6 +9069,31 @@ export interface components {
             /** Parcelas */
             parcelas: number;
         };
+        /** PreviaYouse */
+        PreviaYouse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Periodo Fim
+             * Format: date
+             */
+            periodo_fim: string;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /** Regras Falhas */
+            regras_falhas: string[];
+        };
         /** ProducaoPortal */
         ProducaoPortal: {
             /** Seguradora */
@@ -8825,6 +9108,17 @@ export interface components {
             corretor: components["schemas"]["CorretorPortal"] | null;
             /** Kpis */
             kpis: components["schemas"]["KpiProdutoPortal"][];
+        };
+        /** ProducaoYouse */
+        ProducaoYouse: {
+            /** Coletado Em */
+            coletado_em: string | null;
+            /** Meses */
+            meses: components["schemas"]["MesProducaoYouse"][];
+            /** Anos */
+            anos: components["schemas"]["AnoProducaoYouse"][];
+            /** Previas */
+            previas: components["schemas"]["PreviaYouse"][];
         };
         /** Progresso */
         Progresso: {
@@ -8940,6 +9234,22 @@ export interface components {
             comissao_vazia: components["schemas"]["ComissaoVaziaJustos"][];
             /** Itens */
             itens: components["schemas"]["CorretoraJustos"][];
+            /** Total Centavos */
+            total_centavos?: number | null;
+            /** Total Quantidade */
+            total_quantidade?: number | null;
+            /** Mes Atual */
+            mes_atual?: string | null;
+            /** Mes Base */
+            mes_base?: string | null;
+            /** Fechado */
+            fechado?: boolean | null;
+            /** Insights */
+            insights?: components["schemas"]["InsightCorretorasJustos"][] | null;
+            /** Sem Producao */
+            sem_producao?: components["schemas"]["CorretoraSemProducaoJustos"][] | null;
+            /** Sem Producao Meses Faltantes */
+            sem_producao_meses_faltantes?: string[] | null;
         };
         /**
          * RascunhoCriado
@@ -13250,6 +13560,186 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    consultar_producao_youse_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducaoYouse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    coletas_producao_youse_coletas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaYouse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importar_producao_youse_coletas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_importar_producao_youse_coletas_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportacaoYouse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    relatorio_producao_youse_meses__ident___tipo__csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ident: string;
+                tipo: "vendas" | "cancelamentos";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -18257,6 +18747,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NaoVinculadasJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ficha_justos_corretoras__corretor_id__meses_get: {
+        parameters: {
+            query: {
+                competencia: string;
+            };
+            header?: never;
+            path: {
+                corretor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesCorretoraJustos"][];
                 };
             };
             /** @description Validation Error */

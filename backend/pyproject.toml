@@ -3,6 +3,7 @@ name = "crm-schmid-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "bot-youse-renda==0.1.0",
     "bot-zurich==0.1.0",
     "metlife-bot==0.1.0",
     "alembic>=1.20.1",
@@ -28,6 +29,7 @@ dependencies = [
 
 [tool.uv.sources]
 metlife-bot = { path = "../bots/metlife", editable = true }
+bot-youse-renda = { path = "../bots/youse", editable = true }
 bot-zurich = { path = "../bots/zurich", editable = true }
 
 [dependency-groups]

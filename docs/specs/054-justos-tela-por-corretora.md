@@ -13,7 +13,7 @@ Pedido do dono: separar a produção da Justos por corretora e dar os insights p
 2. **Ficha** da corretora: evolução mensal da Justos desde janeiro de 2026, com o Bradesco ao lado. Cada seguradora com o seu rótulo e a sua definição (050, regra 2). **Nunca há soma nem comparação entre as duas.**
 3. **Não vinculadas** (CNPJ sem cadastro) e **pessoa física**, só para quem já tem essa permissão na 051.
 4. **Insights** por regra fixa, sem IA, até 5 frases, sempre com número e período (050, regra 10). Regra sem dado suficiente não gera frase.
-5. **Só meses fechados na comparação.** Fechado é o conceito das Metas (045, regra 7): aberto é o mês corrente e, no dia 1, também o anterior. O mês aberto aparece no ranking, mas nunca entra como atual nem como base.
+5. **Só meses fechados na comparação.** Fechado é o conceito das Metas (045, regra 7), sem critério próprio: é a competência anterior à primeira ainda aberta do tenant, lida por `abertura_justos()` (`backend/app/justos/rotas.py`). O mês corrente é sempre aberto; o anterior segue aberto até a primeira posição conferida do primeiro dia útil ou depois ser publicada. O mês aberto aparece no ranking, mas nunca entra como atual nem como base.
 6. **Mês sem detalhe** (`competencias_sem_detalhe`, 051) aparece como "faltando" no ranking, na ficha e no gráfico. Ano com mês faltando traz o aviso "ano incompleto: faltam <meses>" e não gera situação nem insight.
 7. **Valores em centavos inteiros.** O prêmio é o emitido (051, regra 1); a cancelada e a líquida da 052 só existem no total. Por corretora elas entram depois, na #499, porque exigem migração. Até lá, a tela da corretora diz "prêmio emitido, sem descontar cancelamentos".
 

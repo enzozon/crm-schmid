@@ -328,6 +328,7 @@ TABELAS_AUTH = (
     "justos_apolices_movimentos, justos_fechamentos, justos_apolices, "
     "justos_corretoras, justos_corretoras_meses, "
     "justos_coleta_config, justos_renda_competencias, justos_renda_importacoes, "
+    "producao_youse_mensal, producao_youse_relatorios, producao_youse_coletas, "
     "ponto_eventos, ponto_fechamentos, ponto_saldo_ancora, ponto_jornadas_referencia, "
     "ponto_dias_decisoes, ponto_jornadas, "
     "metas_financeiras, metas_desafio_historico, metas_atividades, metas_desafios, "
@@ -379,7 +380,13 @@ def limpa_auth(owner_engine: Engine) -> Iterator[None]:
             ).scalar_one()
             if suja:
                 conn.execute(text("SET LOCAL synchronous_commit = off"))  # banco de teste
+                # só no banco de teste: a guarda da Youse recusa TRUNCATE; volta na mesma transação
+                guardadas = [t for t in tabelas if t.startswith("producao_youse_")]
+                for t in guardadas:
+                    conn.execute(text(f"ALTER TABLE {t} DISABLE TRIGGER nao_esvazia"))
                 conn.execute(text(f"TRUNCATE {', '.join(tabelas)}"))
+                for t in guardadas:
+                    conn.execute(text(f"ALTER TABLE {t} ENABLE TRIGGER nao_esvazia"))
             # O portal usa uma seguradora fictícia fora do catálogo semeado.
             if "seguradoras" in existentes:
                 conn.execute(text("DELETE FROM seguradoras WHERE codigo = 'outra'"))

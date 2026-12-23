@@ -31,7 +31,8 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
   const canManageRamos = podeGerenciarRamosInternos(user?.papel);
 
   const path = location.pathname;
-  const justos = /^\/producao\/justos(?:\/(analise|configurar))?\/?$/.exec(path);
+  const justos = /^\/producao\/justos(?:\/(analise|configurar|corretoras))?\/?$/.exec(path)
+    ?? /^\/producao\/justos\/(corretoras)\/[^/]+\/?$/.exec(path);
 
   if (justos) {
     const aba = justos[1];
@@ -76,6 +77,14 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
               {IconTrendingUp}
               <span>Análise</span>
             </Link>
+            <Link
+              to="/producao/justos/corretoras"
+              className="producao-subnav-link"
+              aria-current={aba === 'corretoras' ? 'page' : undefined}
+            >
+              {IconUsers}
+              <span>Corretoras</span>
+            </Link>
             {editorJustos ? (
               <Link
                 to="/producao/justos/configurar"
@@ -90,6 +99,31 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
           {acaoJustos}
         </div>
       </>
+    );
+  }
+
+  if (/^\/producao\/youse\/?$/.test(path)) {
+    return (
+      <div className="producao-subnav">
+        <SubnavLinks ariaLabel="Navegação da Youse">
+          <Link to="/producao" className="producao-subnav-link">
+            ← Trocar seguradora
+          </Link>
+        </SubnavLinks>
+        {atualizadoAte !== undefined ? (
+          <div className="producao-freshness" aria-live="polite">
+            <span
+              className={atualizadoAte ? 'producao-freshness-dot ok' : 'producao-freshness-dot'}
+              aria-hidden="true"
+            />
+            <span>
+              {atualizadoAte
+                ? `Atualizado até ${formatarData(atualizadoAte)}`
+                : 'Sem dados importados'}
+            </span>
+          </div>
+        ) : null}
+      </div>
     );
   }
 

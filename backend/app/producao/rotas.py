@@ -19,6 +19,7 @@ from app.producao.importacoes import erros_producao
 from app.producao.importacoes import router as importacoes_router
 from app.producao.regioes.calculo import FiltrosRegioes, calcular_regioes
 from app.producao.regioes.planilha import planilha_regioes
+from app.producao.youse import router as youse_router
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
@@ -30,6 +31,7 @@ router = APIRouter(
 )
 router.include_router(importacoes_router)
 router.include_router(coletas_router)
+router.include_router(youse_router)
 
 
 class Filtros(BaseModel):

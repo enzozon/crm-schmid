@@ -2,6 +2,7 @@
 uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
+uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
     cadastro, com ligações aprovadas)
@@ -98,6 +99,7 @@ from app.producao.schemas import (
     PreviaImportacao,
     ResumoColeta,
 )
+from app.producao.youse import MAX_PACOTE, importar_pacote
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.catalogo import CATALOGO
 from app.robos.diagnostico import Falha, diagnosticar_execucao
@@ -1019,6 +1021,50 @@ def importar_producao(
     return 0
 
 
+def importar_youse(arquivo: Path, tenant: UUID) -> int:
+    """Pacote do coletor da Youse (spec 055). Sai 0 publicado, 5 repetido, 6 com mês em prévia."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    try:
+        with arquivo.open("rb") as entrada:
+            dados = entrada.read(MAX_PACOTE + 1)
+    except OSError:
+        print("Não foi possível ler o arquivo.", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as session, session.begin():
+            sessao = abrir_sessao(session, tenant, ("gestor",))
+            if sessao is None:
+                print("A importação exige crm_owner e gestor ativo no tenant.", file=sys.stderr)
+                return 2
+            resultado = importar_pacote(session, tenant, dados)
+            fechar_sessao(session, sessao)
+    except HTTPException as erro:
+        print(f"Importação recusada ({erro.status_code}). {erro.detail}", file=sys.stderr)
+        return 1
+    except DBAPIError:
+        print("Falha de banco na importação.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    situacoes = [m.situacao for m in resultado.meses]
+    previas = situacoes.count("previa")
+    print(
+        json.dumps(
+            {
+                "coletado_em": resultado.coletado_em.isoformat(),
+                "repetida": resultado.repetida,
+                "publicados": situacoes.count("ativo"),
+                "previas": previas,
+            }
+        )
+    )
+    return 5 if resultado.repetida else 6 if previas else 0
+
+
 def importar_base_corretores(arquivo: Path, tenant: UUID, data_carga: date | None) -> int:
     """Carga da planilha (spec 011) numa transação; imprime só contagens (nada da planilha)."""
     url = get_settings().migration_database_url
@@ -1648,6 +1694,9 @@ def main(argv: list[str] | None = None) -> int:
     modo = importar.add_mutually_exclusive_group()
     modo.add_argument("--forcar-motivo")
     modo.add_argument("--automatico", action="store_true")
+    youse = comandos.add_parser("importar-youse", help="importa um pacote do coletor da Youse")
+    youse.add_argument("arquivo", type=Path)
+    youse.add_argument("--tenant", required=True, type=UUID)
     alertas = comandos.add_parser("alertas-gerar", help="recalcula alertas comerciais")
     alertas.add_argument("--tenant", required=True, type=UUID)
     alertas.add_argument("--competencia", metavar="AAAA-MM")
@@ -1973,6 +2022,8 @@ def main(argv: list[str] | None = None) -> int:
         return importar_producao(
             args.arquivo, args.tenant, args.referencia, args.forcar_motivo, args.automatico
         )
+    if args.comando == "importar-youse":
+        return importar_youse(args.arquivo, args.tenant)
     if args.comando == "alertas-gerar":
         try:
             competencia = date.fromisoformat(f"{args.competencia}-01") if args.competencia else None

@@ -699,7 +699,7 @@ def _aceitar_termos(page: Page) -> None:
             raise base.Parada("revisao_manual", "formulario_mudou")
         if not caixa.is_checked():
             try:
-                caixa.check(force=True)
+                caixa.evaluate("e => e.click()")  # o input do portal tem tamanho zero
             except PlaywrightError as erro:
                 raise base.Parada("revisao_manual", "formulario_mudou") from erro
         if not caixa.is_checked():
