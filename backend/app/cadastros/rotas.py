@@ -195,7 +195,13 @@ def atualizar_bancarios(id: UUID, dados: s.EditarBancarios, db: DbDep) -> s.Pedi
         return s.PedidoEditado(campos_alterados=[])
     atuais = _ler_bancarios(db, id)
     completos = atuais.model_dump() if atuais else {}
-    return _editar(db, "cadastro_editar_bancarios", id, completos | mudancas)
+    finais = completos | mudancas
+    obrigatorios = ("banco_codigo", "agencia", "conta", "digito")
+    # o PIX preservado satisfaz o CHECK do banco, então a conta pela metade é barrada aqui
+    if any(finais.get(c) for c in (*obrigatorios, "agencia_digito")):
+        if falta := next((c for c in obrigatorios if not finais.get(c)), None):
+            raise HTTPException(422, detail={"campo": falta})
+    return _editar(db, "cadastro_editar_bancarios", id, finais)
 
 
 @router.get("/pedidos/{id}/socios", dependencies=[Depends(_edita_par)], responses={404: {}})

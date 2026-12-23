@@ -153,6 +153,17 @@ describe('EditarPedidoDialog', () => {
     ]);
   });
 
+  it('marca no diálogo o campo da conta que falta', async () => {
+    mockApi({ patch: json({ detail: { campo: 'banco_codigo' } }, 422) });
+    const { onClose } = abrir();
+    fireEvent.click(await screen.findByLabelText('Trocar dados bancários'));
+    fireEvent.change(screen.getByLabelText('Conta'), { target: { value: '555' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Revise o campo “Banco (código)”.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Banco \(código\)/)).toHaveAttribute('aria-invalid', 'true');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('marca o campo do 422 e explica o 409 do robô', async () => {
     mockApi({ patch: json({ detail: { campo: 'email' } }, 422) });
     const { onClose } = abrir();

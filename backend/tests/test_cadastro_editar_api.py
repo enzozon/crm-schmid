@@ -1,11 +1,15 @@
 """Spec 017m: editar dados do pedido de cadastro no CRM (dados fictícios)."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from threading import Barrier, BrokenBarrierError
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine, text
 
+from app.cadastros import rotas
 from app.publico import cep as consulta_cep
 from tests.conftest import novo_cliente
 from tests.test_cadastro_api import CONTA, EMAIL, PIX
@@ -238,22 +242,118 @@ def test_edita_so_a_conta_preservando_os_outros_dados(
 ) -> None:
     pedido = cadastro[0]
     url = f"{BASE}/{pedido}/bancarios"
+    with owner_engine.begin() as conn:  # conta e PIX juntos, como nos pedidos antigos
+        conn.execute(
+            text(
+                "UPDATE pedido_dados_bancarios SET banco_codigo = '001', agencia = '1234',"
+                " conta = :c, digito = '7', agencia_digito = 'X', pix_tipo = 'aleatoria',"
+                " pix_chave = :pix WHERE pedido_id = :p"
+            ),
+            {"c": NOVA_CONTA, "pix": PIX_UUID, "p": pedido},
+        )
     with novo_cliente() as cliente:
         entrar(cliente, equipe["administrativo"])
-        assert cliente.put(url, json={**BANCO, "agencia_digito": "X"}).status_code == 200
         antes = cliente.get(url).json()
         resposta = cliente.patch(url, json={"conta": "99988001"})
         assert resposta.status_code == 200, resposta.text
         assert resposta.json() == {"campos_alterados": ["conta"]}
+        assert antes["pix_chave"] == PIX_UUID
         assert cliente.get(url).json() == {**antes, "conta": "99988001"}
         assert cliente.patch(url, json={"conta": "99988001"}).json() == {"campos_alterados": []}
         invalido = cliente.patch(url, json={"agencia_digito": "valor-ficticio-invalido"})
         assert invalido.status_code == 422
         assert "valor-ficticio-invalido" not in invalido.text
     edicoes = auditoria(owner_engine, pedido)
-    assert len(edicoes) == 2
+    assert len(edicoes) == 1
     assert edicoes[-1][:2] == ("editar_bancarios", ["conta"])
-    assert all(valor not in logs.texto for valor in ("99988001", NOVA_CONTA, PIX))
+    assert all(valor not in logs.texto for valor in ("99988001", NOVA_CONTA, PIX_UUID))
+
+
+def so_pix(owner_engine: Engine, pedido: UUID) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE pedido_dados_bancarios SET banco_codigo = NULL, agencia = NULL,"
+                " conta = NULL, digito = NULL, agencia_digito = NULL, pix_chave = :pix"
+                " WHERE pedido_id = :p"
+            ),
+            {"p": pedido, "pix": PIX_UUID},  # o PIX da fixture não passa na validação do banco
+        )
+
+
+def pix_valido(owner_engine: Engine, pedido: UUID) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_dados_bancarios SET pix_chave = :pix WHERE pedido_id = :p"),
+            {"p": pedido, "pix": PIX_UUID},
+        )
+
+
+@pytest.mark.parametrize(
+    ("corpo", "falta"),
+    [
+        ({"conta": "555"}, "banco_codigo"),
+        ({"agencia_digito": "X"}, "banco_codigo"),
+        ({"banco_codigo": "001", "conta": "555"}, "agencia"),
+        ({"banco_codigo": "001", "agencia": "1234", "digito": "7"}, "conta"),
+        ({"banco_codigo": "001", "agencia": "1234", "conta": "555"}, "digito"),
+    ],
+)
+def test_pedido_so_pix_nao_grava_conta_incompleta(
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corpo: dict[str, str],
+    falta: str,
+) -> None:
+    pedido = cadastro[0]
+    so_pix(owner_engine, pedido)
+    url = f"{BASE}/{pedido}/bancarios"
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        antes = cliente.get(url).json()
+        resposta = cliente.patch(url, json=corpo)
+        assert resposta.status_code == 422, resposta.text
+        assert resposta.json() == {"detail": {"campo": falta}}
+        assert cliente.get(url).json() == antes
+        # sem tocar na conta, o pedido só PIX continua editável
+        assert cliente.patch(f"{BASE}/{pedido}", json={"numero": "1"}).status_code == 200
+        assert cliente.patch(url, json={}).json() == {"campos_alterados": []}
+    assert [r[0] for r in auditoria(owner_engine, pedido)] == ["editar_pedido"]
+
+
+def test_patches_simultaneos_nao_perdem_campo(
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pix_valido(owner_engine, cadastro[0])
+    url = f"{BASE}/{cadastro[0]}/bancarios"
+    # Sem a trava, as duas leituras se encontram aqui e a segunda gravação apaga a primeira.
+    # Com a trava, a segunda nem chega a ler: a primeira desiste da barreira e grava.
+    barreira = Barrier(2)
+    original = rotas._ler_bancarios
+
+    def ler(*args: Any) -> Any:
+        dados = original(*args)
+        with suppress(BrokenBarrierError):
+            barreira.wait(timeout=2)
+        return dados
+
+    with novo_cliente() as um, novo_cliente() as dois:
+        entrar(um, equipe["gestor"])
+        entrar(dois, equipe["administrativo"])
+        monkeypatch.setattr(rotas, "_ler_bancarios", ler)
+        with ThreadPoolExecutor(2) as fios:
+            respostas = [
+                fios.submit(um.patch, url, json={"conta": NOVA_CONTA}),
+                fios.submit(dois.patch, url, json={"agencia": "4321"}),
+            ]
+            assert [r.result().status_code for r in respostas] == [200, 200]
+        monkeypatch.undo()
+        final = um.get(url).json()
+    assert (final["conta"], final["agencia"]) == (NOVA_CONTA, "4321")
 
 
 def test_pedido_sem_bancarios(
