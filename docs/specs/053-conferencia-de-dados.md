@@ -42,7 +42,7 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433).
 
 ## Fechamento mensal e saúde das rotinas
-- **Fechamento:** no 1º dia útil, uma tela lado a lado (portal · CRM · Metas) do mês anterior, com botão "marcar conferido" só para quem edita Metas. Mês com situação diferente de "confere" mostra o motivo antes de fechar (achado 4: fechamento em fim de semana/feriado).
+- **Fechamento:** no 1º dia útil, uma tela lado a lado (portal · CRM · Metas) do mês anterior, com botão "marcar conferido" por seguradora, só para quem edita Metas e travado apenas quando há divergência. Mês com situação diferente de "confere" mostra o motivo antes de fechar (achado 4: fechamento em fim de semana/feriado).
 - **Saúde:** última execução boa de coleta, leitura, backup e teste diário, reaproveitando `frontend/src/pages/robos` (`RobosPage.tsx`, `CartaoRobo.tsx`) e `GET /robos` (`robos/rotas.py:277`, `quadro_saude`) mais batimento (`robos/batimento.py:67`). Backup e teste diário **não existem hoje** como batimento: entram na entrega b.
 
 ## Dados pessoais e modelo
@@ -63,6 +63,8 @@ a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de 
 ## Decisões
 - **Protótipo (Enzo, 23/12/2026):** segue o B (pendências primeiro), com a tabela do A numa aba. A referência para a tela é `final.html`; `a.html` e `b.html` ficam como histórico.
 - **Arquivo do Bradesco (Enzo, 23/12/2026, "sem nomes"):** o arquivo do BI traz nomes, então o original não é guardado. Guarda-se uma versão sem nomes, refeita das linhas lidas, com o SHA-256 dela.
+- **Comissão do Bradesco (Enzo, 23/12/2026):** o mês do Bradesco pode aparecer como "confere" com a comissão sem prova, porque o arquivo do BI não traz comissão. A comissão continua marcada "sem prova" e não vai para as Metas.
+- **Marcar conferido (Enzo, 23/12/2026):** é por seguradora e só fica travado quando alguma medida diverge.
 - A tolerância de 1 centavo por linha vale também para a comissão. Os 2 centavos por corretora vistos na auditoria são a soma de linhas e cabem nela.
 - Guardar a leitura da Justos por 5 anos, sem nome, CPF nem placa: aprovado no pedido de 23/12/2026. A spec 046 é atualizada na entrega b.
 
