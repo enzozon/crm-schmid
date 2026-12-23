@@ -23,6 +23,7 @@ _NOMES = {
     "justos": "Justos",
     "ezze": "Ezze",
     "zurich": "Zurich",
+    "mapfre": "MAPFRE",
 }
 _DE_NOVO = "A próxima leitura tenta de novo. Se repetir, avise o suporte."
 _MOTIVOS_LEITURA = {

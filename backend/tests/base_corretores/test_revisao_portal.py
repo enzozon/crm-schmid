@@ -3,6 +3,7 @@ Saiu do portal (sem cadastro ou manter). Só dados fictícios."""
 
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -195,7 +196,8 @@ def test_saiu_do_portal_marca_sem_cadastro_ou_mantem(
 
     sql(
         owner_engine,
-        "INSERT INTO ausencias_portal VALUES (:t,:c,'mapfre',3,current_date)",
+        "INSERT INTO ausencias_portal"
+        " VALUES (:t,:c,'mapfre',3,(now() AT TIME ZONE 'America/Sao_Paulo')::date)",
         t=tenant,
         c=alfa.id,
     )
@@ -263,3 +265,51 @@ def test_pf_anonima_no_vinculo_e_decisao_so_gestor_na_funcao_e_rls(
                 {"u": pessoa.id, "f": fila},
             )
         assert getattr(erro_rls.value.orig, "sqlstate", None) == "42501"
+
+
+@pytest.mark.parametrize("fonte", [None, "csv", "manual"])
+def test_aprovar_mapfre_nao_grava_o_codigo_sintetico(
+    clientes: dict[str, TestClient],
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    fonte: str | None,
+) -> None:
+    cid = criar_corretor(owner_engine, tenant, "Omicron Ficticia", NOVA)
+    if fonte:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+                    " status_verificado, codigo_na_seguradora, fonte) VALUES"
+                    " (:t, :c, 'mapfre', 'cadastrado', '123', CAST(:f AS fonte_vinculo))"
+                ),
+                {"t": tenant, "c": cid, "f": fonte},
+            )
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo,"
+                " nome_na_seguradora, status_revisao) VALUES"
+                " (:t, 'mapfre', 'nome-0123456789ab', 'Omicron Ficticia', 'pendente')"
+            ),
+            {"t": tenant},
+        )
+    fila = item(
+        owner_engine,
+        tenant,
+        "match_nome",
+        None,
+        seguradora="Mapfre",
+        codigo="nome-0123456789ab",
+        nome_na_seguradora="Omicron Ficticia",
+        candidatos=[{"corretor_id": str(cid), "confianca": 100}],
+        pre_aprovar=True,
+    )
+    assert _decidir(clientes["gestor"], fila, acao="aprovar") == 200
+    (vinculo,) = consultar(
+        owner_engine,
+        "SELECT codigo_na_seguradora AS c FROM vinculos_seguradora"
+        " WHERE corretor_id = :c AND seguradora = 'mapfre'",
+        c=cid,
+    )
+    assert vinculo.c == ("123" if fonte else None)

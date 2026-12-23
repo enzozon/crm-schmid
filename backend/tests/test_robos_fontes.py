@@ -54,6 +54,7 @@ def test_fontes_so_o_registrado_e_por_tenant(
     assert set(fontes) == {
         "coleta_justos",
         "leitura_zurich",
+        "leitura_mapfre",
         "leitura_ezze",
         "leitura_suhai",
         "leitura_justos",

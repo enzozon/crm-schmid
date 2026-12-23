@@ -522,3 +522,44 @@ def test_leitura_antiga_nao_rebaixa_data_status_nem_ausencia(
         "SELECT codigo_na_seguradora, verificado_em FROM vinculos_seguradora"
         " WHERE codigo_na_seguradora = 'E1'",
     ) == [("E1", novo_em)]
+
+
+# --- MAPFRE: só o nome, cortado em 30 ---
+
+
+def _mapfre(nome: str) -> RegistroFonte:
+    return reg("nome-" + hashlib.sha256(nome.encode()).hexdigest()[:12], nome, status=None)
+
+
+def test_mapfre_cortado_unico_casa_e_mantem_o_codigo(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    cid = corretor(owner_engine, tenant, "Omicron Ficticia Corretora de Seguros Ltda", NOVA)
+    sql(
+        owner_engine,
+        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora, status_verificado,"
+        " codigo_na_seguradora, fonte) VALUES (:t, :c, 'mapfre', 'cadastrado', '123', 'csv')",
+        t=tenant,
+        c=cid,
+    )
+    c = ler(owner_engine, tenant, [_mapfre("OMICRON FICTICIA CORRETORA DE ")], "mapfre")
+    assert c["auto"] == 1 and c["novos"] == 0 and c["revisao"] == 0
+    (linha,) = sql(
+        owner_engine,
+        "SELECT codigo_na_seguradora, fonte::text FROM vinculos_seguradora WHERE corretor_id = :c",
+        c=cid,
+    )
+    assert tuple(linha) == ("123", "portal")
+
+
+def test_mapfre_ambiguo_e_desconhecido_vao_a_revisao(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    corretor(owner_engine, tenant, "Sigma Ficticia Corretora de Seguros", NOVA)
+    corretor(owner_engine, tenant, "Sigma Ficticia Corretora de Saude", "11222333000181")
+    lista = [_mapfre("SIGMA FICTICIA CORRETORA DE SE"), _mapfre("Zeta Inventada")]
+    c = ler(owner_engine, tenant, lista, "mapfre")
+    assert c["auto"] == 0 and c["novos"] == 0 and c["saidas"] == 0
+    assert c["match_nome"] == 1 and c["revisao"] == 1
+    assert [i["motivo"] for i in itens(owner_engine)] == ["sem_documento"]
+    assert sql(owner_engine, "SELECT count(*) FROM vinculos_seguradora")[0][0] == 0

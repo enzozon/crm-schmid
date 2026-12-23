@@ -48,7 +48,7 @@ _BLOQUEIA_DIA = {
     "login_recusado", "login_bloqueado", "login_captcha", "login_codigo",
     "login_senha", "login_campo_vazio", "captcha_no_portal",
 }  # fmt: skip
-_SEM_STATUS = {"zurich", "justos"}
+_SEM_STATUS = {"zurich", "justos", "mapfre"}
 
 
 def ligadas() -> set[str]:
