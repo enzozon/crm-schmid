@@ -58,6 +58,12 @@ function formulario() {
     if (documento.length !== 14) return;
     const { partnerDocumentAvailability: r } = await gql("queryCnpjValidator", CNPJ, { document: documento });
     if (!r.available) return;
+    if (MODOS.expira_depois_do_cnpj) {
+      history.replaceState(null, "", "/");
+      raiz.innerHTML = '<form action="/sessao" method="post"><input type="password">' +
+        '<button>Entrar</button></form>';
+      return;
+    }
     document.getElementById("dados").innerHTML =
       caixa("regulatoryCode", `disabled value="${r.data.regulatoryCode}"`) +
       caixa("name", `disabled value="${r.data.name}"`) +

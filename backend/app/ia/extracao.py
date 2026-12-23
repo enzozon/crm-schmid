@@ -1,4 +1,4 @@
-"""uv run python -m app.ia.extracao [--limite N]  (spec 017h, regra 11, F3)
+"""uv run python -m app.ia.extracao [--limite N] [--pedido ID ...]  (spec 017h, regra 11, F3)
 
 Operador (crm_owner, MIGRATION_DATABASE_URL), como o expurgo. Para cada documento aprovado na
 quarentena (situacao 'ok') ainda sem extração (ou com erro, ou parada há mais de 1 hora):
@@ -278,6 +278,7 @@ _PROXIMO = f"""
                   END
        ))
        AND (p.origem <> 'equipe' OR cadastro_ia_liberada_equipe(p.tenant_id, p.id))
+       AND (CAST(:pedidos AS uuid[]) IS NULL OR d.pedido_id = ANY(CAST(:pedidos AS uuid[])))
      ORDER BY d.criado_em, d.id
      LIMIT 1
        FOR UPDATE OF d SKIP LOCKED
@@ -309,11 +310,15 @@ _ENCERRAR_SEM_RESULTADO = f"""
 
 
 def processar_um(
-    engine: Engine, cliente: Cliente, cfg: Config, hoje: date | None = None
+    engine: Engine,
+    cliente: Cliente,
+    cfg: Config,
+    hoje: date | None = None,
+    pedidos: list[UUID] | None = None,
 ) -> str | None:
     """Situação da tentativa processada, ou None se a fila está vazia."""
     with Session(engine) as s, s.begin():
-        doc = s.execute(text(_PROXIMO)).mappings().one_or_none()
+        doc = s.execute(text(_PROXIMO), {"pedidos": pedidos}).mappings().one_or_none()
         if doc is None:
             return None
         tentativa = (
@@ -420,10 +425,16 @@ def processar_um(
     return situacao
 
 
-def processar(engine: Engine, cliente: Cliente, cfg: Config, limite: int) -> dict[str, int]:
+def processar(
+    engine: Engine,
+    cliente: Cliente,
+    cfg: Config,
+    limite: int,
+    pedidos: list[UUID] | None = None,
+) -> dict[str, int]:
     totais: dict[str, int] = {}
     for _ in range(limite):
-        situacao = processar_um(engine, cliente, cfg)
+        situacao = processar_um(engine, cliente, cfg, pedidos=pedidos)
         if situacao is None:
             break
         totais[situacao] = totais.get(situacao, 0) + 1
@@ -445,6 +456,9 @@ def silenciar_logs_sdk() -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--limite", type=int, default=10)
+    parser.add_argument(
+        "--pedido", type=UUID, action="append", help="lê só deste pedido; repetível"
+    )
     args = parser.parse_args(argv)
     chave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not chave:
@@ -465,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         with anthropic.Anthropic(
             api_key=chave, auth_token=None, credentials=None, max_retries=0
         ) as cliente:
-            totais = processar(engine, cliente, cfg, args.limite)
+            totais = processar(engine, cliente, cfg, args.limite, args.pedido)
     finally:
         engine.dispose()
     print("Extrações: " + (", ".join(f"{k} {v}" for k, v in sorted(totais.items())) or "nada"))

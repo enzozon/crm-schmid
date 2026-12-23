@@ -1,6 +1,7 @@
 """Spec 019. Sessões e dados fictícios, canário sem acesso à rede."""
 
 import ast
+import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +27,8 @@ from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
+from tests.test_robo_bradesco_cadastro import completar as completar_bradesco
+from tests.test_robo_excelsior import FIXOS as FIXOS_EXCELSIOR
 from tests.test_robo_excelsior import par as par
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -47,7 +50,8 @@ def test_catalogo_cobre_paradas_e_categorias() -> None:
                 if no.func.id == "_avancar":  # repassa o motivo para Parada
                     codigos.add(no.args[-1].value)  # type: ignore[attr-defined]
                 elif no.func.id in ("Parada", "Indeterminado"):
-                    codigo = no.args[-1]
+                    # Parada(situacao, motivo, campos); Indeterminado(motivo)
+                    codigo = no.args[1 if no.func.id == "Parada" else 0]
                     if isinstance(codigo, ast.Name) and codigo.id == "motivo":
                         continue  # só dentro de _avancar, coberto acima
                     assert isinstance(codigo, ast.Constant)
@@ -303,9 +307,11 @@ def test_lote_com_recusa_e_clique_duplo(
     adm = interno(equipe["administrativo"])
     outro = interno(equipe["gestor_t2"])
     for i in range(3):
-        dados = pedido(cnpj=cnpj_ficticio(f"1234567800{i:02d}"), seguradoras=("bradesco",))
+        # matriz (0001): o Bradesco não cadastra filial
+        dados = pedido(cnpj=cnpj_ficticio(f"{i + 1:08d}0001"), seguradoras=("bradesco",))
         resposta = portal.post("/publico/pedidos", json=dados)
         assert resposta.status_code == 201, resposta.text
+    completar_bradesco(owner_engine)
     with owner_engine.begin() as conn:
         conn.execute(text("UPDATE pedido_seguradoras SET status='pronto_para_envio'"))
         conn.execute(
@@ -500,6 +506,13 @@ def _tres_pares(portal: TestClient, owner_engine: Engine) -> list[str]:
         dados = pedido(cnpj=cnpj_ficticio(f"1234567800{i:02d}"), seguradoras=("excelsior",))
         assert portal.post("/publico/pedidos", json=dados).status_code == 201
     with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE seguradora_config SET valores_fixos = CAST(:f AS jsonb)"
+                " WHERE seguradora = 'excelsior'"
+            ),
+            {"f": json.dumps(FIXOS_EXCELSIOR)},
+        )
         ids = conn.execute(text("SELECT id::text FROM pedido_seguradoras ORDER BY id")).scalars()
         pares = list(ids)
         for horas, par_id in enumerate(pares):

@@ -98,7 +98,7 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
         return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
       }
       if (url.includes('/revisao/101/decisao') && method === 'POST') {
-        return jsonResponse({ id: 101, decisao: 'aprovar' });
+        return jsonResponse({ id: 101, decisao: 'aprovar', pedidos_concluidos: 2, pedidos_com_robo: 1 });
       }
       if (url.includes('/revisao/102/decisao') && method === 'POST') {
         return jsonResponse({ id: 102, decisao: 'ignorar' });
@@ -124,7 +124,10 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(toast101).toHaveAttribute('aria-live', 'polite');
     expect(toast101).toHaveAttribute('aria-atomic', 'true');
     expect(toast101).toHaveTextContent(/Item #101: aprovado com sucesso\./i);
-    expect(toast101).toHaveTextContent(/até 90 dias/i);
+    expect(toast101).toHaveTextContent(
+      '2 pedidos de cadastro concluídos. 1 pedido continua aberto: robô em andamento.',
+    );
+    expect(toast101).toHaveTextContent(/até 90 dias, mas isso não reabre pedido concluído\./i);
     expect(within(row101).getByText('Aprovado')).toBeInTheDocument();
     expect(within(row101).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
@@ -145,7 +148,8 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
 
     const toast102 = await screen.findByRole('status');
     expect(toast102).toHaveTextContent(/Item #102: ignorado com sucesso\./i);
-    expect(toast102).toHaveTextContent(/até 90 dias/i);
+    expect(toast102).toHaveTextContent(/até 90 dias\./i);
+    expect(toast102).not.toHaveTextContent(/não reabre/i);
     expect(within(row102).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
 
     const desfazer102 = within(toast102).getByRole('button', { name: 'Desfazer' });
@@ -904,5 +908,37 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(screen.queryByText('Mostrando 1–50 de 52')).not.toBeInTheDocument();
     expect(screen.queryByText('Nenhum item pendente')).not.toBeInTheDocument();
     expect(paginasSolicitadas).toEqual([1, 2, 1]);
+  });
+
+  it('usa layout em bloco móvel com rótulos e ações de decisão visíveis no celular', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const tabela = await screen.findByRole('table');
+    expect(tabela).toHaveClass('tabela-bloco-movel');
+    const row101 = (await screen.findByText('#101')).closest('tr')!;
+    const celulas = within(row101).getAllByRole('cell');
+    expect(celulas.map((c) => c.getAttribute('data-rotulo'))).toEqual([
+      'Item',
+      'Origem / resumo',
+      'Principal candidato',
+      'Score',
+      'Decisão',
+    ]);
+    expect(celulas[4]).toHaveClass('revisao-col-acoes', 'bloco-acoes');
+    expect(within(row101).getByRole('button', { name: 'Aprovar' })).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Trocar' })).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Nova' })).toBeInTheDocument();
+    expect(within(row101).getByRole('button', { name: 'Ignorar' })).toBeInTheDocument();
   });
 });

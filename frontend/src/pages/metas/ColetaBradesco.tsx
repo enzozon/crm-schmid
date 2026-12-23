@@ -118,39 +118,39 @@ export function ColetaBradesco() {
         <p className="mp-vazio">Nenhuma leitura da coleta.</p>
       ) : (
         <div className="table-scroll mp-tabela">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Competência</th>
-                <th scope="col">Data do corte</th>
-                <th scope="col">Situação</th>
-                <th scope="col">Motivo</th>
-                <th scope="col">Valores</th>
-                <th scope="col">
+          <table role="table" className="data-table tabela-bloco-movel">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Competência</th>
+                <th role="columnheader" scope="col">Data do corte</th>
+                <th role="columnheader" scope="col">Situação</th>
+                <th role="columnheader" scope="col">Motivo</th>
+                <th role="columnheader" scope="col">Valores</th>
+                <th role="columnheader" scope="col">
                   <span className="sr-only">Ações</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {itens.map((l) => {
                 const aberto = l.situacao === "pendente" && !l.resolvida_em;
                 return (
-                  <tr key={l.id}>
-                    <td className="tabular">
+                  <tr role="row" key={l.id}>
+                    <td role="cell" className="tabular" data-rotulo="Competência">
                       {l.competencia.slice(5, 7)}/{l.competencia.slice(0, 4)}
                     </td>
-                    <td className="tabular">{dataBR(l.data)}</td>
-                    <td>
+                    <td role="cell" className="tabular" data-rotulo="Data do corte">{dataBR(l.data)}</td>
+                    <td role="cell" data-rotulo="Situação">
                       {l.resolvida_em
                         ? "Pendente (resolvida)"
                         : SITUACAO[l.situacao]}
                     </td>
-                    <td>
+                    <td role="cell" data-rotulo="Motivo">
                       {l.motivo ? (MOTIVO[l.motivo] ?? l.motivo) : "—"}
                       {l.resolucao ? ` — ${l.resolucao}` : ""}
                     </td>
-                    <td>{valores(l.produtos)}</td>
-                    <td>
+                    <td role="cell" data-rotulo="Valores">{valores(l.produtos)}</td>
+                    <td role="cell" className="bloco-acoes">
                       {aberto && aberta !== l.id ? (
                         <button
                           type="button"

@@ -146,4 +146,23 @@ describe('Configuração de metas e ponto (spec 021a)', () => {
     });
     expect(screen.getAllByRole('alert')).toHaveLength(2);
   });
+
+  it('usa layout em bloco móvel com rótulos e ações visíveis no celular', async () => {
+    abrir(true);
+    const tabela = await screen.findByRole('table');
+    expect(tabela).toHaveClass('tabela-bloco-movel');
+    const celulas = within(tabela).getAllByRole('cell');
+    expect(celulas.map((c) => c.getAttribute('data-rotulo'))).toEqual([
+      'Pessoa',
+      'Tipo',
+      'Seguradora',
+      'Produto',
+      'De',
+      'Até',
+      'Encerrar em',
+    ]);
+    expect(celulas[6]).toHaveClass('bloco-acoes');
+    expect(within(celulas[6]!).getByLabelText('Fim da vigência de Comercial Teste')).toBeInTheDocument();
+    expect(within(celulas[6]!).getByRole('button', { name: 'Encerrar' })).toBeInTheDocument();
+  });
 });

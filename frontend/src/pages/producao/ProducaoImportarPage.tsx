@@ -83,7 +83,7 @@ function totalDiverge(previa: PreviaImportacao): boolean {
 }
 
 export function ProducaoImportarPage() {
-  useDocumentTitle('Produção · Importar');
+  useDocumentTitle('Produção · Bradesco · Importar');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -493,7 +493,7 @@ export function ProducaoImportarPage() {
 
   if (!canImport) {
     return (
-      <AppShell sectionTitle="Produção">
+      <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
         <ProducaoSubnav />
         <ProducaoAcessoRestrito />
       </AppShell>
@@ -501,7 +501,7 @@ export function ProducaoImportarPage() {
   }
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav />
 
       <div className="page-header">
@@ -513,7 +513,7 @@ export function ProducaoImportarPage() {
           </p>
         </div>
 
-        <Link to="/producao/historico" className="btn btn-secondary btn-sm">
+        <Link to="/producao/bradesco/historico" className="btn btn-secondary btn-sm">
           Ver histórico
         </Link>
       </div>

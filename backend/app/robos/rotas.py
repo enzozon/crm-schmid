@@ -27,6 +27,7 @@ from app.robos.fila import (
     preparar_lote,
     todas_filas,
 )
+from app.robos.fontes import Fonte, fontes
 from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
 from app.robos.previa import caminho_print
 
@@ -127,6 +128,7 @@ class Cartao(BaseModel):
     bloqueio: str | None
     acionavel: bool
     pedido_pendente: bool
+    rodando: bool
     ultima_rodada: UltimaRodada | None
 
 
@@ -174,6 +176,7 @@ class VisaoRobos(BaseModel):
     cartoes: list[Cartao] | None = None
     filas: dict[Robo, list[ItemFila]] | None = None
     rodadas: dict[Robo, list[Rodada]]
+    fontes: list[Fonte] | None = None
 
 
 def orientacao(codigo: str, robo: Robo) -> Orientacao:
@@ -281,14 +284,15 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
         for r in linhas_erro
     }
-    pendentes = set(
-        db.execute(
-            text("""
-        SELECT robo FROM robo_pedidos WHERE situacao IN ('pendente','rodando') UNION
-        SELECT 'bradesco' FROM coletas_bradesco WHERE situacao IN ('pendente','rodando')
+    pedidos = db.execute(
+        text("""
+        SELECT robo, situacao FROM robo_pedidos WHERE situacao IN ('pendente','rodando') UNION
+        SELECT 'bradesco', situacao FROM coletas_bradesco
+         WHERE situacao IN ('pendente','rodando')
     """)
-        ).scalars()
-    )
+    ).all()
+    pendentes = {p.robo for p in pedidos}
+    executando = {p.robo for p in pedidos if p.situacao == "rodando"}
     sete, trinta = taxas(db, 7), taxas(db, 30)
     rodadas = {
         r.robo: r
@@ -386,6 +390,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 pausado_motivo=config.robo_pausado_motivo if config else None,
                 versao=versao_batimento(b.versao) if b and seguradora else None,
                 pedido_pendente=robo in pendentes,
+                rodando=robo in executando,
                 ultima_rodada=UltimaRodada(
                     resultado=rodada.resultado, terminada_em=rodada.terminada_em
                 )
@@ -573,7 +578,12 @@ def fila(robo: str, db: DbDep, _usuario: Leitor) -> list[ItemFila]:
     return itens(db, seguradora) if seguradora else []
 
 
-@router.post("/{robo}/disparar", status_code=202, responses={404: {}, 409: {}, 423: {}})
+@router.post(
+    "/{robo}/disparar",
+    status_code=202,
+    responses={404: {}, 409: {}, 423: {}},
+    response_model_exclude_none=True,
+)
 def disparar(
     robo: str, db: DbDep, usuario: Leitor, response: Response, selecao: Selecao | None = None
 ) -> Disparo:
@@ -727,6 +737,7 @@ def visao(db: DbDep, usuario: Interno) -> VisaoRobos:
         cartoes=saude(db, usuario),
         filas=todas_filas(db, LIMITES),
         rodadas=rodadas_por_robo,
+        fontes=fontes(db),
     )
 
 

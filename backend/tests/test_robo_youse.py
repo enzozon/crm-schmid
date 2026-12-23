@@ -25,6 +25,7 @@ from sqlalchemy import Engine, text
 from app.publico.documentos import raiz_uploads
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
+from app.robos import historico
 from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
@@ -41,6 +42,11 @@ from tests.test_robo_excelsior import chromium as chromium
 from tests.test_robo_youse_db import criar_par, servico_no_ar
 
 FALSA = Path(__file__).parent / "fixtures" / "youse_falsa" / "index.html"
+# O portal responde 200 no cadastro e só depois vai sozinho para a raiz, com o login (#439).
+LOGIN_NA_RAIZ = """<body><script>setTimeout(() => {
+  history.replaceState(null, "", "/");
+  document.body.innerHTML = '<input name="username"><input name="password" type="password">';
+}, 300)</script></body>"""
 CRIADA = "corretora-ficticia-1"
 EXTRA: dict[str, Any] = {
     "susep": "202012345",
@@ -91,6 +97,8 @@ class Manipulador(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/login")
             self.end_headers()
+        elif corpo := self.server.modos.get("so_isto"):
+            self._responder(corpo.encode(), "text/html; charset=utf-8")
         else:
             html = FALSA.read_text().replace("/*MODOS*/{}", json.dumps(self.server.modos))
             self._responder(html.encode(), "text/html; charset=utf-8")
@@ -114,6 +122,12 @@ class Manipulador(BaseHTTPRequestHandler):
         pedido = json.loads(corpo)
         self.server.operacoes.append(pedido["operationName"])
         dados = self._resolver(pedido["operationName"], pedido["variables"])
+        if pedido["operationName"] == "createBrokerEmployee" and self.server.modos.get(
+            "cai_no_envio"
+        ):
+            self.server.logada = False  # o cadastro já entrou; a resposta se perde com a sessão
+            self._responder(b"{}", "application/json", 401)
+            return
         self._responder(json.dumps({"data": dados}).encode(), "application/json")
 
     def _resolver(self, operacao: str, v: dict[str, Any]) -> Any:
@@ -485,8 +499,8 @@ def test_para_antes_de_abrir_o_site(
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "faltam_dados" and "numero" in exe["diagnostico"]["explicacao_pt"]
     mudar_pedido(owner_engine, numero="100")
-    sql(owner_engine, "DELETE FROM pedido_documentos WHERE tipo = 'contrato_social'")
     disparar(equipe["gestor"], disparado)
+    sql(owner_engine, "DELETE FROM pedido_documentos WHERE tipo = 'contrato_social'")
     assert robo.preparar_um(owner_engine, nunca) == "revisao_manual"
     assert execucao(owner_engine, "preparar")["motivo"] == "documento_ausente"
 
@@ -635,13 +649,18 @@ def test_pagina_que_exige_gente_para(
 
 @pytest.mark.navegador
 def test_sem_login_avisa_e_nao_gasta_tentativa(
-    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     falsa.logada = False
     assert preparar(owner_engine, falsa) == "bloqueado"
     exe = execucao(owner_engine, "preparar")
     assert (exe["motivo"], exe["tentativas"]) == ("sem_login", 0)
     assert CATALOGO["youse.sem_login"].titulo == "Entre no portal da Youse"
+    assert "login_endpoint_desconhecido" in caplog.text
     assert falsa.operacoes == []
 
 
@@ -829,6 +848,19 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
+
+
+@pytest.mark.navegador
+def test_sessao_que_cai_depois_do_cadastro_sair_nunca_reenvia(
+    aprovado: str, owner_engine: Engine, falsa: Falsa
+) -> None:
+    falsa.modos["cai_no_envio"] = True
+    assert enviar(owner_engine, falsa) == "envio_indeterminado"
+    exe = execucao(owner_engine, "finalizar")
+    assert (exe["situacao"], exe["motivo"]) == ("envio_indeterminado", "envio_sem_confirmacao")
+    assert status(owner_engine) == "envio_indeterminado"
+    assert enviar(owner_engine, falsa) is None
+    assert len(falsa.criados) == 1 and falsa.operacoes.count("createBrokerEmployee") == 1
 
 
 @pytest.mark.navegador
@@ -1132,6 +1164,20 @@ def test_no_preparo_so_sai_a_renovacao_da_sessao(pedido: Any, sai: bool) -> None
 
 
 @pytest.mark.navegador
+@pytest.mark.parametrize(
+    ("pagina", "motivo"),
+    [(LOGIN_NA_RAIZ, "sem_login"), ("<body>Outra tela</body>", "formulario_mudou")],
+)
+def test_sessao_vencida_nao_e_formulario_mudado(
+    chromium: None, falsa: Falsa, pagina: str, motivo: str
+) -> None:
+    falsa.modos["so_isto"] = pagina
+    with pytest.raises(base.Parada) as parada:
+        robo.verificar_no_navegador(url_da(falsa), "test", aba_local)()
+    assert parada.value.motivo == motivo
+
+
+@pytest.mark.navegador
 def test_canario_nao_digita_nem_clica(
     chromium: None, par: str, owner_engine: Engine, falsa: Falsa
 ) -> None:
@@ -1155,3 +1201,28 @@ def test_canario_nao_digita_nem_clica(
         robo.verificar_canario(owner_engine, verificar)
     assert ok()
     assert not robo.verificar_canario(owner_engine, lambda: ["continuar"]) and not ok()
+
+
+@pytest.mark.parametrize("consulta", ["procurar", "_atividades"])
+def test_timeout_da_consulta_reconfere_login(
+    chromium: None, falsa: Falsa, consulta: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    falsa.modos["so_isto"] = LOGIN_NA_RAIZ
+    monkeypatch.setattr(robo, "ESPERA_PAGINA_MS", 1200)
+    with aba_local() as pagina, pytest.raises(base.Parada, match="sem_login"):
+        getattr(robo, consulta)(pagina, url_da(falsa), "ficticio")
+
+
+def test_cai_no_preenchimento_sem_login_nem_print(
+    chromium: None, falsa: Falsa, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prints: list[str] = []
+    falsa.modos["expira_depois_do_cnpj"] = True
+    monkeypatch.setattr(robo, "ESPERA_CAMPO_MS", 1200)
+    monkeypatch.setattr(historico, "fotografar_final", lambda _page: prints.append("final"))
+    monkeypatch.setattr(base, "_print_da_falha", lambda _page: prints.append("falha"))
+    comecar = robo.preencher_no_navegador(url_da(falsa), "test", aba_local)
+    with pytest.raises(base.Parada, match="sem_login"):
+        comecar({"cnpj": "11122233000181"}, {})
+    assert not prints
+    assert falsa.operacoes == ["queryCnpjValidator"]

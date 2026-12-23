@@ -176,6 +176,16 @@
     let segmento = null;
     const doSegmento = () => lista.filter((s) => CANAIS[segmento].includes(s.descricaoCanalVenda));
     const uf = () => $('#estado').selectedOptions[0].text.trim();
+    // #440: o site pede a lista de novo logo depois da 1ª. Segmento clicado com esse pedido no ar:
+    // a resposta desabilita a UF e, mesmo alternando, os itens ficam nos do outro segmento
+    let presos = false;
+    if (estado.cfg.lista_pedida_de_novo) {
+      setTimeout(() => getJson(dados('listaSucursais.json') + '&atraso=1').then(() => {
+        if (!segmento) return;
+        presos = true;
+        $('#estado').disabled = true;
+      }), 30);
+    }
     document.querySelectorAll('mat-radio-button[name=flagFiltraSegmento] input').forEach((r) => {
       r.addEventListener('change', () => {
         segmento = r.value;
@@ -187,6 +197,17 @@
             [...new Set(lista.map((x) => x.enderecoUf))].map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
           return;
         }
+        // #440: a UF aparece, a lista chega depois e o redesenho a apaga (só no 1º clique)
+        if (estado.cfg.lista_depois_do_clique) {
+          estado.cfg.lista_depois_do_clique = false;
+          segmento = null;
+          const vazio = '<option value="0">Selecione o Estado</option>';
+          $('#estado').innerHTML = vazio +
+            [...new Set(lista.map((x) => x.enderecoUf))].map((u, i) => `<option value="${i}: ${u}">${u}</option>`).join('');
+          $('#estado').disabled = false;
+          getJson(dados('listaSucursais.json') + '&atraso=1').then(() => { $('#estado').innerHTML = vazio; });
+          return;
+        }
         if (estado.cfg.segmento_sem_lista) return;
         const ufs = [...new Set(doSegmento().map((s) => s.enderecoUf))];
         $('#estado').innerHTML = '<option value="0">Selecione o Estado</option>' +
@@ -195,13 +216,15 @@
       });
     });
     $('#estado').addEventListener('change', () => {
+      if (!segmento) return;
       const cidades = [...new Set(doSegmento().filter((s) => s.enderecoUf === uf()).map((s) => s.enderecoCidade))];
       $('#cidade').innerHTML = '<option value="0">Selecione a Cidade</option>' +
         cidades.map((c) => `<option value="${c}"> ${c} </option>`).join('');
       $('#cidade').disabled = false;
     });
     $('#cidade').addEventListener('change', () => {
-      const itens = doSegmento().filter((s) => s.enderecoUf === uf() && s.enderecoCidade === $('#cidade').value);
+      const itens = presos ? lista.filter((s) => s.descricaoCanalVenda === 'REDE') :
+        doSegmento().filter((s) => s.enderecoUf === uf() && s.enderecoCidade === $('#cidade').value);
       const linha = (s, i) =>
         `<div class="bs-media__item"><h4 class="bs-media__title">${s.nomeSucursal} (${s.codigoSucursal})</h4>` +
         `<p>${s.logradouro}, Nº ${s.enderecoNumero}</p>` +

@@ -116,7 +116,7 @@ MOTIVOS_TRANSITORIOS = frozenset(
         "assessoria_nome_vazio",
     }
 )
-RETENCAO_FALHAS_SEGUNDOS = 7 * 24 * 3600
+RETENCAO_FALHAS_SEGUNDOS = 30 * 24 * 3600
 ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
 CONTATO = '[name="contatos[1][{}]"]'
 # Site novo (09/12): etapa 1 só o documento; a 2 tem empresa, endereço, contatos, assessoria e
@@ -364,36 +364,49 @@ def canario_falhou(
         )
 
 
-def conferir_antes(snap: dict[str, Any], status: str) -> None:
+def registrar_parada(erros: list[Parada] | None, parada: Parada) -> None:
+    if erros is None:
+        raise parada
+    erros.append(parada)
+
+
+def conferir_antes(snap: dict[str, Any], status: str, erros: list[Parada] | None = None) -> None:
     if snap["par"]["seguradora"] != "excelsior":
-        raise Parada("bloqueado", "seguradora_sem_robo")
+        registrar_parada(erros, Parada("bloqueado", "seguradora_sem_robo"))
     if status != "pronto_para_envio":
-        raise Parada("bloqueado", "status_invalido")
+        registrar_parada(erros, Parada("bloqueado", "status_invalido"))
     if not (snap.get("aceite") or {}).get("ciencia"):
-        raise Parada("bloqueado", "sem_aceite")  # regra 14: importado sem aceite
+        registrar_parada(erros, Parada("bloqueado", "sem_aceite"))  # regra 14: importado sem aceite
     fixos = (snap.get("config") or {}).get("valores_fixos") or {}
     if not isinstance(fixos.get("assessoria_documento"), str):
-        raise Parada("revisao_manual", "config_incompleta")
+        registrar_parada(
+            erros, Parada("revisao_manual", "config_incompleta", ["assessoria_documento"])
+        )
     # campos do site novo (09/12) que o CRM não tem: só de valores_fixos, nunca inventados
     if fixos.get("contato_tipo") not in CONTATO_TIPOS:
-        raise Parada("revisao_manual", "contato_tipo_ausente")
-    if fixos.get("conheceu") not in CONHECEU:
-        raise Parada("revisao_manual", "conheceu_ausente")
-    if CONHECEU[fixos["conheceu"]] and not isinstance(fixos.get("conheceu_detalhe"), str):
-        raise Parada("revisao_manual", "conheceu_detalhe_ausente")
+        registrar_parada(erros, Parada("revisao_manual", "contato_tipo_ausente"))
+    conheceu = fixos.get("conheceu")
+    if not isinstance(conheceu, str) or conheceu not in CONHECEU:
+        registrar_parada(erros, Parada("revisao_manual", "conheceu_ausente"))
+    elif CONHECEU[conheceu] and not isinstance(fixos.get("conheceu_detalhe"), str):
+        registrar_parada(erros, Parada("revisao_manual", "conheceu_detalhe_ausente"))
     if fixos.get("sem_rede_social") is not True:
-        raise Parada("revisao_manual", "rede_social_ausente")
+        registrar_parada(erros, Parada("revisao_manual", "rede_social_ausente"))
     if not fixos.get("seguradoras_site"):
-        raise Parada("revisao_manual", "seguradoras_site_ausente")
-    if "Outros" in fixos["seguradoras_site"] and not isinstance(
+        registrar_parada(erros, Parada("revisao_manual", "seguradoras_site_ausente"))
+    if "Outros" in (fixos.get("seguradoras_site") or []) and not isinstance(
         fixos.get("outras_seguradoras"), str
     ):
-        raise Parada("revisao_manual", "outras_seguradoras_ausente")
+        registrar_parada(erros, Parada("revisao_manual", "outras_seguradoras_ausente"))
     if not fixos.get("especialidades"):
-        raise Parada("revisao_manual", "especialidades_ausente")
+        registrar_parada(erros, Parada("revisao_manual", "especialidades_ausente"))
     p = snap["pedido"]
+    if len(re.sub(r"\D", "", str(p.get("cnpj") or ""))) != 14:
+        registrar_parada(erros, Parada("revisao_manual", "formato_invalido", ["cnpj"]))
+    if p.get("simples") is None:
+        registrar_parada(erros, Parada("revisao_manual", "simples_ausente"))
     if not (p.get("telefone") or p.get("whatsapp")):
-        raise Parada("revisao_manual", "telefone_ausente")
+        registrar_parada(erros, Parada("revisao_manual", "telefone_ausente"))
 
 
 # --- página ---
@@ -1071,7 +1084,10 @@ def instalar_guarda(
         destino = route.request.url
         partes = urlparse(destino)
         mesmo_site = (partes.scheme, partes.netloc) == (site.scheme, site.netloc)
-        if not pode_requisitar(destino, app_env) or rastreador(destino, site.hostname):
+        if mesmo_site and partes.path == "/cdn-cgi/rum":
+            # medição do Cloudflare: abortar viraria falha de rede do site
+            route.fulfill(status=204)
+        elif not pode_requisitar(destino, app_env) or rastreador(destino, site.hostname):
             route.abort()
         elif preparo and route.request.method not in {"GET", "HEAD", "OPTIONS"}:
             sessao = partes.path in sessoes
@@ -1213,7 +1229,7 @@ def _print_da_falha(page: Page) -> None:
 
 
 def _print_local(page: Page, nome: str) -> None:
-    """Print local em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
+    """Print local em robo-falhas/<execução>/ (retenção de 30 dias): não vai ao
     banco. Recarga da página travada e falha de tentativa que vai ser refeita."""
     execucao = _EXECUCAO.get()
     try:
@@ -1335,7 +1351,7 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
-    limpar_falhas(pasta_falhas())  # retenção de 7 dias vale mesmo sem falha nova
+    limpar_falhas(pasta_falhas())  # retenção de 30 dias vale mesmo sem falha nova
     limpar_prints()
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:

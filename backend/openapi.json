@@ -2290,8 +2290,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidosConcluidos"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -7631,13 +7638,75 @@
         }
       }
     },
+    "/cadastros/pares/{id}/robo/conferencia": {
+      "get": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Conferencia Robo",
+        "operationId": "conferencia_robo_cadastros_pares__id__robo_conferencia_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conferencia"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisparoRecusado"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/pares/{id}/robo": {
       "post": {
         "tags": [
           "cadastros"
         ],
         "summary": "Disparar Robo",
-        "description": "Spec 017i: \"Disparar (preparar)\" p\u00f5e o par na fila do worker; o comercial recebe 403.",
+        "description": "Confere e p\u00f5e o par na fila do worker.",
         "operationId": "disparar_robo_cadastros_pares__id__robo_post",
         "parameters": [
           {
@@ -7675,13 +7744,28 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoboRecusado"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RoboRecusado"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DisparoRecusado"
+                    }
+                  ],
+                  "title": "Response 409 Disparar Robo Cadastros Pares  Id  Robo Post"
                 }
               }
             },
             "description": "Conflict"
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisparoRecusado"
+                }
+              }
+            },
             "description": "Service Unavailable"
           },
           "422": {
@@ -9285,7 +9369,7 @@
           "renda-justos"
         ],
         "summary": "Titulares",
-        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar.",
+        "description": "Comerciais ativos e quem j\u00e1 saiu, mas ainda tem posi\u00e7\u00e3o a consultar ou despublicar, ou \u00e9 o\ntitular da coleta autom\u00e1tica.",
         "operationId": "titulares_justos_renda_titulares_get",
         "responses": {
           "200": {
@@ -9360,6 +9444,7 @@
           "renda-justos"
         ],
         "summary": "Importar",
+        "description": "Importa o arquivo do bot. Com a coleta autom\u00e1tica ligada, 409.",
         "operationId": "importar_justos_renda_post",
         "requestBody": {
           "required": true,
@@ -9567,6 +9652,236 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/coleta": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Ler",
+        "description": "Configura\u00e7\u00e3o, \u00faltima coleta e pend\u00eancias (s\u00f3 contagens). Sem configura\u00e7\u00e3o, desligada.",
+        "operationId": "ler_justos_coleta_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaJustos"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Configurar",
+        "description": "Escolhe o titular e liga ou desliga a coleta (auditado). N\u00e3o publica nada, e qualquer\nmudan\u00e7a suspende a atualiza\u00e7\u00e3o autom\u00e1tica at\u00e9 o editor publicar de novo.",
+        "operationId": "configurar_justos_coleta_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurarColetaJustos"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/corretoras": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Ranking",
+        "description": "Corretoras da nossa base por pr\u00eamio emitido no m\u00eas, ou de janeiro at\u00e9 ele. O comercial\nrecebe s\u00f3 a pr\u00f3pria carteira, com a posi\u00e7\u00e3o dentro dela; a comiss\u00e3o \u00e9 s\u00f3 do editor de Metas.",
+        "operationId": "ranking_justos_corretoras_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/corretoras/nao-vinculadas": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Nao Vinculadas",
+        "description": "CNPJs com produ\u00e7\u00e3o e sem cadastro na nossa base, e a soma das corretoras pessoa f\u00edsica.",
+        "operationId": "nao_vinculadas_justos_corretoras_nao_vinculadas_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          },
+          {
+            "name": "periodo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "mes",
+                "ano"
+              ],
+              "type": "string",
+              "default": "mes",
+              "title": "Periodo"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NaoVinculadasJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/cancelamentos": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Cancelamentos",
+        "description": "Meses do ano com emiss\u00e3o ou cancelamento. A RLS s\u00f3 entrega linhas ao editor de Metas e ao\ntitular da posi\u00e7\u00e3o vigente; para os demais, a resposta vem vazia.",
+        "operationId": "cancelamentos_justos_cancelamentos_get",
+        "parameters": [
+          {
+            "name": "ano",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 2026
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ano"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelamentosJustos"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -13976,6 +14291,60 @@
         ],
         "title": "CanarioExecucao"
       },
+      "CancelamentosJustos": {
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "title": "Ano"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesCancelamentosJustos"
+            },
+            "type": "array",
+            "title": "Meses"
+          },
+          "emitida_centavos": {
+            "type": "integer",
+            "title": "Emitida Centavos"
+          },
+          "cancelada_centavos": {
+            "type": "integer",
+            "title": "Cancelada Centavos"
+          },
+          "liquida_centavos": {
+            "type": "integer",
+            "title": "Liquida Centavos"
+          },
+          "a_conferir": {
+            "type": "integer",
+            "title": "A Conferir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ano",
+          "atualizado_em",
+          "meses",
+          "emitida_centavos",
+          "cancelada_centavos",
+          "liquida_centavos",
+          "a_conferir"
+        ],
+        "title": "CancelamentosJustos"
+      },
       "Candidato": {
         "properties": {
           "corretor_id": {
@@ -14220,6 +14589,10 @@
             "type": "boolean",
             "title": "Pedido Pendente"
           },
+          "rodando": {
+            "type": "boolean",
+            "title": "Rodando"
+          },
           "ultima_rodada": {
             "anyOf": [
               {
@@ -14249,6 +14622,7 @@
           "bloqueio",
           "acionavel",
           "pedido_pendente",
+          "rodando",
           "ultima_rodada"
         ],
         "title": "Cartao"
@@ -14732,6 +15106,135 @@
         ],
         "title": "ColetaBradesco"
       },
+      "ColetaJustos": {
+        "properties": {
+          "titular_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titular Id"
+          },
+          "ligada": {
+            "type": "boolean",
+            "title": "Ligada",
+            "default": false
+          },
+          "ultima_coleta_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Coleta Em"
+          },
+          "ultima_tentativa_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Tentativa Em"
+          },
+          "falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falha"
+          },
+          "pendencias": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendenciasJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicar_automatico": {
+            "type": "boolean",
+            "title": "Publicar Automatico",
+            "default": false
+          },
+          "suspensa_por": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "despublicada",
+                  "titular_trocado",
+                  "coleta_desligada"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspensa Por"
+          },
+          "meses_pulados": {
+            "items": {
+              "$ref": "#/components/schemas/CompetenciaPulada"
+            },
+            "type": "array",
+            "title": "Meses Pulados",
+            "default": []
+          },
+          "corretoras_falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras Falha"
+          },
+          "apolices_falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apolices Falha"
+          },
+          "fechamento_pendente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FechamentoPendenteJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ColetaJustos"
+      },
       "ColetaYouse": {
         "properties": {
           "id": {
@@ -14789,6 +15292,29 @@
           "nome"
         ],
         "title": "ComercialAcompanhamento"
+      },
+      "ComissaoVaziaJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "provisoria",
+              "diverge"
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "ComissaoVaziaJustos"
       },
       "ComparativoKpis": {
         "properties": {
@@ -16120,6 +16646,27 @@
         "title": "CompletarValido",
         "description": "Validade do link e documentos exigidos pelo pedido (regra 5). Dos s\u00f3cios, s\u00f3 a\ncontagem (spec 026): `faltam_dados` = pedido antigo, o link pede as perguntas novas."
       },
+      "Conferencia": {
+        "properties": {
+          "pronto": {
+            "type": "boolean",
+            "title": "Pronto"
+          },
+          "faltas": {
+            "items": {
+              "$ref": "#/components/schemas/Falta"
+            },
+            "type": "array",
+            "title": "Faltas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pronto",
+          "faltas"
+        ],
+        "title": "Conferencia"
+      },
       "ConferenciaJustos": {
         "properties": {
           "importacao_id": {
@@ -16462,6 +17009,26 @@
         "type": "object",
         "title": "ConfiguracaoPatch",
         "description": "extra=forbid: editor_metas_ponto/codigo_comercial no corpo d\u00e3o 422."
+      },
+      "ConfigurarColetaJustos": {
+        "properties": {
+          "titular_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Titular Id"
+          },
+          "ligada": {
+            "type": "boolean",
+            "title": "Ligada"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "titular_id",
+          "ligada"
+        ],
+        "title": "ConfigurarColetaJustos"
       },
       "ConfirmarEnvio": {
         "properties": {
@@ -18655,6 +19222,51 @@
         ],
         "title": "CorretoraBase"
       },
+      "CorretoraJustos": {
+        "properties": {
+          "posicao": {
+            "type": "integer",
+            "title": "Posicao"
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "premio_centavos": {
+            "type": "integer",
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "posicao",
+          "corretor_id",
+          "nome",
+          "premio_centavos",
+          "quantidade"
+        ],
+        "title": "CorretoraJustos"
+      },
       "CorretorasSemProducao": {
         "properties": {
           "dias_limite": {
@@ -19390,6 +20002,14 @@
       },
       "DecisaoSaida": {
         "properties": {
+          "pedidos_concluidos": {
+            "type": "integer",
+            "title": "Pedidos Concluidos"
+          },
+          "pedidos_com_robo": {
+            "type": "integer",
+            "title": "Pedidos Com Robo"
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -19401,6 +20021,8 @@
         },
         "type": "object",
         "required": [
+          "pedidos_concluidos",
+          "pedidos_com_robo",
           "id",
           "decisao"
         ],
@@ -19877,6 +20499,37 @@
           "ignorados"
         ],
         "title": "Disparo"
+      },
+      "DisparoRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "falta_dado",
+              "conferencia_indisponivel"
+            ],
+            "title": "Detail"
+          },
+          "faltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Falta"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faltas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "DisparoRecusado"
       },
       "Divergencia": {
         "properties": {
@@ -21951,6 +22604,29 @@
         ],
         "title": "FaixasRegioes"
       },
+      "Falta": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "rotulo": {
+            "type": "string",
+            "title": "Rotulo"
+          },
+          "onde": {
+            "type": "string",
+            "title": "Onde"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "rotulo",
+          "onde"
+        ],
+        "title": "Falta"
+      },
       "Fechamento": {
         "properties": {
           "id": {
@@ -22058,6 +22734,28 @@
           "vigente"
         ],
         "title": "Fechamento"
+      },
+      "FechamentoPendenteJustos": {
+        "properties": {
+          "competencias": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencias",
+          "motivo"
+        ],
+        "title": "FechamentoPendenteJustos"
       },
       "Ficha": {
         "properties": {
@@ -22875,6 +23573,104 @@
         "title": "Finalizacao",
         "description": "\u00daltima execu\u00e7\u00e3o 'finalizar' do par (sem dados do pedido)."
       },
+      "Fonte": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "grupo": {
+            "type": "string",
+            "enum": [
+              "coleta",
+              "leitura"
+            ],
+            "title": "Grupo"
+          },
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "rodando",
+              "ok",
+              "ressalva",
+              "falha",
+              "sem_registro",
+              "desligado",
+              "restrito"
+            ],
+            "title": "Situacao"
+          },
+          "ultima_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Em"
+          },
+          "resultado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultado"
+          },
+          "proxima_execucao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxima Execucao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "orientacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orientacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "grupo",
+          "seguradora",
+          "situacao"
+        ],
+        "title": "Fonte"
+      },
       "ForaES": {
         "properties": {
           "realizado": {
@@ -23270,6 +24066,20 @@
           "motivo": {
             "type": "string",
             "title": "Motivo"
+          },
+          "faltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Falta"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faltas"
           }
         },
         "type": "object",
@@ -25788,6 +26598,40 @@
         ],
         "title": "MeOut"
       },
+      "MesCancelamentosJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "emitida_centavos": {
+            "type": "integer",
+            "title": "Emitida Centavos"
+          },
+          "cancelada_centavos": {
+            "type": "integer",
+            "title": "Cancelada Centavos"
+          },
+          "liquida_centavos": {
+            "type": "integer",
+            "title": "Liquida Centavos"
+          },
+          "a_conferir": {
+            "type": "integer",
+            "title": "A Conferir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "emitida_centavos",
+          "cancelada_centavos",
+          "liquida_centavos",
+          "a_conferir"
+        ],
+        "title": "MesCancelamentosJustos"
+      },
       "MesColetaYouse": {
         "properties": {
           "id": {
@@ -26179,6 +27023,110 @@
         ],
         "title": "MotivoInfo"
       },
+      "NaoVinculadaJustos": {
+        "properties": {
+          "documento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documento"
+          },
+          "premio_centavos": {
+            "type": "integer",
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento",
+          "premio_centavos",
+          "quantidade"
+        ],
+        "title": "NaoVinculadaJustos"
+      },
+      "NaoVinculadasJustos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "competencias_sem_detalhe": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Sem Detalhe"
+          },
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "comissao_vazia": {
+            "items": {
+              "$ref": "#/components/schemas/ComissaoVaziaJustos"
+            },
+            "type": "array",
+            "title": "Comissao Vazia"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/NaoVinculadaJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "atualizado_em",
+          "competencias_sem_detalhe",
+          "comissao_visivel",
+          "comissao_vazia",
+          "itens"
+        ],
+        "title": "NaoVinculadasJustos"
+      },
       "NaoVinculadoItem": {
         "properties": {
           "chave_origem": {
@@ -26495,6 +27443,118 @@
           "months"
         ],
         "title": "PacoteJustos"
+      },
+      "PacoteLido": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "insurer": {
+            "type": "string",
+            "const": "justos",
+            "title": "Insurer"
+          },
+          "unit": {
+            "type": "string",
+            "const": "BRL_cent",
+            "title": "Unit"
+          },
+          "concept": {
+            "type": "string",
+            "const": "premio_liquido_por_emissao",
+            "title": "Concept"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Manifest Sha256"
+          },
+          "financial_snapshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Financial Snapshot Sha256"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "conferencia",
+              "homologado"
+            ],
+            "title": "State"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "nao_homologada",
+              "homologada"
+            ],
+            "title": "Coverage"
+          },
+          "blockers": {
+            "$ref": "#/components/schemas/BloqueiosJustos"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DiaJustos"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Days"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/MesJustos"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "insurer",
+          "unit",
+          "concept",
+          "generated_at",
+          "start",
+          "end",
+          "manifest_sha256",
+          "financial_snapshot_sha256",
+          "state",
+          "coverage",
+          "blockers",
+          "days",
+          "months"
+        ],
+        "title": "PacoteLido",
+        "description": "O pacote na resposta da API. O hash financeiro deriva da comiss\u00e3o: s\u00f3 o editor recebe."
       },
       "PaginaAuditoria": {
         "properties": {
@@ -28704,6 +29764,25 @@
         ],
         "title": "PedidoFechamento"
       },
+      "PedidosConcluidos": {
+        "properties": {
+          "pedidos_concluidos": {
+            "type": "integer",
+            "title": "Pedidos Concluidos"
+          },
+          "pedidos_com_robo": {
+            "type": "integer",
+            "title": "Pedidos Com Robo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pedidos_concluidos",
+          "pedidos_com_robo"
+        ],
+        "title": "PedidosConcluidos",
+        "description": "Pedidos de cadastro fechados pela situa\u00e7\u00e3o gravada (spec 033, regra 5)."
+      },
       "Pendencia": {
         "properties": {
           "campo": {
@@ -28750,6 +29829,40 @@
           "docs_quarentena"
         ],
         "title": "PendenciaDocumento"
+      },
+      "PendenciasJustos": {
+        "properties": {
+          "anuais_sem_parcela_1": {
+            "type": "integer",
+            "title": "Anuais Sem Parcela 1"
+          },
+          "mensais_sem_cobranca": {
+            "type": "integer",
+            "title": "Mensais Sem Cobranca"
+          },
+          "mensais_com_duas_cobrancas": {
+            "type": "integer",
+            "title": "Mensais Com Duas Cobrancas"
+          },
+          "dia_fora_do_extrato": {
+            "type": "integer",
+            "title": "Dia Fora Do Extrato"
+          },
+          "provisorios_antigos": {
+            "type": "integer",
+            "title": "Provisorios Antigos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anuais_sem_parcela_1",
+          "mensais_sem_cobranca",
+          "mensais_com_duas_cobrancas",
+          "dia_fora_do_extrato",
+          "provisorios_antigos"
+        ],
+        "title": "PendenciasJustos",
+        "description": "S\u00f3 contagens: n\u00e3o bloqueiam a publica\u00e7\u00e3o (spec 046, regra 7)."
       },
       "PessoaMetas": {
         "properties": {
@@ -28837,6 +29950,14 @@
             "format": "uuid",
             "title": "Usuario Id"
           },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "arquivo",
+              "portal"
+            ],
+            "title": "Origem"
+          },
           "importado_em": {
             "type": "string",
             "format": "date-time",
@@ -28871,13 +29992,14 @@
             "title": "Competencias Fora"
           },
           "pacote": {
-            "$ref": "#/components/schemas/PacoteJustos"
+            "$ref": "#/components/schemas/PacoteLido"
           }
         },
         "type": "object",
         "required": [
           "id",
           "usuario_id",
+          "origem",
           "importado_em",
           "ativa",
           "competencias_publicadas",
@@ -29282,6 +30404,14 @@
             "format": "uuid",
             "title": "Usuario Id"
           },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "arquivo",
+              "portal"
+            ],
+            "title": "Origem"
+          },
           "importado_em": {
             "type": "string",
             "format": "date-time",
@@ -29316,7 +30446,7 @@
             "title": "Competencias Fora"
           },
           "pacote": {
-            "$ref": "#/components/schemas/PacoteJustos"
+            "$ref": "#/components/schemas/PacoteLido"
           },
           "competencias_puladas": {
             "items": {
@@ -29330,6 +30460,7 @@
         "required": [
           "id",
           "usuario_id",
+          "origem",
           "importado_em",
           "ativa",
           "competencias_publicadas",
@@ -29480,6 +30611,69 @@
           "premio_aceito_ano"
         ],
         "title": "RankingCorretoraItem"
+      },
+      "RankingJustos": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Fim"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "competencias_sem_detalhe": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias Sem Detalhe"
+          },
+          "comissao_visivel": {
+            "type": "boolean",
+            "title": "Comissao Visivel"
+          },
+          "comissao_vazia": {
+            "items": {
+              "$ref": "#/components/schemas/ComissaoVaziaJustos"
+            },
+            "type": "array",
+            "title": "Comissao Vazia"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "fim",
+          "atualizado_em",
+          "competencias_sem_detalhe",
+          "comissao_visivel",
+          "comissao_vazia",
+          "itens"
+        ],
+        "title": "RankingJustos"
       },
       "RascunhoCriado": {
         "properties": {
@@ -33848,6 +35042,20 @@
             },
             "type": "object",
             "title": "Rodadas"
+          },
+          "fontes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Fonte"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fontes"
           }
         },
         "type": "object",

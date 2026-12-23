@@ -88,11 +88,12 @@ function referrerVeioDaBase(): boolean {
 
 interface AppShellProps {
   sectionTitle: string;
+  sectionParent?: { to: string; label: string };
   wide?: boolean;
   children: ReactNode;
 }
 
-export function AppShell({ sectionTitle, wide = false, children }: AppShellProps) {
+export function AppShell({ sectionTitle, sectionParent, wide = false, children }: AppShellProps) {
   const { user, signOut } = useAuth();
   const { location } = useRouter();
   const { theme, toggleTheme } = useTheme();
@@ -502,6 +503,16 @@ export function AppShell({ sectionTitle, wide = false, children }: AppShellProps
               </button>
               <div className="breadcrumb" aria-label="Localização atual">
                 <span className="crumb-muted">Schmid</span>
+                {sectionParent ? (
+                  <>
+                    <span className="crumb-sep" aria-hidden="true">
+                      /
+                    </span>
+                    <Link to={sectionParent.to} className="crumb-link">
+                      {sectionParent.label}
+                    </Link>
+                  </>
+                ) : null}
                 <span className="crumb-sep" aria-hidden="true">
                   /
                 </span>

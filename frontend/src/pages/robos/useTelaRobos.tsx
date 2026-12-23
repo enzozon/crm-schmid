@@ -4,7 +4,6 @@ import { useRouter } from '../../router';
 import {
   lerVisao,
   REFETCH_DISPARO_MS,
-  REFETCH_ROBOS_MS,
   ROBOS,
   SEGURADORAS,
   useCatalogo,
@@ -12,9 +11,10 @@ import {
   type NomeRobo,
   type Visao,
 } from './api';
-import { emAndamento, situacaoDe, useDisparo } from './disparo';
+import { useDisparo } from './disparo';
 import { PainelDisparo } from './PainelDisparo';
 import { caminhoPipeline } from './robosUtils';
+import { useRecemRodou } from './useRecemRodou';
 
 const lerTodos = (signal: AbortSignal, anterior: Visao | null) => lerVisao(ROBOS, signal, anterior);
 
@@ -24,7 +24,6 @@ export function useTelaRobos(aoVerPrevias?: (robo: NomeRobo) => void) {
   const { location, navigate } = useRouter();
   const catalogo = useCatalogo();
   const [recarga, setRecarga] = useState(0);
-  const [rapido, setRapido] = useState(false);
   const [roboDisparo, setRoboDisparo] = useState<NomeRobo | null>(null);
 
   const recarregar = useCallback(() => setRecarga((n) => n + 1), []);
@@ -36,18 +35,13 @@ export function useTelaRobos(aoVerPrevias?: (robo: NomeRobo) => void) {
   const { dados: visao, erro: erroLeitura } = useConsulta(lerTodos, {
     onUnauthorized,
     recarga,
-    intervaloMs: rapido ? REFETCH_DISPARO_MS : REFETCH_ROBOS_MS,
+    // sempre curto: o disparo pode vir do pedido, e um preparo dura uns 15 s
+    intervaloMs: REFETCH_DISPARO_MS,
   });
   const { envios, disparar, limparEnvio } = useDisparo(onUnauthorized, recarregar);
 
   const cartoes = visao?.cartoes ?? null;
-  const algumCorrendo = (cartoes ?? []).some((cartao) =>
-    emAndamento(situacaoDe(cartao, visao?.robos[cartao.robo], envios[cartao.robo])),
-  );
-  if (rapido !== algumCorrendo) {
-    setRapido(algumCorrendo);
-  }
-
+  const recentes = useRecemRodou(visao);
   /** Seguradora abre a janela com os pedidos; rotina não tem pedidos e dispara direto. */
   function abrirDisparo(robo: NomeRobo) {
     if (!SEGURADORAS.includes(robo)) {
@@ -87,6 +81,7 @@ export function useTelaRobos(aoVerPrevias?: (robo: NomeRobo) => void) {
     catalogo,
     visao,
     cartoes,
+    recentes,
     semAtualizacao: visao !== null && (erroLeitura || visao.semAtualizacao),
     envios,
     recarregar,

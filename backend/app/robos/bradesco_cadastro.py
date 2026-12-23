@@ -97,6 +97,7 @@ ESPERA_PAGINA_MS = 60_000
 ESPERA_DOCUMENTO_MS = 90_000  # Receita + SUSEP do passo 2
 ESPERA_CONSULTA_DOC_MS = 60_000
 ESPERA_SUCURSAL_MS = 30_000
+LISTA_QUIETA_MS = 1_000
 ESPERA_SUSEP_MS = 60_000  # uma vez, e mais uma depois de recarregar a consulta
 ESPERA_CEP_MS = 30_000
 ESPERA_SOCIO_MS = 90_000
@@ -418,35 +419,46 @@ def centavos(valor: Any) -> int | None:
         return None
     try:
         return int((Decimal(str(valor)) * 100).to_integral_value())
-    except InvalidOperation:
+    except (InvalidOperation, OverflowError, ValueError):
         return None
+
+
+def proposta_valida(proposta: Any) -> bool:
+    return isinstance(proposta, dict) and all(
+        isinstance(v, list) and all(p in PRODUTOS for p in v) for v in proposta.values()
+    )
 
 
 def conferir_fixos(fixos: dict[str, Any]) -> dict[str, Any]:
     """Chaves obrigatórias da config (sem elas, config_incompleta antes de abrir o site)."""
-    if any(not isinstance(fixos.get(k), str) or not fixos[k].strip() for k in FIXOS_OBRIGATORIOS):
-        raise base.Parada("revisao_manual", "config_incompleta")
-    proposta = fixos.get("proposta_por_foco")
-    if not isinstance(proposta, dict) or any(
-        not isinstance(v, list) or any(p not in PRODUTOS for p in v) for v in proposta.values()
-    ):
-        raise base.Parada("revisao_manual", "config_incompleta")
+    faltas = [
+        k for k in FIXOS_OBRIGATORIOS if not isinstance(fixos.get(k), str) or not fixos[k].strip()
+    ]
+    if not proposta_valida(fixos.get("proposta_por_foco")):
+        faltas.append("proposta_por_foco")
     duplicados = fixos.get("bancos_duplicados", {})
     if not isinstance(duplicados, dict):
-        raise base.Parada("revisao_manual", "config_incompleta")
+        faltas.append("bancos_duplicados")
+    if faltas:
+        raise base.Parada("revisao_manual", "config_incompleta", faltas)
     return fixos
 
 
-def conferir_antes(snap: dict[str, Any], status: str) -> None:
+def conferir_antes(
+    snap: dict[str, Any], status: str, erros: list[base.Parada] | None = None
+) -> None:
     if snap["par"]["seguradora"] != SEGURADORA:
-        raise base.Parada("bloqueado", "seguradora_sem_robo")
+        base.registrar_parada(erros, base.Parada("bloqueado", "seguradora_sem_robo"))
     if status != "pronto_para_envio":
-        raise base.Parada("bloqueado", "status_invalido")
+        base.registrar_parada(erros, base.Parada("bloqueado", "status_invalido"))
     if not (snap.get("aceite") or {}).get("ciencia"):
-        raise base.Parada("bloqueado", "sem_aceite")
+        base.registrar_parada(erros, base.Parada("bloqueado", "sem_aceite"))
     if (snap.get("pedido") or {}).get("duplicado_de"):
-        raise base.Parada("bloqueado", "duplicado")
-    conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
+        base.registrar_parada(erros, base.Parada("bloqueado", "duplicado"))
+    try:
+        conferir_fixos((snap.get("config") or {}).get("valores_fixos") or {})
+    except base.Parada as parada:
+        base.registrar_parada(erros, parada)
 
 
 def produtos(foco: Any, tabela: dict[str, list[str]]) -> list[str]:
@@ -500,55 +512,73 @@ OBRIGATORIOS_PEDIDO = (
 )
 
 
-def _socio(s: dict[str, Any], n: int) -> dict[str, Any]:
+def _checar(erros: list[base.Parada] | None, funcao: Callable[..., Any], *args: Any) -> Any:
+    if erros is not None and (args[0] is None or isinstance(args[0], str) and not args[0].strip()):
+        return ""
+    try:
+        return funcao(*args)
+    except base.Parada as parada:
+        base.registrar_parada(erros, parada)
+        return ""
+
+
+def _socio(s: dict[str, Any], n: int, erros: list[base.Parada] | None = None) -> dict[str, Any]:
     pre = f"socio_{n}."
-    tipo = TIPO_SOCIO[s["tipo"]]
+    tipo = TIPO_SOCIO.get(str(s.get("tipo")), "3")
     susep = None
-    if tipo != "1":
+    if tipo != "1" and s.get("tipo") in TIPO_SOCIO:
         susep = _digitos(s.get("susep"))
         if len(susep) != 9:
-            raise Motivo("socio_susep_ausente", [pre + "susep"])
+            base.registrar_parada(erros, Motivo("socio_susep_ausente", [pre + "susep"]))
     celular = _telefone(s.get("celular"), 11)
-    if celular is None:
-        raise Motivo("formato_invalido", [pre + "celular"])
-    email = _limite(s.get("email"), 120, pre + "email")
-    if not EMAIL.fullmatch(email):
-        raise Motivo("formato_invalido", [pre + "email"])
+    if celular is None and s.get("celular"):
+        base.registrar_parada(erros, Motivo("formato_invalido", [pre + "celular"]))
+    email = _checar(erros, _limite, s.get("email"), 120, pre + "email")
+    if email and not EMAIL.fullmatch(email):
+        base.registrar_parada(erros, Motivo("formato_invalido", [pre + "email"]))
     return {
         "tipo": tipo,
-        "cpf": _mascara(s["cpf"], r"\d{11}", pre + "cpf"),
-        "nome": _limite(s["nome"], 120, pre + "nome"),
-        "nascimento": _data(s["nascimento"], pre + "nascimento"),
-        "rg": _mascara(s["rg"], r"[A-Za-z0-9]{1,16}", pre + "rg"),
-        "rg_emissao": _data(s["rg_emissao"], pre + "rg_emissao"),
-        "rg_uf": _mascara(s["rg_uf"], r"[A-Z]{2}", pre + "rg_uf"),
-        "rg_orgao": _limite(s["rg_orgao"], 20, pre + "rg_orgao"),
+        "cpf": _checar(erros, _mascara, s.get("cpf"), r"\d{11}", pre + "cpf"),
+        "nome": _checar(erros, _limite, s.get("nome"), 120, pre + "nome"),
+        "nascimento": _checar(erros, _data, s.get("nascimento"), pre + "nascimento"),
+        "rg": _checar(erros, _mascara, s.get("rg"), r"[A-Za-z0-9]{1,16}", pre + "rg"),
+        "rg_emissao": _checar(erros, _data, s.get("rg_emissao"), pre + "rg_emissao"),
+        "rg_uf": _checar(erros, _mascara, s.get("rg_uf"), r"[A-Z]{2}", pre + "rg_uf"),
+        "rg_orgao": _checar(erros, _limite, s.get("rg_orgao"), 20, pre + "rg_orgao"),
         "susep": susep,
         "quota": None if tipo == "3" else str(centavos(s.get("quota")) or 0),
         "telefone": _telefone(s.get("telefone_fixo"), 10),
         "celular": celular,
         "email": email,
-        "cep": _mascara(s["cep"], r"\d{8}", pre + "cep"),
-        "logradouro": _limite(s["logradouro"], 100, pre + "logradouro"),
-        "numero": _limite(MASCARA.sub("", str(s["numero"])), 20, pre + "numero", r"[A-Za-z0-9 ]+"),
-        "complemento": _limite(s.get("complemento"), 10, pre + "complemento") or None,
-        "bairro": _limite(s["bairro"], 40, pre + "bairro"),
-        "cidade": str(s["cidade"]).strip(),
-        "uf": str(s["uf"]).strip(),
+        "cep": _checar(erros, _mascara, s.get("cep"), r"\d{8}", pre + "cep"),
+        "logradouro": _checar(erros, _limite, s.get("logradouro"), 100, pre + "logradouro"),
+        "numero": _checar(
+            erros,
+            _limite,
+            MASCARA.sub("", str(s.get("numero") or "")),
+            20,
+            pre + "numero",
+            r"[A-Za-z0-9 ]+",
+        ),
+        "complemento": _checar(erros, _limite, s.get("complemento"), 10, pre + "complemento")
+        or None,
+        "bairro": _checar(erros, _limite, s.get("bairro"), 40, pre + "bairro"),
+        "cidade": str(s.get("cidade")).strip(),
+        "uf": str(s.get("uf")).strip(),
     }
 
 
-def montar_valores(snap: dict[str, Any]) -> Valores:
+def montar_valores(snap: dict[str, Any], *, erros: list[base.Parada] | None = None) -> Valores:
     """Os valores do site, só a partir do snapshot (regras 4 a 6 e mapa de campos). Qualquer falta
     ou formato fora do padrão para aqui, sem tocar no site."""
     p = snap["pedido"]
     b = snap.get("bancario") or {}
-    fixos = snap["config"]["valores_fixos"]
+    fixos = (snap.get("config") or {}).get("valores_fixos") or {}
     socios = list(snap.get("socios") or [])
     if not socios:
-        raise Motivo("faltam_dados_socios", ["socios"])
+        base.registrar_parada(erros, Motivo("faltam_dados_socios", ["socios"]))
     if len(socios) > MAX_SOCIOS:
-        raise Motivo("socios_demais", ["socios"])
+        base.registrar_parada(erros, Motivo("socios_demais", ["socios"]))
     faltam = [k for k in OBRIGATORIOS_PEDIDO if not str(p.get(k) or "").strip()]
     if p.get("simples") is None:
         faltam.append("simples")
@@ -560,60 +590,84 @@ def montar_valores(snap: dict[str, Any]) -> Valores:
         if not str(s.get(k) or "").strip()
     ]
     if faltam:
-        raise Motivo("faltam_dados_socios", faltam)
-    cnpj = _mascara(p["cnpj"], r"\d{14}", "cnpj")
-    if cnpj[8:12] != "0001":
-        raise base.Parada("revisao_manual", "filial_nao_suportada")
-    conferir_composicao(socios)
+        base.registrar_parada(erros, Motivo("faltam_dados_socios", faltam))
+    cnpj = _checar(erros, _mascara, p.get("cnpj"), r"\d{14}", "cnpj")
+    if cnpj and cnpj[8:12] != "0001":
+        base.registrar_parada(erros, base.Parada("revisao_manual", "filial_nao_suportada"))
+    if socios:
+        _checar(erros, conferir_composicao, socios)
     capital = centavos(p.get("capital_social"))
     if not capital:
-        raise Motivo("capital_ausente", ["capital_social"])
-    lista = [_socio(s, n) for n, s in enumerate(socios, start=1)]
-    if sum(int(s["quota"]) for s in lista if s["quota"] is not None) != capital:
-        raise Motivo("capital_diferente_das_quotas", ["capital_social", "quota"])
-    if any(s["quota"] == "0" for s in lista):
-        raise Motivo("capital_diferente_das_quotas", ["quota"])
+        base.registrar_parada(erros, Motivo("capital_ausente", ["capital_social"]))
+    lista = [_socio(s, n, erros) for n, s in enumerate(socios, start=1)]
+    if (
+        lista
+        and capital
+        and sum(int(s["quota"]) for s in lista if s["quota"] is not None) != capital
+    ):
+        base.registrar_parada(
+            erros, Motivo("capital_diferente_das_quotas", ["capital_social", "quota"])
+        )
+    if any(s.get("quota") == "0" for s in lista):
+        base.registrar_parada(erros, Motivo("capital_diferente_das_quotas", ["quota"]))
     celular = _telefone(p.get("whatsapp"), 11) or _telefone(p.get("telefone"), 11)
     if celular is None:
-        raise Motivo("celular_ausente", ["whatsapp", "telefone"])
-    email = _limite(p["email"], 120, "email")
-    if not EMAIL.fullmatch(email):
-        raise Motivo("formato_invalido", ["email"])
-    banco = _mascara(b["banco_codigo"], r"\d{1,3}", "banco_codigo").zfill(3)
+        base.registrar_parada(erros, Motivo("celular_ausente", ["whatsapp", "telefone"]))
+    email = _checar(erros, _limite, p.get("email"), 120, "email")
+    if email and not EMAIL.fullmatch(email):
+        base.registrar_parada(erros, Motivo("formato_invalido", ["email"]))
+    banco = _checar(erros, _mascara, b.get("banco_codigo"), r"\d{1,3}", "banco_codigo").zfill(3)
     digito_agencia = str(b.get("agencia_digito") or "").strip().upper() or None
     if banco in BANCOS_COM_DIGITO and not digito_agencia:
-        raise Motivo("agencia_digito_ausente", ["agencia_digito"])
-    simples = bool(p["simples"])
+        base.registrar_parada(erros, Motivo("agencia_digito_ausente", ["agencia_digito"]))
+    simples = bool(p.get("simples"))
     aliquota = None
     if simples:
         try:
             aliquota = Decimal(str(p.get("aliquota_iss"))).quantize(Decimal("0.01"))
         except InvalidOperation:
-            raise Motivo("aliquota_iss_sem_codigo", ["aliquota_iss"]) from None
+            base.registrar_parada(erros, Motivo("aliquota_iss_sem_codigo", ["aliquota_iss"]))
+    proposta = fixos.get("proposta_por_foco")
+    bancos_duplicados = fixos.get("bancos_duplicados")
     return {
         "cnpj": cnpj,
-        "razao_social": razao_social(p["razao_social"]),
-        "data_fundacao": _data(p["data_fundacao"], "data_fundacao"),
+        "razao_social": _checar(erros, razao_social, p.get("razao_social")),
+        "data_fundacao": _checar(erros, _data, p.get("data_fundacao"), "data_fundacao"),
         "capital": str(capital),
-        "susep": _mascara(p["susep"], r"\d{9}", "susep"),
-        "inscricao_municipal": _mascara(p["inscricao_municipal"], r"[0-9A-Za-z]+", "inscricao"),
+        "susep": _checar(erros, _mascara, p.get("susep"), r"\d{9}", "susep"),
+        "inscricao_municipal": _checar(
+            erros, _mascara, p.get("inscricao_municipal"), r"[0-9A-Za-z]+", "inscricao"
+        ),
         "telefone": _telefone(p.get("telefone"), 10),
         "celular": celular,
         "email": email,
-        "cep": _mascara(p["cep"], r"\d{8}", "cep"),
-        "logradouro": _limite(p["logradouro"], 100, "logradouro"),
-        "numero": _limite(MASCARA.sub("", str(p["numero"])), 20, "numero", r"[A-Za-z0-9 ]+"),
-        "complemento": _limite(p.get("complemento"), 10, "complemento") or None,
-        "bairro": _limite(p["bairro"], 40, "bairro"),
-        "cidade": str(p["cidade"]).strip(),
-        "uf": str(p["uf"]).strip(),
+        "cep": _checar(erros, _mascara, p.get("cep"), r"\d{8}", "cep"),
+        "logradouro": _checar(erros, _limite, p.get("logradouro"), 100, "logradouro"),
+        "numero": _checar(
+            erros,
+            _limite,
+            MASCARA.sub("", str(p.get("numero") or "")),
+            20,
+            "numero",
+            r"[A-Za-z0-9 ]+",
+        ),
+        "complemento": _checar(erros, _limite, p.get("complemento"), 10, "complemento") or None,
+        "bairro": _checar(erros, _limite, p.get("bairro"), 40, "bairro"),
+        "cidade": str(p.get("cidade")).strip(),
+        "uf": str(p.get("uf")).strip(),
         "banco": banco,
-        "banco_rotulo": (fixos.get("bancos_duplicados") or {}).get(banco),
-        "agencia": _mascara(b["agencia"], r"\d{1,5}", "agencia"),
+        "banco_rotulo": bancos_duplicados.get(banco)
+        if isinstance(bancos_duplicados, dict)
+        else None,
+        "agencia": _checar(erros, _mascara, b.get("agencia"), r"\d{1,5}", "agencia"),
         "agencia_digito": digito_agencia,
-        "conta": _mascara(b["conta"], r"\d{1,13}", "conta"),
-        "digito": _mascara(str(b["digito"]).upper(), r"[0-9X]{1,2}", "digito"),
-        "produtos": produtos(p.get("foco"), fixos.get("proposta_por_foco") or {}),
+        "conta": _checar(erros, _mascara, b.get("conta"), r"\d{1,13}", "conta"),
+        "digito": _checar(
+            erros, _mascara, str(b.get("digito") or "").upper(), r"[0-9X]{1,2}", "digito"
+        ),
+        "produtos": _checar(erros, produtos, p.get("foco") or [], proposta)
+        if proposta_valida(proposta)
+        else [],
         "simples": simples,
         "aliquota": aliquota,
         "socios": lista,
@@ -744,6 +798,22 @@ def _validar(pdf: bytes) -> None:
         raise base.Parada("revisao_manual", "documento_ilegivel") from None
 
 
+def plano_anexos[Arquivo](
+    snap: dict[str, Any], por: dict[tuple[str, str | None], list[Arquivo]]
+) -> list[tuple[TipoAnexo, int | None, list[Arquivo] | None]]:
+    planos: list[tuple[TipoAnexo, int | None, list[Arquivo] | None]] = [
+        (t, None, por.get((t.crm, None))) for t in ANEXOS_EMPRESA
+    ]
+    for n, socio in enumerate(snap.get("socios") or [], start=1):
+        sid = str(socio.get("id"))
+        rg, cpf = por.get(("socio_rg", sid)), por.get(("socio_cpf", sid))
+        planos.append((ANEXOS_SOCIO[0], n, rg))
+        planos.append((ANEXOS_SOCIO[1], n, cpf or rg))  # sem CPF, o RG vai também (como na 027)
+        if socio.get("tipo") != "sem_susep":
+            planos.append((ANEXOS_SOCIO[2], n, por.get(("socio_susep", sid))))
+    return planos
+
+
 def ler_anexos(
     engine: Engine,
     tenant: uuid.UUID,
@@ -773,16 +843,7 @@ def ler_anexos(
             raise base.Parada("revisao_manual", "documento_alterado")
         socio = str(linha.socio_id) if linha.socio_id else None
         por.setdefault((linha.tipo, socio), []).append((linha.mime, conteudo))
-    planos: list[tuple[TipoAnexo, int | None, list[tuple[str, bytes]] | None]] = [
-        (t, None, por.get((t.crm, None))) for t in ANEXOS_EMPRESA
-    ]
-    for n, socio in enumerate(snap.get("socios") or [], start=1):
-        sid = str(socio.get("id"))
-        rg, cpf = por.get(("socio_rg", sid)), por.get(("socio_cpf", sid))
-        planos.append((ANEXOS_SOCIO[0], n, rg))
-        planos.append((ANEXOS_SOCIO[1], n, cpf or rg))  # sem CPF, o RG vai também (como na 027)
-        if socio.get("tipo") != "sem_susep":
-            planos.append((ANEXOS_SOCIO[2], n, por.get(("socio_susep", sid))))
+    planos = plano_anexos(snap, por)
     anexos = []
     for tipo, posicao, arquivos in planos:
         campo = f"socio_{posicao}.{tipo.crm.removeprefix('socio_')}" if posicao else tipo.crm
@@ -904,6 +965,15 @@ class Rede:
     barrada: str | None = None
     http: int | None = None  # 429/504 de uma consulta do site
     uploads: list[tuple[int, Any]] = field(default_factory=list)
+    listas: set[Any] = field(default_factory=set)  # listaSucursais pedidas e sem resposta
+
+    def pedido(self, pedido: Any) -> None:
+        # por trecho da URL: dados-json/listaSucursais/... ou o JSON do WCM (cmpntname)
+        if "listaSucursais" in pedido.url:
+            self.listas.add(pedido)
+
+    def pedido_fim(self, pedido: Any) -> None:
+        self.listas.discard(pedido)
 
     def decidir(self, url: str, metodo: str) -> str:
         """'seguir', 'abortar' (silencioso: rastreador, outro host) ou 'barrar'."""
@@ -1174,14 +1244,32 @@ OPCOES_JS = (
 )
 
 
+def _esperar_lista(page: Page, rede: Rede) -> None:
+    """A lista que chega depois redesenha o select e apaga a UF já mostrada (#440): só clica e
+    só olha o select depois de LISTA_QUIETA_MS sem pedido de lista no ar (o site pede a lista
+    de novo ~30 ms depois da 1ª resposta), e depois de o site ter pintado a resposta."""
+    quieta_desde = time.monotonic()
+    fim = quieta_desde + ESPERA_SUCURSAL_MS / 1000
+    while time.monotonic() - quieta_desde < LISTA_QUIETA_MS / 1000:
+        rede.conferir()
+        if time.monotonic() >= fim:
+            raise base.Parada("revisao_manual", "sucursal_nao_encontrada")
+        page.wait_for_timeout(200)
+        if rede.listas:
+            quieta_desde = time.monotonic()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
 def _clicar_segmento(page: Page, rede: Rede, fixos: dict[str, Any]) -> None:
     """Se a lista de sucursais chega depois do clique, o site não refiltra e a UF some (#373):
     alterna o segmento e clica de novo, até 3 vezes."""
     alvo = page.locator(f'{SEGMENTO}[value="{fixos["sucursal_segmento"]}"]')
     outro = page.locator(f'{SEGMENTO}:not([value="{fixos["sucursal_segmento"]}"])').first
+    _esperar_lista(page, rede)
     for tentativa in range(3):
         antes = page.evaluate(OPCOES_JS, "select#estado")
         alvo.click()
+        _esperar_lista(page, rede)
         if tentativa:
             # a lista de UF do outro segmento ainda está no select: espera o site trocá-la, senão
             # a UF é escolhida na lista velha e se perde quando o Angular redesenha (#373)
@@ -1413,7 +1501,7 @@ def preencher_banco_atuacao(page: Page, rede: Rede, v: Valores) -> None:
 SOCIO_PRONTO_JS = """([tipo, antes]) => {
   const nome = document.querySelector('#nomeS');
   const n = document.body.innerText.toLowerCase().split('susep inválida').length - 1;
-  if (n > antes) return 'susep_invalida';
+  if (n > antes) return 'susep_socio_invalida';
   if (!nome || nome.disabled) return null;
   if (tipo === '1') return 'ok';
   const s = (document.querySelector('#susepS')?.value || '').replace(/\\D/g, '');
@@ -1454,7 +1542,8 @@ def preencher_socio(page: Page, rede: Rede, s: dict[str, Any], n: int) -> Previa
         pass  # sem consulta à Receita: o desfecho vem da página, abaixo
     desfecho = _esperar(page, rede, SOCIO_PRONTO_JS, ESPERA_SOCIO_MS, arg=[s["tipo"], antes])
     if desfecho != "ok":
-        raise base.Parada("revisao_manual", desfecho)
+        # o site recusa a SUSEP ligada ao CPF do sócio, não a da corretora (#464)
+        raise Motivo(desfecho, [f"socio_{n}.cpf", f"socio_{n}.susep"])
     if s["tipo"] != "1":
         if _digitos(page.input_value("#susepS")) != s["susep"]:
             raise Motivo("socio_susep_divergente", [f"socio_{n}.susep"])
@@ -1540,6 +1629,9 @@ def _novo_contexto(navegador: Any, rede: Rede) -> Any:
     contexto = navegador.new_context(viewport=VIEWPORT, service_workers="block")
     contexto.set_default_timeout(base.TIMEOUT_MS)
     contexto.route("**/*", rede.guarda)
+    contexto.on("request", rede.pedido)  # só observam (#440)
+    contexto.on("requestfinished", rede.pedido_fim)
+    contexto.on("requestfailed", rede.pedido_fim)
     return contexto
 
 

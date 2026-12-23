@@ -1804,7 +1804,8 @@ def main(argv: list[str] | None = None) -> int:
     baixar_legados.add_argument("--limite", type=int, default=100)
     baixar_legados.add_argument("--pausa", type=float, default=1, help="segundos entre arquivos")
     listas_parser = comandos.add_parser("listas", help="coleta e cruza listas dos portais")
-    listas_parser.add_argument("seguradora", choices=listas.LEITORES)
+    # MAPFRE só pela leitura-portais: o `cruzar` do CSV dela exige código
+    listas_parser.add_argument("seguradora", choices=sorted(set(listas.LEITORES) - {"mapfre"}))
     listas_parser.add_argument("--tenant", required=True)
     listas_parser.add_argument("--dry-run", action="store_true")
 

@@ -2015,6 +2015,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/robo/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Conferencia Robo */
+        get: operations["conferencia_robo_cadastros_pares__id__robo_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/robo": {
         parameters: {
             query?: never;
@@ -2026,7 +2043,7 @@ export interface paths {
         put?: never;
         /**
          * Disparar Robo
-         * @description Spec 017i: "Disparar (preparar)" põe o par na fila do worker; o comercial recebe 403.
+         * @description Confere e põe o par na fila do worker.
          */
         post: operations["disparar_robo_cadastros_pares__id__robo_post"];
         delete?: never;
@@ -2511,7 +2528,8 @@ export interface paths {
         };
         /**
          * Titulares
-         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar.
+         * @description Comerciais ativos e quem já saiu, mas ainda tem posição a consultar ou despublicar, ou é o
+         *     titular da coleta automática.
          */
         get: operations["titulares_justos_renda_titulares_get"];
         put?: never;
@@ -2536,7 +2554,10 @@ export interface paths {
          */
         get: operations["consultar_justos_renda_get"];
         put?: never;
-        /** Importar */
+        /**
+         * Importar
+         * @description Importa o arquivo do bot. Com a coleta automática ligada, 409.
+         */
         post: operations["importar_justos_renda_post"];
         delete?: never;
         options?: never;
@@ -2622,6 +2643,93 @@ export interface paths {
          *     `data` e `valor_centavos` são os que o editor viu na lista: se mudaram, 409.
          */
         delete: operations["excluir_manual_justos_renda_manuais__tipo___ident__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/coleta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ler
+         * @description Configuração, última coleta e pendências (só contagens). Sem configuração, desligada.
+         */
+        get: operations["ler_justos_coleta_get"];
+        /**
+         * Configurar
+         * @description Escolhe o titular e liga ou desliga a coleta (auditado). Não publica nada, e qualquer
+         *     mudança suspende a atualização automática até o editor publicar de novo.
+         */
+        put: operations["configurar_justos_coleta_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/corretoras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ranking
+         * @description Corretoras da nossa base por prêmio emitido no mês, ou de janeiro até ele. O comercial
+         *     recebe só a própria carteira, com a posição dentro dela; a comissão é só do editor de Metas.
+         */
+        get: operations["ranking_justos_corretoras_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/corretoras/nao-vinculadas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Nao Vinculadas
+         * @description CNPJs com produção e sem cadastro na nossa base, e a soma das corretoras pessoa física.
+         */
+        get: operations["nao_vinculadas_justos_corretoras_nao_vinculadas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/cancelamentos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cancelamentos
+         * @description Meses do ano com emissão ou cancelamento. A RLS só entrega linhas ao editor de Metas e ao
+         *     titular da posição vigente; para os demais, a resposta vem vazia.
+         */
+        get: operations["cancelamentos_justos_cancelamentos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3987,6 +4095,23 @@ export interface components {
              */
             executado_em: string;
         };
+        /** CancelamentosJustos */
+        CancelamentosJustos: {
+            /** Ano */
+            ano: number;
+            /** Atualizado Em */
+            atualizado_em: string | null;
+            /** Meses */
+            meses: components["schemas"]["MesCancelamentosJustos"][];
+            /** Emitida Centavos */
+            emitida_centavos: number;
+            /** Cancelada Centavos */
+            cancelada_centavos: number;
+            /** Liquida Centavos */
+            liquida_centavos: number;
+            /** A Conferir */
+            a_conferir: number;
+        };
         /** Candidato */
         Candidato: {
             /**
@@ -4050,6 +4175,8 @@ export interface components {
             acionavel: boolean;
             /** Pedido Pendente */
             pedido_pendente: boolean;
+            /** Rodando */
+            rodando: boolean;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
         };
         /** CelulaAcompanhamento */
@@ -4172,6 +4299,40 @@ export interface components {
                 [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro");
             } | null;
         };
+        /** ColetaJustos */
+        ColetaJustos: {
+            /** Titular Id */
+            titular_id?: string | null;
+            /**
+             * Ligada
+             * @default false
+             */
+            ligada: boolean;
+            /** Ultima Coleta Em */
+            ultima_coleta_em?: string | null;
+            /** Ultima Tentativa Em */
+            ultima_tentativa_em?: string | null;
+            /** Falha */
+            falha?: string | null;
+            pendencias?: components["schemas"]["PendenciasJustos"] | null;
+            /**
+             * Publicar Automatico
+             * @default false
+             */
+            publicar_automatico: boolean;
+            /** Suspensa Por */
+            suspensa_por?: ("despublicada" | "titular_trocado" | "coleta_desligada") | null;
+            /**
+             * Meses Pulados
+             * @default []
+             */
+            meses_pulados: components["schemas"]["CompetenciaPulada"][];
+            /** Corretoras Falha */
+            corretoras_falha?: string | null;
+            /** Apolices Falha */
+            apolices_falha?: string | null;
+            fechamento_pendente?: components["schemas"]["FechamentoPendenteJustos"] | null;
+        };
         /** ColetaYouse */
         ColetaYouse: {
             /**
@@ -4203,6 +4364,19 @@ export interface components {
             id: string;
             /** Nome */
             nome: string;
+        };
+        /** ComissaoVaziaJustos */
+        ComissaoVaziaJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "provisoria" | "diverge";
         };
         /** ComparativoKpis */
         ComparativoKpis: {
@@ -4571,6 +4745,13 @@ export interface components {
             perguntas: string[];
             equipe?: components["schemas"]["CompletarEquipe"] | null;
         };
+        /** Conferencia */
+        Conferencia: {
+            /** Pronto */
+            pronto: boolean;
+            /** Faltas */
+            faltas: components["schemas"]["Falta"][];
+        };
         /** ConferenciaJustos */
         ConferenciaJustos: {
             /**
@@ -4707,6 +4888,16 @@ export interface components {
             datas: {
                 [key: string]: string;
             };
+        };
+        /** ConfigurarColetaJustos */
+        ConfigurarColetaJustos: {
+            /**
+             * Titular Id
+             * Format: uuid
+             */
+            titular_id: string;
+            /** Ligada */
+            ligada: boolean;
         };
         /** ConfirmarEnvio */
         ConfirmarEnvio: {
@@ -5311,6 +5502,24 @@ export interface components {
                 [key: string]: components["schemas"]["Vinculo"];
             };
         };
+        /** CorretoraJustos */
+        CorretoraJustos: {
+            /** Posicao */
+            posicao: number;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Premio Centavos */
+            premio_centavos: number;
+            /** Quantidade */
+            quantidade: number;
+            /** Comissao Centavos */
+            comissao_centavos?: number | null;
+        };
         /** CorretorasSemProducao */
         CorretorasSemProducao: {
             /**
@@ -5541,6 +5750,10 @@ export interface components {
         };
         /** DecisaoSaida */
         DecisaoSaida: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
             /** Id */
             id: number;
             /** Decisao */
@@ -5694,6 +5907,16 @@ export interface components {
             disparados: number;
             /** Ignorados */
             ignorados: components["schemas"]["Ignorado"][];
+        };
+        /** DisparoRecusado */
+        DisparoRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "falta_dado" | "conferencia_indisponivel";
+            /** Faltas */
+            faltas?: components["schemas"]["Falta"][] | null;
         };
         /** Divergencia */
         Divergencia: {
@@ -6337,6 +6560,15 @@ export interface components {
             /** Diferenca Nao Discriminada */
             diferenca_nao_discriminada: number | null;
         };
+        /** Falta */
+        Falta: {
+            /** Codigo */
+            codigo: string;
+            /** Rotulo */
+            rotulo: string;
+            /** Onde */
+            onde: string;
+        };
         /** Fechamento */
         Fechamento: {
             /**
@@ -6373,6 +6605,13 @@ export interface components {
             reaberto_em: string | null;
             /** Vigente */
             vigente: boolean;
+        };
+        /** FechamentoPendenteJustos */
+        FechamentoPendenteJustos: {
+            /** Competencias */
+            competencias: string[];
+            /** Motivo */
+            motivo: string;
         };
         /** Ficha */
         Ficha: {
@@ -6587,6 +6826,33 @@ export interface components {
              */
             reconciliacao_busca?: components["schemas"]["BuscaEnviados"][] | null;
         };
+        /** Fonte */
+        Fonte: {
+            /** Id */
+            id: string;
+            /**
+             * Grupo
+             * @enum {string}
+             */
+            grupo: "coleta" | "leitura";
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "rodando" | "ok" | "ressalva" | "falha" | "sem_registro" | "desligado" | "restrito";
+            /** Ultima Em */
+            ultima_em?: string | null;
+            /** Resultado */
+            resultado?: string | null;
+            /** Proxima Execucao */
+            proxima_execucao?: string | null;
+            /** Motivo */
+            motivo?: string | null;
+            /** Orientacao */
+            orientacao?: string | null;
+        };
         /** ForaES */
         ForaES: {
             /** Realizado */
@@ -6732,6 +6998,8 @@ export interface components {
             par_id: string;
             /** Motivo */
             motivo: string;
+            /** Faltas */
+            faltas?: components["schemas"]["Falta"][] | null;
         };
         /** ImportacaoItem */
         ImportacaoItem: {
@@ -7566,6 +7834,22 @@ export interface components {
              */
             mfa_dispensado: boolean;
         };
+        /** MesCancelamentosJustos */
+        MesCancelamentosJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Emitida Centavos */
+            emitida_centavos: number;
+            /** Cancelada Centavos */
+            cancelada_centavos: number;
+            /** Liquida Centavos */
+            liquida_centavos: number;
+            /** A Conferir */
+            a_conferir: number;
+        };
         /** MesColetaYouse */
         MesColetaYouse: {
             /**
@@ -7710,6 +7994,40 @@ export interface components {
             /** Acao */
             acao: string;
         };
+        /** NaoVinculadaJustos */
+        NaoVinculadaJustos: {
+            /** Documento */
+            documento: string | null;
+            /** Premio Centavos */
+            premio_centavos: number;
+            /** Quantidade */
+            quantidade: number;
+            /** Comissao Centavos */
+            comissao_centavos?: number | null;
+        };
+        /** NaoVinculadasJustos */
+        NaoVinculadasJustos: {
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Atualizado Em */
+            atualizado_em: string | null;
+            /** Competencias Sem Detalhe */
+            competencias_sem_detalhe: string[];
+            /** Comissao Visivel */
+            comissao_visivel: boolean;
+            /** Comissao Vazia */
+            comissao_vazia: components["schemas"]["ComissaoVaziaJustos"][];
+            /** Itens */
+            itens: components["schemas"]["NaoVinculadaJustos"][];
+        };
         /** NaoVinculadoItem */
         NaoVinculadoItem: {
             /** Chave Origem */
@@ -7814,6 +8132,66 @@ export interface components {
             manifest_sha256: string;
             /** Financial Snapshot Sha256 */
             financial_snapshot_sha256: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "conferencia" | "homologado";
+            /**
+             * Coverage
+             * @enum {string}
+             */
+            coverage: "nao_homologada" | "homologada";
+            blockers: components["schemas"]["BloqueiosJustos"];
+            /** Days */
+            days: components["schemas"]["DiaJustos"][];
+            /** Months */
+            months: components["schemas"]["MesJustos"][];
+        };
+        /**
+         * PacoteLido
+         * @description O pacote na resposta da API. O hash financeiro deriva da comissão: só o editor recebe.
+         */
+        PacoteLido: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Insurer
+             * @constant
+             */
+            insurer: "justos";
+            /**
+             * Unit
+             * @constant
+             */
+            unit: "BRL_cent";
+            /**
+             * Concept
+             * @constant
+             */
+            concept: "premio_liquido_por_emissao";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Financial Snapshot Sha256 */
+            financial_snapshot_sha256: string | null;
             /**
              * State
              * @enum {string}
@@ -8437,6 +8815,16 @@ export interface components {
             /** Competencia */
             competencia: string;
         };
+        /**
+         * PedidosConcluidos
+         * @description Pedidos de cadastro fechados pela situação gravada (spec 033, regra 5).
+         */
+        PedidosConcluidos: {
+            /** Pedidos Concluidos */
+            pedidos_concluidos: number;
+            /** Pedidos Com Robo */
+            pedidos_com_robo: number;
+        };
         /** Pendencia */
         Pendencia: {
             /** Campo */
@@ -8454,6 +8842,22 @@ export interface components {
             docs_recusados: number;
             /** Docs Quarentena */
             docs_quarentena: number;
+        };
+        /**
+         * PendenciasJustos
+         * @description Só contagens: não bloqueiam a publicação (spec 046, regra 7).
+         */
+        PendenciasJustos: {
+            /** Anuais Sem Parcela 1 */
+            anuais_sem_parcela_1: number;
+            /** Mensais Sem Cobranca */
+            mensais_sem_cobranca: number;
+            /** Mensais Com Duas Cobrancas */
+            mensais_com_duas_cobrancas: number;
+            /** Dia Fora Do Extrato */
+            dia_fora_do_extrato: number;
+            /** Provisorios Antigos */
+            provisorios_antigos: number;
         };
         /** PessoaMetas */
         PessoaMetas: {
@@ -8494,6 +8898,11 @@ export interface components {
              */
             usuario_id: string;
             /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "arquivo" | "portal";
+            /**
              * Importado Em
              * Format: date-time
              */
@@ -8506,7 +8915,7 @@ export interface components {
             competencias_pendentes: string[];
             /** Competencias Fora */
             competencias_fora: string[];
-            pacote: components["schemas"]["PacoteJustos"];
+            pacote: components["schemas"]["PacoteLido"];
         };
         /** Presenca */
         Presenca: {
@@ -8680,6 +9089,11 @@ export interface components {
              */
             usuario_id: string;
             /**
+             * Origem
+             * @enum {string}
+             */
+            origem: "arquivo" | "portal";
+            /**
              * Importado Em
              * Format: date-time
              */
@@ -8692,7 +9106,7 @@ export interface components {
             competencias_pendentes: string[];
             /** Competencias Fora */
             competencias_fora: string[];
-            pacote: components["schemas"]["PacoteJustos"];
+            pacote: components["schemas"]["PacoteLido"];
             /** Competencias Puladas */
             competencias_puladas: components["schemas"]["CompetenciaPulada"][];
         };
@@ -8729,6 +9143,29 @@ export interface components {
             nome_bradesco: string | null;
             /** Premio Aceito Ano */
             premio_aceito_ano: number | null;
+        };
+        /** RankingJustos */
+        RankingJustos: {
+            /**
+             * Inicio
+             * Format: date
+             */
+            inicio: string;
+            /**
+             * Fim
+             * Format: date
+             */
+            fim: string;
+            /** Atualizado Em */
+            atualizado_em: string | null;
+            /** Competencias Sem Detalhe */
+            competencias_sem_detalhe: string[];
+            /** Comissao Visivel */
+            comissao_visivel: boolean;
+            /** Comissao Vazia */
+            comissao_vazia: components["schemas"]["ComissaoVaziaJustos"][];
+            /** Itens */
+            itens: components["schemas"]["CorretoraJustos"][];
         };
         /**
          * RascunhoCriado
@@ -10279,6 +10716,8 @@ export interface components {
             rodadas: {
                 [key: string]: components["schemas"]["Rodada"][];
             };
+            /** Fontes */
+            fontes?: components["schemas"]["Fonte"][] | null;
         };
     };
     responses: never;
@@ -12422,11 +12861,13 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PedidosConcluidos"];
+                };
             };
             /** @description Unauthorized */
             401: {
@@ -16383,6 +16824,67 @@ export interface operations {
             };
         };
     };
+    conferencia_robo_cadastros_pares__id__robo_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conferencia"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisparoRecusado"];
+                };
+            };
+        };
+    };
     disparar_robo_cadastros_pares__id__robo_post: {
         parameters: {
             query?: never;
@@ -16430,7 +16932,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoboRecusado"];
+                    "application/json": components["schemas"]["RoboRecusado"] | components["schemas"]["DisparoRecusado"];
                 };
             };
             /** @description Validation Error */
@@ -16447,7 +16949,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DisparoRecusado"];
+                };
             };
         };
     };
@@ -18043,6 +18547,154 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ler_justos_coleta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaJustos"];
+                };
+            };
+        };
+    };
+    configurar_justos_coleta_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigurarColetaJustos"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ranking_justos_corretoras_get: {
+        parameters: {
+            query: {
+                competencia: string;
+                periodo?: "mes" | "ano";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RankingJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    nao_vinculadas_justos_corretoras_nao_vinculadas_get: {
+        parameters: {
+            query: {
+                competencia: string;
+                periodo?: "mes" | "ano";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NaoVinculadasJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelamentos_justos_cancelamentos_get: {
+        parameters: {
+            query?: {
+                ano?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelamentosJustos"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -83,8 +83,16 @@ describe('Produção Youse', () => {
   it.each(['comercial', 'administrativo'])('fecha a tela para %s sem consultar a API', async (papel) => {
     const chamadas = abrir(papel, COM_DADOS);
     expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Youse' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Youse/ })).not.toBeInTheDocument();
     expect(chamadas.filter((c) => c.includes('youse'))).toEqual([]);
+  });
+
+  it('gestor chega na Youse pela escolha da seguradora', async () => {
+    abrir('gestor', COM_DADOS);
+    window.history.replaceState(null, '', '/producao');
+    fireEvent.popState(window);
+    fireEvent.click(await screen.findByRole('link', { name: 'Abrir Youse →' }));
+    expect(await screen.findByRole('heading', { name: 'Produção Youse' })).toBeInTheDocument();
   });
 
   it('gestor importa o pacote e a tela se atualiza', async () => {

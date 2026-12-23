@@ -66,7 +66,7 @@ def test_vinculo_manual(equipe: Equipe, owner_engine: Engine) -> None:
     rota = f"/base-corretores/{cid}/vinculos/mapfre"
     for papel, situacao in (("gestor", "filial"), ("adm", "produtor"), ("ana", None)):
         r = equipe[papel].put(rota, json={"situacao": situacao})
-        assert r.status_code == 204
+        assert r.status_code == 200
         with owner_engine.connect() as conn:
             atual = conn.execute(
                 text(
@@ -109,7 +109,7 @@ def test_lista_tag_verificada_e_documento_mascarado(equipe: Equipe, owner_engine
             {"c": pj},
         )
     rota = f"/base-corretores/{pj}/vinculos/mapfre"
-    assert equipe["ana"].put(rota, json={"situacao": "sem_cadastro"}).status_code == 204
+    assert equipe["ana"].put(rota, json={"situacao": "sem_cadastro"}).status_code == 200
     itens = {i["id"]: i for i in equipe["adm"].get("/base-corretores").json()["itens"]}
     assert itens[pj]["documento"] == CNPJ
     assert itens[pj]["vinculos"]["mapfre"]["situacao"] == "sem_cadastro"  # verificado vence

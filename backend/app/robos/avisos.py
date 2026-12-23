@@ -57,6 +57,12 @@ MOTIVOS = {
     "leitura_falha": "falhou duas vezes hoje",
     "leitura_freio": "freio: novos demais, todos foram à revisão",
     "leitura_cadastros": "cadastros novos criados",
+    # spec 046: só o motivo e contagens
+    "justos_login": "a coleta da renda Justos precisa de login no portal",
+    "justos_falha": "a coleta da renda Justos falhou e nada foi gravado",
+    "justos_corretoras": "a produção da Justos por corretora não foi atualizada",
+    "justos_apolices": "os cancelamentos da Justos não foram conferidos",
+    "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",
 }
 
 RECENTES = text("""

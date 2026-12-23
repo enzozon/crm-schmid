@@ -236,6 +236,17 @@ def test_falha_de_transporte_retem_reserva_e_da_vez_a_outro_documento(
     assert rodar(owner_engine, cliente) is None
 
 
+def test_pedido_informado_deixa_os_outros_na_fila(documento: str, owner_engine: Engine) -> None:
+    with owner_engine.connect() as conn:
+        pedido = conn.execute(
+            text("SELECT pedido_id FROM pedido_documentos WHERE id = :d"), {"d": documento}
+        ).scalar_one()
+    cliente = Falso(erro=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://a")))
+    assert ia.processar(owner_engine, cliente, CFG, 5, [uuid.uuid4()]) == {}
+    assert cliente.chamadas == []
+    assert ia.processar(owner_engine, cliente, CFG, 5, [uuid.uuid4(), pedido]) == {"erro": 1}
+
+
 @pytest.mark.parametrize("falha_atrasada", [False, True])
 def test_dois_workers_e_retomada_preservam_resultado_da_nova_tentativa(
     documento: str, owner_engine: Engine, falha_atrasada: bool
@@ -333,8 +344,13 @@ def test_worker_chave_explicita_sem_retries_nem_corpo_no_log(
         )
 
     def processar(
-        engine: Engine, cliente: anthropic.Anthropic, cfg: ia.Config, limite: int
+        engine: Engine,
+        cliente: anthropic.Anthropic,
+        cfg: ia.Config,
+        limite: int,
+        pedidos: list[uuid.UUID] | None,
     ) -> dict[str, int]:
+        assert pedidos is None
         assert cliente.auth_token is None and cliente.credentials is None
         assert cliente.max_retries == 0
         assert ia.estimar_entrada("application/pdf", pdf_malformado) == 302_000

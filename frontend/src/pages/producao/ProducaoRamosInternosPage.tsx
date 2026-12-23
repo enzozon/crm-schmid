@@ -40,7 +40,7 @@ function indexarOriginais(itens: RamoInternoItem[]): Record<number, ProdutoRamoI
 }
 
 export function ProducaoRamosInternosPage() {
-  useDocumentTitle('Produção · Ramos internos');
+  useDocumentTitle('Produção · Bradesco · Ramos internos');
 
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -192,7 +192,7 @@ export function ProducaoRamosInternosPage() {
 
   if (!canManage) {
     return (
-      <AppShell sectionTitle="Produção">
+      <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
         <ProducaoSubnav />
         <ProducaoAcessoRestrito mensagem="Esta área está disponível apenas para o perfil gestor." />
       </AppShell>
@@ -200,7 +200,7 @@ export function ProducaoRamosInternosPage() {
   }
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Bradesco" sectionParent={{ to: '/producao', label: 'Produção' }}>
       <ProducaoSubnav
         atualizadoAte={referencias ? (referencias.atual?.referencia ?? null) : undefined}
       />
@@ -327,27 +327,27 @@ export function ProducaoRamosInternosPage() {
             ) : (
               <div className="table-wrap">
                 <div className="table-scroll">
-                  <table className="data-table" style={{ minWidth: 0 }}>
+                  <table role="table" className="data-table tabela-bloco-movel" style={{ minWidth: 0 }}>
                     <caption className="sr-only">
                       Tabela de de-para de códigos de Ramo Interno por produto
                     </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Código</th>
-                        <th scope="col">Produto</th>
-                        <th scope="col">Situação</th>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">Código</th>
+                        <th role="columnheader" scope="col">Produto</th>
+                        <th role="columnheader" scope="col">Situação</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {itens.map((item) => {
                         const ehNovo = !(item.codigo in originais);
                         const foiAlterado = !ehNovo && originais[item.codigo] !== item.produto;
                         return (
-                          <tr key={item.codigo}>
-                            <td className="tabular">
+                          <tr role="row" key={item.codigo}>
+                            <td role="cell" className="tabular" data-rotulo="Código">
                               <strong>{item.codigo}</strong>
                             </td>
-                            <td>
+                            <td role="cell" data-rotulo="Produto">
                               <select
                                 aria-label={`Produto do ramo ${item.codigo}`}
                                 className="select select-compact"
@@ -367,7 +367,11 @@ export function ProducaoRamosInternosPage() {
                                 ))}
                               </select>
                             </td>
-                            <td>
+                            <td
+                              role="cell"
+                              className={ehNovo ? 'bloco-acoes' : undefined}
+                              data-rotulo="Situação"
+                            >
                               <div className="row-actions">
                                 {ehNovo ? (
                                   <>

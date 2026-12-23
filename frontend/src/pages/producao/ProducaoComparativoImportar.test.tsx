@@ -29,7 +29,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('Comparativo ano cheio com base de BI de 30/12 mostra a data de corte (spec 007)', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
@@ -57,7 +57,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('Comparativo exibe modo proporcional/ano cheio, base estimada (*), base indisponível (—) e trata 409', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     const requestedUrls: string[] = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -89,7 +89,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
 
     // 409 base ausente -> estado vazio
     vi.restoreAllMocks();
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
@@ -112,7 +112,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('cartão mostra o total do grupo com a % oficial, rotula estimativa e o seletor envia a referência', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     const urls: URL[] = [];
     const referencias = {
       ...REFERENCIAS_ATIVAS,
@@ -200,7 +200,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('ano cheio com total do grupo mostra grupo + mesmas corretoras; sem total do grupo mostra só mesmas corretoras', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     let semGrupo = false;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), window.location.origin);
@@ -250,7 +250,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('rotula a base pela última % oficial + dias úteis (issue #93)', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), window.location.origin);
       if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
@@ -276,7 +276,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('mostra o KPI do grupo quando a lista de corretoras está vazia', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), window.location.origin);
       if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
@@ -300,7 +300,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it.each([409, 200])('permite remover a busca após resposta %i para o recorte', async (status) => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), window.location.origin);
       if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
@@ -330,7 +330,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('Comparativo exibe nome no Bradesco na tabela quando devolvido pela API', async () => {
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), window.location.origin);
       if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
@@ -354,7 +354,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('comercial recebe acesso restrito em /producao/importar e /producao/historico sem chamar API de importações', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
@@ -371,7 +371,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
     unmount();
 
     vi.restoreAllMocks();
-    window.history.replaceState(null, '', '/producao/historico');
+    window.history.replaceState(null, '', '/producao/bradesco/historico');
     const fetchSpy2 = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(COMERCIAL_ME);
@@ -388,7 +388,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('administrativo faz upload com referência opcional, vincula ocorrência, exige motivo ao forçar, trata 409 e consulta histórico', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     let confirmCalls = 0;
     let lastConfirmBody: string | null = null;
     let uploadedReferencia: FormDataEntryValue | null = null;
@@ -509,7 +509,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
   });
 
   it('ao escolher referência depois do upload, atualiza a prévia pela API, exibe substituição e mantém detecção de concorrência (409)', async () => {
-    window.history.replaceState(null, '', '/producao/importar');
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
     const uploadedRefs: (FormDataEntryValue | null)[] = [];
     const discardedIds: string[] = [];
     let confirmUrl: string | null = null;
@@ -606,7 +606,7 @@ describe('Comparativo, Importar e Histórico (permissões e fluxos)', () => {
 
   it('escapa nome de corretora com HTML no tooltip de Maiores altas e quedas', async () => {
     const nomeMalicioso = 'Corretora <img src=x onerror="window.__xss=1">';
-    window.history.replaceState(null, '', '/producao/comparativo');
+    window.history.replaceState(null, '', '/producao/bradesco/comparativo');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);

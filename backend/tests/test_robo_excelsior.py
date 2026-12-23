@@ -117,6 +117,13 @@ class Manipulador(SimpleHTTPRequestHandler):
                   fetch('/api/formulario-novo', {method: 'POST', body: new FormData()})
                     .catch(() => {});
                 </script>"""
+            if self.server.cenario == "medicao_cloudflare":
+                html += """<script>
+                  const medicao = new XMLHttpRequest();
+                  medicao.open('POST', '/cdn-cgi/rum');
+                  medicao.setRequestHeader('Content-Type', 'application/json');
+                  medicao.send('{}');
+                </script>"""
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -842,6 +849,17 @@ def test_preparo_barra_post_desconhecido_sem_repetir(
     assert "formulario-novo" not in falsa.chamadas and "submit" not in falsa.chamadas
 
 
+@pytest.mark.navegador
+@pytest.mark.usefixtures("chromium")
+def test_medicao_do_cloudflare_nao_derruba_o_preparo(
+    disparado: str, falsa: Falsa, owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    falsa.cenario = "medicao_cloudflare"
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    assert "formulário inesperada" not in caplog.text
+    assert not [c for c in falsa.chamadas if "rum" in c]
+
+
 # mensagens no formato do Playwright, só para o classificador (nenhuma sai da API)
 ERROS_DE_PAGINA = {
     "seletor": PlaywrightTimeout(
@@ -1213,12 +1231,15 @@ def test_erro_de_rede_do_playwright_e_transitorio() -> None:
 
 def test_pasta_de_falhas_700_e_retencao(tmp_path: Path) -> None:
     base = tmp_path / "robo-falhas"
+    agora = time.time()
     velha = base / "velha"
     velha.mkdir(parents=True)
-    oito_dias = time.time() - 8 * 24 * 3600
-    os.utime(velha, (oito_dias, oito_dias))
+    trinta_um_dias = agora - 31 * 24 * 3600
+    os.utime(velha, (trinta_um_dias, trinta_um_dias))
     recente = base / "recente"
     recente.mkdir()
+    vinte_nove_dias = agora - 29 * 24 * 3600
+    os.utime(recente, (vinte_nove_dias, vinte_nove_dias))
     pasta = robo.pasta_da_falha(base, "exec-1")
     assert pasta == base / "exec-1" and pasta.is_dir()
     assert pasta.stat().st_mode & 0o777 == 0o700 and base.stat().st_mode & 0o777 == 0o700

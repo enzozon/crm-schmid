@@ -259,6 +259,7 @@ idempotente. Depois ele acompanha o andamento sem captcha e guarda o protocolo n
     | `filial_nao_suportada` | dado | CNPJ que não é matriz |
     | `receita_nao_localizada` | dado | Receita não achou o CNPJ ativo |
     | `susep_invalida` | dado | SUSEP da corretora não ativa no site |
+    | `susep_socio_invalida` | dado | passo do sócio: site recusa a SUSEP ligada ao CPF dele |
     | `susep_indisponivel`, `susep_consulta_lenta` | técnico | consulta SUSEP fora ou lenta |
     | `susep_divergente` | dado | SUSEP do site ≠ do pedido |
     | `ramo_susep_vazio` | dado | ramo não marcado pela consulta |
@@ -491,7 +492,7 @@ O schema do par ganha `sondagem_em` e `sondagem_resultado`. Escritas exigem
   endereço, protocolo junto com dado, nem conteúdo de página. Erros passam por
   `diagnostico._mascarar`.
 - **Retenção:** prints e `robo-anexos` 24 h (ou apagados logo depois de `enviado`); prévia 12
-  meses após o estado final (`robo_expurgar_execucoes`); `robo-falhas` 7 dias, 0700.
+  meses após o estado final (`robo_expurgar_execucoes`); `robo-falhas` 30 dias, 0700.
 - **Testes:** só dados fictícios (CNPJ e CPF gerados com DV, `@example.invalid`, PDFs
   sintéticos). Nenhum dado real entra no repositório, em fixture, em issue ou em prompt.
 

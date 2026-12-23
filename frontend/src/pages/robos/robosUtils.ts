@@ -27,6 +27,22 @@ export const NOME: Record<NomeRobo, string> = {
   backup: 'Cópia de segurança',
 };
 
+export const NOME_FONTE: Record<string, string> = {
+  coleta_justos: 'Coleta Justos',
+  leitura_youse: 'Leitura Youse',
+  leitura_suhai: 'Leitura Suhai',
+  leitura_justos: 'Leitura Justos',
+  leitura_ezze: 'Leitura Ezze',
+  leitura_zurich: 'Leitura Zurich',
+  leitura_mapfre: 'Leitura MAPFRE',
+};
+
+export function funcaoFonte(fonte: { id: string; grupo: string }): string {
+  return fonte.grupo === 'coleta'
+    ? 'Lê o extrato da Justos para a produção.'
+    : 'Lê a lista de corretoras do portal para a nossa base.';
+}
+
 export const FUNCAO: Record<NomeRobo, string> = {
   metlife: 'Prepara os dados e as ações locais MetLife; portal aguardando homologação.',
   youse: 'Preenche o cadastro da corretora no portal da Youse para conferência.',
@@ -143,6 +159,8 @@ const MOTIVO_FILA: Record<string, string> = {
   previa_pronta: 'a prévia já está pronta',
   par_nao_encontrado: 'o pedido mudou de etapa ou não está mais disponível',
   envio_sem_reconciliacao: 'Confirme com a seguradora se o envio chegou',
+  falta_dado: 'falta completar ou conferir dados do pedido',
+  conferencia_indisponivel: 'não foi possível conferir o pedido agora; tente de novo',
 };
 
 const NOME_DOCUMENTO_FALTA: Record<string, string> = {
@@ -220,6 +238,18 @@ export function motivoFila(motivo: string, robo: NomeRobo, catalogo: Catalogo): 
     return 'motivo ainda não catalogado; confira o pedido';
   }
   return motivo;
+}
+
+/** Motivo de um pedido ignorado no lote; com `falta_dado`, diz o que falta. */
+export function motivoRecusado(
+  { motivo, faltas }: { motivo: string; faltas?: { rotulo: string }[] | null },
+  robo: NomeRobo,
+  catalogo: Catalogo,
+): string {
+  if (motivo === 'falta_dado' && faltas?.length) {
+    return `falta: ${[...new Set(faltas.map((f) => f.rotulo))].join(', ')}`;
+  }
+  return motivoFila(motivo, robo, catalogo);
 }
 
 /** Orientação amigável do catálogo para um código de falha, sem expor código técnico. */

@@ -18,6 +18,7 @@ from app.justos import coletor
 from app.justos.coletor import Apuracao, apurar, extrato, meses_ate
 
 HOJE = date(2026, 6, 15)
+CNPJ = "11111111000191"  # fictício
 
 
 def linha(
@@ -26,6 +27,7 @@ def linha(
     quando: str,
     parcela: tuple[int, int] | None = None,
     comissao: str | None = "1.00",
+    corretora: str | None = CNPJ,
 ) -> dict[str, Any]:
     return {
         "tipo": "annual" if parcela else "monthly",
@@ -34,6 +36,7 @@ def linha(
         "comissao": comissao,
         "movido_em": quando if "T" in quando else f"{quando}T12:00:00-03:00",
         "parcela": [str(parcela[0]), str(parcela[1])] if parcela else None,
+        "corretora": corretora,
     }
 
 
@@ -301,7 +304,7 @@ def test_data_sem_fuso_e_resumo_de_outro_mes() -> None:
 
 # --- leitura na página (Chromium real, API simulada, sem rede) ---
 
-SEGREDOS = ("Segurado Fictício", "ABC1D23", "00000000191", "token-ficticio")
+SEGREDOS = ("Segurado Fictício", "ABC1D23", "00000000191", "token-ficticio", "Corretora Fictícia")
 
 
 def _item(n: int) -> dict[str, Any]:
@@ -312,6 +315,7 @@ def _item(n: int) -> dict[str, Any]:
         "commission": 1.01,
         "moved_at": "2025-04-04T12:00:00Z",
         "installment": {"current": 1, "total": 10},
+        "partner": {"slug": "x", "legal_name": SEGREDOS[4], "cpf_cnpj": CNPJ},
         "insured_name": SEGREDOS[0],
         "plate": SEGREDOS[1],
         "document": SEGREDOS[2],
@@ -332,7 +336,8 @@ class Api:
     def responder(self, rota: Route) -> None:
         url = urlsplit(rota.request.url)
         if url.hostname == "assessorias.justos.com.br":
-            rota.fulfill(content_type="text/html", body="<p>Produção</p>")
+            senha = '<input type="password">' if url.path == "/login" else ""
+            rota.fulfill(content_type="text/html", body=f"<p>Produção</p>{senha}")
             return
         if url.hostname != "api.justos.com.br":
             rota.abort()
@@ -398,6 +403,7 @@ def test_le_todas_as_paginas_sem_nome_placa_documento_nem_token(pagina: Page, ap
         "comissao": "1.01",
         "movido_em": "2025-04-04T12:00:00Z",
         "parcela": ["1", "10"],
+        "corretora": CNPJ,
     }
     assert not [s for s in SEGREDOS if s in json.dumps(dados, ensure_ascii=False)]
     assert api.pedidos == [
@@ -407,6 +413,27 @@ def test_le_todas_as_paginas_sem_nome_placa_documento_nem_token(pagina: Page, ap
     extratos = coletor.ler_extratos(pagina, abril)
     assert apurar(extratos, date(2025, 4, 30)).meses == []
     assert "uuid-" not in repr(extratos)
+
+
+@pytest.mark.parametrize(
+    ("partner", "esperado"),
+    [
+        ({"cpf_cnpj": SEGREDOS[2]}, "pf"),  # o CPF não sai da página
+        ({"cpf_cnpj": "11.111.111/0001-91"}, None),
+        ({"cpf_cnpj": None}, None),
+        ({"cpf_cnpj": 11111111000191}, None),
+        (None, None),
+    ],
+)
+def test_corretora_cpf_ou_formato_estranho(
+    pagina: Page, api: Api, partner: Any, esperado: str | None
+) -> None:
+    api.itens = [_item(0) | {"partner": partner}]
+    dados = pagina.evaluate(coletor._LER_MES, "2025-04")
+    assert dados["linhas"][0]["corretora"] == esperado
+    assert SEGREDOS[2] not in json.dumps(dados)
+    [e] = coletor.ler_extratos(pagina, date(2025, 4, 1))  # a coleta total segue
+    assert e.linhas[0].corretora == esperado
 
 
 def test_mes_sem_linhas(pagina: Page, api: Api) -> None:
@@ -433,6 +460,74 @@ def test_falhas_da_leitura(pagina: Page, api: Api) -> None:
     assert motivo() == "navegador_sem_login"
     pagina.evaluate("localStorage.clear()")
     assert motivo() == "navegador_sem_login"
+
+
+def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.itens = []
+    api.status = 401
+    logins: list[str] = []
+
+    def ler_na_aba(seguradora: str, leitor: Any, *, reservar_login: Any) -> Any:
+        return listas._ler(pagina, leitor, reservar_login, listas._TELA_LOGIN[seguradora])
+
+    def entrar(pg: Page) -> None:
+        logins.append(pg.url)
+        api.status = 200
+        pg.goto("https://assessorias.justos.com.br/inicio")
+
+    monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
+    monkeypatch.setattr(listas, "entrar", entrar)
+    monkeypatch.setattr(coleta, "_reservar_login", lambda *_: logins.append("reserva"))
+    extratos, lista = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
+    assert lista is None
+    assert [e.mes for e in extratos] == [date(2025, 4, 1)]
+    assert logins == ["reserva", "https://assessorias.justos.com.br/login"]
+    assert pagina.url == "https://assessorias.justos.com.br/producao"
+
+
+@pytest.mark.parametrize(
+    ("no_login", "depois", "motivo", "tela"),
+    [
+        ("login_recusado", 401, "login_recusado", "producao"),
+        ("login_campo_vazio", 401, "login_campo_vazio", "producao"),
+        (None, 500, "erro_portal", "producao"),
+        # estes uma pessoa resolve na própria tela
+        ("login_captcha", 401, "login_captcha", "login"),
+        ("login_codigo", 401, "login_codigo", "login"),
+    ],
+)
+def test_falha_depois_do_login_volta_a_tela(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch,
+    no_login: str | None, depois: int, motivo: str, tela: str,
+) -> None:  # fmt: skip
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.status = 401
+
+    def ler_na_aba(seguradora: str, leitor: Any, *, reservar_login: Any = None) -> Any:
+        return listas._ler(pagina, leitor, reservar_login, listas._TELA_LOGIN[seguradora])
+
+    def entrar(pg: Page) -> None:
+        api.status = depois
+        if no_login:
+            raise FalhaLista(no_login)
+        pg.goto("https://assessorias.justos.com.br/inicio")
+
+    monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
+    monkeypatch.setattr(listas, "entrar", entrar)
+    monkeypatch.setattr(coleta, "_reservar_login", lambda *_: None)
+    with pytest.raises(FalhaLista) as falha:
+        coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=True)
+    assert str(falha.value) == motivo
+    assert pagina.url == f"https://assessorias.justos.com.br/{tela}"
 
 
 # --- comando ---

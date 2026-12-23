@@ -236,7 +236,7 @@ Content-Type: application/json
 HTTP/1.1 200
 Content-Type: application/json
 
-{"id": 1, "decisao": "exemplo"}
+{"id": 1, "decisao": "exemplo", "pedidos_concluidos": 0, "pedidos_com_robo": 0}
 ```
 
 ### POST /base-corretores/revisao/{fila_id}/desfazer
@@ -506,7 +506,7 @@ Grava manualmente o vínculo com a seguradora indicada.
 - Corpo `application/json` · [`VinculoEditar`](#vinculoeditar).
 
 **Resposta.**
-- `204` · sem corpo.
+- `200` · `application/json` de [`PedidosConcluidos`](#pedidosconcluidos).
 
 **Erros.**
 - `401` · Sessão ausente, expirada ou prova de identidade recusada.
@@ -515,7 +515,7 @@ Grava manualmente o vínculo com a seguradora indicada.
 - `409` · O estado atual do recurso impede a operação.
 - `422` · Campo ou combinação de valores fora das regras.
 
-**Efeitos.** Atualiza o vínculo, observando a carteira do comercial.
+**Efeitos.** Atualiza o vínculo, observando a carteira do comercial. `cadastrado` e `filial` concluem o pedido aberto do corretor naquela seguradora (spec 033); par com robô em andamento continua aberto.
 
 **Exemplo fictício de requisição.**
 
@@ -533,7 +533,10 @@ Content-Type: application/json
 **Exemplo fictício de resposta.**
 
 ```http
-HTTP/1.1 204
+HTTP/1.1 200
+Content-Type: application/json
+
+{"pedidos_concluidos": 1, "pedidos_com_robo": 0}
 ```
 
 ## Campos dos modelos
@@ -575,6 +578,13 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 - `id` (inteiro; obrigatório).
 - `decisao` (texto; obrigatório).
+- `pedidos_concluidos` (inteiro; obrigatório).
+- `pedidos_com_robo` (inteiro; obrigatório).
+
+#### PedidosConcluidos
+
+- `pedidos_concluidos` (inteiro; obrigatório).
+- `pedidos_com_robo` (inteiro; obrigatório): continuam abertos.
 
 #### Ficha
 

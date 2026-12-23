@@ -1,4 +1,4 @@
-"""Coleta somente leitura dos portais já autenticados no Chrome dedicado."""
+"""Coleta listas no Chrome dedicado, só leitura."""
 
 import csv
 import hashlib
@@ -17,20 +17,20 @@ from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 from uuid import UUID
 
+from playwright.async_api import Page as PaginaAsync
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, sync_playwright
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters._portal_csv import ler_coletado
-from app.base_corretores.normalizacao import normalizar_documento
-from app.cadastros.vistoria import FalhaVistoria, _tenant
+from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
 from app.db import sqlalchemy_url
 
 _CDP = "http://127.0.0.1:9224"
 _PASTA = Path.home() / ".local/state/crm/listas"
 _CAB = ("codigo", "nome", "cnpj", "status_no_portal")
-_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse)_[\w-]+\.csv")
+_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse|mapfre)_[\w-]+\.csv")
 # um processo por vez no Chrome 9224 (listas, vistoria, Drive): spec 043, ajuste 14
 _TRAVA_CHROME = Path.home() / ".local/state/crm/chrome-9224.trava"
 _HOSTS = {
@@ -38,9 +38,24 @@ _HOSTS = {
     "ezze": "portal.ezzeseguros.com.br",
     "suhai": "suhaiseguradoracotacao.com.br",
     "justos": "assessorias.justos.com.br",
+    "mapfre": "negocios.mapfre.com.br",
 }
 # A Suhai mantém a tela de dentro com a sessão vencida no servidor: o login só aparece indo até ele.
-_TELA_LOGIN = {"suhai": "https://suhaiseguradoracotacao.com.br/login"}
+# A Justos também: o 401 só chega à consulta do extrato, com a tela ainda aberta.
+_TELA_LOGIN = {
+    "suhai": "https://suhaiseguradoracotacao.com.br/login",
+    "justos": "https://assessorias.justos.com.br/login",
+    "mapfre": "https://negocios.mapfre.com.br/acesso",
+}
+CAMPO_SENHA = 'input[type="password"]:visible'
+_CAPTCHA_VISIVEL = (
+    'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
+    ' input[name*="captcha" i]:visible'
+)
+_FORMULARIO = f"form:visible:has({CAMPO_SENHA})"
+_USUARIO = 'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
+_AUTOFILL = "e => e.matches(':-webkit-autofill')"
+_PREENCHIDO = f":scope:has({_USUARIO}:-webkit-autofill):has({CAMPO_SENHA}:-webkit-autofill)"
 Linha = tuple[str, str, str, str]
 Coleta = tuple[list[Linha], int]
 
@@ -60,18 +75,16 @@ def _link_acessar(pagina: Page) -> Locator:
     return pagina.locator("a:visible").filter(has_text=re.compile(r"^\s*acessar\s*$", re.I))
 
 
+def sem_login(url: str) -> bool:
+    partes = urlsplit(url)
+    rota = re.split(r"[^a-z-]+", f"{partes.path}/{partes.fragment}".lower())
+    return bool({"login", "signin", "sign-in", "entrar", "authorize", "auth"}.intersection(rota))
+
+
 def _sessao(pagina: Page) -> None:
-    captcha = pagina.locator(
-        'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
-        ' input[name*="captcha" i]:visible'
-    )
-    if captcha.count():
+    if pagina.locator(_CAPTCHA_VISIVEL).count():
         raise FalhaLista("captcha_no_portal")
-    url = urlsplit(pagina.url)
-    rota = re.split(r"[^a-z-]+", f"{url.path}/{url.fragment}".lower())
-    if {"login", "signin", "sign-in", "entrar", "authorize", "auth"}.intersection(rota) or (
-        pagina.locator('input[type="password"]:visible').count() or _na_landing(pagina)
-    ):
+    if sem_login(pagina.url) or pagina.locator(CAMPO_SENHA).count() or _na_landing(pagina):
         raise FalhaLista("navegador_sem_login")
 
 
@@ -94,47 +107,117 @@ def motivo_login(texto: str) -> str | None:
     return None
 
 
-def entrar(pagina: Page) -> None:
-    """Login só por clique (spec 043, regra 4): envia o que o Chrome preencheu; a senha nunca é
-    lida, digitada nem guardada. Captcha, código, senha vencida ou campo vazio param na hora."""
-    com_senha = 'form:visible:has(input[type="password"]:visible)'
-    if not pagina.locator(com_senha).count() and _na_landing(pagina):
-        _link_acessar(pagina).first.click()
-        pagina.locator(com_senha).first.wait_for()
-    captcha = pagina.locator(
-        'iframe[title*="challenge" i]:visible, iframe[src*="/bframe"]:visible,'
-        ' input[name*="captcha" i]:visible'
-    )
-    if captcha.count():
-        raise FalhaLista("login_captcha")
-    if motivo := motivo_login(pagina.locator("body").inner_text()):
+def _conferir_desafio_login(captcha: int, texto: str) -> None:
+    motivo = "login_captcha" if captcha else motivo_login(texto)
+    if motivo:
         raise FalhaLista(motivo)
-    formulario = pagina.locator(com_senha)
-    usuario = formulario.locator(
-        'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
-    )
-    senha = formulario.locator('input[type="password"]:visible')
-    if formulario.count() != 1 or usuario.count() != 1 or senha.count() != 1:
+
+
+def _conferir_campos(*quantidades: int) -> None:
+    if any(quantidade != 1 for quantidade in quantidades):
         raise FalhaLista("login_campo_vazio")
+
+
+def entrar(pagina: Page) -> None:
+    """Envia só o que o Chrome preencheu (spec 043, regra 4)."""
+    formulario = pagina.locator(_FORMULARIO)
+    if not formulario.count() and _na_landing(pagina):
+        _link_acessar(pagina).first.click()
+        formulario.first.wait_for()
+    captcha = pagina.locator(_CAPTCHA_VISIVEL).count()
+    _conferir_desafio_login(captcha, "" if captcha else pagina.locator("body").inner_text())
+    usuario = formulario.locator(_USUARIO)
+    senha = formulario.locator(CAMPO_SENHA)
+    _conferir_campos(formulario.count(), usuario.count(), senha.count())
     # force: na Ezze o rótulo fica por cima do campo; clicar nele também dá o foco
     usuario.click(force=True)
     senha.click(force=True)
     pagina.wait_for_timeout(1000)
-    preenchido = "e => e.matches(':-webkit-autofill')"
-    if not usuario.evaluate(preenchido) or not senha.evaluate(preenchido):
+    # MAPFRE: a máscara do CPF apaga a marca de preenchimento; lá basta não estar vazio
+    com_mascara = _host_ok(pagina.url, _HOSTS["mapfre"])
+    usuario_ok = usuario.evaluate("e => e.value !== ''" if com_mascara else _AUTOFILL)
+    if not usuario_ok or not senha.evaluate(_AUTOFILL):
         raise FalhaLista("login_campo_vazio")
-    # Se a SPA trocar o formulário, o seletor do Enter também exige os dois preenchidos.
-    formulario.locator(
-        ':scope:has(input:is([type="email"],[type="text"],[type="tel"],:not([type]))'
-        ':visible:-webkit-autofill) input[type="password"]:visible:-webkit-autofill'
-    ).press("Enter")
+    preenchido = ":scope" if com_mascara else _PREENCHIDO
+    formulario.locator(f"{preenchido} {CAMPO_SENHA}:-webkit-autofill").press("Enter")
     pagina.wait_for_timeout(10000)
-    if motivo := motivo_login(pagina.locator("body").inner_text()):
-        raise FalhaLista(motivo)
+    _conferir_desafio_login(0, pagina.locator("body").inner_text())
     try:
         _sessao(pagina)
     except FalhaLista:
         raise FalhaLista("login_recusado") from None
+
+
+def _reservar_login(engine: Engine, tenant: UUID, seguradora: str) -> None:
+    with engine.begin() as conn:
+        if seguradora == "youse":
+            # A sessão da Youse é compartilhada pelos serviços e pelos tenants.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('crm.login.youse'))"))
+            if conn.scalar(
+                text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM controle_leitura_portal
+                    WHERE seguradora = 'youse'
+                      AND dia_login = (now() AT TIME ZONE 'America/Sao_Paulo')::date
+                )
+            """)
+            ):
+                raise FalhaLista("login_bloqueado")
+        reservado = conn.execute(
+            text("""
+            INSERT INTO controle_leitura_portal (tenant_id, seguradora, dia_login)
+            VALUES (:t, :s, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
+            ON CONFLICT (tenant_id, seguradora) DO UPDATE SET dia_login = EXCLUDED.dia_login
+            WHERE controle_leitura_portal.dia_login IS DISTINCT FROM EXCLUDED.dia_login
+            RETURNING dia_login
+        """),
+            {"t": tenant, "s": seguradora},
+        ).first()
+        if reservado is None:
+            raise FalhaLista("login_bloqueado")
+
+
+async def entrar_youse(
+    pagina: PaginaAsync, portal: str, reservar_login: Callable[[], None]
+) -> None:
+    """Clica no botão de envio do formulário preenchido pelo Chrome."""
+
+    def conferir_origem() -> None:
+        atual, esperado = urlsplit(pagina.url), urlsplit(portal)
+        if (atual.scheme, atual.netloc) != (esperado.scheme, esperado.netloc):
+            raise FalhaLista("login_fora_do_portal")
+
+    async def conferir_desafio() -> None:
+        captcha = await pagina.locator(_CAPTCHA_VISIVEL).count()
+        _conferir_desafio_login(
+            captcha, "" if captcha else await pagina.locator("body").inner_text()
+        )
+
+    conferir_origem()
+    await conferir_desafio()
+    formulario = pagina.locator(_FORMULARIO)
+    usuario = formulario.locator(_USUARIO)
+    senha = formulario.locator(CAMPO_SENHA)
+    _conferir_campos(await formulario.count(), await usuario.count(), await senha.count())
+    await usuario.click(force=True)
+    await senha.click(force=True)
+    await pagina.wait_for_timeout(1000)
+    conferir_origem()
+    await conferir_desafio()
+    if not await usuario.evaluate(_AUTOFILL) or not await senha.evaluate(_AUTOFILL):
+        raise FalhaLista("login_campo_vazio")
+    botao = formulario.locator(
+        f'{_PREENCHIDO} :is(button:is([type="submit"], :not([type])), input[type="submit"]):visible'
+    )
+    if await botao.count() != 1:
+        raise FalhaLista("login_recusado")
+    reservar_login()
+    await botao.click(timeout=3000)
+    await pagina.wait_for_timeout(10000)
+    conferir_origem()
+    await conferir_desafio()
+    if sem_login(pagina.url) or await pagina.locator(CAMPO_SENHA).count():
+        raise FalhaLista("login_recusado")
 
 
 @contextmanager
@@ -399,11 +482,74 @@ def ler_justos(pagina: Page) -> Coleta:
     return linhas, total
 
 
+# seletor de corretora do robô antigo de consulta (scripts/mapfre_cnpj.py)
+_MAPFRE_TELA = "https://negocios.mapfre.com.br/tela-principal"
+_MAPFRE_ABRIR = "rounded-select-whith-filter.broker-select-with-icon ion-item"
+_MAPFRE_EXPIROU = "ion-modal.session-expired-modal"
+_MAPFRE_CODIGO = "ion-modal.broker-internal-code-modal:visible"
+_MAPFRE_SAIR = "ion-modal.confirm-modal ion-button:visible"
+_MAPFRE_CAMPO = f"{_MAPFRE_CODIGO} select-whith-filter ion-input"
+_MAPFRE_ITENS = "ion-list.select-filter__list ion-item"
+
+
+def _sessao_mapfre(pagina: Page) -> None:
+    _sessao(pagina)
+    if "acesso" in urlsplit(pagina.url).path.lower():
+        raise FalhaLista("navegador_sem_login")
+
+
+def ler_mapfre(pagina: Page) -> Coleta:
+    """Lê os nomes cortados no seletor, sem código nem documento.
+
+    Depois do login, a janela do código interno cobre a tela e traz a mesma lista no primeiro
+    campo: lê ali, sem escolher nem salvar. Fecha a lista com Esc.
+    """
+    _sessao_mapfre(pagina)
+    itens = pagina.locator(_MAPFRE_ITENS)
+    abriu = not itens.count()
+    if abriu:
+        try:
+            pagina.goto(_MAPFRE_TELA, wait_until="domcontentloaded")
+            _sessao_mapfre(pagina)
+            try:
+                pagina.locator(_MAPFRE_ABRIR).first.click()
+            except PlaywrightError:
+                if not pagina.locator(_MAPFRE_CODIGO).count():
+                    raise
+                try:
+                    pagina.locator(_MAPFRE_CAMPO).first.click()
+                except PlaywrightError:
+                    # sessão vencida no servidor: o 401 só chega à lista e a janela não carrega
+                    raise FalhaLista("navegador_sem_login") from None
+            itens.first.wait_for()
+            pagina.wait_for_timeout(1000)
+        except PlaywrightError:
+            _sessao_mapfre(pagina)
+            # só depois de recarregar: antes disso a janela pode ser de uma sessão já renovada
+            if pagina.locator(_MAPFRE_EXPIROU).count():
+                raise FalhaLista("navegador_sem_login") from None
+            raise FalhaLista("tela_inesperada_ou_incompleta") from None
+    nomes = [n.replace("\u200b", "").strip() for n in itens.all_text_contents()]
+    if abriu:
+        pagina.keyboard.press("Escape")
+    # sem o "TODOS" a lista está filtrada ou é outra
+    if "TODOS" not in {n.upper() for n in nomes}:
+        raise FalhaLista("tela_inesperada_ou_incompleta")
+    linhas = [
+        # o código sai do nome: estável entre leituras; nunca vai para o vínculo
+        _linha("nome-" + hashlib.sha256(normalizar_nome(n).encode()).hexdigest()[:12], n, None, "")
+        for n in nomes
+        if n.upper() != "TODOS"
+    ]
+    return linhas, len(linhas)
+
+
 LEITORES: dict[str, Callable[[Page], Coleta]] = {
     "zurich": ler_zurich,
     "ezze": ler_ezze,
     "suhai": ler_suhai,
     "justos": ler_justos,
+    "mapfre": ler_mapfre,
 }
 
 
@@ -456,7 +602,27 @@ def _ler[T](
                 raise
             if tela_login:
                 pagina.goto(tela_login, wait_until="domcontentloaded")
-                pagina.locator('input[type="password"]:visible').first.wait_for()
+                try:
+                    senha = pagina.locator(CAMPO_SENHA).first
+                    # MAPFRE: a tela guarda a sessão morta e pede para sair ou avisa que expirou
+                    fechar = (
+                        pagina.locator(_MAPFRE_SAIR)
+                        .filter(has_text=re.compile(r"^\s*Sair\s*$"))
+                        .first
+                    )
+                    if tela_login == _TELA_LOGIN["mapfre"]:
+                        entendido = (
+                            pagina.locator(f"{_MAPFRE_EXPIROU}:visible ion-button:visible")
+                            .filter(has_text=re.compile(r"^\s*Entendido\s*$"))
+                            .last
+                        )
+                        fechar = fechar.or_(entendido).last
+                    senha.or_(fechar).first.wait_for()
+                    if fechar.count():
+                        fechar.click()
+                        senha.wait_for()
+                except PlaywrightError:
+                    _sessao(pagina)  # sem tela de login, o portal renovou a sessão: lê de novo
             pagina.wait_for_timeout(3000)
     raise AssertionError("inalcançável")
 
@@ -607,6 +773,8 @@ def listas_cli(
     dry_run: bool,
     cruzar_arquivo: Callable[[str, Path, UUID], int],
 ) -> int:
+    from app.cadastros.vistoria import FalhaVistoria, _tenant
+
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2

@@ -127,25 +127,124 @@ class PacoteJustos(Estrito):
         return self
 
 
+class PacoteLido(PacoteJustos):
+    """O pacote na resposta da API. O hash financeiro deriva da comissão: só o editor recebe."""
+
+    financial_snapshot_sha256: Hash | None  # type: ignore[assignment]
+
+
 class ImportarJustos(Estrito):
     usuario_id: UUID
     pacote: PacoteJustos
 
 
-class PosicaoJustos(BaseModel):
-    id: UUID
-    usuario_id: UUID
-    importado_em: datetime
-    ativa: bool
-    competencias_publicadas: list[date]
-    competencias_pendentes: list[date]  # abertas, ainda sem esta posição
-    competencias_fora: list[date]  # fechadas nas Metas: esta posição nunca as altera
-    pacote: PacoteJustos
+class ConfigurarColetaJustos(Estrito):
+    titular_id: UUID
+    ligada: bool = Field(strict=True)
+
+
+class PendenciasJustos(BaseModel):
+    """Só contagens: não bloqueiam a publicação (spec 046, regra 7)."""
+
+    anuais_sem_parcela_1: int
+    mensais_sem_cobranca: int
+    mensais_com_duas_cobrancas: int
+    dia_fora_do_extrato: int
+    provisorios_antigos: int  # meses provisórios anteriores ao mês passado
 
 
 class CompetenciaPulada(BaseModel):
     competencia: date
     motivo: Literal["lancamento_manual", "outro_titular"]
+
+
+class FechamentoPendenteJustos(BaseModel):
+    competencias: list[date]  # já passaram e seguem abertas até uma coleta conferida
+    motivo: str
+
+
+class ColetaJustos(BaseModel):
+    titular_id: UUID | None = None
+    ligada: bool = False
+    ultima_coleta_em: datetime | None = None
+    ultima_tentativa_em: datetime | None = None
+    falha: str | None = None  # motivo da última tentativa, em português
+    pendencias: PendenciasJustos | None = None
+    publicar_automatico: bool = False
+    # Vazio com a automática inativa: falta a primeira publicação do editor.
+    suspensa_por: Literal["despublicada", "titular_trocado", "coleta_desligada"] | None = None
+    meses_pulados: list[CompetenciaPulada] = []  # na última publicação do titular
+    corretoras_falha: str | None = None  # por que a última coleta não gravou o detalhe (spec 051)
+    apolices_falha: str | None = None  # por que a última não conferiu cancelamentos (spec 052)
+    fechamento_pendente: FechamentoPendenteJustos | None = None  # spec 045, regra 7
+
+
+class MesCancelamentosJustos(BaseModel):
+    competencia: date
+    emitida_centavos: int  # pelo número original de parcelas, no mês da emissão
+    cancelada_centavos: int  # a parte que não será cobrada, no mês em que apareceu
+    liquida_centavos: int
+    a_conferir: int  # apólices emitidas no mês que o portal não permite calcular
+
+
+class CancelamentosJustos(BaseModel):
+    ano: int
+    atualizado_em: datetime | None  # última conferência com a lista do portal; vazio: nenhuma
+    meses: list[MesCancelamentosJustos]
+    emitida_centavos: int
+    cancelada_centavos: int
+    liquida_centavos: int
+    a_conferir: int
+
+
+class CorretoraJustos(BaseModel):
+    posicao: int  # entre as corretoras que quem consulta pode ver
+    corretor_id: UUID
+    nome: str
+    premio_centavos: int
+    quantidade: int
+    comissao_centavos: int | None = None
+
+
+class NaoVinculadaJustos(BaseModel):
+    documento: str | None  # CNPJ; vazio na soma das corretoras pessoa física
+    premio_centavos: int
+    quantidade: int
+    comissao_centavos: int | None = None
+
+
+class ComissaoVaziaJustos(BaseModel):
+    competencia: date
+    motivo: Literal["provisoria", "diverge"]
+
+
+class PeriodoCorretorasJustos(BaseModel):
+    inicio: date
+    fim: date  # competência inicial e final, inclusive
+    atualizado_em: datetime | None  # detalhe mais antigo do período
+    competencias_sem_detalhe: list[date]
+    comissao_visivel: bool
+    comissao_vazia: list[ComissaoVaziaJustos]  # meses fora da soma da comissão; só para o editor
+
+
+class RankingJustos(PeriodoCorretorasJustos):
+    itens: list[CorretoraJustos]
+
+
+class NaoVinculadasJustos(PeriodoCorretorasJustos):
+    itens: list[NaoVinculadaJustos]
+
+
+class PosicaoJustos(BaseModel):
+    id: UUID
+    usuario_id: UUID
+    origem: Literal["arquivo", "portal"]
+    importado_em: datetime
+    ativa: bool
+    competencias_publicadas: list[date]
+    competencias_pendentes: list[date]  # abertas, ainda sem esta posição
+    competencias_fora: list[date]  # fechadas nas Metas: esta posição nunca as altera
+    pacote: PacoteLido
 
 
 class PublicacaoJustos(PosicaoJustos):
