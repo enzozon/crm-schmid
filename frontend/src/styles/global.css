@@ -2743,6 +2743,10 @@ dialog.crm-dialog:not([open]) {
     width: 100%;
   }
 
+  .data-table.tabela-bloco-movel td.mp-acoes {
+    width: auto;
+  }
+
   .tabela-bloco-movel td.bloco-acoes .row-actions {
     justify-content: flex-start;
     flex-wrap: wrap;
