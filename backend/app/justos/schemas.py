@@ -14,6 +14,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.justos.corretoras_calculo import Regra, Situacao
+
 TETO = 100_000_000_00  # R$ 100 milhões por dia ou mês: acima disso é erro de digitação
 
 
@@ -198,6 +200,10 @@ class CancelamentosJustos(BaseModel):
 
 
 class CorretoraJustos(BaseModel):
+    participacao_bp: int | None = None
+    anterior_premio_centavos: int | None = None
+    situacao: Situacao | None = None
+    variacao_bp: int | None = None
     posicao: int  # entre as corretoras que quem consulta pode ver
     corretor_id: UUID
     nome: str
@@ -227,8 +233,35 @@ class PeriodoCorretorasJustos(BaseModel):
     comissao_vazia: list[ComissaoVaziaJustos]  # meses fora da soma da comissão; só para o editor
 
 
+class InsightCorretorasJustos(BaseModel):
+    regra: Regra
+    texto: str
+
+
+class CorretoraSemProducaoJustos(BaseModel):
+    corretor_id: UUID
+    nome: str
+
+
 class RankingJustos(PeriodoCorretorasJustos):
     itens: list[CorretoraJustos]
+    total_centavos: int | None = None
+    total_quantidade: int | None = None
+    mes_atual: date | None = None
+    mes_base: date | None = None
+    fechado: bool | None = None
+    insights: list[InsightCorretorasJustos] | None = None
+    sem_producao: list[CorretoraSemProducaoJustos] | None = None
+    sem_producao_meses_faltantes: list[date] | None = None  # desde 01/2026, não só o período
+
+
+class MesCorretoraJustos(BaseModel):
+    competencia: date
+    premio_centavos: int | None
+    quantidade: int | None
+    situacao_mes: Literal["ok", "sem_detalhe"]
+    fechado: bool
+    comissao_centavos: int | None = None
 
 
 class NaoVinculadasJustos(PeriodoCorretorasJustos):
