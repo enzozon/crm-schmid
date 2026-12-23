@@ -97,14 +97,29 @@ def test_coleta_antiga_entra_no_catalogo_sem_substituir(time_a: Time) -> None:
     assert [m["premio_emitido"] for m in painel(gestor)["meses"]] == [700, 1500]
 
 
-def test_parcial_posterior_nao_substitui_o_mes_fechado(time_a: Time) -> None:
+@pytest.mark.parametrize("fim", [date(2026, 11, 20), date(2026, 11, 30)])
+def test_parcial_posterior_nao_substitui_o_mes_fechado(time_a: Time, fim: date) -> None:
     gestor = time_a.cliente("gestor")
     fechado, vendas = mes(NOV, 1000)
-    parcial = fechado.model_copy(update={"periodo_fim": date(2026, 11, 20), "fechado": False})
+    parcial = fechado.model_copy(update={"periodo_fim": fim, "fechado": False})
     importado(gestor, pacote((fechado, vendas), idade=60))
     r = importado(gestor, pacote((parcial, vendas), idade=30))
     assert r["meses"][0]["situacao"] == "substituido"
-    assert [m["periodo_fim"] for m in painel(gestor)["meses"]] == ["2026-11-30"]
+    assert [(m["periodo_fim"], m["fechado"]) for m in painel(gestor)["meses"]] == [
+        ("2026-11-30", True)
+    ]
+
+
+def test_parcial_que_vai_mais_longe_substitui_o_anterior(time_a: Time) -> None:
+    gestor = time_a.cliente("gestor")
+    for dia, idade, premio in ((10, 60, 1000), (20, 30, 1500)):
+        linha, vendas = mes(NOV, premio)
+        parcial = linha.model_copy(update={"periodo_fim": date(2026, 11, dia), "fechado": False})
+        r = importado(gestor, pacote((parcial, vendas), idade=idade))
+        assert r["meses"][0]["situacao"] == "ativo"
+    assert [(m["periodo_fim"], m["premio_emitido"]) for m in painel(gestor)["meses"]] == [
+        ("2026-11-20", 1500)
+    ]
 
 
 def test_mes_que_nao_confere_fica_em_previa(time_a: Time) -> None:
@@ -417,3 +432,10 @@ def test_descida_recusa_com_dados(time_a: Time, monkeypatch: pytest.MonkeyPatch)
     assert desce.returncode == 0, desce.stderr
     sobe = alembic("upgrade", "head")
     assert sobe.returncode == 0, sobe.stderr
+
+
+def test_copia_do_bot_corresponde_ao_manifesto() -> None:
+    copia = Path(__file__).resolve().parents[2] / "bots/youse"
+    manifesto = json.loads((copia / "origem.json").read_text(encoding="utf-8"))
+    for arquivo, esperado in manifesto["sha256"].items():
+        assert sha256((copia / arquivo).read_bytes()).hexdigest() == esperado, arquivo

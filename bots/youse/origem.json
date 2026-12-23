@@ -3,19 +3,24 @@
   "revisao": "aad73da788e283c52832c22649774d23d6b5c547",
   "finalidade": "Coleta somente leitura dos relatorios do portal de parcerias da Youse",
   "sha256": {
-    "README.md": "0841f5a7d23f79444b307443b7dcbbba7613f774089860028c71f5660772f44d",
+    "README.md": "483b0b909c4e2d38236f20a8728c84913bd69b977b45764332f2b41a8bd63a4a",
     "pyproject.toml": "61ee8c4e3859f1cecee9c404e0f6cb2463ac7e30fc45ddd861d39496107ad8b6",
     "src/bot_youse_renda/__init__.py": "669884ae7d5fc49b5c70d23a711822887b146a109f9932f9cec9b83cc158f3b5",
     "src/bot_youse_renda/__main__.py": "51e27460a27062651211b2235e5c77ffb5805e2dd6be9ed6ff66be77967d9e97",
     "src/bot_youse_renda/conferencia.py": "4b402e0c9da4fbdd8188bcf3fd0f570d5a6965548c4439e10cd040b3cd8a4ea2",
     "src/bot_youse_renda/config.py": "df27b1a6dc1af8a894d8928abc50fedfc3d8168569eab7efe37eefc05ce28f18",
-    "src/bot_youse_renda/contrato_crm.py": "d4449a08daf695fea3796bc755d7f0c4fb9d7ff3f24cbc2ed6b25976cd933482",
+    "src/bot_youse_renda/contrato_crm.py": "a8e08d7368268824c09173e0cb2683767fde47e2fa4013705208e5d61baf17e5",
     "src/bot_youse_renda/csvs.py": "0112e023053e3f86e7df5bf63974ae6baf422d57eebc44450e9fc9ddb6d9dc66",
     "src/bot_youse_renda/navegador.py": "5c0b1f5cc4dedafdc4079bc0cfee12f233104fe2dcc574e519710a0cd5144a8a",
     "src/bot_youse_renda/pacote.py": "7f869e475362180e1412681d34a503c422a9c9eb0ba1bd347ebc62df35baecc9",
     "src/bot_youse_renda/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "src/bot_youse_renda/relatorios.py": "e1a211e4e2c81c107a0f5ba134f6de1551783f56b01b449ce20f2a5f51e9f30a",
-    "src/bot_youse_renda/rodada.py": "0339f224854ebed6e5e678c2d4ef224204f2324deb46386c35e398bcb2014896",
+    "src/bot_youse_renda/rodada.py": "261386d9cc051d53e20e2444aab55af80a934ee5a02e645a33a2d824e2dbbac0",
     "src/bot_youse_renda/sessao.py": "2b33650c419d918c1623ad96a3b254e926f8595e7f9f18f6160cf3ed8080b2bd"
-  }
+  },
+  "divergentes_da_origem": [
+    "README.md",
+    "src/bot_youse_renda/contrato_crm.py",
+    "src/bot_youse_renda/rodada.py"
+  ]
 }

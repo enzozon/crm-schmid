@@ -57,7 +57,7 @@ function textoImportacao(r: Importacao): string {
   const partes = [contar(n('ativo'), 'mês publicado', 'meses publicados')];
   if (n('previa')) partes.push(contar(n('previa'), 'mês não conferiu', 'meses não conferiram'));
   if (n('substituido')) {
-    partes.push(`${contar(n('substituido'), 'mês guardado', 'meses guardados')} só no histórico, porque já havia coleta mais nova`);
+    partes.push(`${contar(n('substituido'), 'mês guardado', 'meses guardados')} só no histórico, porque o mês em uso é mais novo ou mais completo`);
   }
   return `Pacote importado: ${partes.join('; ')}.`;
 }

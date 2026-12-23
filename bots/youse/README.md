@@ -2,6 +2,8 @@
 
 Coletor automático dos relatórios de produção do **portal de parcerias da Youse**, construído para alimentar os dashboards do **CRM Schmid**. O bot entra sozinho no portal, lê os números do mês, baixa os relatórios detalhados, confere uma coisa contra a outra e entrega um lote tipado que o CRM importa sem intervenção humana.
 
+> **A cópia do CRM divergiu da origem.** As correções da revisão da PR #433 foram feitas aqui, sobre a revisão citada em `origem.json`. Os arquivos alterados estão em `divergentes_da_origem` (os hashes já são os da cópia do CRM). Leve essas mudanças ao repositório canônico **antes** de exportar de novo; exportar sem isso desfaz as correções. Depois da exportação, a lista deve sumir.
+
 > Status: **em homologação**. A coleta, a conferência e o contrato estão prontos e testados contra um portal simulado, e as regras foram calibradas com o portal real (seção [Calibração](#calibração)). Faltam os dias de homologação e a migração para o CRM.
 
 ## O problema

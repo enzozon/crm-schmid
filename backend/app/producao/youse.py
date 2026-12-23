@@ -181,10 +181,10 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
             {"t": tenant, "i": coleta, "s": hashlib.sha256(conteudo).hexdigest(), "c": conteudo},
         )
     ativos = {
-        r["competencia"]: (r["coletado_em"], r["periodo_fim"])
+        r["competencia"]: (r["coletado_em"], (r["periodo_fim"], r["fechado"]))
         for r in _linhas(
             db,
-            "SELECT competencia, coletado_em, periodo_fim FROM producao_youse_mensal"
+            "SELECT competencia, coletado_em, periodo_fim, fechado FROM producao_youse_mensal"
             " WHERE tenant_id = :t AND situacao = 'ativo'",
             t=tenant,
         )
@@ -194,8 +194,9 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
         situacao: SituacaoYouse = "ativo"
         if mes.regras_falhas:
             situacao = "previa"
-        # o parcial que vai menos longe que o ativo não o substitui, mesmo coletado depois
-        elif atual and (atual[0] > lote.coletado_em or mes.periodo_fim < atual[1]):
+        # o parcial que vai menos longe que o ativo, ou até o mesmo dia de um fechado, não o
+        # substitui, mesmo coletado depois
+        elif atual and (atual[0] > lote.coletado_em or (mes.periodo_fim, mes.fechado) < atual[1]):
             situacao = "substituido"
         elif atual:
             db.execute(
