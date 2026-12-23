@@ -90,6 +90,7 @@ describe('três grupos no Painel', () => {
         resultado: 'Não leu a lista.',
       }),
       fonte('leitura_zurich', { situacao: 'sem_registro', ultima_em: null, resultado: null }),
+      fonte('leitura_mapfre'),
     ];
     api.montar('gestor', '/robos');
 
@@ -105,6 +106,6 @@ describe('três grupos no Painel', () => {
     expect(ezze).toHaveTextContent('O que fazer: A próxima leitura tenta de novo.');
     const zurich = within(leitura).getByRole('heading', { name: 'Leitura Zurich' }).closest('article')!;
     expect(zurich).toHaveTextContent('Última: sem registro');
-    expect(leitura).not.toHaveTextContent('MAPFRE');
+    expect(within(leitura).getByRole('heading', { name: 'Leitura MAPFRE' })).toBeInTheDocument();
   });
 });
