@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conferência de dados — Protótipo B: painel de exceções</title>
+<style>
+:root{color-scheme:dark;
+--schmid-dourado:#e8b734;--tinta:#1a1a19;
+--bg-canvas:#1b2028;--bg-sidebar:#161b22;--bg-surface:#232933;--bg-surface-subtle:#1e242d;--bg-surface-hover:#2c3440;--bg-elevated:#2a313d;--bg-input:#191e26;
+--border-hairline:rgba(251,252,251,.1);--border-subtle:rgba(251,252,251,.18);--border-input:#788291;--border-strong:#8d97a6;
+--text-primary:#fbfcfb;--text-secondary:#cfd4dc;--text-muted:#a6aeb9;
+--accent:#e8b734;--accent-ink:#1a1a19;--accent-soft:rgba(232,183,52,.14);--accent-border:rgba(232,183,52,.4);--focus-ring:#e8b734;
+--success-text:#8ce0a6;--success-bg:rgba(127,214,154,.14);--success-border:rgba(127,214,154,.34);
+--error-text:#ffc2bd;--error-bg:rgba(179,38,30,.28);--error-border:rgba(246,164,158,.56);
+--warn-text:#f2c94c;--warn-bg:rgba(232,183,52,.15);--warn-border:rgba(232,183,52,.38);
+--info-text:#dce1e8;--info-bg:rgba(216,221,229,.1);--info-border:rgba(216,221,229,.24);
+--radius-sm:6px;--radius-md:8px;--radius-lg:11px;--radius-pill:999px;
+--fonte:'Hanken Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+--shadow-md:0 10px 28px rgba(7,10,15,.5)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font-family:var(--fonte);font-size:14px;line-height:1.45;overflow-x:hidden}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;border-radius:4px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pular{position:absolute;left:8px;top:-60px;background:var(--accent);color:var(--accent-ink);padding:8px 12px;border-radius:var(--radius-sm);font-weight:700;z-index:50}
+.pular:focus{top:8px}
+.faixa-ficticia{background:var(--accent);color:var(--accent-ink);text-align:center;font-weight:700;font-size:12.5px;padding:6px 12px;letter-spacing:.02em}
+.topo{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;background:var(--bg-sidebar);border-bottom:1px solid var(--border-hairline)}
+.marca{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16px}
+.marca i{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--accent);color:var(--accent-ink);font-style:normal;font-weight:900}
+.topo nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.topo nav a{color:var(--text-secondary);text-decoration:none;padding:7px 11px;border-radius:var(--radius-sm);font-weight:600;font-size:13px}
+.topo nav a[aria-current=page]{background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-border)}
+.topo nav a:hover{background:var(--bg-surface-hover)}
+main{max-width:1440px;margin:0 auto;padding:20px}
+h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:15px;margin:0 0 10px}
+.sub{color:var(--text-secondary);margin:0 0 16px;max-width:76ch}
+.card{background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:16px}
+.btn{min-height:36px;padding:0 13px;border-radius:var(--radius-sm);border:1px solid var(--border-input);background:var(--bg-surface);cursor:pointer;font-weight:600;font-size:13.5px;display:inline-flex;align-items:center;gap:7px}
+.btn:hover{background:var(--bg-surface-hover)}
+.btn[aria-pressed=true],.btn[aria-checked=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.grupo{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rot{font-size:12px;color:var(--text-muted);font-weight:600;margin-right:2px}
+select{min-height:36px;padding:0 10px;background:var(--bg-input);border:1px solid var(--border-input);border-radius:var(--radius-sm)}
+/* situação: sempre ícone + texto */
+.sit{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:var(--radius-pill);font-size:12.5px;font-weight:700;border:1px solid;white-space:nowrap;line-height:1.35}
+.sit b{font-size:13px;line-height:1}
+.sit-confere{background:var(--success-bg);color:var(--success-text);border-color:var(--success-border)}
+.sit-diverge{background:var(--error-bg);color:var(--error-text);border-color:var(--error-border)}
+.sit-parcial{background:var(--warn-bg);color:var(--warn-text);border-color:var(--warn-border);border-style:dashed}
+.sit-semprova{background:var(--info-bg);color:var(--info-text);border-color:var(--info-border);border-style:dotted}
+.seg{display:inline-flex;align-items:center;gap:7px;font-weight:700}
+.seg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.mono{font-family:var(--mono);font-size:12px;word-break:break-all;overflow-wrap:anywhere}
+.vazio{color:var(--text-muted);font-style:italic}
+.dif-zero{color:var(--text-muted)}
+.dif-neg,.dif-pos{color:var(--error-text);font-weight:700}
+dl.meta{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
+dl.meta dt{color:var(--text-muted);font-size:12.5px}
+dl.meta dd{margin:0;min-width:0}
+.tab-mini{width:100%;border-collapse:collapse;font-size:13px}
+.tab-mini th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);text-align:left;padding:5px 8px;border-bottom:1px solid var(--border-subtle)}
+.tab-mini td{padding:6px 8px;border-bottom:1px solid var(--border-hairline);vertical-align:top;min-width:0}
+.aviso-barra{border:1px solid var(--error-border);background:var(--error-bg);border-radius:var(--radius-md);padding:10px 14px;display:flex;gap:10px;align-items:flex-start}
+.aviso-barra strong{color:var(--error-text)}
+.nao-trouxe li{padding:7px 0;border-bottom:1px solid var(--border-hairline);display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.nao-trouxe{list-style:none;margin:0;padding:0}
+.rodape{color:var(--text-muted);font-size:12px;padding:20px;text-align:center}
+@media (max-width:760px){main{padding:14px 12px}.topo{padding:10px 12px}.topo nav{margin-left:0}dl.meta{grid-template-columns:1fr}dl.meta dt{margin-top:4px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.tit-tag{white-space:normal!important;display:inline-block;max-width:100%}
+.card{min-width:0}.nao-trouxe li>*{min-width:0}
+@media (max-width:760px){.tab-mini{font-size:12px;table-layout:fixed}.tab-mini th,.tab-mini td{padding:5px 4px;overflow-wrap:anywhere}.tab-mini .num{white-space:normal}}
+
+.estado-geral{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin-bottom:16px}
+.estado-geral .grande{font-size:30px;font-weight:800;line-height:1.1}
+.painel{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);gap:16px;align-items:start}
+.lista-exc{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.exc{width:100%;text-align:left;padding:11px 12px;border-radius:var(--radius-md);background:var(--bg-surface);border:1px solid var(--border-subtle);cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0}
+.exc:hover{background:var(--bg-surface-hover)}
+.exc[aria-current=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:var(--bg-elevated)}
+.exc .topo-exc{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.exc small{color:var(--text-secondary);font-size:12.5px;overflow-wrap:anywhere}
+.dossie h2{font-size:17px;margin-bottom:6px}
+.escada{display:flex;flex-direction:column;gap:7px;margin:14px 0}
+.degrau{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:10px;align-items:center}
+.degrau .barra{height:10px;border-radius:5px;background:var(--bg-input);position:relative;overflow:hidden;border:1px solid var(--border-hairline)}
+.degrau .barra span{position:absolute;left:0;top:0;bottom:0;background:var(--s,#8d97a6)}
+.degrau .barra.ok span{background:var(--success-text)}
+.degrau .barra.erro span{background:var(--error-text)}
+.degrau .barra.nada{background:repeating-linear-gradient(135deg,var(--bg-input) 0 6px,var(--border-hairline) 6px 12px)}
+.degrau .val{font-variant-numeric:tabular-nums;text-align:right;min-width:0;overflow-wrap:anywhere}
+.degrau .nome{font-weight:600;font-size:13px}
+.grade-meses{display:flex;flex-direction:column;gap:14px}
+.grade-linha{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center}
+.grade{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+.celula{min-height:52px;padding:4px 2px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-surface);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;min-width:0}
+.celula b{font-size:15px;line-height:1}
+.celula.sit-confere{border-color:var(--success-border);color:var(--success-text)}
+.celula.sit-diverge{border-color:var(--error-border);background:var(--error-bg);color:var(--error-text)}
+.celula.sit-parcial{border:1px dashed var(--warn-border);color:var(--warn-text)}
+.celula.sit-semprova{border:1px dotted var(--info-border);color:var(--info-text)}
+.celula[aria-current=true]{outline:2px solid var(--accent);outline-offset:1px}
+.legenda{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.segmentado{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+details.aberto{margin-top:14px}
+details.aberto summary{cursor:pointer;font-weight:700;padding:6px 0}
+.duas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+@media (max-width:1000px){.painel,.estado-geral,.duas{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){
+ .degrau{grid-template-columns:1fr auto}.degrau .barra{grid-column:1 / -1;order:3}
+ .grade-linha{grid-template-columns:1fr}
+ .grade{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .estado-geral .grande{font-size:24px}
+}
+</style>
+</head>
+<body>
+<a class="pular" href="#dossie">Ir para o dossiê</a>
+<div class="faixa-ficticia" role="note">DADOS FICTÍCIOS — protótipo B para escolha; nenhum valor, corretora ou apólice é real.</div>
+<header class="topo">
+ <div class="marca"><i aria-hidden="true">S</i>CRM Schmid</div>
+ <nav aria-label="Principal"><a href="index.html">← Protótipos</a><a href="#painel" aria-current="page">Conferência de dados</a><a href="a.html">Ver protótipo A</a></nav>
+</header>
+<main>
+ <h1>Conferência de dados <span class="sit sit-semprova tit-tag" style="font-size:12px;vertical-align:middle">Protótipo B · exceções primeiro</span></h1>
+ <p class="sub">A tela começa pelo que precisa de você: meses que divergem, ficam parciais ou sem prova. O que confere fica recolhido na grade do ano.</p>
+
+ <div class="estado-geral" id="geral"></div>
+
+ <div class="grupo" style="margin-bottom:12px">
+  <label class="rot" for="papel">Ver como</label><select id="papel"><option value="gestor">Gestor / administrativo</option><option value="editor">Quem edita Metas</option></select>
+  <span class="rot" style="margin-left:10px">Medida</span><span id="tabs-medida" class="grupo"></span>
+ </div>
+
+ <section id="painel" class="painel" aria-label="Exceções e dossiê">
+  <div><h2 id="h-exc">Precisa de atenção</h2><ul class="lista-exc" id="lista" aria-labelledby="h-exc"></ul></div>
+  <article class="card dossie" id="dossie" tabindex="-1" aria-live="polite"></article>
+ </section>
+
+ <div class="duas">
+  <section class="card" aria-labelledby="h-nt"><h2 id="h-nt">O portal não trouxe</h2><div id="nt"></div></section>
+  <section class="card" aria-labelledby="h-saude"><h2 id="h-saude">Saúde das rotinas</h2><div id="saude"></div></section>
+ </div>
+
+ <section class="card" style="margin-top:16px" aria-labelledby="h-ano">
+  <h2 id="h-ano">2026 inteiro · todas as situações</h2>
+  <div class="legenda" id="legenda"></div>
+  <div class="grade-meses" id="grade-meses"></div>
+ </section>
+
+ <details class="card aberto" id="fech"><summary>Fechamento de novembro · 1º dia útil (portal, CRM e Metas lado a lado)</summary><div id="fech-corpo"></div></details>
+</main>
+<p class="rodape">Protótipo B · dados fictícios · <a href="index.html" style="color:var(--accent)">voltar</a></p>
+<script>
+/* DADOS FICTÍCIOS: gerados por fórmula, sem relação com nenhuma corretora ou apólice real. */
+const MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const MESES_LONGO=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const SEGS={justos:{nome:'Justos',cor:'#E4F222'},bradesco:{nome:'Bradesco',cor:'#CC092F'},youse:{nome:'Youse',cor:'#5234AF'}};
+const MEDIDAS={premio:{nome:'Prêmio',tipo:'brl'},quantidade:{nome:'Quantidade',tipo:'int'},cancelamento:{nome:'Cancelamento',tipo:'brl'},comissao:{nome:'Comissão',tipo:'brl',restrita:true}};
+const SIT={confere:{txt:'Confere',ic:'✓'},diverge:{txt:'Diverge',ic:'✕'},parcial:{txt:'Parcial',ic:'◐'},semprova:{txt:'Sem prova',ic:'?'}};
+const FONTES=['portal','arquivo','banco','tela','metas'];
+const FONTE_NOME={portal:'Portal',arquivo:'Arquivo extraído',banco:'Banco',tela:'Tela',metas:'Metas'};
+const SITUACAO_FIXA={
+ justos:{9:'semprova',10:'diverge',11:'parcial'},
+ bradesco:{2:'diverge',11:'semprova'},
+ youse:{}
+};
+function hex(n,len){let s='';let x=n*2654435761>>>0;while(s.length<len){x=(x*1103515245+12345)>>>0;s+=x.toString(16).padStart(8,'0')}return s.slice(0,len)}
+function base(seg,m,med){const k={justos:1,bradesco:2,youse:3}[seg];const q=180+((k*37+m*53)%90);
+ if(med==='quantidade')return q;
+ if(med==='premio')return q*(1290+k*210)*100;
+ if(med==='cancelamento')return Math.round(q*(1290+k*210)*100*(.04+((m*7)%5)/100));
+ return Math.round(q*(1290+k*210)*100*.19)}
+function construir(){
+ const out=[];
+ for(const seg of ['justos','bradesco','youse']){
+  for(let m=0;m<12;m++){
+   const sit=seg==='youse'?'semprova':(SITUACAO_FIXA[seg][m]||'confere');
+   const r={seg,m,sit,medidas:{},barrado:sit!=='confere',
+    coleta:m===11?'23/12/2026 07:42':'02/'+String(m+2).padStart(2,'0')+'/2026 07:'+String(30+m),
+    regra:seg==='justos'?'justos.emitida_liquida · v3':seg==='bradesco'?'bradesco.bi_acumulado · v2':'youse.producao · não existe hoje',
+    sha:sit==='semprova'&&seg!=='bradesco'?null:hex(m+1+(seg==='justos'?0:40),64),
+    motivo:null,corretoras:[]};
+   if(r.seg==='youse'){r.coleta=null;r.regra='não existe hoje';r.sha=null}
+   if(sit==='semprova'&&seg==='justos')r.coleta='02/11/2026 07:39';
+   for(const med of Object.keys(MEDIDAS)){
+    const v=base(seg,m,med);
+    let c={portal:v,arquivo:v,banco:v,tela:v,metas:v};
+    if(seg==='youse')c={portal:null,arquivo:null,banco:null,tela:null,metas:null};
+    if(sit==='semprova'&&seg!=='youse'){c.arquivo=null;c.metas=v}
+    if(sit==='diverge'&&(med==='premio'||(seg==='bradesco'&&med==='quantidade'))){
+      const d=med==='quantidade'?-3:-48210;c.banco=v+d;c.tela=v+d;c.metas=v-(med==='quantidade'?1:15000)*0;}
+    if(sit==='parcial'&&med==='comissao'){c.portal=null;c.arquivo=null;}
+    r.medidas[med]={...c,sit:calc(c,seg,sit,med)};
+   }
+   if(sit==='diverge')r.motivo=seg==='justos'?'Prêmio do banco difere do resumo do portal em R$ 482,10. Metas mantêm o último valor bom (coleta anterior).':'Quantidade do banco difere do arquivo em 3 apólices. Metas mantêm o último valor bom.';
+   if(sit==='parcial')r.motivo='Mês provisório: o portal ainda não traz a comissão por linha. Prêmio e quantidade conferem; o cancelamento confere só até o banco (Metas ainda não recebem); a comissão fica sem prova.';
+   if(sit==='semprova')r.motivo=seg==='youse'?'Não existe hoje leitura de produção da Youse: nada a conferir.':seg==='justos'?'Arquivo extraído não foi guardado: não há como provar este mês. Nunca é "confere".':'Arquivo do BI não encontrado para dezembro.';
+   r.corretoras=[['Corretora A',hex(m+3,10),sit==='diverge'?-31200:0,sit==='diverge'?2:0],['Corretora B',hex(m+9,10),sit==='diverge'?-17010:0,sit==='diverge'?1:0],['Corretora C',hex(m+15,10),0,0]];
+   r.apolices=sit==='diverge'?[[hex(m+21,12),-31200],[hex(m+22,12),-17010]]:[];
+   out.push(r);
+  }
+ }
+ return out;
+}
+function calc(c,seg,sit,med){
+ if(seg==='youse')return 'semprova';
+ if(c.arquivo==null||c.portal==null){return c.portal==null&&c.arquivo==null&&sit==='parcial'?'semprova':'semprova'}
+ const alvo=c.portal;
+ return(c.banco!==alvo||c.tela!==alvo||c.arquivo!==alvo)?'diverge':'confere';
+}
+const DADOS=construir();
+/* o mês é "parcial" quando só a comissão está sem prova: ajusta a situação da medida */
+for(const r of DADOS){if(r.sit==='parcial'){r.medidas.comissao.sit='semprova';for(const k of ['premio','quantidade'])r.medidas[k].sit='confere';r.medidas.cancelamento.metas=null;r.medidas.cancelamento.sit='parcial'}
+ if(r.seg!=='youse'&&r.sit==='semprova'){for(const k of Object.keys(r.medidas))r.medidas[k].sit='semprova'}
+ if(r.sit==='diverge'){for(const k of Object.keys(r.medidas))if(!(k==='premio'||(r.seg==='bradesco'&&k==='quantidade')))r.medidas[k].sit='confere'}}
+function fmt(v,tipo){if(v==null)return null;if(tipo==='int')return String(v);return(v/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function celula(v,tipo,motivoVazio){const f=fmt(v,tipo);return f==null?'<span class="vazio">'+(motivoVazio||'sem dado')+'</span>':esc(f)}
+function difTexto(c,tipo){if(c.portal==null||c.banco==null)return '<span class="vazio">não calculável</span>';const d=c.banco-c.portal;if(d===0)return '<span class="dif-zero">0 (sem diferença)</span>';return '<span class="'+(d<0?'dif-neg':'dif-pos')+'">'+(d>0?'+':'−')+esc(fmt(Math.abs(d),tipo))+' (banco − portal)</span>'}
+function selo(sit){const s=SIT[sit];return '<span class="sit sit-'+sit+'"><b aria-hidden="true">'+s.ic+'</b>'+s.txt+'</span>'}
+function segTag(seg){return '<span class="seg"><i style="background:'+SEGS[seg].cor+'" aria-hidden="true"></i>'+SEGS[seg].nome+'</span>'}
+function detalhe(r,med){
+ const m=r.medidas[med],t=MEDIDAS[med].tipo;
+ let h='<dl class="meta">';
+ h+='<dt>Hora da coleta</dt><dd>'+(r.coleta?esc(r.coleta):'<span class="vazio">nenhuma coleta</span>')+'</dd>';
+ h+='<dt>Regra usada</dt><dd><span class="mono">'+esc(r.regra)+'</span></dd>';
+ h+='<dt>SHA-256 do arquivo</dt><dd>'+(r.sha?'<span class="mono">'+r.sha+'</span>':'<span class="vazio">sem arquivo guardado: não há impressão digital</span>')+'</dd>';
+ h+='<dt>Diferença até a apólice</dt><dd>'+difTexto(m,t)+'</dd>';
+ h+='</dl>';
+ h+='<table class="tab-mini" style="margin-top:12px"><caption class="sr-only">Diferença por corretora</caption><thead><tr><th scope="col">Corretora (código)</th><th scope="col" class="num">Diferença</th><th scope="col" class="num">Apólices</th></tr></thead><tbody>';
+ for(const [n,cod,d,q] of r.corretoras)h+='<tr><td>'+esc(n)+' <span class="mono">'+cod+'</span></td><td class="num">'+(d?'<span class="dif-neg">−'+esc(fmt(Math.abs(d),'brl'))+'</span>':'0')+'</td><td class="num">'+q+'</td></tr>';
+ h+='</tbody></table>';
+ if(r.apolices.length){h+='<p class="rot" style="margin:10px 0 4px">Apólices com diferença (código irreversível, nunca o número)</p><ul class="nao-trouxe">'+r.apolices.map(([c,d])=>'<li><span class="mono">'+c+'</span><span class="dif-neg">−'+esc(fmt(Math.abs(d),'brl'))+'</span></li>').join('')+'</ul>'}
+ return h;
+}
+const NAO_TROUXE=[
+ ['justos','7 apólices ativas na consulta de apólices sem linha na produção de dezembro','Perguntar à Justos (item 12 da auditoria)'],
+ ['justos','2 anuais ativas sem parcela 1 no extrato','Pendência visível (#491)'],
+ ['bradesco','3 apólices na base sem linha no BI de dezembro','Arquivo do BI ainda não coletado'],
+ ['youse','Produção inteira: leitura não existe hoje','Entrega d']
+];
+function listaNaoTrouxe(){return '<ul class="nao-trouxe">'+NAO_TROUXE.map(([s,t,a])=>'<li>'+segTag(s)+'<span>'+esc(t)+'</span><span class="rot">'+esc(a)+'</span></li>').join('')+'</ul>'}
+const SAUDE=[['Coleta Justos','boa','hoje 07:42'],['Leitura dos portais','boa','hoje 07:30'],['Backup do banco','boa','hoje 03:10'],['Teste diário','falha','ontem 21:00 · 1 teste falhou']];
+function listaSaude(){return '<ul class="nao-trouxe">'+SAUDE.map(([n,s,q])=>'<li><strong>'+esc(n)+'</strong>'+selo(s==='boa'?'confere':'diverge').replace('Confere','Última boa').replace('Diverge','Falhou')+'<span class="rot">'+esc(q)+'</span></li>').join('')+'</ul>'}
+const ESTADO={medida:'premio',seg:'todas',papel:'gestor'};
+function medidasVisiveis(){return Object.keys(MEDIDAS).filter(k=>!MEDIDAS[k].restrita||ESTADO.papel==='editor')}
+
+ESTADO.sel='justos-10';
+function sitMes(r){return r.sit}
+function mesesProblema(){const ordem={diverge:0,parcial:1,semprova:2};return DADOS.filter(r=>r.sit!=='confere'&&r.seg!=='youse').sort((a,b)=>ordem[a.sit]-ordem[b.sit]||a.m-b.m)}
+function geral(){
+ const cont={confere:0,diverge:0,parcial:0,semprova:0};DADOS.filter(r=>r.seg!=='youse').forEach(r=>cont[r.sit]++);
+ const barr=mesesProblema().length;
+ document.getElementById('geral').innerHTML=
+  '<div class="card"><p class="rot" style="margin:0">Metas de dezembro</p><p class="grande" style="margin:4px 0 8px">'+barr+' meses barrados</p><p style="margin:0;color:var(--text-secondary)">Justos e Bradesco, 2026. As Metas mantêm o último valor bom nesses meses. A Youse ainda não existe na conferência (<span class="vazio">não existe hoje</span>).</p></div>'
+  +'<div class="card"><p class="rot" style="margin:0 0 8px">Meses (Justos + Bradesco)</p><div class="grupo">'+Object.keys(cont).map(k=>selo(k)+'<strong aria-label="'+SIT[k].txt+': '+cont[k]+'">'+cont[k]+'</strong>').join('<span style="width:6px"></span>')+'</div></div>';
+}
+function montarTabs(){
+ const tm=document.getElementById('tabs-medida');tm.innerHTML='';
+ medidasVisiveis().forEach(k=>{const b=document.createElement('button');b.className='btn';b.type='button';b.textContent=MEDIDAS[k].nome;b.setAttribute('aria-pressed',String(ESTADO.medida===k));b.onclick=()=>{ESTADO.medida=k;desenhar()};tm.appendChild(b)});
+}
+function lista(){
+ const ul=document.getElementById('lista');ul.innerHTML='';
+ mesesProblema().forEach(r=>{
+  const id=r.seg+'-'+r.m;const li=document.createElement('li');
+  const b=document.createElement('button');b.type='button';b.className='exc';b.setAttribute('aria-current',String(ESTADO.sel===id));
+  b.innerHTML='<span class="topo-exc">'+segTag(r.seg)+'<strong>'+MESES_LONGO[r.m]+'/2026</strong>'+selo(r.sit)+'</span><small>'+esc(r.motivo)+'</small>';
+  b.onclick=()=>{ESTADO.sel=id;desenhar();document.getElementById('dossie').focus()};
+  li.appendChild(b);ul.appendChild(li)});
+ const y=document.createElement('li');y.innerHTML='<button type="button" class="exc" data-id="youse-0"><span class="topo-exc">'+segTag('youse')+'<strong>2026</strong>'+selo('semprova')+'</span><small>Não existe hoje leitura de produção da Youse. Nada a conferir até a entrega d.</small></button>';
+ y.firstChild.setAttribute('aria-current',String(ESTADO.sel==='youse-0'));y.firstChild.onclick=()=>{ESTADO.sel='youse-0';desenhar();document.getElementById('dossie').focus()};ul.appendChild(y);
+}
+function dossie(){
+ const [seg,mm]=ESTADO.sel.split('-');const r=DADOS.find(x=>x.seg===seg&&x.m===+mm);const med=ESTADO.medida;const m=r.medidas[med];const t=MEDIDAS[med].tipo;
+ const maxv=Math.max(...FONTES.map(f=>m[f]==null?0:m[f]),1);
+ let h='<h2>'+segTag(seg)+' · '+MESES_LONGO[r.m]+' de 2026 · '+MEDIDAS[med].nome+' '+selo(m.sit)+'</h2>';
+ h+=r.barrado?'<div class="aviso-barra"><span aria-hidden="true">⛔</span><div><strong>Barrado nas Metas.</strong> '+esc(r.motivo)+'</div></div>':'<div class="aviso-barra" style="background:var(--success-bg);border-color:var(--success-border)"><span aria-hidden="true">✓</span><div><strong style="color:var(--success-text)">Publicado nas Metas.</strong> Todas as fontes conferem.</div></div>';
+ h+='<div class="escada" role="list" aria-label="Valor em cada fonte">';
+ for(const f of FONTES){const v=m[f];const vazio=v==null;
+  const cls=vazio?'nada':(m.portal!=null&&v!==m.portal?'erro':'ok');
+  const largura=vazio?100:Math.max(4,Math.round(v/maxv*100));
+  const motivoV=seg==='youse'?'não existe hoje':(f==='arquivo'&&m.sit==='semprova'?'sem arquivo guardado':'sem dado');
+  const marca=vazio?'':(cls==='erro'?' · ✕ difere':' · ✓');
+  h+='<div class="degrau" role="listitem"><span class="nome">'+FONTE_NOME[f]+'</span><span class="barra '+cls+'" aria-hidden="true"><span style="width:'+(vazio?0:largura)+'%"></span></span><span class="val">'+(vazio?'<span class="vazio">'+motivoV+'</span>':esc(fmt(v,t))+marca)+'</span></div>'}
+ h+='</div><p style="margin:0 0 12px"><strong>Diferença (banco − portal):</strong> '+difTexto(m,t)+'</p>';
+ h+=detalhe(r,med);
+ h+='<p class="rot" style="margin-top:14px">Limite da prova: o CRM reproduz o portal; não prova que o portal está completo. Faltas ficam em “o portal não trouxe”.</p>';
+ document.getElementById('dossie').innerHTML=h;
+}
+function grade(){
+ document.getElementById('legenda').innerHTML=Object.keys(SIT).map(k=>selo(k)).join('');
+ const c=document.getElementById('grade-meses');c.innerHTML='';
+ ['justos','bradesco','youse'].forEach(seg=>{
+  const row=document.createElement('div');row.className='grade-linha';
+  row.innerHTML='<div>'+segTag(seg)+'</div>';
+  const g=document.createElement('div');g.className='grade';
+  DADOS.filter(r=>r.seg===seg).forEach(r=>{const b=document.createElement('button');b.type='button';b.className='celula sit-'+r.sit;b.setAttribute('aria-current',String(ESTADO.sel===seg+'-'+r.m));
+   b.setAttribute('aria-label',SEGS[seg].nome+' '+MESES_LONGO[r.m]+': '+SIT[r.sit].txt);b.innerHTML='<span>'+MESES[r.m]+'</span><b aria-hidden="true">'+SIT[r.sit].ic+'</b><span>'+SIT[r.sit].txt+'</span>';
+   b.onclick=()=>{ESTADO.sel=seg==='youse'?'youse-0':seg+'-'+r.m;desenhar();document.getElementById('dossie').focus()};g.appendChild(b)});
+  row.appendChild(g);c.appendChild(row)});
+}
+function desenhar(){
+ if(!medidasVisiveis().includes(ESTADO.medida))ESTADO.medida='premio';
+ montarTabs();lista();dossie();grade();
+}
+document.getElementById('papel').onchange=e=>{ESTADO.papel=e.target.value;desenhar()};
+document.getElementById('nt').innerHTML=listaNaoTrouxe();
+document.getElementById('saude').innerHTML=listaSaude();
+document.getElementById('fech-corpo').innerHTML='<table class="tab-mini" style="margin-top:8px"><thead><tr><th scope="col">Seguradora</th><th scope="col" class="num">Portal</th><th scope="col" class="num">CRM</th><th scope="col" class="num">Metas</th></tr></thead><tbody>'
+ +['justos','bradesco'].map(s=>{const r=DADOS.find(x=>x.seg===s&&x.m===10);const m=r.medidas.premio;return '<tr><td>'+segTag(s)+'<br>'+selo(m.sit)+'</td><td class="num">'+celula(m.portal,'brl')+'</td><td class="num">'+celula(m.banco,'brl')+'</td><td class="num">'+celula(m.metas,'brl')+'</td></tr>'}).join('')
+ +'</tbody></table><p style="margin:10px 0 0"><button class="btn" type="button" disabled aria-disabled="true">Marcar conferido (bloqueado: há mês que diverge)</button></p>';
+geral();desenhar();
+</script>
+</body>
+</html>
