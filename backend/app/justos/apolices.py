@@ -136,9 +136,15 @@ def situar(
         return Guardada(1, e.centavos, e.centavos if e.devolvida_em else 0, None)
     original = antes.parcelas if antes else None
     emitido = antes.emitido if antes and original else e.centavos
-    sem_original = antes is not None and antes.a_conferir == "original_desconhecido"
+    # Sair do extrato apaga o motivo anterior: sem número guardado, segue desconhecido na volta.
+    sem_original = antes is not None and (
+        antes.a_conferir == "original_desconhecido"
+        or (original is None and antes.a_conferir == "fora_do_extrato")
+    )
     if situacao is None:
         motivo = "fora_da_lista" if antes is None or lista_lida else antes.a_conferir
+        if motivo == "fora_do_extrato":  # voltou ao extrato: a ausência acabou
+            motivo = None
         return Guardada(
             original,
             emitido,
@@ -176,7 +182,7 @@ def aplicar(
     if chave:
         try:
             with db.begin_nested():
-                emissoes = _conciliar(db, tenant, chave, apuracao.emissoes, lista, agora)
+                emissoes = _conciliar(db, tenant, chave, apuracao.emissoes, lista, agora, abertura)
                 ajustes = _descontos(db, tenant, titular, None)
                 dias, meses = somar(extratos, emissoes, ajustes)
             conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
@@ -185,16 +191,19 @@ def aplicar(
             falha = str(erro)
         except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
             falha = "falha_nas_apolices"
-    # Sem os originais, o portal já encolheu a emissão dos meses abertos: só vale o desconto de
-    # emissão de mês fechado, senão a mesma apólice sairia duas vezes.
+    # Sem os originais, o portal já encolheu a anual dos meses abertos: só vale o desconto guardado
+    # de emissão de mês fechado, senão a mesma apólice sairia duas vezes.
     ajustes = _descontos(db, tenant, titular, abertura)
+    for e in apuracao.emissoes:  # a mensal devolvida em mês aberto se prova pelo próprio extrato
+        if e.dia >= abertura and e.devolvida_em and not e.cobrada_de_novo:
+            ajustes[e.devolvida_em] = ajustes.get(e.devolvida_em, 0) - e.centavos
     dias, meses = somar(extratos, apuracao.emissoes, ajustes)
     return replace(apuracao, dias=dias, meses=meses), falha, False
 
 
 def _conciliar(
     db: Session, tenant: UUID, chave: bytes, emissoes: Iterable[Emissao],
-    lista: Lista | None, agora: datetime,
+    lista: Lista | None, agora: datetime, abertura: date,
 ) -> list[Emissao]:  # fmt: skip
     guardadas = {
         r.codigo: Guardada(r.parcelas_originais, r.emitido_centavos, r.cancelado, r.a_conferir)
@@ -232,8 +241,9 @@ def _conciliar(
         )
         delta = nova.cancelado - (antes.cancelado if antes else 0)
         if delta:
-            # Vista pela primeira vez já devolvida: vale o dia do estorno, que o extrato informa.
-            dia = e.devolvida_em if antes is None and e.devolvida_em else hoje
+            # Vale o dia do estorno, que o extrato informa; se o mês dele já fechou, o dia de hoje.
+            estorno = e.devolvida_em if delta > 0 else None
+            dia = estorno if estorno and (antes is None or estorno >= abertura) else hoje
             movimentos.append({"t": tenant, "c": codigo, "d": dia, "v": delta})
     if linhas:
         db.execute(
@@ -272,9 +282,9 @@ def _descontos(
     """O que sai das Metas em cada dia: cancelamento no mesmo mês da emissão, ou de apólice que já
     contou para o titular em mês publicado. `emitida_antes` limita às emissões anteriores a ela.
 
-    Posição sem `com_apolices` tem a emissão crua do portal: contou inteira só se foi lida antes do
-    primeiro cancelamento; depois dele o portal já a encolheu. A primeira conferência do tenant
-    não sabe quando cada apólice apareceu, e vale a data de emissão."""
+    Posição sem `com_apolices` tem a emissão crua do portal: a anual contou inteira só se foi lida
+    antes do primeiro cancelamento, porque depois dele o portal a encolheu; a mensal nunca encolhe.
+    A primeira conferência do tenant não sabe quando cada apólice apareceu: vale a data dela."""
     return {
         r.dia: -r.centavos
         for r in db.execute(
@@ -291,7 +301,7 @@ def _descontos(
                           JOIN justos_renda_importacoes i
                             ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
                          WHERE c.tenant_id=a.tenant_id AND i.usuario_id=:u
-                           AND (i.com_apolices
+                           AND (i.com_apolices OR NOT a.anual
                                 OR (i.gerado_em AT TIME ZONE 'America/Sao_Paulo')::date<(
                                     SELECT min(p.dia) FROM justos_apolices_movimentos p
                                      WHERE p.tenant_id=a.tenant_id AND p.codigo=a.codigo))

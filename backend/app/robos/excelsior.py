@@ -116,7 +116,7 @@ MOTIVOS_TRANSITORIOS = frozenset(
         "assessoria_nome_vazio",
     }
 )
-RETENCAO_FALHAS_SEGUNDOS = 7 * 24 * 3600
+RETENCAO_FALHAS_SEGUNDOS = 30 * 24 * 3600
 ESPECIALIDADE = re.compile(r"^esp_[a-z]+_\d+$")
 CONTATO = '[name="contatos[1][{}]"]'
 # Site novo (09/12): etapa 1 só o documento; a 2 tem empresa, endereço, contatos, assessoria e
@@ -1229,7 +1229,7 @@ def _print_da_falha(page: Page) -> None:
 
 
 def _print_local(page: Page, nome: str) -> None:
-    """Print local em robo-falhas/<execução>/ (retenção de 7 dias): não vai ao
+    """Print local em robo-falhas/<execução>/ (retenção de 30 dias): não vai ao
     banco. Recarga da página travada e falha de tentativa que vai ser refeita."""
     execucao = _EXECUCAO.get()
     try:
@@ -1351,7 +1351,7 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"EXCELSIOR_URL recusada: {erro}", file=sys.stderr)
         return 2
-    limpar_falhas(pasta_falhas())  # retenção de 7 dias vale mesmo sem falha nova
+    limpar_falhas(pasta_falhas())  # retenção de 30 dias vale mesmo sem falha nova
     limpar_prints()
     engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
