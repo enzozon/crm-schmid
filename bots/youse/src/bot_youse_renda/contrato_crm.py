@@ -3,9 +3,10 @@
 O CRM só depende deste módulo: qualquer mudança de campo sobe `VERSAO_CONTRATO`.
 """
 
+import calendar
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
@@ -75,7 +76,8 @@ class MesYouse(BaseModel):
             raise ValueError("competencia começa no dia 1")
         if self.periodo_fim.replace(day=1) != self.competencia:
             raise ValueError("periodo_fim fica no mês da competencia")
-        if self.fechado and (self.periodo_fim + timedelta(days=1)).day != 1:
+        ultimo = calendar.monthrange(self.periodo_fim.year, self.periodo_fim.month)[1]
+        if self.fechado and self.periodo_fim.day != ultimo:
             raise ValueError("mês fechado vai até o último dia")
         return self
 
