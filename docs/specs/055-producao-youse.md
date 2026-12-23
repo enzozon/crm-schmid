@@ -1,4 +1,4 @@
-# Spec 047 — Produção Youse
+# Spec 055 — Produção Youse
 
 - **Status:** implementada em branch; homologação da coleta pendente
 - **Issue:** a abrir
@@ -28,7 +28,7 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar cada 
 | `producao_youse_mensal` | os 9 indicadores por coleta e competência, conferência, avisos e situação (`previa`, `ativo`, `substituido`); um ativo por competência | gestor | gestor |
 | `producao_youse_relatorios` | o CSV original, chave (tenant, coleta, SHA-256), e o registro da exclusão | gestor | gestor |
 
-Todas com `ENABLE` e `FORCE` RLS por tenant. Migração 0084, reversível; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
+Todas com `ENABLE` e `FORCE` RLS por tenant. Migração 0092, reversível; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 
 ## Contrato da API
 | Método | Rota | Permissão | Resposta | Erros |

@@ -2,7 +2,7 @@
 uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, spec 006).
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
-uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 047)
+uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
     cadastro, com ligações aprovadas)
@@ -1022,7 +1022,7 @@ def importar_producao(
 
 
 def importar_youse(arquivo: Path, tenant: UUID) -> int:
-    """Pacote do coletor da Youse (spec 047). Sai 0 publicado, 5 repetido, 6 com mês em prévia."""
+    """Pacote do coletor da Youse (spec 055). Sai 0 publicado, 5 repetido, 6 com mês em prévia."""
     url = get_settings().migration_database_url
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)

@@ -1,4 +1,4 @@
-"""Pacotes fictícios da Youse, montados com o próprio bot (spec 047)."""
+"""Pacotes fictícios da Youse, montados com o próprio bot (spec 055)."""
 
 import tempfile
 from datetime import UTC, date, datetime, timedelta

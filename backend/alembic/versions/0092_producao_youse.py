@@ -1,7 +1,7 @@
-"""Produção Youse: coletas do portal, indicadores mensais e relatórios originais (spec 047)
+"""Produção Youse: coletas do portal, indicadores mensais e relatórios originais (spec 055)
 
-Revision ID: 0084
-Revises: 0083
+Revision ID: 0092
+Revises: 0091
 Create Date: 2026-12-22
 
 - producao_youse_coletas: uma linha por lote coletado.
@@ -21,8 +21,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "0084"
-down_revision = "0083"
+revision = "0092"
+down_revision = "0091"
 branch_labels = None
 depends_on = None
 
@@ -178,7 +178,7 @@ def downgrade() -> None:
     com_dados = op.get_bind().scalar(text("SELECT EXISTS (SELECT 1 FROM producao_youse_coletas)"))
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0084 recusado: apagaria o histórico da Youse, que o portal não devolve"
+            "Downgrade da 0092 recusado: apagaria o histórico da Youse, que o portal não devolve"
             " (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     _trocar_alvos(ALVOS_YOUSE, ALVOS)

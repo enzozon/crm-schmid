@@ -1,5 +1,5 @@
 # ruff: noqa: F811, E402
-"""Produção Youse (spec 047): só valores fictícios, PostgreSQL com RLS."""
+"""Produção Youse (spec 055): só valores fictícios, PostgreSQL com RLS."""
 
 import io
 import json
@@ -359,10 +359,10 @@ def test_descida_recusa_com_dados(time_a: Time, monkeypatch: pytest.MonkeyPatch)
 
     importado(time_a.cliente("gestor"), pacote(mes(NOV)))
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    recusa = alembic("downgrade", "0083")
-    assert recusa.returncode != 0 and "0084 recusado" in recusa.stderr
+    recusa = alembic("downgrade", "0091")
+    assert recusa.returncode != 0 and "0092 recusado" in recusa.stderr
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
-    desce = alembic("downgrade", "0083")
+    desce = alembic("downgrade", "0091")
     assert desce.returncode == 0, desce.stderr
     sobe = alembic("upgrade", "head")
     assert sobe.returncode == 0, sobe.stderr
