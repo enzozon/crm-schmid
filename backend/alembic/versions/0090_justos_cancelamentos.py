@@ -1,7 +1,7 @@
 """Justos: emitida original e cancelamentos por apólice (spec 052, #474)
 
 Revision ID: 0090
-Revises: 0088
+Revises: 0089
 Create Date: 2026-12-23
 
 - justos_apolices: uma linha por apólice emitida de 2026 em diante, identificada só por um HMAC com
@@ -24,7 +24,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0090"
-down_revision = "0088"
+down_revision = "0089"
 branch_labels = None
 depends_on = None
 
