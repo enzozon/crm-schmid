@@ -15,7 +15,7 @@ Receber o artefato agregado do bot externo, mostrar o prêmio integral por emiss
 4. Endossos/substituições sem prova ficam pendentes. A conferência aparece separada nas Metas e não altera realizado/comissão oficiais.
 5. Publicação exige pacote homologado, sem bloqueios, e ação explícita do editor.
 6. **Uma publicação por tenant e competência**, seja qual for o titular. A mesma trava por tenant vale para importar, publicar, despublicar e lançar manual Justos. Mês já publicado para outro titular fica de fora até ser despublicado; o mesmo titular troca a versão direto.
-7. **Competência fechada nunca muda.** Vale o conceito de Metas: aberta é a competência corrente e, no dia 1, também a anterior ("Em fechamento"). Publicar e despublicar só mexem nas abertas; realizado, comissão e desafios de mês fechado ficam como estavam, inclusive se o mês nunca foi publicado. O pacote continua consultável e a tela diz quais meses fechados a posição não altera. Se o último corte publicado for anterior ao fim do mês, a tela avisa que o mês fecha com ele.
+7. **Competência fechada nunca muda.** A competência corrente é sempre aberta. A anterior aceita atualização até a **primeira posição conferida, lida no primeiro dia útil do mês seguinte ou depois** e publicada nas Metas (pela automática ou pelo editor), e só então fecha (#488; dezembro/2026: 04/01/2027). Ela leva só as emissões com data do próprio mês; cancelamento com dia do mês novo desconta no mês novo. Dia útil é segunda a sexta fora dos feriados nacionais, com Carnaval e Corpus Christi como feriado. Sem coleta conferida o mês segue aberto, com o motivo na tela. Regra só da Justos: as outras seguradoras seguem fechando ao fim do dia 1. Publicar e despublicar só mexem nas abertas; realizado, comissão e desafios de mês fechado ficam como estavam, inclusive se o mês nunca foi publicado. O pacote continua consultável e a tela diz quais meses fechados a posição não altera. Se o último corte publicado for anterior ao fim do mês, a tela avisa e diz quando o mês fecha.
 8. **Manual e publicação não convivem** na mesma competência em todo o tenant, nos dois sentidos: venda ou acumulado manual Justos de qualquer comercial impede publicar aquele mês, e o mês publicado recusa lançamento manual de qualquer comercial, já na prévia e com 409 ao confirmar.
 9. **A comissão da assessoria só aparece para quem edita Metas.** O comercial titular recebe o resto sem ela, na API e na tela. O filtro é da API: a RLS protege por linha e deixa o titular ler a própria posição inteira, com a comissão; quem consultar a tabela direto como `crm_app` precisa aplicar o mesmo filtro.
 10. Despublicar é só do editor, auditado, vale também para titular desativado e permite publicar de novo o mesmo arquivo ou passá-lo a outro titular.
@@ -38,6 +38,25 @@ Migração 0083, reversível:
 
 - `justos_manual_excluir(tipo, id, data, valor)`: regra 13. Travas na ordem do lançamento manual: venda, competência (as duas pela API) e a do tenant, dentro da função.
 - `justos_renda_publicar` passa a devolver os meses pulados com o motivo (regra 12). A descida restaura a função da 0082.
+
+Migração 0091, reversível:
+
+- `justos_fechamentos`: a primeira competência aberta de cada tenant (regra 7). O app só lê. A subida guarda a abertura da regra antiga: mês já fechado não reabre.
+- `justos_fechar`: avança a abertura, dentro da publicação, e registra `justos_fechada` em `auditoria_metas`.
+
+### Quem decide que o mês fechou
+
+| Onde | O que faz |
+|---|---|
+| `justos_fechar` (0091), chamada por `justos_renda_publicar_meses` | único lugar que fecha |
+| `justos_abertura` (0091) | única leitura da abertura; sem posição no tenant, vale o calendário |
+| `justos_renda_publicar_meses`, `justos_renda_despublicar`, `justos_manual_excluir` | recusam mexer antes da abertura |
+| `justos/rotas.py` (`_abertura`) | pendentes, fechadas, lançamentos manuais e conferência nas Metas |
+| `justos/coleta.py` e `justos/corretoras.py` | desconto sem os originais, detalhe por corretora e aviso de falha |
+| `justos/configuracao.py` | `fechamento_pendente`: meses que seguem abertos e o motivo |
+| `metas/motor.py` (`janela_venda`), `metas/importar.py`, `metas/coleta.py`, `metas/relatorio.py` | regra das outras seguradoras e do lançamento manual; **não mudou** |
+
+No relatório de Metas o estado da competência continua o geral: dezembro aparece "Fechado" a partir do dia 2, embora o valor da Justos ainda possa subir até o primeiro dia útil.
 
 Rotas em [docs/api/renda-justos.md](../api/renda-justos.md).
 

@@ -96,13 +96,14 @@ def detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe]:
 
 
 def gravar_detalhes(
-    db: Session, tenant: UUID, detalhes: list[Detalhe], abertura: date
+    db: Session, tenant: UUID, detalhes: list[Detalhe], abertura: date, abertura_nova: date
 ) -> str | None:
-    """Mês aberto recebe a última coleta. Mês fechado grava uma vez, se somar o total oficial.
+    """Mês aberto recebe a última coleta, também o que ela acaba de fechar (`abertura_nova`). Mês
+    já fechado grava uma vez, se somar o total oficial.
     Devolve o motivo com os meses que ficaram sem detalhe por não somarem o oficial."""
     for detalhe in detalhes:
-        lido = replace(detalhe, fechado=detalhe.mes < abertura)
-        novo = _para_mes_fechado(db, tenant, lido) if lido.fechado else lido
+        lido = replace(detalhe, fechado=detalhe.mes < abertura_nova)
+        novo = _para_mes_fechado(db, tenant, lido) if lido.mes < abertura else lido
         if novo:
             _trocar(db, tenant, novo)
     gravados = set(

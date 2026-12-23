@@ -14973,6 +14973,16 @@
               }
             ],
             "title": "Apolices Falha"
+          },
+          "fechamento_pendente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FechamentoPendenteJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -22438,6 +22448,28 @@
           "vigente"
         ],
         "title": "Fechamento"
+      },
+      "FechamentoPendenteJustos": {
+        "properties": {
+          "competencias": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencias",
+          "motivo"
+        ],
+        "title": "FechamentoPendenteJustos"
       },
       "Ficha": {
         "properties": {

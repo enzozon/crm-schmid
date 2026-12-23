@@ -33,7 +33,7 @@ python -m justos.crm --run NOME-DA-EXECUCAO --output data/crm/justos.json
 
 ### GET /justos/coleta
 
-Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias, publicar_automatico, suspensa_por, meses_pulados, corretoras_falha}`. Sem configuração, `ligada` e `publicar_automatico` são falsos, `meses_pulados` é vazio e o resto é nulo. `suspensa_por` é `despublicada`, `titular_trocado`, `coleta_desligada` ou nulo; nulo com `publicar_automatico` falso quer dizer que falta a primeira publicação do editor. `meses_pulados` traz `{competencia, motivo}` da última publicação do titular, com os motivos de `POST /justos/renda/{ident}/publicar`. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram). `corretoras_falha` é o motivo de a última coleta não ter gravado a divisão por corretora, em todos os meses ou nos meses fechados que ele cita; nulo quando gravou tudo.
+Editor. `{titular_id, ligada, ultima_coleta_em, ultima_tentativa_em, falha, pendencias, publicar_automatico, suspensa_por, meses_pulados, corretoras_falha, apolices_falha, fechamento_pendente}`. `fechamento_pendente` traz `{competencias, motivo}` dos meses que já passaram e seguem abertos, ou nulo. Sem configuração, `ligada` e `publicar_automatico` são falsos, `meses_pulados` é vazio e o resto é nulo. `suspensa_por` é `despublicada`, `titular_trocado`, `coleta_desligada` ou nulo; nulo com `publicar_automatico` falso quer dizer que falta a primeira publicação do editor. `meses_pulados` traz `{competencia, motivo}` da última publicação do titular, com os motivos de `POST /justos/renda/{ident}/publicar`. `falha` é o motivo da última tentativa, em português. `pendencias` são contagens da última coleta e não impedem publicar: `anuais_sem_parcela_1`, `mensais_sem_cobranca`, `mensais_com_duas_cobrancas`, `dia_fora_do_extrato` e `provisorios_antigos` (meses anteriores ao mês passado com comissão ainda provisória; também avisa no Telegram). `corretoras_falha` é o motivo de a última coleta não ter gravado a divisão por corretora, em todos os meses ou nos meses fechados que ele cita; nulo quando gravou tudo.
 
 ### PUT /justos/coleta
 
@@ -101,7 +101,7 @@ Os valores são inteiros em centavos; o prêmio vai de zero a R$ 100 milhões po
 
 `justos_renda_importacoes` mantém versões, hash semântico, titular e ator/data de importação. `justos_renda_competencias` diz qual posição vale em cada competência: uma por tenant, seja qual for o titular. Nova conferência não remove a oficial. A função de eventos para Metas devolve somente data/valor publicados, isolados por tenant. O pacote completo fica restrito ao titular/editor.
 
-Competência fechada em Metas nunca muda: publicar e despublicar só alcançam as abertas (a corrente e, no dia 1, a anterior). O motor usa eventos diários publicados, com ajustes assinados, preservando objetivo, divisor, week4 e desafios existentes. Bradesco e suas fontes não são alterados.
+Competência fechada da Justos nunca muda: publicar e despublicar só alcançam as abertas (a corrente e a anterior, até ser publicada a primeira posição conferida lida a partir do primeiro dia útil do mês seguinte). O motor usa eventos diários publicados, com ajustes assinados, preservando objetivo, divisor, week4 e desafios existentes. Bradesco e suas fontes não são alterados.
 
 ## Pendências e ativação
 
@@ -113,6 +113,7 @@ Na importação por arquivo, agendamento, sessão/OTP do portal e configuração
 
 Segue o [rollback do deploy](../../deploy/README.md#rollback).
 
+- **Fechamento (0091→0090):** o código anterior funciona com o banco na 0091, mas a tela mostra a abertura pelo calendário. A descida volta a fechar o mês ao fim do dia 1; subir de novo não reabre o que essa regra fechou. O código novo não funciona com o banco na 0090.
 - **Por corretora (0088→0087):** o código anterior funciona com o banco na 0088. A descida apaga a divisão por corretora e recusa se houver alguma gravada, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: a de mês fechado pode não ser refeita. O código novo não funciona com o banco abaixo da 0087.
 - **Atualização automática (0085→0084):** o código anterior funciona com o banco na 0085 e não publica sozinho. A descida devolve as funções anteriores e zera `publicar_automatico`; o que já foi publicado fica. Depois de subir de novo, o editor precisa publicar para reativar.
 - **Entrega da coleta (0084→0083):** desligar a coleta na tela antes de descer a 0085: a tela nova não funciona com o banco na 0084. O código anterior funciona com o banco na 0084, mas aceita arquivo mesmo com a coleta ligada. A descida apaga a configuração e a coluna `origem`; recusa se a coleta estiver ligada ou se houver posição do portal, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.

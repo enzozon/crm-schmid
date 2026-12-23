@@ -256,10 +256,10 @@ def test_migracao_recusa_descer_com_dados(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, 10, mes=ABERTA)
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    alembic("downgrade", "-1", recusa="0090 recusado")
+    alembic("downgrade", "0089", recusa="0090 recusado")
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        alembic("downgrade", "-1")
+        alembic("downgrade", "0089")
         assert sql(owner_engine, "SELECT to_regclass('justos_apolices')")[0][0] is None
         assert len(posicoes(owner_engine, time_a.tenant)) == 1
     finally:

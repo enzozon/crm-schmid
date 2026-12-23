@@ -67,8 +67,8 @@ function Situacao({ consulta, serie, ultimaColeta }: {
       ) : null}
       {parciais.map((o) => (
         <p key={o.mes.month} className="chart-note" role="status">
-          {mesAno(o.mes.month)} está nas Metas só até {formatarData(o.corte)}. Sem nova publicação até o
-          dia 1 do mês seguinte, o mês fecha com esse corte.
+          {mesAno(o.mes.month)} está nas Metas só até {formatarData(o.corte)}. O mês fecha na
+          primeira coleta conferida a partir do primeiro dia útil do mês seguinte.
         </p>
       ))}
       {bloqueios && Object.values(bloqueios).some((n) => n > 0) ? (
@@ -391,6 +391,15 @@ export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }:
         <div className="alert alert-warn just-aviso" role="alert">
           {IconWarning}
           <span>{coleta.apolices_falha}</span>
+        </div>
+      ) : null}
+      {coleta?.fechamento_pendente ? (
+        <div className="alert alert-warn just-aviso" role="status">
+          {IconWarning}
+          <span>
+            Em aberto até uma coleta conferida: {listaMeses(coleta.fechamento_pendente.competencias)}.{' '}
+            {coleta.fechamento_pendente.motivo}
+          </span>
         </div>
       ) : null}
       {publicar ? (

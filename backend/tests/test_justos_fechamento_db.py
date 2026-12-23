@@ -1,0 +1,408 @@
+# ruff: noqa: F811, E402
+"""Fechamento do mês da Justos na primeira coleta conferida do primeiro dia útil (spec 045, regra
+7, #488): relógio e portal falsos, só dados fictícios, PostgreSQL com RLS."""
+
+import os
+import subprocess
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from app.base_corretores.dias_uteis import feriados_nacionais
+from app.cadastros.listas import FalhaLista
+from app.justos import apolices, coleta
+from app.justos.coletor import FUSO, extrato, meses_ate
+from tests.conftest import criar_sessao
+from tests.test_carteira_db import contexto
+from tests.test_justos_coleta_db import (
+    configurar,
+    outro_dia,
+    portal,  # noqa: F401
+)
+from tests.test_justos_coletor import bruto
+from tests.test_justos_coletor import linha as linha_portal
+from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, importar, montar, sql
+from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
+
+NOV, DEZ, JAN = date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1)
+FERIADO, SABADO, DOMINGO, UTIL = (date(2027, 1, d) for d in (1, 2, 3, 4))
+ALEMBIC = Path(__file__).resolve().parents[1]
+FUNCOES = """SELECT proname,md5(prosrc),prosecdef,proacl::text FROM pg_proc
+    WHERE proname LIKE 'justos%' ORDER BY 1"""
+
+Emissoes = dict[str, tuple[date, str, int]]  # apólice: dia, valor da parcela, parcelas
+
+
+def primeiro_util(mes: date) -> date:
+    return next(
+        d
+        for d in (mes + timedelta(n) for n in range(31))
+        if d.weekday() < 5 and d not in feriados_nacionais(d.year)
+    )
+
+
+class Cenario:
+    """Tenant com a coleta ligada e um relógio que o teste adianta."""
+
+    def __init__(
+        self, engine: Engine, time: Time, portal: Any, mp: pytest.MonkeyPatch, aberta: date = DEZ
+    ) -> None:
+        self.engine, self.time, self.portal, self.mp = engine, time, portal, mp
+        sql(
+            engine,
+            "INSERT INTO justos_fechamentos(tenant_id,aberta_desde) VALUES(:t,:m)",
+            t=time.tenant,
+            m=aberta,
+        )
+        assert configurar(time).status_code == 200
+
+    def coletar(
+        self, quando: date | datetime, emissoes: Emissoes | Exception, lista: Any = "vigentes"
+    ) -> bool:
+        if not isinstance(quando, datetime):
+            quando = datetime(quando.year, quando.month, quando.day, 8, tzinfo=FUSO)
+        agora = quando
+
+        class Relogio(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> Any:
+                return agora.astimezone(tz)
+
+        self.mp.setattr(coleta, "datetime", Relogio)
+        outro_dia(self.engine)
+        if isinstance(emissoes, Exception):
+            self.portal(emissoes)
+        else:
+            self.portal(
+                [
+                    extrato(
+                        m,
+                        bruto(
+                            f"{m:%Y-%m}",
+                            [
+                                linha_portal(a, valor, str(dia), (1, n), "7.77")
+                                for a, (dia, valor, n) in emissoes.items()
+                                if dia.replace(day=1) == m
+                            ],
+                            provisorio=m >= DEZ,
+                        ),
+                    )
+                    for m in meses_ate(agora.astimezone(FUSO).date())
+                ],
+                lista,
+            )
+        return coleta.rodar(self.engine, self.time.tenant)
+
+    def publicar(self) -> int:
+        [(ident,)] = sql(
+            self.engine,
+            "SELECT id FROM justos_renda_importacoes WHERE tenant_id=:t AND ativa",
+            t=self.time.tenant,
+        )
+        r = self.time.cliente("editor").post(f"/justos/renda/{ident}/publicar")
+        return int(r.status_code)
+
+    @property
+    def aberta(self) -> date:
+        [(mes,)] = sql(self.engine, "SELECT justos_abertura(:t)", t=self.time.tenant)
+        assert isinstance(mes, date)
+        return mes
+
+    def nas_metas(self, mes: date) -> int | None:
+        """O que a competência publicada soma nas Metas, em centavos."""
+        [(valor,)] = sql(
+            self.engine,
+            """SELECT (SELECT (m->>'premium_cents')::bigint+(m->>'adjustment_cents')::bigint
+                FROM jsonb_array_elements(i.payload->'months') m
+                WHERE (m->>'month')::date=c.competencia)
+            FROM (SELECT 1) u LEFT JOIN justos_renda_competencias c
+                ON c.tenant_id=:t AND c.competencia=:m
+            LEFT JOIN justos_renda_importacoes i ON i.id=c.importacao_id""",
+            t=self.time.tenant,
+            m=mes,
+        )
+        return None if valor is None else int(valor)
+
+
+UMA: Emissoes = {"a": (date(2026, 12, 10), "10.00", 10)}
+DUAS: Emissoes = UMA | {"b": (date(2026, 12, 31), "20.00", 10)}
+TRES: Emissoes = DUAS | {"c": (date(2026, 12, 31), "40.00", 10)}
+
+
+@pytest.fixture
+def dezembro(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> Cenario:
+    """Dezembro/2026 publicado pelo editor no dia 30, com a atualização automática ligada."""
+    c = Cenario(owner_engine, time_a, portal, monkeypatch)
+    assert c.coletar(date(2026, 12, 30), UMA) is True
+    assert c.publicar() == 200
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, DEZ)
+    return c
+
+
+def test_primeiro_dia_util_igual_ao_do_codigo(owner_engine: Engine) -> None:
+    meses = [date(a, m, 1) for a in range(2025, 2101) for m in range(1, 13)]
+    do_banco = dict(
+        tuple(r)
+        for r in sql(
+            owner_engine,
+            "SELECT m,justos_primeiro_dia_util(m) FROM unnest(CAST(:m AS date[])) m",
+            m=meses,
+        )
+    )
+    assert do_banco == {m: primeiro_util(m) for m in meses}
+    assert do_banco[JAN] == UTIL  # feriado na sexta e fim de semana
+    assert do_banco[date(2026, 2, 1)] == date(2026, 2, 2)  # começa no domingo
+    assert do_banco[date(2026, 11, 1)] == date(2026, 11, 3)  # domingo e Finados
+    assert do_banco[date(2025, 3, 1)] == date(2025, 3, 5)  # fim de semana e Carnaval
+    assert do_banco[date(2051, 6, 1)] == date(2051, 6, 2)  # Corpus Christi
+
+
+def test_virada_com_feriado_e_fim_de_semana(dezembro: Cenario) -> None:
+    c = dezembro
+    for dia in (FERIADO, SABADO, DOMINGO):
+        assert c.coletar(dia, DUAS) is True
+        assert (c.nas_metas(DEZ), c.aberta) == (30000, DEZ)
+    # na coleta que fecha, dezembro leva só o que tem data de dezembro
+    janeiro: Emissoes = {"j": (date(2027, 1, 4), "1.00", 10)}
+    assert c.coletar(UTIL, TRES | janeiro) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (70000, 1000, JAN)
+    # depois de fechado, imutável
+    atrasada: Emissoes = {"d": (date(2026, 12, 31), "90.00", 10)}
+    assert c.coletar(date(2027, 1, 5), TRES | janeiro | atrasada) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (70000, 1000, JAN)
+    [(antes, depois, operador)] = sql(
+        c.engine,
+        "SELECT antes,depois,operador FROM auditoria_metas WHERE depois ? 'justos_fechada'",
+    )
+    assert antes == {"justos_aberta_desde": str(DEZ)}
+    assert depois["justos_fechada"]["aberta_desde"] == str(JAN)
+    assert operador == "coleta-justos"
+
+
+def test_notebook_desligado_na_virada(dezembro: Cenario) -> None:
+    """Sem coleta entre os dias 1 e 6, a primeira conferida depois ainda completa dezembro."""
+    assert dezembro.coletar(date(2027, 1, 7), TRES) is True
+    assert (dezembro.nas_metas(DEZ), dezembro.aberta) == (70000, JAN)
+
+
+def test_coleta_com_falha_nao_fecha_e_avisa(dezembro: Cenario) -> None:
+    c = dezembro
+    assert c.coletar(UTIL, FalhaLista("erro_portal")) is False
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, DEZ)
+    [(motivo, aviso)] = c.portal.avisos
+    assert motivo == "justos_falha"
+    assert "12/2026 continua aberto até uma coleta conferida" in aviso
+    # leitura que não bate com o resumo do portal também não fecha
+    futura: Emissoes = {"x": (date(2027, 1, 20), "1.00", 1)}
+    assert c.coletar(UTIL, TRES | futura) is False
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, DEZ)
+    assert c.coletar(date(2027, 1, 5), DUAS) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (30000, JAN)
+
+
+def test_falha_sem_mes_por_fechar_nao_fala_em_fechamento(dezembro: Cenario) -> None:
+    assert dezembro.coletar(date(2026, 12, 31), FalhaLista("erro_portal")) is False
+    [(_, aviso)] = dezembro.portal.avisos
+    assert "continua aberto" not in aviso
+
+
+def test_coleta_repetida_no_mesmo_dia(dezembro: Cenario) -> None:
+    c = dezembro
+    assert c.coletar(UTIL, DUAS) is True
+    for emissoes in (DUAS, TRES):
+        assert c.coletar(datetime(2027, 1, 4, 10, 30, tzinfo=FUSO), emissoes) is True
+        assert (c.nas_metas(DEZ), c.aberta) == (30000, JAN)
+    assert len(sql(c.engine, "SELECT 1 FROM auditoria_metas WHERE depois ? 'justos_fechada'")) == 1
+
+
+@pytest.mark.parametrize(
+    ("agora", "fecha"),
+    [
+        (datetime(2027, 1, 4, 2, 59, tzinfo=UTC), False),  # 23:59 do dia 3 em São Paulo
+        (datetime(2027, 1, 4, 3, 0, tzinfo=UTC), True),
+        (datetime(2027, 1, 5, 2, 59, tzinfo=UTC), True),
+    ],
+)
+def test_fuso_de_sao_paulo_perto_da_meia_noite(
+    dezembro: Cenario, agora: datetime, fecha: bool
+) -> None:
+    assert dezembro.coletar(agora, DUAS) is True
+    assert (dezembro.nas_metas(DEZ), dezembro.aberta) == (30000, JAN if fecha else DEZ)
+
+
+def test_mes_que_ja_estava_fechado_nao_reabre(dezembro: Cenario) -> None:
+    c = dezembro
+    sql(
+        c.engine,
+        """INSERT INTO justos_renda_competencias(tenant_id,competencia,importacao_id,publicado_por)
+        SELECT tenant_id,:m,importacao_id,publicado_por FROM justos_renda_competencias""",
+        m=NOV,
+    )
+    novembro: Emissoes = {"n": (date(2026, 11, 30), "50.00", 10)}
+    for dia in (DOMINGO, UTIL):
+        assert c.coletar(dia, DUAS | novembro) is True
+        assert (c.nas_metas(NOV), c.nas_metas(DEZ)) == (0, 30000)
+
+
+def test_cancelamento_visto_na_janela_desconta_no_mes_novo(dezembro: Cenario) -> None:
+    c = dezembro
+    encolhida: Emissoes = {"a": (date(2026, 12, 10), "10.00", 3)}
+    for dia in (SABADO, UTIL, date(2027, 1, 5)):
+        assert c.coletar(dia, encolhida, {"a": "cancelada"}) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, -7000)
+    assert c.aberta == JAN
+
+
+def test_sem_conferir_as_apolices_guardadas_nao_fecha(dezembro: Cenario) -> None:
+    """Sem os originais, dezembro ficaria com a emissão que o portal encolheu."""
+    c = dezembro
+    encolhida: Emissoes = {"a": (date(2026, 12, 10), "10.00", 3)}
+    c.mp.delenv(apolices.SEGREDO)
+    assert c.coletar(UTIL, encolhida, {"a": "cancelada"}) is True
+    assert c.aberta == DEZ
+    [(motivo, aviso)] = c.portal.avisos
+    assert motivo == "justos_apolices" and "12/2026 continua aberto" in aviso
+    c.mp.setenv(apolices.SEGREDO, "segredo-ficticio-" * 2)
+    assert c.coletar(date(2027, 1, 5), encolhida, {"a": "cancelada"}) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (10000, -7000, JAN)
+
+
+def test_automatica_suspensa_espera_o_editor(dezembro: Cenario) -> None:
+    c = dezembro
+    configurar(c.time, ligada=False)
+    configurar(c.time)
+    assert c.coletar(UTIL, DUAS) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, DEZ)
+    assert c.publicar() == 200
+    assert (c.nas_metas(DEZ), c.aberta) == (30000, JAN)
+
+
+def test_publicar_leitura_anterior_ao_dia_util_nao_fecha(dezembro: Cenario) -> None:
+    c = dezembro
+    configurar(c.time, ligada=False)
+    configurar(c.time)
+    assert c.coletar(DOMINGO, DUAS) is True
+    assert c.publicar() == 200
+    assert (c.nas_metas(DEZ), c.aberta) == (30000, DEZ)
+
+
+def test_por_corretora_congela_na_coleta_que_fecha(dezembro: Cenario) -> None:
+    c = dezembro
+
+    def detalhe() -> tuple[int, bool]:
+        [(premio, fechado)] = sql(
+            c.engine,
+            """SELECT sum(j.premio_centavos)::bigint,m.fechado FROM justos_corretoras_meses m
+            JOIN justos_corretoras j USING(tenant_id,competencia)
+            WHERE m.competencia=:m GROUP BY 2""",
+            m=DEZ,
+        )
+        return premio, fechado
+
+    # o mês com lançamento manual fecha sem total oficial: é o caso que dependia da marca
+    sql(c.engine, "DELETE FROM justos_renda_competencias WHERE competencia=:m", m=DEZ)
+    sql(
+        c.engine,
+        """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
+        VALUES(:t,:u,'justos','ficticia',:m,1000)""",
+        t=c.time.tenant,
+        u=c.time.ids["davi"],
+        m=DEZ,
+    )
+    assert c.coletar(DOMINGO, DUAS) is True
+    assert detalhe() == (30000, False)
+    assert c.coletar(UTIL, TRES) is True
+    assert (detalhe(), c.aberta) == ((70000, True), JAN)
+    assert c.coletar(date(2027, 1, 5), UMA) is True
+    assert detalhe() == (70000, True)
+
+
+def test_um_tenant_nao_fecha_o_outro(
+    dezembro: Cenario, time_b: Time, app_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = dezembro, Cenario(dezembro.engine, time_b, dezembro.portal, monkeypatch)
+    assert a.coletar(UTIL, DUAS) is True
+    assert (a.aberta, b.aberta) == (JAN, DEZ)
+    token = criar_sessao(a.engine, time_b.tenant, time_b.ids["editor"])
+    with app_engine.begin() as conn:
+        contexto(conn, time_b.tenant, token)
+        linhas = conn.execute(text("SELECT tenant_id,aberta_desde FROM justos_fechamentos")).all()
+        assert [tuple(r) for r in linhas] == [(time_b.tenant, DEZ)]
+    for comando in (
+        "UPDATE justos_fechamentos SET aberta_desde='2020-01-01'",
+        "DELETE FROM justos_fechamentos",
+        "SELECT justos_fechar(app_current_tenant(),gen_random_uuid(),'x')",
+    ):
+        with pytest.raises(DBAPIError, match="permission denied"), app_engine.begin() as conn:
+            contexto(conn, time_b.tenant, token)
+            conn.execute(text(comando))
+
+
+def test_tela_mostra_o_mes_aberto_e_o_motivo(time_a: Time, owner_engine: Engine) -> None:
+    editor = time_a.cliente("editor")
+    configurar(time_a)
+
+    def pendente(**config: Any) -> Any:
+        for campo, valor in config.items():
+            sql(owner_engine, f"UPDATE justos_coleta_config SET {campo}=:v", v=valor)
+        return editor.get("/justos/coleta").json()["fechamento_pendente"]
+
+    sql(
+        owner_engine,
+        "INSERT INTO justos_fechamentos(tenant_id,aberta_desde) VALUES(:t,:m)",
+        t=time_a.tenant,
+        m=ABERTA,
+    )
+    assert pendente() is None
+    sql(owner_engine, "UPDATE justos_fechamentos SET aberta_desde=:m", m=FECHADA)
+    r = pendente(publicar_automatico=True)
+    assert r["competencias"] == [str(FECHADA), str(ANTERIOR)]
+    assert "coleta conferida" in r["motivo"] and f"{primeiro_util(ABERTA):%d/%m/%Y}" in r["motivo"]
+    assert "sem conferir cancelamentos" in pendente(apolices_falha="segredo_ausente")["motivo"]
+    assert "suspensa" in pendente(publicar_automatico=False)["motivo"]
+    assert "fora do ar" in pendente(falha="erro_portal")["motivo"]
+    assert "desligada" in pendente(ligada=False)["motivo"]
+
+
+def test_primeira_posicao_guarda_a_abertura_do_calendario(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    editor = time_a.cliente("editor")
+    esperada = ANTERIOR if primeiro_util(ABERTA) >= HOJE else ABERTA
+    [(sem_linha,)] = sql(owner_engine, "SELECT justos_abertura(:t)", t=time_a.tenant)
+    assert importar(editor, time_a, montar({ABERTA: 100})).status_code == 200
+    [(tenant, guardada)] = sql(
+        owner_engine, "SELECT tenant_id,aberta_desde FROM justos_fechamentos"
+    )
+    assert (tenant, sem_linha, guardada) == (time_a.tenant, esperada, esperada)
+
+
+def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) -> None:
+    def alembic(*args: str) -> None:
+        r = subprocess.run(["alembic", *args], cwd=ALEMBIC, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+    assert importar(time_a.cliente("editor"), time_a, montar({ABERTA: 100})).status_code == 200
+    novas = sql(owner_engine, FUNCOES)
+    try:
+        alembic("downgrade", "0090")
+        antigas = sql(owner_engine, FUNCOES)
+        assert sql(owner_engine, "SELECT to_regclass('justos_fechamentos')")[0][0] is None
+        assert len(novas) - len(antigas) == 4
+        usa = "SELECT 1 FROM pg_proc WHERE proname LIKE 'justos%' AND prosrc ~ 'justos_abertura'"
+        assert sql(owner_engine, usa) == []
+    finally:
+        alembic("upgrade", "head")
+    assert sql(owner_engine, FUNCOES) == novas
+    # a subida guarda como fechado o que a regra antiga já tinha fechado
+    [(aberta,)] = sql(owner_engine, "SELECT aberta_desde FROM justos_fechamentos")
+    assert aberta == (HOJE - timedelta(days=1)).replace(day=1)

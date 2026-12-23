@@ -65,7 +65,8 @@ describe('página da Justos', () => {
 
   const envios: string[] = [];
   const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null,
-    publicar_automatico: false, suspensa_por: null, meses_pulados: [], corretoras_falha: null, apolices_falha: null };
+    publicar_automatico: false, suspensa_por: null, meses_pulados: [], corretoras_falha: null, apolices_falha: null,
+    fechamento_pendente: null };
   const SEM_CANCELAMENTOS: Cancelamentos = { ano: 2026, atualizado_em: null, meses: [],
     emitida_centavos: 0, cancelada_centavos: 0, liquida_centavos: 0, a_conferir: 0 };
 
@@ -142,12 +143,12 @@ describe('página da Justos', () => {
     // janeiro é oficial por outra versão: a tela não diz que ele ficou fora
     expect(screen.getByText(/Meses fechados que esta leitura não altera: jan\/2026/)).toBeInTheDocument();
     expect(screen.queryByText(/Fora das Metas/)).not.toBeInTheDocument();
-    expect(await screen.findByText(/fev\/2026 está nas Metas só até 01\/02\/2026.*fecha com esse corte/)).toBeInTheDocument();
+    expect(await screen.findByText(/fev\/2026 está nas Metas só até 01\/02\/2026.*primeira coleta conferida a partir do primeiro dia útil/)).toBeInTheDocument();
     const confirmar = vi.fn(() => true);
     vi.stubGlobal('confirm', confirmar);
     ir('Configurar');
     fireEvent.click(await screen.findByRole('button', { name: 'Despublicar fev/2026' }));
-    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/de fev\/2026\?.*não volta depois do dia 1/));
+    expect(confirmar).toHaveBeenCalledWith(expect.stringMatching(/de fev\/2026\?.*não volta depois de fechar/));
     expect(await screen.findByText(/Posição despublicada: fev\/2026/)).toBeInTheDocument();
     ir('Visão geral');
     expect(screen.getByRole('button', { name: 'Publicar nas Metas' })).toBeEnabled();
@@ -431,6 +432,13 @@ describe('página da Justos', () => {
     abrir(true, { vigente: DO_PORTAL, coleta: { ...LIGADA, apolices_falha: 'Falta no servidor o segredo.' } });
     await escolher();
     expect(await screen.findByText('Falta no servidor o segredo.')).toBeInTheDocument();
+  });
+
+  it('mostra o mês que segue aberto e o motivo', async () => {
+    abrir(true, { vigente: DO_PORTAL, coleta: { ...LIGADA,
+      fechamento_pendente: { competencias: ['2026-01-01'], motivo: 'O portal está fora do ar.' } } });
+    await escolher();
+    expect(await screen.findByText('Em aberto até uma coleta conferida: jan/2026. O portal está fora do ar.')).toBeInTheDocument();
   });
 
   it('mantém coluna e linha de ajustes quando há lançamento diferente de zero', async () => {

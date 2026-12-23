@@ -4240,6 +4240,7 @@ export interface components {
             corretoras_falha?: string | null;
             /** Apolices Falha */
             apolices_falha?: string | null;
+            fechamento_pendente?: components["schemas"]["FechamentoPendenteJustos"] | null;
         };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {
@@ -6491,6 +6492,13 @@ export interface components {
             reaberto_em: string | null;
             /** Vigente */
             vigente: boolean;
+        };
+        /** FechamentoPendenteJustos */
+        FechamentoPendenteJustos: {
+            /** Competencias */
+            competencias: string[];
+            /** Motivo */
+            motivo: string;
         };
         /** Ficha */
         Ficha: {

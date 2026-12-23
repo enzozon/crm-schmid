@@ -158,6 +158,11 @@ class CompetenciaPulada(BaseModel):
     motivo: Literal["lancamento_manual", "outro_titular"]
 
 
+class FechamentoPendenteJustos(BaseModel):
+    competencias: list[date]  # já passaram e seguem abertas até uma coleta conferida
+    motivo: str
+
+
 class ColetaJustos(BaseModel):
     titular_id: UUID | None = None
     ligada: bool = False
@@ -171,6 +176,7 @@ class ColetaJustos(BaseModel):
     meses_pulados: list[CompetenciaPulada] = []  # na última publicação do titular
     corretoras_falha: str | None = None  # por que a última coleta não gravou o detalhe (spec 051)
     apolices_falha: str | None = None  # por que a última não conferiu cancelamentos (spec 052)
+    fechamento_pendente: FechamentoPendenteJustos | None = None  # spec 045, regra 7
 
 
 class MesCancelamentosJustos(BaseModel):

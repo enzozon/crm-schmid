@@ -21,6 +21,7 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
 10. **Primeira publicação é do editor.** Depois dela, cada coleta conferida atualiza sozinha os meses abertos já publicados para o mesmo titular. Mês novo entra sozinho se o anterior estava publicado. Despublicar suspende a atualização automática até nova publicação.
 11. Valem as regras da spec 045: mês fechado não muda, uma publicação por competência, manual e publicação não convivem, comissão só para quem edita Metas.
 12. **Uma fonte por vez.** Com a coleta automática ligada, a importação do JSON do bot externo é recusada com o motivo.
+13. **Fechamento do mês (#488).** Vale a regra 7 da spec 045: o mês anterior fecha na primeira coleta conferida do primeiro dia útil, na mesma transação que publica. Não fecham o mês: coleta com falha (o aviso do Telegram diz qual mês segue aberto), atualização automática suspensa (fecha quando o editor publicar a leitura) e coleta que não conferiu as apólices já guardadas (spec 052), porque o portal encolhe a emissão ao cancelar. Mês pulado por lançamento manual ou por outro titular fecha como está e aparece em `meses_pulados`.
 
 Desde a [spec 052](052-justos-cancelamentos.md), o número de parcelas da emissão é o original guardado, não o que o portal mostra depois de cancelar, e o cancelamento de apólice que já contou desconta das Metas.
 
@@ -47,7 +48,9 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 - Sessão vencida → um login por clique, como nos outros portais; captcha, código ou senha recusada → para e avisa.
 - Portal fora do ar, página faltando ou formato novo → nada é gravado; continua a última posição.
 - Mesma coleta repetida → não cria versão nova.
-- Virada do mês → no dia 1, o mês anterior ainda é atualizado; depois fecha.
+- Virada do mês → cada coleta conferida ainda atualiza o mês anterior; a primeira do primeiro dia útil atualiza e fecha (regra 13).
+- Coleta do primeiro dia útil falhou, ou o servidor estava desligado → o mês segue aberto e fecha na próxima coleta conferida.
+- Coleta iniciada antes da meia-noite (São Paulo) → vale o dia em que começou.
 - Apólice com parcela 1 repetida ou sem prêmio, linha repetida no mesmo mês ou emissão com data futura → recusa a coleta e avisa.
 - Mensal com mais de uma cobrança no primeiro mês → conta a primeira e aparece como pendência.
 

@@ -25,10 +25,9 @@ from app.justos import apolices
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import texto_falha
 from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
-from app.justos.rotas import CONFIGURACAO_MUDOU, gravar
+from app.justos.rotas import CONFIGURACAO_MUDOU, abertura_justos, gravar
 from app.justos.schemas import PacoteJustos, PendenciasJustos
 from app.metas.contexto import Contexto
-from app.metas.motor import janela_venda
 from app.robos.avisos import avisar
 
 _RESOLVE_NA_TELA = {"login_captcha", "captcha_no_portal", "login_codigo"}
@@ -174,7 +173,7 @@ def _gravar(
         db.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))"), {"k": f"justos:{tenant}"}
         )
-        abertura = janela_venda(hoje).replace(day=1)
+        abertura = abertura_justos(db, tenant)
         apuracao, falha_apolices, conferida = apolices.aplicar(
             db, tenant, titular, extratos, apuracao, lista, agora, abertura
         )
@@ -206,7 +205,9 @@ def _gravar(
         if not isinstance(detalhes, str):
             try:
                 with db.begin_nested():
-                    falha_detalhe = gravar_detalhes(db, tenant, detalhes, abertura)
+                    falha_detalhe = gravar_detalhes(
+                        db, tenant, detalhes, abertura, abertura_justos(db, tenant)
+                    )
             except SQLAlchemyError:
                 falha_detalhe = "falha_banco"
             except Exception:  # noqa: BLE001 — o detalhe nunca derruba a coleta total
@@ -236,6 +237,18 @@ def _detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe] | st
         return str(falha)
     except Exception:  # noqa: BLE001 — o detalhe nunca derruba a coleta total
         return "falha_no_detalhe"
+
+
+def _segue_aberto(engine: Engine, tenant: UUID) -> str:
+    """Complemento do aviso quando um mês que já passou espera uma coleta conferida."""
+    hoje = datetime.now(UTC).astimezone(FUSO).date()
+    with Session(engine) as db:
+        aberta = abertura_justos(db, tenant)
+    return (
+        f" O mês {aberta:%m/%Y} continua aberto até uma coleta conferida."
+        if aberta < hoje.replace(day=1)
+        else ""
+    )
 
 
 def _coletar(
@@ -287,7 +300,10 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                     avisar(engine, tenant, ROBO, "justos_corretoras", texto)
             if sem_apolices:
                 print(f"justos_renda: cancelamentos falha {sem_apolices}")
-                avisar(engine, tenant, ROBO, "justos_apolices", texto_falha(sem_apolices))
+                avisar(
+                    engine, tenant, ROBO, "justos_apolices",
+                    texto_falha(sem_apolices) + _segue_aberto(engine, tenant),
+                )  # fmt: skip
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True
@@ -301,8 +317,9 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             )
         login = situacao_da_falha(falha) == "precisa_login"
         avisar(
-            engine, tenant, ROBO, "justos_login" if login else "justos_falha", texto_falha(falha)
-        )
+            engine, tenant, ROBO, "justos_login" if login else "justos_falha",
+            texto_falha(falha) + _segue_aberto(engine, tenant),
+        )  # fmt: skip
     except SQLAlchemyError:
         print("justos_renda: falha falha_banco")
     return False

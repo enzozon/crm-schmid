@@ -291,7 +291,7 @@ def test_mes_fechado_sem_oficial_troca_o_gravado_ainda_aberto(
 ) -> None:
     configurar(time_a)
     with monkeypatch.context() as antes:
-        antes.setattr(coleta, "janela_venda", lambda _: FECHADA)  # o mês ainda estava aberto
+        antes.setattr(coleta, "abertura_justos", lambda *_: FECHADA)  # o mês ainda estava aberto
         coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "10.00", "1.00", FECHADA)]})
     assert guardado(owner_engine, time_a, FECHADA) == {A: (1000, 1, 100)}
     for premio in ("30.00", "99.00"):  # a primeira com o mês fechado vale; a segunda não muda
@@ -336,7 +336,7 @@ def test_comissao_gravada_diferente_da_oficial_sai(
 ) -> None:  # fmt: skip
     oficial_fechada(owner_engine, time_a)
     with monkeypatch.context() as antes:
-        antes.setattr(coleta, "janela_venda", lambda _: FECHADA)
+        antes.setattr(coleta, "abertura_justos", lambda *_: FECHADA)
         coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "50.00", "1.00", FECHADA)]})
     assert guardado(owner_engine, time_a, FECHADA) == {A: (5000, 1, 100)}
     coletar(owner_engine, time_a, portal, {FECHADA: [emissao(A, "50.00", nova, FECHADA)]})

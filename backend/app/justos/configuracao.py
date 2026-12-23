@@ -1,10 +1,18 @@
 """Configuração da coleta automática da Justos (spec 046): titular, chave e último resultado."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends
+from sqlalchemy import RowMapping
 
 from app.auth.deps import erros_de_negocio, exige_papel
-from app.justos.schemas import ColetaJustos, CompetenciaPulada, ConfigurarColetaJustos
-from app.metas.contexto import Ctx
+from app.justos.schemas import (
+    ColetaJustos,
+    CompetenciaPulada,
+    ConfigurarColetaJustos,
+    FechamentoPendenteJustos,
+)
+from app.metas.contexto import Contexto, Ctx
 
 router = APIRouter(
     prefix="/justos/coleta",
@@ -75,6 +83,33 @@ def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
     ]
 
 
+def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos | None:
+    """Meses que já passaram e seguem abertos, com o que falta para fecharem."""
+    meses: list[Any] = list(
+        ctx.sql(
+            """SELECT m::date FROM generate_series(CAST(justos_abertura(:t) AS timestamp),
+            CAST(:h AS date)-interval '1 month',interval '1 month') m
+            WHERE m<date_trunc('month',CAST(:h AS date))""",
+            t=ctx.tenant,
+            h=ctx.hoje,
+        ).scalars()
+    )
+    if not meses:
+        return None
+    if not config["ligada"]:
+        motivo = "A coleta automática está desligada."
+    elif falha := config["falha"]:
+        motivo = texto_falha(falha)
+    elif not config["publicar_automatico"]:
+        motivo = "A atualização automática está suspensa. Publique a última leitura."
+    elif falha := config["apolices_falha"]:
+        motivo = texto_falha(falha)
+    else:
+        dia = ctx.sql("SELECT justos_primeiro_dia_util(:m)", m=ctx.hoje.replace(day=1)).scalar_one()
+        motivo = f"Fecha na primeira coleta conferida a partir de {dia:%d/%m/%Y}."
+    return FechamentoPendenteJustos(competencias=meses, motivo=motivo)
+
+
 @router.get("")
 def ler(ctx: Ctx) -> ColetaJustos:
     """Configuração, última coleta e pendências (só contagens). Sem configuração, desligada."""
@@ -99,6 +134,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]
             else None,
+            "fechamento_pendente": _fechamento(ctx, r),
             "apolices_falha": texto_falha(r["apolices_falha"]) if r["apolices_falha"] else None,
         }
     )

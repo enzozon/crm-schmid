@@ -4,7 +4,7 @@ fictícios, PostgreSQL com RLS."""
 
 import os
 import subprocess
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
+from app.base_corretores.dias_uteis import proxima_visita
 from app.justos import coleta
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
@@ -40,8 +41,9 @@ from tests.test_justos_db import (
 from tests.test_justos_manual_db import virada  # noqa: F401
 from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
 
-# No dia 1 o mês anterior ainda está aberto e segue outra regra.
-so_mes_corrente = pytest.mark.skipif(HOJE.day == 1, reason="no dia 1 há dois meses abertos")
+# Até o primeiro dia útil o mês anterior ainda está aberto e segue outra regra.
+ANTERIOR_ABERTO = proxima_visita(ABERTA - timedelta(1), 1) >= HOJE  # type: ignore[operator]
+so_mes_corrente = pytest.mark.skipif(ANTERIOR_ABERTO, reason="há dois meses abertos")
 
 
 def coletar(engine: Engine, time: Time, portal: Any, premio: str, **opcoes: Any) -> Any:
@@ -223,7 +225,7 @@ def test_despublicar_suspende_ate_nova_publicacao(
 ) -> None:
     p = ativar(owner_engine, time_a, portal)
     # Mesmo com o mês anterior publicado, o despublicado não volta sozinho.
-    if HOJE.day != 1:
+    if not ANTERIOR_ABERTO:
         oficializar(owner_engine, time_a, p.id, ANTERIOR)
     r = time_a.cliente("editor").post(f"/justos/renda/{p.id}/despublicar")
     assert r.status_code == 200
@@ -351,8 +353,9 @@ def test_app_nao_executa_a_publicacao_interna(
 
 
 def test_migracao_desce_e_sobe(
-    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    time_a: Time, app_engine: Engine, owner_engine: Engine, portal: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")  # a 0088 tem detalhe gravado
 
     def alembic(*args: str) -> None:
@@ -375,13 +378,15 @@ def test_migracao_desce_e_sobe(
         assert (
             sql(owner_engine, "SELECT 1 FROM justos_coleta_config WHERE publicar_automatico") == []
         )
-        # as funções restauradas funcionam
-        editor = time_a.cliente("editor")
-        assert editor.post(f"/justos/renda/{p.id}/despublicar").status_code == 200
-        publicar(time_a, p)
+        # as funções restauradas funcionam; a API desta versão precisa do banco na 0091
+        token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["editor"])
+        for funcao in ("justos_renda_despublicar", "justos_renda_publicar"):
+            with app_engine.begin() as conn:
+                contexto(conn, time_a.tenant, token)
+                conn.execute(text(f"SELECT {funcao}(:i)"), {"i": p.id})
     finally:
         alembic("upgrade", "head")
-    assert len(antigas) == len(novas) - 1
+    assert len(antigas) == len(novas) - 5  # as quatro da 0091 e publicar_meses
     assert funcoes() == novas
     assert oficiais(owner_engine, time_a)[ABERTA] == p.id
     assert estado(time_a)["publicar_automatico"] is False
