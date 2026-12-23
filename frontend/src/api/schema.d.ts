@@ -2653,6 +2653,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/justos/cancelamentos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cancelamentos
+         * @description Meses do ano com emissão ou cancelamento. A RLS só entrega linhas ao editor de Metas e ao
+         *     titular da posição vigente; para os demais, a resposta vem vazia.
+         */
+        get: operations["cancelamentos_justos_cancelamentos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/metas/configuracao": {
         parameters: {
             query?: never;
@@ -3983,6 +4004,23 @@ export interface components {
              */
             executado_em: string;
         };
+        /** CancelamentosJustos */
+        CancelamentosJustos: {
+            /** Ano */
+            ano: number;
+            /** Atualizado Em */
+            atualizado_em: string | null;
+            /** Meses */
+            meses: components["schemas"]["MesCancelamentosJustos"][];
+            /** Emitida Centavos */
+            emitida_centavos: number;
+            /** Cancelada Centavos */
+            cancelada_centavos: number;
+            /** Liquida Centavos */
+            liquida_centavos: number;
+            /** A Conferir */
+            a_conferir: number;
+        };
         /** Candidato */
         Candidato: {
             /**
@@ -4200,6 +4238,8 @@ export interface components {
             meses_pulados: components["schemas"]["CompetenciaPulada"][];
             /** Corretoras Falha */
             corretoras_falha?: string | null;
+            /** Apolices Falha */
+            apolices_falha?: string | null;
         };
         /** ComercialAcompanhamento */
         ComercialAcompanhamento: {
@@ -7660,6 +7700,22 @@ export interface components {
              * @default false
              */
             mfa_dispensado: boolean;
+        };
+        /** MesCancelamentosJustos */
+        MesCancelamentosJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Emitida Centavos */
+            emitida_centavos: number;
+            /** Cancelada Centavos */
+            cancelada_centavos: number;
+            /** Liquida Centavos */
+            liquida_centavos: number;
+            /** A Conferir */
+            a_conferir: number;
         };
         /** MesJustos */
         MesJustos: {
@@ -18193,6 +18249,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NaoVinculadasJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelamentos_justos_cancelamentos_get: {
+        parameters: {
+            query?: {
+                ano?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelamentosJustos"];
                 };
             };
             /** @description Validation Error */

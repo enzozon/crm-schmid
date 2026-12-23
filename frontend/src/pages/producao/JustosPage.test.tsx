@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { components } from '../../api/schema';
@@ -9,6 +9,7 @@ type Posicao = components['schemas']['PosicaoJustos'];
 type Consulta = components['schemas']['ConsultaJustos'];
 type Manual = components['schemas']['LancamentoManualJustos'];
 type Coleta = components['schemas']['ColetaJustos'];
+type Cancelamentos = components['schemas']['CancelamentosJustos'];
 type Puladas = components['schemas']['PublicacaoJustos']['competencias_puladas'];
 const MES = { month: '2026-01-01', premium_cents: 10000, adjustment_cents: 0, documents: 1,
       movement_cents: 1000, movement_rows: 1, commission_csv_cents: null,
@@ -64,11 +65,13 @@ describe('página da Justos', () => {
 
   const envios: string[] = [];
   const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null,
-    publicar_automatico: false, suspensa_por: null, meses_pulados: [], corretoras_falha: null };
+    publicar_automatico: false, suspensa_por: null, meses_pulados: [], corretoras_falha: null, apolices_falha: null };
+  const SEM_CANCELAMENTOS: Cancelamentos = { ano: 2026, atualizado_em: null, meses: [],
+    emitida_centavos: 0, cancelada_centavos: 0, liquida_centavos: 0, a_conferir: 0 };
 
   function abrir(editor: boolean, { conflito = false, releituraFalha = false, inativo = false,
     manuais = [] as Manual[], puladas = [] as Puladas, exclusao = 204, manuaisFalham = false,
-    coleta = DESLIGADA, coletaFalha = false, aba = '', vigente = homologada, oficial = [{
+    coleta = DESLIGADA, coletaFalha = false, cancelamentos = SEM_CANCELAMENTOS as Cancelamentos | null, aba = '', vigente = homologada, oficial = [{
       importacao_id: 'antiga', publicado_em: '2026-01-31T12:00:00Z', corte: '2026-01-31', aberta: false,
       mes: { ...MES, premium_cents: 77700 },
     }] as Consulta['oficial'] } = {}) {
@@ -91,6 +94,7 @@ describe('página da Justos', () => {
         if (opcoes?.method === 'PUT') coleta = { ...coleta, ...JSON.parse(String(opcoes.body)) as Partial<Coleta> };
         return coletaFalha ? json({}, 500) : json(coleta);
       }
+      if (url.includes('/justos/cancelamentos')) return cancelamentos ? json(cancelamentos) : json({}, 500);
       if (url.endsWith('/manuais')) return manuaisFalham ? json({}, 500) : json(manuais);
       if (url.endsWith('/auth/me')) return json({ id: 'owner', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel: 'gestor' });
       if (url.includes('/metas/configuracao')) return json({
@@ -382,14 +386,51 @@ describe('página da Justos', () => {
     expect(await screen.findByText(/^Cedo para projetar/)).toBeInTheDocument();
   });
 
-  it('omite ajustes quando todos são zero e informa que cancelamentos não são descontados', async () => {
+  it('omite ajustes quando todos são zero e diz que não há descontos', async () => {
     abrir(false, { coleta: LIGADA });
     await screen.findByRole('region', { name: 'Meses da Justos' });
-    expect(screen.getByText('Prêmio emitido · cancelamentos ainda não são descontados')).toBeInTheDocument();
+    expect(screen.getByText('Prêmio emitido, sem descontos no período')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Ajustes' })).not.toBeInTheDocument();
     ir('Análise');
     await screen.findByRole('region', { name: 'Ritmo do mês' });
     expect(screen.queryByRole('row', { name: /^Ajustes e cancelamentos/ })).not.toBeInTheDocument();
+  });
+
+  const DO_PORTAL: Posicao = { ...homologada, origem: 'portal' };
+
+  it('mostra emitida, cancelada e líquida do mês e do ano, com o que falta conferir', async () => {
+    abrir(false, { vigente: DO_PORTAL, cancelamentos: { ano: 2026, atualizado_em: '2026-02-01T12:00:00Z',
+      meses: [{ competencia: '2026-01-01', emitida_centavos: 100000, cancelada_centavos: 70000, liquida_centavos: 30000, a_conferir: 2 }],
+      emitida_centavos: 250000, cancelada_centavos: 80000, liquida_centavos: 170000, a_conferir: 2 } });
+    const bloco = await screen.findByRole('region', { name: 'Emitida, cancelada e líquida' });
+    const celulas = (nome: RegExp) => within(within(bloco).getByRole('row', { name: nome }))
+      .getAllByRole('cell').map((c) => c.textContent);
+    expect(celulas(/^jan\/2026/)).toEqual([
+      expect.stringMatching(/1\.000,00/), expect.stringMatching(/700,00/), expect.stringMatching(/300,00/)]);
+    expect(celulas(/^Ano de 2026/)).toEqual([
+      expect.stringMatching(/2\.500,00/), expect.stringMatching(/800,00/), expect.stringMatching(/1\.700,00/)]);
+    expect(bloco).toHaveTextContent(/A conferir no ano, sem desconto estimado: 2 apólices/);
+  });
+
+  it('sem conferência ou com falha na leitura, diz isso em vez de mostrar zero', async () => {
+    abrir(false, { vigente: DO_PORTAL });
+    expect(await screen.findByText(/^Cancelamentos ainda não conferidos/)).toBeInTheDocument();
+    cleanup();
+    abrir(false, { vigente: DO_PORTAL, cancelamentos: null });
+    expect(await screen.findByText(/^Não foi possível ler os cancelamentos/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Emitida, cancelada e líquida' })).not.toBeInTheDocument();
+  });
+
+  it('posição de arquivo não pede cancelamentos', async () => {
+    const f = abrir(false);
+    await screen.findByRole('region', { name: 'Meses da Justos' });
+    expect(f.mock.calls.some(([u]) => String(u).includes('/justos/cancelamentos'))).toBe(false);
+  });
+
+  it('avisa o editor quando a coleta não conferiu os cancelamentos', async () => {
+    abrir(true, { vigente: DO_PORTAL, coleta: { ...LIGADA, apolices_falha: 'Falta no servidor o segredo.' } });
+    await escolher();
+    expect(await screen.findByText('Falta no servidor o segredo.')).toBeInTheDocument();
   });
 
   it('mantém coluna e linha de ajustes quando há lançamento diferente de zero', async () => {

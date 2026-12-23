@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { EChartsCoreOption } from 'echarts/core';
+import { apiFetch } from '../../../api/client';
 import { reais } from '../../../pages/metas/api';
 import { formatarData, formatarDataHora } from '../../../utils/documentos';
 import {
@@ -23,7 +24,7 @@ import {
   type Mes,
   type Serie,
 } from './contas';
-import { diaMes, listaMeses, situacao, type Coleta } from './textos';
+import { diaMes, listaMeses, situacao, type Cancelamentos, type Coleta } from './textos';
 
 export function Variacao({ pct }: { pct: number }) {
   if (Math.abs(pct) < 0.05) return <span>= 0%</span>;
@@ -148,7 +149,7 @@ function GraficoMensal({ serie, analise }: { serie: Serie; analise: Analise }) {
           <p className="chart-card-sub">
             {meses.some((m) => m.adjustment_cents !== 0)
               ? 'Prêmio emitido, já com os ajustes'
-              : 'Prêmio emitido · cancelamentos ainda não são descontados'}
+              : 'Prêmio emitido, sem descontos no período'}
           </p>
         </div>
         {emAndamento ? (
@@ -220,7 +221,7 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
           <strong>Nas Metas</strong> é o valor que conta para a meta. <strong>Produção</strong> é o{' '}
           {temAjustes
             ? 'que a última leitura trouxe, já com os ajustes.'
-            : 'prêmio emitido na última leitura; cancelamentos ainda não são descontados.'}
+            : 'prêmio emitido na última leitura, sem descontos no período.'}
           {vigente && vigente.competencias_fora.length > 0
             ? ` Meses fechados que esta leitura não altera: ${listaMeses(vigente.competencias_fora)}.`
             : ''}
@@ -306,6 +307,66 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
   );
 }
 
+/** Emitida, cancelada e líquida do mês e do ano, conferidas apólice por apólice. */
+function BlocoCancelamentos({ mes, coletadoEm }: { mes: string; coletadoEm: string }) {
+  const ano = mes.slice(0, 4);
+  const [lido, setLido] = useState<Cancelamentos | null>(null);
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    apiFetch(`/justos/cancelamentos?ano=${ano}`, { signal: c.signal })
+      .then(async (r) => { setLido(await r.json() as Cancelamentos); setFalhou(false); })
+      .catch(() => { if (!c.signal.aborted) setFalhou(true); });
+    return () => c.abort();
+  }, [ano, coletadoEm]);
+  if (falhou) {
+    return <p className="chart-note" role="status">Não foi possível ler os cancelamentos. Recarregue a página.</p>;
+  }
+  if (!lido) return null;
+  if (!lido.atualizado_em) {
+    return <p className="chart-note">Cancelamentos ainda não conferidos: a produção pode incluir apólice cancelada.</p>;
+  }
+  const doMes = lido.meses.find((m) => m.competencia === mes);
+  const linhas = [
+    { nome: mesAno(mes), emitida: doMes?.emitida_centavos ?? 0, cancelada: doMes?.cancelada_centavos ?? 0, liquida: doMes?.liquida_centavos ?? 0 },
+    { nome: `Ano de ${ano}`, emitida: lido.emitida_centavos, cancelada: lido.cancelada_centavos, liquida: lido.liquida_centavos },
+  ];
+  return (
+    <section className="surface-card" aria-label="Emitida, cancelada e líquida">
+      <div className="table-wrap">
+        <table className="data-table">
+          <caption className="sr-only">Produção emitida, cancelada e líquida da Justos</caption>
+          <thead>
+            <tr>
+              <th scope="col">Período</th>
+              <th scope="col" className="num-col">Emitida</th>
+              <th scope="col" className="num-col">Cancelada</th>
+              <th scope="col" className="num-col">Líquida</th>
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map((l) => (
+              <tr key={l.nome}>
+                <th scope="row">{l.nome}</th>
+                <td className="num-col">{reais(l.emitida)}</td>
+                <td className="num-col">{reais(l.cancelada)}</td>
+                <td className="num-col"><strong>{reais(l.liquida)}</strong></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="chart-note">
+        O cancelamento entra no mês em que aparece. As Metas só descontam apólice que já contou em mês
+        publicado. Conferido em {formatarDataHora(lido.atualizado_em)}.
+        {lido.a_conferir > 0
+          ? ` A conferir no ano, sem desconto estimado: ${formatarInteiro(lido.a_conferir)} ${lido.a_conferir === 1 ? 'apólice' : 'apólices'}.`
+          : ''}
+      </p>
+    </section>
+  );
+}
+
 export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }: {
   consulta: Consulta; serie: Serie; analise: Analise; coleta: Coleta | null;
   /** Publicar nas Metas, quando há o que publicar. */
@@ -324,6 +385,12 @@ export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }:
             {coleta.ultima_tentativa_em ? `Tentativa de ${formatarDataHora(coleta.ultima_tentativa_em)}: ` : ''}
             {coleta.falha} Os números abaixo são da última leitura que deu certo.
           </span>
+        </div>
+      ) : null}
+      {coleta?.apolices_falha ? (
+        <div className="alert alert-warn just-aviso" role="alert">
+          {IconWarning}
+          <span>{coleta.apolices_falha}</span>
         </div>
       ) : null}
       {publicar ? (
@@ -387,6 +454,10 @@ export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }:
           <div className="kpi-sub">No ano: {formatarInteiro(noAno.apolices)}</div>
         </article>
       </section>
+
+      {consulta.vigente?.origem === 'portal' ? (
+        <BlocoCancelamentos mes={analise.mes} coletadoEm={consulta.vigente.importado_em} />
+      ) : null}
 
       <div className="prod-grid">
         <GraficoMensal serie={serie} analise={analise} />

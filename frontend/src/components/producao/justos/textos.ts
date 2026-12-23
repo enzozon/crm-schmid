@@ -7,6 +7,7 @@ export type Titular = components['schemas']['TitularJustos'];
 export type Publicacao = components['schemas']['PublicacaoJustos'];
 export type Manual = components['schemas']['LancamentoManualJustos'];
 export type Coleta = components['schemas']['ColetaJustos'];
+export type Cancelamentos = components['schemas']['CancelamentosJustos'];
 
 export const SEM_VOLTA = 'Mês em fechamento que ficar zerado não volta depois do dia 1.';
 export const TIPO = { venda: 'Venda', acumulado: 'Acumulado' } satisfies Record<Manual['tipo'], string>;
