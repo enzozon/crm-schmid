@@ -171,12 +171,11 @@ def test_detalhe_bancarios_auditoria_e_isolamento(
             assert documento["tamanho"] == 10
             assert documento["sha256"] == "cc" * 32
             assert "storage_chave" not in documento
-        entrar(cliente, equipe["administrativo"])
-        banco = cliente.get(f"{pedido}/bancarios")
-        assert banco.status_code == 200
-        assert banco.headers["cache-control"] == "no-store"
-        assert banco.json()["conta"] == CONTA
-        assert banco.json()["pix_chave"] == PIX
+            banco = cliente.get(f"{pedido}/bancarios")
+            assert banco.status_code == 200
+            assert banco.headers["cache-control"] == "no-store"
+            assert banco.json()["conta"] == CONTA
+            assert banco.json()["pix_chave"] == PIX
         entrar(cliente, equipe["gestor_t2"])
         for sufixo in ("", "/bancarios"):
             fora = cliente.get(pedido + sufixo)
@@ -185,16 +184,14 @@ def test_detalhe_bancarios_auditoria_e_isolamento(
             assert fora.json() == ausente.json() == proibido.json()
         assert cliente.get(f"{BASE}/pares").json()["total"] == 0
     with owner_engine.connect() as conn:
-        assert (
-            conn.execute(
-                text(
-                    "SELECT usuario_id FROM auditoria_cadastro"
-                    " WHERE pedido_id = :p AND acao = 'ler_bancarios'"
-                ),
-                {"p": cadastro[0]},
-            ).scalar_one()
-            == equipe["administrativo"].id
-        )
+        leituras = conn.execute(
+            text(
+                "SELECT usuario_id, campos FROM auditoria_cadastro"
+                " WHERE pedido_id = :p AND acao = 'ler_bancarios' ORDER BY id"
+            ),
+            {"p": cadastro[0]},
+        ).all()
+    assert leituras == [(equipe[papel].id, None) for papel in ("administrativo", "gestor")]
 
 
 def test_status_aviso_e_csrf(cadastro: tuple[UUID, UUID], equipe: dict[str, Pessoa]) -> None:

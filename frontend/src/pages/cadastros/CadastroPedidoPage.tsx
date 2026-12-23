@@ -8,7 +8,7 @@ import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHea
 import '../../components/cadastros/cadastros.css';
 import {
   AvisoDialog,
-  BancariosDialog,
+  BancariosCard,
   MudarStatusDialog,
 } from '../../components/cadastros/dialogos';
 import { DivergenciasCard } from '../../components/cadastros/DivergenciasCard';
@@ -117,7 +117,7 @@ function texto(valor: string | null | undefined): string {
 
 type Dialogo =
   | { tipo: 'status' | 'aviso'; parId: string }
-  | { tipo: 'bancarios' | 'editar' | 'perguntas' | 'socios' }
+  | { tipo: 'editar' | 'perguntas' | 'socios' }
   | null;
 
 export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
@@ -283,14 +283,6 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               >
                 Editar dados
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setDialogo({ tipo: 'bancarios' })}
-              >
-                {IconShield}
-                <span>Ver dados bancários</span>
-              </button>
             </div>
           ) : null}
         </div>
@@ -402,6 +394,11 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                   <span>Ver e editar sócios</span>
                 </button>
               </section>
+              <BancariosCard
+                key={`${pedido.id}:${reloadKey}`}
+                pedidoId={pedido.id}
+                onUnauthorized={handleUnauthorized}
+              />
               <DocumentosPedido
                 key={pedido.id}
                 pedido={pedido}
@@ -546,7 +543,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           onUnauthorized={handleUnauthorized}
         />
       ) : null}
-      {dialogo?.tipo === 'editar' ? (
+      {podeEditar && dialogo?.tipo === 'editar' ? (
         <EditarPedidoDialog
           pedido={pedido}
           onClose={() => setDialogo(null)}
@@ -567,13 +564,6 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
           pedido={pedido}
           onClose={() => setDialogo(null)}
           onRecarregar={recarregarTudo}
-          onUnauthorized={handleUnauthorized}
-        />
-      ) : null}
-      {dialogo?.tipo === 'bancarios' ? (
-        <BancariosDialog
-          pedidoId={pedido.id}
-          onClose={() => setDialogo(null)}
           onUnauthorized={handleUnauthorized}
         />
       ) : null}

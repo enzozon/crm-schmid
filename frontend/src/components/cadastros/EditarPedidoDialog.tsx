@@ -13,7 +13,7 @@ import {
 import { formatarCep, formatarCnpj, soDigitos } from '../../utils/documentos';
 import { IconAlert } from '../Icons';
 import { ModalDialog } from '../ModalDialog';
-import { mensagemErro } from './dialogos';
+import { ListaDadosBancarios, mensagemErro } from './dialogos';
 import { valorBR } from './SociosDialog';
 
 // Spec 017m: endereço, contato/empresa e banco. CNPJ e razão social ficam só para leitura.
@@ -511,14 +511,7 @@ export function EditarPedidoDialog({
         ) : bancarios === undefined ? (
           <p className="surface-card-desc">Carregando dados bancários…</p>
         ) : bancarios ? (
-          <dl className="detail-grid" aria-label="Dados bancários atuais">
-            {(Object.keys(BANCO) as (keyof typeof BANCO)[]).map((campo) => (
-              <div key={campo} className="detail-field">
-                <dt>{BANCO[campo]}</dt>
-                <dd className="mono">{bancarios[campo] ?? '—'}</dd>
-              </div>
-            ))}
-          </dl>
+          <ListaDadosBancarios dados={bancarios} />
         ) : (
           <p className="surface-card-desc">Sem dados bancários registrados.</p>
         )}
