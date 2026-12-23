@@ -1,6 +1,6 @@
 # Spec 054 — Tela da Justos por corretora
 
-- **Status:** rascunho (aguarda as dúvidas da seção final)
+- **Status:** pronta para implementar, depois da PR #496
 - **Issue:** #475 (usa a [051](051-justos-por-corretora.md), #455; completa a regra 13 da [050](050-producao-por-seguradora.md))
 - **Tamanho (/maestro):** média (só leitura; sem migração)
 - **Autor / data:** Claude — 2026-12-23
@@ -15,7 +15,7 @@ Pedido do dono: separar a produção da Justos por corretora e dar os insights p
 4. **Insights** por regra fixa, sem IA, até 5 frases, sempre com número e período (050, regra 10). Regra sem dado suficiente não gera frase.
 5. **Só meses fechados na comparação.** Fechado é o conceito das Metas (045, regra 7): aberto é o mês corrente e, no dia 1, também o anterior. O mês aberto aparece no ranking, mas nunca entra como atual nem como base.
 6. **Mês sem detalhe** (`competencias_sem_detalhe`, 051) aparece como "faltando" no ranking, na ficha e no gráfico. Ano com mês faltando traz o aviso "ano incompleto: faltam <meses>" e não gera situação nem insight.
-7. **Valores em centavos inteiros.** O prêmio é o emitido (051, regra 1); a cancelada e a líquida da 052 só existem no total, não por corretora (052, fora do escopo). A tela da corretora diz "prêmio emitido".
+7. **Valores em centavos inteiros.** O prêmio é o emitido (051, regra 1); a cancelada e a líquida da 052 só existem no total. Por corretora elas entram depois, na #499, porque exigem migração. Até lá, a tela da corretora diz "prêmio emitido, sem descontar cancelamentos".
 
 ## Definições testáveis
 Seja `A` o prêmio da corretora no mês fechado escolhido e `B` o do mês fechado imediatamente anterior, ambos com detalhe gravado.
@@ -29,7 +29,7 @@ Seja `A` o prêmio da corretora no mês fechado escolhido e `B` o do mês fechad
 - **Variação %** = `(A − B) / B`, uma casa decimal, só com `B > 0`.
 - **Mês aberto escolhido:** sem situação. Os insights usam os dois últimos meses fechados e dizem quais.
 - **Ano:** não há ano anterior no CRM (só 2026). A situação do ano é a do último mês fechado contra o anterior, com rótulo "último mês fechado"; o ranking do ano ordena e mostra participação.
-- **Sem produção desde janeiro de 2026:** corretora ativa da base (pergunta 1) sem nenhuma linha com `quantidade > 0` em qualquer mês com detalhe desde 2026-01. Se algum mês desde janeiro estiver sem detalhe, a frase diz "nos meses com detalhe" e lista os que faltam. O texto da tela é sempre "sem produção desde janeiro de 2026", nunca "nunca produziu".
+- **Sem produção desde janeiro de 2026:** corretora ativa da base (decisão 1) sem nenhuma linha com `quantidade > 0` em qualquer mês com detalhe desde 2026-01. Se algum mês desde janeiro estiver sem detalhe, a frase diz "nos meses com detalhe" e lista os que faltam. O texto da tela é sempre "sem produção desde janeiro de 2026", nunca "nunca produziu".
 - **Insights** (fixos, nesta ordem; cada um cita o mês): (a) a maior alta e a maior queda em reais entre `B` e `A`; (b) quantas pararam e quanto elas somavam em `B`; (c) as 3 maiores respondem por X% do mês; (d) quantas corretoras ativas da base estão sem produção desde janeiro de 2026; (e) mês sem detalhe. Corta em 5.
 
 ## Contrato da API
@@ -45,7 +45,7 @@ A conta fica toda no backend (funções puras em um módulo novo), para o comerc
 
 ## Permissões (051)
 - **Comissão**: só quem edita Metas, na API e na tela; sem ela, o campo nem vem. Nenhum insight cita comissão.
-- **Comercial**: a RLS de `justos_corretoras` já limita às linhas da própria carteira (`backend/alembic/versions/0088*`, política `leitura`). Por isso o total calculado por ele seria falso: para comercial a API devolve `total_*`, `participacao_bp`, `sem_producao` e os insights (a), (b), (c), (d) como **nulos ou ausentes**. A posição é dentro da carteira. Sem contagem de corretoras, sem não vinculadas, sem "parou" de corretora alheia. Ele recebe só situação e variação das próprias corretoras, e a frase (a) restrita à carteira.
+- **Comercial**: a RLS de `justos_corretoras` já limita às linhas da própria carteira (`backend/alembic/versions/0088*`, política `leitura`). Por isso o total calculado por ele seria falso: para comercial a API devolve `total_*`, `participacao_bp` e os insights (b), (c) e (d) como **nulos ou ausentes**. A posição é dentro da carteira. Sem contagem de corretoras, sem não vinculadas, sem "parou" de corretora alheia. Ele recebe situação, variação e `sem_producao` só das próprias corretoras, sem contagem, e a frase (a) restrita à carteira.
 - Gestor e administrativo veem tudo. Dois tenants nunca se misturam.
 
 ## Telas
@@ -79,11 +79,11 @@ Só totais por CNPJ já cadastrado; não vinculadas mostram o CNPJ como a 051. C
 1. **Backend** (`t054b`): `backend/app/justos/corretoras_calculo.py` (novo, funções puras), `corretoras_rotas.py`, `schemas.py`, `backend/tests/` do ranking, da ficha e do comercial; regenerar o OpenAPI usado pelo frontend.
 2. **Frontend** (`t054f`, depois da 1): `pages/producao/JustosCorretorasPage.tsx` e `JustosCorretoraFichaPage.tsx` (novos), `components/producao/justos/` (ranking, insights), `ProducaoSubnav.tsx` (aba), `App.tsx` (rotas), testes.
 
-## Dúvidas de regra de negócio
-1. **Quem é "corretora ativa da base"** para "sem produção desde janeiro de 2026"? Recomendo: não anonimizada, com CNPJ de 14 dígitos e sem `fim_parceria_em`, qualquer etapa.
-2. **No ano**, vale comparar o último mês fechado com o anterior? Recomendo sim, com o rótulo explícito, até haver 2027.
-3. **Igual conta como "cresceu"** (padrão do Bradesco)? Recomendo manter, por coerência.
-4. **Comercial** vê "sem produção" só das próprias? Recomendo sim, sem contagem.
+## Decisões adotadas em 23/12/2026 (o dono pode mudar)
+1. **Corretora ativa da base:** não anonimizada, com CNPJ de 14 dígitos e sem `fim_parceria_em`, em qualquer etapa.
+2. **No ano**, a situação compara o último mês fechado com o anterior, com o rótulo explícito, até haver 2027.
+3. **Igual conta como "cresceu"**, como no Bradesco.
+4. **Comercial** vê "sem produção" só das próprias corretoras, sem contagem.
 
 ## Fora do escopo
-Cancelada por corretora, comissão nos insights, produção anterior a 2026, mapa (F6) e metas por corretora.
+Cancelada e líquida por corretora (#499), comissão nos insights, produção anterior a 2026, mapa (F6) e metas por corretora.
