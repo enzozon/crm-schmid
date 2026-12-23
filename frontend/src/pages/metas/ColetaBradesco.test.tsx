@@ -94,4 +94,22 @@ describe("ColetaBradesco", () => {
     expect(gets).toBe(2);
     expect(screen.queryByLabelText("Observação")).toBeNull();
   });
+
+  it("usa layout em bloco móvel com rótulos e ação Resolver visível no celular", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json([leitura]));
+    render(<ColetaBradesco />);
+    const tabela = await screen.findByRole("table");
+    expect(tabela.className).toContain("tabela-bloco-movel");
+    const celulas = tabela.querySelectorAll("tbody td");
+    expect(Array.from(celulas).map((c) => c.getAttribute("data-rotulo"))).toEqual([
+      "Competência",
+      "Data do corte",
+      "Situação",
+      "Motivo",
+      "Valores",
+      null,
+    ]);
+    expect(celulas[5]?.className).toContain("bloco-acoes");
+    expect(screen.getByRole("button", { name: "Resolver" })).toBeTruthy();
+  });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { podeGerirCarteira } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
@@ -6,20 +6,21 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import {
   ETAPAS_PEDIDO,
   ROBOS,
-  ROTINAS,
   SEGURADORAS,
   type Cartao,
   type Catalogo,
+  type Fonte,
   type LeituraRobo,
   type NomeRobo,
 } from './api';
 import type { CenaRobos, Pose } from './cena3d';
 import { AvisoSemAtualizacao, ChipSituacao } from './Chips';
-import { detalheSituacao, situacaoDe, type Envio, type Situacao } from './disparo';
-import { FichaRobo } from './FichaRobo';
+import { frasefonte } from './CartaoFonte';
+import { detalheSituacao, situacaoDe, situacaoFonte, type Envio, type Situacao } from './disparo';
+import { FichaFonte, FichaRobo } from './FichaRobo';
 import { AlternadorVisao, AvisoFalhaParcial, LinkPipeline } from './NavegacaoRobos';
 import { AcessoRestrito } from './RobosPage';
-import { contar, disposicaoEstudio, ehEtapasValidas, NOME, proximaVez, ROTULO_CURTO, ROTULO_ETAPA, useMidia } from './robosUtils';
+import { contar, disposicaoEstudio, ehEtapasValidas, fraseRodada, NOME, NOME_FONTE, proximaVez, RESULTADO_RODADA, ROTULO_CURTO, ROTULO_ETAPA, useMidia } from './robosUtils';
 import { useTelaRobos } from './useTelaRobos';
 import './robos.css';
 
@@ -33,7 +34,8 @@ function agoraDe(
 ): string {
   const fila = leitura?.fila ?? [];
   if (situacao === 'rodando') {
-    const item = fila.find((i) => i.situacao === 'rodando')!;
+    const item = fila.find((i) => i.situacao === 'rodando');
+    if (!item) return 'Rodando agora.';
     return item.etapa === 'pronto'
       ? `${cartao.robo === 'zurich' ? 'Conferindo os documentos' : 'Preenchendo a prévia'} de ${item.corretora}.`
       : `Trabalhando no pedido de ${item.corretora}.`;
@@ -41,6 +43,12 @@ function agoraDe(
   if (situacao === 'na_fila') {
     const naFila = fila.filter((i) => i.situacao === 'na_fila').length;
     return naFila > 0 ? `${contar(naFila, 'pedido', 'pedidos')} na fila para começar.` : 'Esperando a vez de começar.';
+  }
+  if (situacao === 'rodou') {
+    const rodada = leitura?.rodadas?.[0];
+    return rodada
+      ? `Acabou de rodar: ${RESULTADO_RODADA[rodada.resultado]}. ${fraseRodada(rodada)}`
+      : 'Acabou de rodar.';
   }
   const detalhe = detalheSituacao(situacao, cartao, catalogo, leitura, envio);
   if (detalhe) return /[.!?]$/.test(detalhe) ? detalhe : `${detalhe}.`;
@@ -56,29 +64,51 @@ function agoraDe(
 function poseDe(situacao: Situacao, cartao: Cartao | undefined): Pose {
   if (!cartao) return 'sem_dados';
   if (situacao === 'rodando') return 'trabalhando';
+  if (situacao === 'na_fila') return 'na_fila';
   if (cartao.estado === 'parado') return 'parado';
   if (cartao.estado === 'com_erro' || situacao === 'precisa') return 'erro';
   if (cartao.pausado_motivo) return 'pausado';
+  if (situacao === 'rodou') return 'concluiu';
   return cartao.estado === 'sem_dados' ? 'sem_dados' : 'ativo';
 }
 
+const POSE_FONTE: Record<Situacao, Pose> = {
+  rodando: 'trabalhando',
+  rodou: 'concluiu',
+  na_fila: 'na_fila',
+  precisa: 'erro',
+  ressalva: 'ativo',
+  em_dia: 'ativo',
+  pronto: 'ativo',
+  desligado: 'pausado',
+  pausado: 'pausado',
+  sem_dados: 'sem_dados',
+};
+
 /** O desenho é complemento: a lista por cima dele traz a mesma informação e as mesmas ações. */
 function Cena({
+  frente,
+  fundo,
   poses,
   foco,
   onAbrir,
   onPosicionar,
   onFalhar,
 }: {
-  poses: Record<NomeRobo, Pose>;
-  foco: NomeRobo | null;
-  onAbrir: (robo: NomeRobo | null) => void;
-  onPosicionar: (robo: NomeRobo, x: number, y: number) => void;
+  frente: readonly string[];
+  fundo: readonly string[];
+  poses: Record<string, Pose>;
+  foco: string | null;
+  onAbrir: (robo: string | null) => void;
+  onPosicionar: (robo: string, x: number, y: number) => void;
   onFalhar: () => void;
 }) {
   const alvo = useRef<HTMLDivElement>(null);
   const [cena, setCena] = useState<CenaRobos | null>(null);
   const calmo = useMidia('(prefers-reduced-motion: reduce)');
+  // Em texto para a cena só ser refeita quando a lista de robôs muda.
+  const chaveFrente = frente.join(',');
+  const chaveFundo = fundo.join(',');
 
   useEffect(() => {
     let saiu = false;
@@ -87,6 +117,8 @@ function Cena({
       .then(({ criarCena }) => {
         if (saiu || !alvo.current) return;
         criada = criarCena(alvo.current, {
+          seguradoras: chaveFrente.split(',').filter(Boolean),
+          rotinas: chaveFundo.split(',').filter(Boolean),
           calmo,
           aoClicar: onAbrir,
           aoPosicionar: onPosicionar,
@@ -102,9 +134,15 @@ function Cena({
       criada?.descartar();
       setCena(null);
     };
-  }, [calmo, onAbrir, onPosicionar, onFalhar]);
+  }, [chaveFrente, chaveFundo, calmo, onAbrir, onPosicionar, onFalhar]);
 
-  useEffect(() => cena?.atualizar(poses), [cena, poses]);
+  const chaveDasPoses = [...frente, ...fundo].map((id) => `${id}:${poses[id] ?? 'sem_dados'}`).join(',');
+  // Cada consulta traz objetos novos; só uma pose diferente redesenha a cena.
+  useEffect(() => {
+    cena?.atualizar(
+      Object.fromEntries(chaveDasPoses.split(',').map((par) => par.split(':'))) as Record<string, Pose>,
+    );
+  }, [cena, chaveDasPoses]);
   useEffect(() => cena?.focar(foco), [cena, foco]);
 
   return <div ref={alvo} className={`est-cena${cena ? ' est-cena-pronta' : ''}`} aria-hidden="true" />;
@@ -116,6 +154,7 @@ function EstudioConteudo() {
     catalogo,
     visao,
     cartoes,
+    recentes,
     semAtualizacao,
     envios,
     recarregar,
@@ -124,11 +163,11 @@ function EstudioConteudo() {
   } = useTelaRobos();
   // O three exige WebGL 2; sem ele, nem baixa o desenho.
   const [sem3d, setSem3d] = useState(() => typeof WebGL2RenderingContext === 'undefined');
-  const [aberto, setAberto] = useState<NomeRobo | null>(null);
-  const itens = useRef(new Map<NomeRobo, HTMLLIElement>());
-  const abertoAntes = useRef<NomeRobo | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
+  const itens = useRef(new Map<string, HTMLLIElement>());
+  const abertoAntes = useRef<string | null>(null);
 
-  const posicionar = useCallback((robo: NomeRobo, x: number, y: number) => {
+  const posicionar = useCallback((robo: string, x: number, y: number) => {
     const estilo = itens.current.get(robo)?.style;
     estilo?.setProperty('--x', `${x}px`);
     estilo?.setProperty('--y', `${y}px`);
@@ -151,16 +190,15 @@ function EstudioConteudo() {
 
   const cartaoDe = (robo: NomeRobo) => cartoes?.find((c) => c.robo === robo);
   const situacaoDoRobo = (cartao: Cartao) =>
-    situacaoDe(cartao, visao?.robos[cartao.robo], envios[cartao.robo]);
-  // Cada consulta traz objetos novos; só uma pose diferente muda a referência e redesenha a cena.
-  const chaveDasPoses = ROBOS.map((robo) => {
+    situacaoDe(cartao, visao?.robos[cartao.robo], envios[cartao.robo], recentes.has(cartao.robo));
+  const fontes: Fonte[] = visao?.fontes ?? [];
+  const fonteDe = (id: string) => fontes.find((f) => f.id === id);
+  const poses: Record<string, Pose> = {};
+  for (const robo of ROBOS) {
     const cartao = cartaoDe(robo);
-    return poseDe(cartao ? situacaoDoRobo(cartao) : 'sem_dados', cartao);
-  }).join(',');
-  const poses = useMemo(() => {
-    const valores = chaveDasPoses.split(',') as Pose[];
-    return Object.fromEntries(ROBOS.map((robo, indice) => [robo, valores[indice]])) as Record<NomeRobo, Pose>;
-  }, [chaveDasPoses]);
+    poses[robo] = poseDe(cartao ? situacaoDoRobo(cartao) : 'sem_dados', cartao);
+  }
+  for (const f of fontes) poses[f.id] = POSE_FONTE[situacaoFonte(f, recentes.has(f.id))];
 
   const etapasDe = (robo: NomeRobo) => {
     const etapas = cartaoDe(robo)?.etapas;
@@ -175,34 +213,61 @@ function EstudioConteudo() {
     );
   });
 
-  function itemDoRobo(robo: NomeRobo, indice: number, todos: readonly NomeRobo[]) {
-    const cartao = cartaoDe(robo);
-    if (!cartao) return null;
-    const nome = NOME[robo];
-    const situacao = situacaoDoRobo(cartao);
-    const etapas = etapasDe(robo);
+  function etiqueta(id: string, indice: number, total: number, nome: string, chip: ReactNode, resto: ReactNode) {
     return (
       <li
-        key={robo}
+        key={id}
         ref={(li) => {
-          if (li) itens.current.set(robo, li);
-          else itens.current.delete(robo);
+          if (li) itens.current.set(id, li);
+          else itens.current.delete(id);
         }}
-        className={`est-robo robo-cor-${robo}`}
+        className={`est-robo robo-cor-${id}`}
         // Posição de reserva enquanto o desenho carrega: cada etiqueta no seu lugar, sem empilhar.
-        style={{ '--est-x-inicial': `${((indice + 0.5) / todos.length) * 100}%` } as CSSProperties}
+        style={{ '--est-x-inicial': `${((indice + 0.5) / total) * 100}%` } as CSSProperties}
       >
         <div className="est-robo-topo">
           <button
             type="button"
             className="est-robo-nome"
             aria-label={`Abrir ficha de ${nome}`}
-            onClick={() => setAberto(robo)}
+            onClick={() => setAberto(id)}
           >
             {nome}
           </button>
-          <ChipSituacao situacao={situacao} estado={cartao.estado} />
+          {chip}
         </div>
+        {resto}
+      </li>
+    );
+  }
+
+  function itemDaFonte(id: string, indice: number, total: number) {
+    const f = fonteDe(id);
+    if (!f) return null;
+    const recem = recentes.has(id);
+    return etiqueta(
+      id,
+      indice,
+      total,
+      NOME_FONTE[id] ?? id,
+      <ChipSituacao situacao={situacaoFonte(f, recem)} />,
+      <p className="est-agora">{frasefonte(f, recem)}</p>,
+    );
+  }
+
+  function itemDoRobo(robo: NomeRobo, indice: number, total: number) {
+    const cartao = cartaoDe(robo);
+    if (!cartao) return null;
+    const nome = NOME[robo];
+    const situacao = situacaoDoRobo(cartao);
+    const etapas = etapasDe(robo);
+    return etiqueta(
+      robo,
+      indice,
+      total,
+      nome,
+      <ChipSituacao situacao={situacao} estado={cartao.estado} />,
+      <>
         <p className="est-agora">{agoraDe(situacao, cartao, catalogo, visao?.robos[robo], envios[robo])}</p>
         {!SEGURADORAS.includes(robo) ? null : etapas ? (
           <div className="est-etapas" role="group" aria-label={`Pedidos por etapa em ${nome}`}>
@@ -215,12 +280,40 @@ function EstudioConteudo() {
         ) : (
           <p className="est-agora">Etapas indisponíveis agora.</p>
         )}
-      </li>
+      </>,
     );
   }
 
-  const disposicao = disposicaoEstudio(SEGURADORAS.length);
-  const cartaoAberto = aberto ? cartaoDe(aberto) : undefined;
+  function palco(frente: readonly string[], fundo: readonly string[], conteudo: ReactNode) {
+    const disposicao = disposicaoEstudio(frente.length);
+    const daqui = aberto !== null && (frente.includes(aberto) || fundo.includes(aberto));
+    return (
+      <div
+        className={`est-palco${sem3d ? '' : disposicao.sobreCena ? ' est-com-3d est-com-etiquetas' : ' est-com-3d est-com-cartoes'}${daqui ? ' est-com-ficha' : ''}`}
+        data-seguradoras={frente.length}
+        style={{ '--est-etiqueta': `${disposicao.largura * 100}%` } as CSSProperties}
+      >
+        {sem3d ? null : (
+          <Cena
+            frente={frente}
+            fundo={fundo}
+            poses={poses}
+            foco={daqui ? aberto : null}
+            onAbrir={setAberto}
+            onPosicionar={posicionar}
+            onFalhar={falhar}
+          />
+        )}
+        {conteudo}
+      </div>
+    );
+  }
+
+  const apoio = ['canario', 'backup'] as const;
+  const coleta = ['bradesco', ...fontes.filter((f) => f.grupo === 'coleta').map((f) => f.id)];
+  const leitura = fontes.filter((f) => f.grupo === 'leitura').map((f) => f.id);
+  const cartaoAberto = aberto ? cartoes?.find((c) => c.robo === aberto) : undefined;
+  const fonteAberta = aberto ? fonteDe(aberto) : undefined;
 
   return (
     <AppShell sectionTitle="Robôs" wide>
@@ -259,25 +352,41 @@ function EstudioConteudo() {
                   Este navegador não abriu o 3D. A lista abaixo tem as mesmas informações e ações.
                 </p>
               ) : null}
-              <div
-                className={`est-palco${sem3d ? '' : disposicao.sobreCena ? ' est-com-3d est-com-etiquetas' : ' est-com-3d est-com-cartoes'}${cartaoAberto ? ' est-com-ficha' : ''}`}
-                data-seguradoras={SEGURADORAS.length}
-                style={{ '--est-etiqueta': `${disposicao.largura * 100}%` } as CSSProperties}
-              >
-                {sem3d ? null : (
-                  <Cena
-                    poses={poses}
-                    foco={cartaoAberto ? aberto : null}
-                    onAbrir={setAberto}
-                    onPosicionar={posicionar}
-                    onFalhar={falhar}
-                  />
-                )}
-                <h2 className="est-grupo">Robôs por seguradora</h2>
-                <ul className="est-lista">{SEGURADORAS.map((r, i) => itemDoRobo(r, i, SEGURADORAS))}</ul>
-                <h2 className="est-grupo">Rotinas</h2>
-                <ul className="est-lista est-rotinas">{ROTINAS.map((r, i) => itemDoRobo(r, i, ROTINAS))}</ul>
-              </div>
+              <h2 className="est-secao">Cadastro</h2>
+              {palco(
+                SEGURADORAS,
+                apoio,
+                <>
+                  <h3 className="est-grupo">Robôs por seguradora</h3>
+                  <ul className="est-lista">
+                    {SEGURADORAS.map((r, i) => itemDoRobo(r, i, SEGURADORAS.length))}
+                  </ul>
+                  <h3 className="est-grupo">Rotinas</h3>
+                  <ul className="est-lista est-rotinas">{apoio.map((r, i) => itemDoRobo(r, i, apoio.length))}</ul>
+                </>,
+              )}
+              <h2 className="est-secao">Coleta de produção</h2>
+              {palco(
+                coleta,
+                [],
+                <ul className="est-lista">
+                  {coleta.map((id, i) =>
+                    id === 'bradesco' ? itemDoRobo('bradesco', i, coleta.length) : itemDaFonte(id, i, coleta.length),
+                  )}
+                </ul>,
+              )}
+              <h2 className="est-secao">Leitura das corretoras</h2>
+              {visao.fontes ? (
+                palco(
+                  leitura,
+                  [],
+                  <ul className="est-lista">{leitura.map((id, i) => itemDaFonte(id, i, leitura.length))}</ul>,
+                )
+              ) : (
+                <p className="alert alert-error" role="alert">
+                  Não foi possível carregar estas leituras.
+                </p>
+              )}
               <nav className="est-totais" aria-label="Total de pedidos por etapa">
                 {ETAPAS_PEDIDO.map((etapa) => (
                   <LinkPipeline key={etapa} robo="todos" etapa={etapa} className={`pipe-${etapa}`}>
@@ -297,10 +406,14 @@ function EstudioConteudo() {
             envio={envios[cartaoAberto.robo]}
             catalogo={catalogo}
             gestor={gestor}
+            recem={recentes.has(cartaoAberto.robo)}
             onDisparar={abrirDisparo}
             onRecarregar={recarregar}
             onFechar={fechar}
           />
+        ) : null}
+        {fonteAberta ? (
+          <FichaFonte fonte={fonteAberta} recem={recentes.has(fonteAberta.id)} onFechar={fechar} />
         ) : null}
         {janelaDisparo}
       </div>

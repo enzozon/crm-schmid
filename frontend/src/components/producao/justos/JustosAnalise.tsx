@@ -159,12 +159,15 @@ function MesEAno({ analise, comissaoVisivel }: { analise: Analise; comissaoVisiv
     t.comissao === null
       ? 'Não informada'
       : `${dinheiro(t.comissao)}${pct(t.comissaoPct)}${t.comissaoProvisoria ? ' · provisória' : ''}`;
+  const temAjustes = noMes.ajustes !== 0 || noAno.ajustes !== 0;
   const linhas: [string, (t: Totais) => string][] = [
     ['Apólices emitidas', (t) => formatarInteiro(t.apolices)],
     ['Prêmio médio por apólice', (t) => dinheiro(t.premioMedio)],
     ['Prêmio emitido', (t) => dinheiro(t.premio)],
-    ['Ajustes e cancelamentos', (t) => `${dinheiro(t.ajustes)}${pct(t.ajustesPct)}`],
   ];
+  if (temAjustes) {
+    linhas.push(['Ajustes e cancelamentos', (t) => `${dinheiro(t.ajustes)}${pct(t.ajustesPct)}`]);
+  }
   if (comissaoVisivel) linhas.push(['Comissão', comissao]);
   return (
     <section className="chart-card col-12">
@@ -173,7 +176,9 @@ function MesEAno({ analise, comissaoVisivel }: { analise: Analise; comissaoVisiv
         <p className="chart-card-sub">Percentuais sobre o prêmio emitido</p>
       </div>
       <table className="data-table just-compacta">
-        <caption className="sr-only">Apólices, prêmio, ajustes{comissaoVisivel ? ' e comissão' : ''} no mês e no ano</caption>
+        <caption className="sr-only">
+          Apólices, prêmio{temAjustes ? ', ajustes' : ''}{comissaoVisivel ? ' e comissão' : ''} no mês e no ano
+        </caption>
         <thead>
           <tr>
             <th scope="col"><span className="sr-only">Indicador</span></th>

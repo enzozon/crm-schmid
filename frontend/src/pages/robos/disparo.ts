@@ -5,6 +5,7 @@ import {
   SEGURADORAS,
   type Cartao,
   type Catalogo,
+  type Fonte,
   type ItemFila,
   type LeituraRobo,
   type NomeRobo,
@@ -27,7 +28,8 @@ export interface Envio {
 
 export type Envios = Partial<Record<NomeRobo, Envio>>;
 
-export type Situacao = 'na_fila' | 'rodando' | 'pausado' | 'pronto' | 'precisa' | 'em_dia' | 'sem_dados';
+export type Situacao =
+  | 'na_fila' | 'rodando' | 'rodou' | 'pausado' | 'pronto' | 'precisa' | 'ressalva' | 'em_dia' | 'desligado' | 'sem_dados';
 
 export const emAndamento = (s: Situacao) => s === 'na_fila' || s === 'rodando';
 
@@ -144,15 +146,17 @@ function rodadaNovaComProblema(robo: NomeRobo, leitura: LeituraRobo | undefined,
   return (leitura?.rodadas ?? []).some((r) => r.resultado !== 'ok' && !conhecidas.includes(r.id));
 }
 
-export function situacaoDe(cartao: Cartao, leitura?: LeituraRobo, envio?: Envio): Situacao {
+/** `recem`: terminou uma execução desde a consulta anterior (pode ter começado e acabado entre duas). */
+export function situacaoDe(cartao: Cartao, leitura?: LeituraRobo, envio?: Envio, recem = false): Situacao {
   if (envio?.fase === 'enviando') return 'na_fila';
   const fila = leitura?.fila ?? [];
-  if (fila.some((i) => i.situacao === 'rodando')) return 'rodando';
+  if (cartao.rodando || fila.some((i) => i.situacao === 'rodando')) return 'rodando';
   if (cartao.estado === 'parado' && SEGURADORAS.includes(cartao.robo)) return 'precisa';
   if (cartao.pedido_pendente || fila.some((i) => i.situacao === 'na_fila')) return 'na_fila';
   if (envio?.fase === 'aceito' && envio.disparados > 0 && (leitura?.lidaEm ?? 0) < envio.em) {
     return 'na_fila';
   }
+  if (recem) return 'rodou';
   if (cartao.estado === 'parado' || cartao.estado === 'com_erro') return 'precisa';
   if (cartao.pausado_motivo) return 'pausado';
   // Pedido ignorado ou erro de rede aparece como mensagem; o selo só muda por problema do robô.
@@ -160,6 +164,20 @@ export function situacaoDe(cartao: Cartao, leitura?: LeituraRobo, envio?: Envio)
     return rodadaNovaComProblema(cartao.robo, leitura, envio) ? 'precisa' : 'pronto';
   }
   return cartao.estado === 'sem_dados' ? 'sem_dados' : 'em_dia';
+}
+
+export function situacaoFonte(fonte: Fonte, recem = false): Situacao {
+  if (fonte.situacao === 'rodando') return 'rodando';
+  if (recem) return 'rodou';
+  const mapa = {
+    ok: 'em_dia',
+    ressalva: 'ressalva',
+    falha: 'precisa',
+    sem_registro: 'sem_dados',
+    restrito: 'sem_dados',
+    desligado: 'desligado',
+  } as const;
+  return mapa[fonte.situacao];
 }
 
 export function detalheSituacao(

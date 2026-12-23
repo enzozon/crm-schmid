@@ -381,4 +381,35 @@ describe('página da Justos', () => {
     abrir(false, { aba: '/analise', vigente: { ...LONGO, pacote: { ...LONGO.pacote, end: '2026-02-03' } } });
     expect(await screen.findByText(/^Cedo para projetar/)).toBeInTheDocument();
   });
+
+  it('omite ajustes quando todos são zero e informa que cancelamentos não são descontados', async () => {
+    abrir(false, { coleta: LIGADA });
+    await screen.findByRole('region', { name: 'Meses da Justos' });
+    expect(screen.getByText('Prêmio emitido · cancelamentos ainda não são descontados')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Ajustes' })).not.toBeInTheDocument();
+    ir('Análise');
+    await screen.findByRole('region', { name: 'Ritmo do mês' });
+    expect(screen.queryByRole('row', { name: /^Ajustes e cancelamentos/ })).not.toBeInTheDocument();
+  });
+
+  it('mantém coluna e linha de ajustes quando há lançamento diferente de zero', async () => {
+    abrir(false, { coleta: LIGADA, vigente: LONGO });
+    await screen.findByRole('region', { name: 'Meses da Justos' });
+    expect(screen.getByText('Prêmio emitido, já com os ajustes')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Ajustes' })).toBeInTheDocument();
+    ir('Análise');
+    await screen.findByRole('region', { name: 'Ritmo do mês' });
+    expect(screen.getByRole('row', { name: /^Ajustes e cancelamentos/ })).toBeInTheDocument();
+  });
+
+  it('mantém coluna de ações fixa (col-acoes) e nome acessível do botão Excluir nos manuais', async () => {
+    abrir(true, { aba: '/configurar', manuais: [MANUAL] });
+    const regiao = await screen.findByRole('region', { name: 'Tabela de lançamentos manuais' });
+    const thAcao = within(regiao).getByRole('columnheader', { name: 'Ação' });
+    expect(thAcao).toHaveClass('col-acoes');
+    const botao = within(regiao).getByRole('button', {
+      name: /^Excluir venda de Outra Pessoa, 03\/02\/2026, R\$\s123,45$/,
+    });
+    expect(botao.closest('td')).toHaveClass('col-acoes');
+  });
 });

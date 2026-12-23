@@ -436,6 +436,8 @@ button.acomp-legenda-chip:hover {
 }
 
 .acomp-matriz-scroll {
+  /* Mantém a matriz em uma camada própria para evitar repintar as células ao rolar. */
+  will-change: transform;
   overflow-x: auto;
 }
 

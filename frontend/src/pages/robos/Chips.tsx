@@ -87,6 +87,9 @@ const SITUACAO: Record<Situacao, { forma: Forma; tom: TomBadge; label: string }>
   pausado: { forma: 'aviso', tom: 'warn', label: 'Disparo pausado' },
   pronto: { forma: 'ok', tom: 'success', label: 'No ar' },
   precisa: { forma: 'erro', tom: 'error', label: 'Falhou' },
+  rodou: { forma: 'ok', tom: 'success', label: 'Rodou agora' },
+  ressalva: { forma: 'aviso', tom: 'warn', label: 'Com ressalva' },
+  desligado: { forma: 'neutro', tom: 'neutral', label: 'Desligada' },
   em_dia: { forma: 'ok', tom: 'success', label: 'No ar' },
   sem_dados: { forma: 'neutro', tom: 'neutral', label: 'Sem dados' },
 };

@@ -629,7 +629,7 @@ escolhas da implementação ficam aqui.
   `/analytics/track_event` (mesmo no host do site).
 - **Artefatos de falha:** o trace do preparo é gravado sem snapshots nem screenshots, mas ainda
   leva a rede (com dados do par): vai como `trace-suhai.zip` e o worker apaga com mais de 24 h
-  (`limpar_traces`). A tela da falha segue a retenção de 7 dias de `robo-falhas`.
+  (`limpar_traces`). A tela da falha segue a retenção de 30 dias de `robo-falhas`.
 - **Documento (CNPJ/CPF):** depois do blur, espera a validação (`aria-invalid` decidido, classe
   de erro ou "Invalid document ID") com teto de 5 s; inválido = `documento_invalido`; nada
   decidido no teto = `formulario_mudou` (a calibração confirma o `aria-invalid` do Pipefy).

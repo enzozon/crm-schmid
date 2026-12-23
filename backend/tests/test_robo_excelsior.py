@@ -1231,12 +1231,15 @@ def test_erro_de_rede_do_playwright_e_transitorio() -> None:
 
 def test_pasta_de_falhas_700_e_retencao(tmp_path: Path) -> None:
     base = tmp_path / "robo-falhas"
+    agora = time.time()
     velha = base / "velha"
     velha.mkdir(parents=True)
-    oito_dias = time.time() - 8 * 24 * 3600
-    os.utime(velha, (oito_dias, oito_dias))
+    trinta_um_dias = agora - 31 * 24 * 3600
+    os.utime(velha, (trinta_um_dias, trinta_um_dias))
     recente = base / "recente"
     recente.mkdir()
+    vinte_nove_dias = agora - 29 * 24 * 3600
+    os.utime(recente, (vinte_nove_dias, vinte_nove_dias))
     pasta = robo.pasta_da_falha(base, "exec-1")
     assert pasta == base / "exec-1" and pasta.is_dir()
     assert pasta.stat().st_mode & 0o777 == 0o700 and base.stat().st_mode & 0o777 == 0o700

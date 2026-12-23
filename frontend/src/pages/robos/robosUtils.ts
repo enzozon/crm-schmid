@@ -27,6 +27,21 @@ export const NOME: Record<NomeRobo, string> = {
   backup: 'Cópia de segurança',
 };
 
+export const NOME_FONTE: Record<string, string> = {
+  coleta_justos: 'Coleta Justos',
+  leitura_youse: 'Leitura Youse',
+  leitura_suhai: 'Leitura Suhai',
+  leitura_justos: 'Leitura Justos',
+  leitura_ezze: 'Leitura Ezze',
+  leitura_zurich: 'Leitura Zurich',
+};
+
+export function funcaoFonte(fonte: { id: string; grupo: string }): string {
+  return fonte.grupo === 'coleta'
+    ? 'Lê o extrato da Justos para a produção.'
+    : 'Lê a lista de corretoras do portal para a nossa base.';
+}
+
 export const FUNCAO: Record<NomeRobo, string> = {
   metlife: 'Prepara os dados e as ações locais MetLife; portal aguardando homologação.',
   youse: 'Preenche o cadastro da corretora no portal da Youse para conferência.',

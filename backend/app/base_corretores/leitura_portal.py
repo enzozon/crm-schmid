@@ -24,14 +24,21 @@ from rapidfuzz import fuzz
 from sqlalchemy import Connection, Engine, text
 
 from app.base_corretores.adapters import FONTES, PARCIAIS
+from app.base_corretores.adapters.mapfre_csv import TRUNCADO_EM
 from app.base_corretores.cruzamento import _status, cruzar
 from app.base_corretores.importador import _Carga, inserir_revisao
-from app.base_corretores.matcher import Candidato, CorretorBase, RegistroFonte, casar
+from app.base_corretores.matcher import (
+    Candidato,
+    CorretorBase,
+    RegistroFonte,
+    _prefixo,
+    casar,
+)
 from app.base_corretores.normalizacao import normalizar_nome
 from app.base_corretores.receita import DadosReceita
 from app.base_corretores.susep import ATIVAS, RegistroSusep
 
-SEGURADORAS = ("zurich", "ezze", "suhai", "justos", "youse")  # entrega 1
+SEGURADORAS = ("zurich", "ezze", "suhai", "justos", "youse", "mapfre")  # entregas 1 e 3
 SEM_DOCUMENTO = frozenset({"zurich", "mapfre"})  # nunca criam cadastro nem contam saída
 FREIO = 10
 AUSENCIAS_PARA_SAIDA = 3
@@ -67,6 +74,8 @@ class Base(NamedTuple):
     nomes: list[tuple[UUID, str]]  # (id, nome sem palavras genéricas) dos vivos
     aprovados: dict[str, UUID]  # alias aprovado desta seguradora
     itens: frozenset[tuple[str, str | None]]  # (código, documento) de novo_no_portal
+    razoes: list[CorretorBase] = []  # os vivos, pela razão social da Receita
+    recusados: frozenset[str] = frozenset()  # alias rejeitado desta seguradora
 
 
 class Avaliacao(NamedTuple):
@@ -156,7 +165,51 @@ def carregar_base(conn: Connection, tenant: UUID, seguradora: str) -> Base:
         nomes=[(r[0], chave_nome(n)) for r in vivos for n in (r[4], r[5]) if n],
         aprovados=aprovados,
         itens=frozenset((c, d) for c, d in itens),
+        razoes=[CorretorBase(r[0], r[2], r[5]) for r in vivos if r[5]],
+        recusados=frozenset(
+            conn.execute(
+                text(
+                    "SELECT codigo FROM aliases_seguradora WHERE tenant_id = :t"
+                    " AND seguradora = :s AND status_revisao = 'rejeitado'"
+                ),
+                p,
+            ).scalars()
+        ),
     )
+
+
+def resolver_cortados(
+    registros: list[RegistroFonte], base: Base
+) -> tuple[list[RegistroFonte], set[UUID]]:
+    """Lista só com o nome cortado (MAPFRE). Um único corretor candidato, e pelo prefixo, recebe
+    o documento como inferido (nome não é prova); o resto segue sem documento, para a revisão.
+    Devolve também todos os candidatos: estão na lista, para a trava de composição."""
+    nomes = base.corretores + base.razoes
+    saida: list[RegistroFonte] = []
+    candidatos: set[UUID] = set()
+    for reg in registros:
+        reg = reg._replace(truncado_em=TRUNCADO_EM)
+        ids = {c.corretor_id for c in casar([reg], nomes, {})[0].candidatos}
+        candidatos |= ids
+        prefixo = _prefixo(reg)
+        # cortado com uma palavra só no prefixo é pouco para casar sozinho
+        curto = len(reg.nome.strip()) >= TRUNCADO_EM and len(prefixo.split()) < 2
+        if len(ids) == 1 and not curto and reg.codigo not in {*base.aprovados, *base.recusados}:
+            achados = [
+                b
+                for b in nomes
+                if b.id in ids and f"{normalizar_nome(b.nome)} ".startswith(f"{prefixo} ")
+            ]
+            if achados:
+                doc = achados[0].documento
+                pf = len(doc) == 11
+                reg = reg._replace(
+                    origem_cnpj="fonte_unica_nome",
+                    cnpj=None if pf else doc,
+                    cpf=doc if pf else None,
+                )
+        saida.append(reg)
+    return saida, candidatos
 
 
 def _tem_item(itens: frozenset[tuple[str, str | None]], codigo: str, doc: str | None) -> bool:
@@ -489,7 +542,11 @@ def _separar_conflitos(
 
 
 def _conferir_composicao(
-    conn: Connection, tenant: UUID, seguradora: str, registros: list[RegistroFonte]
+    conn: Connection,
+    tenant: UUID,
+    seguradora: str,
+    registros: list[RegistroFonte],
+    por_nome: set[UUID],
 ) -> set[UUID]:
     """Corretores com vínculo ativo que aparecem na lista, por documento ou código."""
     conhecidos = conn.execute(
@@ -506,7 +563,9 @@ def _conferir_composicao(
     ).all()
     docs = {r.cnpj or r.cpf for r in registros} - {None}
     codigos = {r.codigo for r in registros}
-    presentes = {c for c, d, v, a in conhecidos if d in docs or v in codigos or a in codigos}
+    presentes = {
+        c for c, d, v, a in conhecidos if d in docs or v in codigos or a in codigos or c in por_nome
+    }
     if 10 * len(presentes) < 7 * len({r[0] for r in conhecidos}):
         raise ListaDiferente("conta_ou_lista_diferente")
     return presentes
@@ -555,8 +614,11 @@ def aplicar(
         ).first():
             return Counter(lista_mais_antiga=1)
         base = carregar_base(conn, tenant, seguradora)
-        _conferir_composicao(conn, tenant, seguradora, registros)
-        livres, conflitos = _separar_conflitos(registros, base)
+        lidos, por_nome = registros, set[UUID]()
+        if seguradora == "mapfre":
+            lidos, por_nome = resolver_cortados(registros, base)
+        _conferir_composicao(conn, tenant, seguradora, lidos, por_nome)
+        livres, conflitos = _separar_conflitos(lidos, base)
         cnpjs_conflito = {av.reg.cnpj for av in conflitos if av.reg.cnpj}
         previa = _filtrar_pf(
             conn, tenant, triar(livres, seguradora, base, outros_cnpjs=cnpjs_conflito)
@@ -578,9 +640,12 @@ def aplicar(
         ).first()
         if superada:
             return Counter(lista_mais_antiga=1)
-        presentes = _conferir_composicao(conn, tenant, seguradora, registros)
         base = carregar_base(conn, tenant, seguradora)
-        livres, conflitos = _separar_conflitos(registros, base)
+        lidos, por_nome = registros, set[UUID]()
+        if seguradora == "mapfre":
+            lidos, por_nome = resolver_cortados(registros, base)
+        presentes = _conferir_composicao(conn, tenant, seguradora, lidos, por_nome)
+        livres, conflitos = _separar_conflitos(lidos, base)
         cnpjs_conflito = {av.reg.cnpj for av in conflitos if av.reg.cnpj}
         avaliadas = list(conflitos)
         contagem: Counter[str] = Counter()
@@ -628,7 +693,7 @@ def aplicar(
             seguradora,
             livres,
             seguradora in PARCIAIS,
-            FONTES.get(seguradora, "portal"),
+            "portal",
             None,
             lista_em,
             ausente_na_fonte=False,
