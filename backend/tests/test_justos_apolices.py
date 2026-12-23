@@ -57,6 +57,13 @@ def test_mensal_nao_entra_na_lista_e_formato_novo_recusa() -> None:
         (TRES, "cancelada", VISTA, Guardada(10, 100000, 70000, None)),
         # reativada com o número de volta: nada cancelado
         (DEZ, "vigente", Guardada(10, 100000, 70000, None), VISTA),
+        # sumiu do extrato sem número guardado e voltou: também não estima
+        (
+            TRES,
+            "vigente",
+            Guardada(None, 30000, 0, "fora_do_extrato"),
+            Guardada(None, 30000, 0, "original_desconhecido"),
+        ),
         # já encolhida na primeira vista, e mesmo se voltar a vigente: nunca estima
         (TRES, "cancelada", None, Guardada(None, 30000, 0, "original_desconhecido")),
         (

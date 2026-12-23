@@ -136,7 +136,11 @@ def situar(
         return Guardada(1, e.centavos, e.centavos if e.devolvida_em else 0, None)
     original = antes.parcelas if antes else None
     emitido = antes.emitido if antes and original else e.centavos
-    sem_original = antes is not None and antes.a_conferir == "original_desconhecido"
+    # Sair do extrato apaga o motivo anterior: sem número guardado, segue desconhecido na volta.
+    sem_original = antes is not None and (
+        antes.a_conferir == "original_desconhecido"
+        or (original is None and antes.a_conferir == "fora_do_extrato")
+    )
     if situacao is None:
         motivo = "fora_da_lista" if antes is None or lista_lida else antes.a_conferir
         return Guardada(
