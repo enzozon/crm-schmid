@@ -122,7 +122,8 @@ def test_le_a_lista_inteira_e_falha_sem_derrubar(
     api.sem_resumo = True
     api.itens = [
         {
-            "uuid": f"uuid-{n}",
+            "uuid": f"outro-{n}",  # id da lista, que não é o da Produção
+            "policy_uuid": f"uuid-{n}",
             "policy_type": "annual",
             "status": "inactive" if n else "active",
             "valid_from": "2026-03-02T03:00:00Z",

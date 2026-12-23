@@ -27,7 +27,7 @@ MINIMO_SEGREDO = 32
 DIAS_FIM_NATURAL = 355
 
 Situacao = Literal["vigente", "cancelada"]
-Lista = dict[str, Situacao]  # uuid da apólice anual, só na memória da coleta
+Lista = dict[str, Situacao]  # policy_uuid da anual, só na memória
 
 _LER_LISTA = """async (ano) => {
     const token = localStorage.getItem('token');
@@ -58,7 +58,8 @@ _LER_LISTA = """async (ano) => {
             return {erro: 'paginacao_incompleta'};
         }
         for (const l of corpo.data) {
-            linhas.push({apolice: txt(l?.uuid), tipo: txt(l?.policy_type), situacao: txt(l?.status),
+            linhas.push({apolice: txt(l?.policy_uuid), tipo: txt(l?.policy_type),
+                situacao: txt(l?.status),
                 inicio: txt(l?.valid_from), fim: txt(l?.valid_until)});
         }
         if (linhas.length === total) return {linhas};
