@@ -484,7 +484,8 @@ def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
     monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
     monkeypatch.setattr(listas, "entrar", entrar)
     monkeypatch.setattr(coleta, "_reservar_login", lambda *_: logins.append("reserva"))
-    extratos = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30))
+    extratos, lista = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
+    assert lista is None
     assert [e.mes for e in extratos] == [date(2025, 4, 1)]
     assert logins == ["reserva", "https://assessorias.justos.com.br/login"]
     assert pagina.url == "https://assessorias.justos.com.br/producao"
@@ -524,7 +525,7 @@ def test_falha_depois_do_login_volta_a_tela(
     monkeypatch.setattr(listas, "entrar", entrar)
     monkeypatch.setattr(coleta, "_reservar_login", lambda *_: None)
     with pytest.raises(FalhaLista) as falha:
-        coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30))
+        coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=True)
     assert str(falha.value) == motivo
     assert pagina.url == f"https://assessorias.justos.com.br/{tela}"
 

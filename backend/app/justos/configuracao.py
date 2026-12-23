@@ -1,10 +1,18 @@
 """Configuração da coleta automática da Justos (spec 046): titular, chave e último resultado."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends
+from sqlalchemy import RowMapping
 
 from app.auth.deps import erros_de_negocio, exige_papel
-from app.justos.schemas import ColetaJustos, CompetenciaPulada, ConfigurarColetaJustos
-from app.metas.contexto import Ctx
+from app.justos.schemas import (
+    ColetaJustos,
+    CompetenciaPulada,
+    ConfigurarColetaJustos,
+    FechamentoPendenteJustos,
+)
+from app.metas.contexto import Contexto, Ctx
 
 router = APIRouter(
     prefix="/justos/coleta",
@@ -50,6 +58,13 @@ FALHAS = {
     "corretoras_fora_do_oficial": "A soma das corretoras não bate com o total oficial do mês "
     "fechado",
     "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
+    "segredo_ausente": "Falta no servidor o segredo que protege o código das apólices. A coleta "
+    "seguiu sem conferir cancelamentos.",
+    "segredo_mudou": "O segredo que protege o código das apólices mudou. A coleta seguiu sem "
+    "conferir cancelamentos.",
+    "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
+    "ficam para a próxima coleta.",
+    "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
@@ -68,6 +83,58 @@ def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
     ]
 
 
+def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos | None:
+    """Meses que já passaram e seguem abertos, com o que falta para fecharem."""
+    meses: list[Any] = list(
+        ctx.sql(
+            """SELECT m::date FROM generate_series(CAST(justos_abertura(:t) AS timestamp),
+            CAST(:h AS date)-interval '1 month',interval '1 month') m
+            WHERE m<date_trunc('month',CAST(:h AS date))""",
+            t=ctx.tenant,
+            h=ctx.hoje,
+        ).scalars()
+    )
+    if not meses:
+        return None
+    if not config["ligada"]:
+        motivo = "A coleta automática está desligada."
+    elif falha := config["falha"]:
+        motivo = texto_falha(falha)
+    elif not config["publicar_automatico"]:
+        motivo = "A atualização automática está suspensa. Publique a última leitura."
+    elif falha := config["apolices_falha"]:
+        motivo = texto_falha(falha)
+    elif vazio := ctx.sql(
+        """SELECT min(d) FROM unnest(CAST(:m AS date[])) d
+        WHERE NOT EXISTS(SELECT 1 FROM justos_renda_competencias c WHERE c.competencia=d)
+        AND NOT EXISTS(SELECT 1 FROM metas_vendas v
+            WHERE v.seguradora_codigo='justos' AND date_trunc('month',v.data)=d)
+        AND NOT EXISTS(SELECT 1 FROM metas_acumulados a
+            WHERE a.seguradora_codigo='justos' AND date_trunc('month',a.data)=d)""",
+        m=meses,
+    ).scalar():
+        motivo = (
+            f"{vazio:%m/%Y} não tem leitura publicada nem lançamento manual. "
+            "Publique a última leitura."
+        )
+    elif crua := ctx.sql(
+        """SELECT min(c.competencia) FROM justos_renda_competencias c
+        JOIN justos_renda_importacoes i ON i.id=c.importacao_id
+        WHERE c.competencia=ANY(:m) AND i.usuario_id<>:u AND NOT i.com_apolices
+        AND EXISTS(SELECT 1 FROM justos_apolices)""",
+        m=meses,
+        u=config["titular_id"],
+    ).scalar():
+        motivo = (
+            f"{crua:%m/%Y} está publicado para outro titular por uma leitura que não conferiu os "
+            "cancelamentos. Despublique essa leitura e publique a última."
+        )
+    else:
+        dia = ctx.sql("SELECT justos_primeiro_dia_util(:m)", m=ctx.hoje.replace(day=1)).scalar_one()
+        motivo = f"Fecha na primeira coleta conferida a partir de {dia:%d/%m/%Y}."
+    return FechamentoPendenteJustos(competencias=meses, motivo=motivo)
+
+
 @router.get("")
 def ler(ctx: Ctx) -> ColetaJustos:
     """Configuração, última coleta e pendências (só contagens). Sem configuração, desligada."""
@@ -75,7 +142,8 @@ def ler(ctx: Ctx) -> ColetaJustos:
     r = (
         ctx.sql(
             """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
-            publicar_automatico,suspensa_por,meses_pulados,corretoras_falha
+            publicar_automatico,suspensa_por,meses_pulados,corretoras_falha,
+            apolices_falha
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -91,6 +159,8 @@ def ler(ctx: Ctx) -> ColetaJustos:
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]
             else None,
+            "fechamento_pendente": _fechamento(ctx, r),
+            "apolices_falha": texto_falha(r["apolices_falha"]) if r["apolices_falha"] else None,
         }
     )
 

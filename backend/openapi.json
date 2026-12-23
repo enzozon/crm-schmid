@@ -9674,6 +9674,58 @@
         }
       }
     },
+    "/justos/cancelamentos": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Cancelamentos",
+        "description": "Meses do ano com emiss\u00e3o ou cancelamento. A RLS s\u00f3 entrega linhas ao editor de Metas e ao\ntitular da posi\u00e7\u00e3o vigente; para os demais, a resposta vem vazia.",
+        "operationId": "cancelamentos_justos_cancelamentos_get",
+        "parameters": [
+          {
+            "name": "ano",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 2026
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ano"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelamentosJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metas/configuracao": {
       "get": {
         "tags": [
@@ -13992,6 +14044,60 @@
         ],
         "title": "CanarioExecucao"
       },
+      "CancelamentosJustos": {
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "title": "Ano"
+          },
+          "atualizado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado Em"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesCancelamentosJustos"
+            },
+            "type": "array",
+            "title": "Meses"
+          },
+          "emitida_centavos": {
+            "type": "integer",
+            "title": "Emitida Centavos"
+          },
+          "cancelada_centavos": {
+            "type": "integer",
+            "title": "Cancelada Centavos"
+          },
+          "liquida_centavos": {
+            "type": "integer",
+            "title": "Liquida Centavos"
+          },
+          "a_conferir": {
+            "type": "integer",
+            "title": "A Conferir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ano",
+          "atualizado_em",
+          "meses",
+          "emitida_centavos",
+          "cancelada_centavos",
+          "liquida_centavos",
+          "a_conferir"
+        ],
+        "title": "CancelamentosJustos"
+      },
       "Candidato": {
         "properties": {
           "corretor_id": {
@@ -14856,6 +14962,27 @@
               }
             ],
             "title": "Corretoras Falha"
+          },
+          "apolices_falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apolices Falha"
+          },
+          "fechamento_pendente": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FechamentoPendenteJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -22322,6 +22449,28 @@
         ],
         "title": "Fechamento"
       },
+      "FechamentoPendenteJustos": {
+        "properties": {
+          "competencias": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Competencias"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencias",
+          "motivo"
+        ],
+        "title": "FechamentoPendenteJustos"
+      },
       "Ficha": {
         "properties": {
           "id": {
@@ -26135,6 +26284,40 @@
           "papel"
         ],
         "title": "MeOut"
+      },
+      "MesCancelamentosJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "emitida_centavos": {
+            "type": "integer",
+            "title": "Emitida Centavos"
+          },
+          "cancelada_centavos": {
+            "type": "integer",
+            "title": "Cancelada Centavos"
+          },
+          "liquida_centavos": {
+            "type": "integer",
+            "title": "Liquida Centavos"
+          },
+          "a_conferir": {
+            "type": "integer",
+            "title": "A Conferir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "emitida_centavos",
+          "cancelada_centavos",
+          "liquida_centavos",
+          "a_conferir"
+        ],
+        "title": "MesCancelamentosJustos"
       },
       "MesJustos": {
         "properties": {

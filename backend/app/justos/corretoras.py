@@ -68,9 +68,9 @@ def detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe]:
     for m in apuracao.meses:
         extrato = por_mes[m.month]
         emitido: dict[str | None, list[int]] = defaultdict(list)
-        for documento, dia, centavos in apuracao.emissoes:
-            if dia.replace(day=1) == m.month:
-                emitido[_chave(documento, m.month)].append(centavos)
+        for e in apuracao.emissoes:
+            if e.dia.replace(day=1) == m.month:
+                emitido[_chave(e.corretora, m.month)].append(e.centavos)
         linhas = [(_chave(li.corretora, m.month), li.comissao) for li in extrato.linhas]
         provisoria = extrato.provisorio or any(comissao is None for _, comissao in linhas)
         detalhe = Detalhe(
@@ -96,13 +96,14 @@ def detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe]:
 
 
 def gravar_detalhes(
-    db: Session, tenant: UUID, detalhes: list[Detalhe], abertura: date
+    db: Session, tenant: UUID, detalhes: list[Detalhe], abertura: date, abertura_nova: date
 ) -> str | None:
-    """Mês aberto recebe a última coleta. Mês fechado grava uma vez, se somar o total oficial.
+    """Mês aberto recebe a última coleta, também o que ela acaba de fechar (`abertura_nova`). Mês
+    já fechado grava uma vez, se somar o total oficial.
     Devolve o motivo com os meses que ficaram sem detalhe por não somarem o oficial."""
     for detalhe in detalhes:
-        lido = replace(detalhe, fechado=detalhe.mes < abertura)
-        novo = _para_mes_fechado(db, tenant, lido) if lido.fechado else lido
+        lido = replace(detalhe, fechado=detalhe.mes < abertura_nova)
+        novo = _para_mes_fechado(db, tenant, lido) if lido.mes < abertura else lido
         if novo:
             _trocar(db, tenant, novo)
     gravados = set(
@@ -120,7 +121,7 @@ def _para_mes_fechado(db: Session, tenant: UUID, novo: Detalhe) -> Detalhe | Non
     chave = {"t": tenant, "m": novo.mes}
     oficial = db.execute(
         text("""
-        SELECT (m.mes->>'premium_cents')::bigint + (m.mes->>'adjustment_cents')::bigint AS premio,
+        SELECT (m.mes->>'premium_cents')::bigint AS premio,  -- emitida: o desconto não é dividido
                (m.mes->>'documents')::int AS quantidade,
                (m.mes->>'commission_panel_cents')::bigint AS comissao
           FROM justos_renda_competencias c

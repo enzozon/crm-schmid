@@ -18,7 +18,6 @@ from sqlalchemy.exc import DBAPIError
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
-from app.justos import rotas
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
 from tests.test_justos_db import (
@@ -37,21 +36,21 @@ from tests.test_justos_db import (
 from tests.test_metas_c1 import HOJE, Time, time_a, time_b, vincular  # noqa: F401
 
 MANUAIS = "/justos/renda/manuais"
-RELOGIO = "(now() AT TIME ZONE 'America/Sao_Paulo')::date"
 DEFINICOES = """SELECT pg_get_functiondef(oid) FROM pg_proc
-    WHERE proname LIKE 'justos\\_%' ORDER BY proname"""
+    WHERE proname IN ('justos_abertura','justos_fechar')"""
+VIRADA = f"""CREATE OR REPLACE FUNCTION justos_abertura(p_tenant uuid) RETURNS date
+    LANGUAGE sql STABLE AS $$ SELECT DATE '{ANTERIOR}' $$;
+CREATE OR REPLACE FUNCTION justos_fechar(p_tenant uuid, p_id uuid, p_operador text) RETURNS void
+    LANGUAGE sql AS $$ SELECT $$"""
 
 
 @pytest.fixture
-def virada(owner_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Dia 1 do mês corrente: ANTERIOR ainda está em fechamento, então há dois meses abertos."""
-    originais = [d for (d,) in sql(owner_engine, DEFINICOES) if RELOGIO in d]
-    # publicar, despublicar e excluir; menos que isso é sobra de um teste morto no meio
-    assert len(originais) == 3, "desça à 0081 e suba de novo para restaurar as funções"
-    with owner_engine.begin() as conn:
-        for d in originais:
-            conn.execute(text(d.replace(RELOGIO, f"'{ABERTA}'::date")))
-    monkeypatch.setattr(rotas, "_abertura", lambda _: ANTERIOR)
+def virada(owner_engine: Engine) -> Iterator[None]:
+    """Antes do fechamento: ANTERIOR segue aberto, então há dois meses abertos."""
+    originais = [d for (d,) in sql(owner_engine, DEFINICOES)]
+    # menos que isso é sobra de um teste morto no meio
+    assert sum("justos_fechamentos" in d for d in originais) == 2, "desça à 0090 e suba de novo"
+    sql(owner_engine, VIRADA)
     yield
     with owner_engine.begin() as conn:
         for d in originais:
@@ -343,8 +342,9 @@ def test_migracao_desce_para_as_funcoes_da_0082_e_sobe(owner_engine: Engine) -> 
     novas = sql(owner_engine, estado)
     try:
         descida = alembic("downgrade", "0082")
-        # saem justos_manual_excluir, justos_coleta_configurar e justos_renda_publicar_meses
-        assert len(descida) == len(novas) - 3
+        # saem justos_manual_excluir, justos_coleta_configurar, justos_renda_publicar_meses e as
+        # quatro da 0091
+        assert len(descida) == len(novas) - 7
         alembic("downgrade", "0081")
         assert alembic("upgrade", "0082") == descida
     finally:

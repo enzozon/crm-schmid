@@ -514,13 +514,17 @@ def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
         "justos_manual_excluir",
         "justos_coleta_configurar",
     }
-    assert set(funcoes) == chamadas | {
+    leituras = {"justos_abertura", "justos_primeiro_dia_util"}  # valem a RLS de quem chama
+    gatilho = {"justos_guardar_abertura"}
+    assert set(funcoes) == chamadas | leituras | gatilho | {
         "justos_renda_sem_mistura",
         "justos_renda_publicar_meses",
+        "justos_fechar",
     }
     for nome, f in funcoes.items():
         assert f.proconfig == ["search_path=pg_catalog, public, pg_temp"], nome
-        assert f.prosecdef is f.app is (nome in chamadas), nome
+        assert f.prosecdef is (nome in chamadas | gatilho), nome
+        assert f.app is (nome in chamadas | leituras), nome
         assert f.outros is False, nome
 
 

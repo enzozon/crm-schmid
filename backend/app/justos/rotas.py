@@ -7,6 +7,8 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.auth.deps import erros_de_negocio, exige_papel
 from app.justos.configuracao import pulados
@@ -25,7 +27,6 @@ from app.justos.schemas import (
     TitularJustos,
 )
 from app.metas.contexto import Contexto, Ctx, travar
-from app.metas.motor import janela_venda
 
 router = APIRouter(
     prefix="/justos/renda",
@@ -37,9 +38,14 @@ TOLERANCIA_RELOGIO = timedelta(minutes=5)
 CONFIGURACAO_MUDOU = "A configuração da coleta mudou"
 
 
+def abertura_justos(db: Session, tenant: UUID) -> date:
+    mes: date = db.execute(text("SELECT justos_abertura(:t)"), {"t": tenant}).scalar_one()
+    return mes
+
+
 def _abertura(ctx: Contexto) -> date:
-    """Primeira competência não fechada em Metas (mesma regra da 0082)."""
-    return janela_venda(ctx.hoje).replace(day=1)
+    """Primeira competência da Justos ainda aberta (spec 045, regra 7)."""
+    return abertura_justos(ctx.db, ctx.tenant)
 
 
 def _posicao(ctx: Contexto, ident: UUID) -> PosicaoJustos:
