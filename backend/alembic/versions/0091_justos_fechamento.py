@@ -13,6 +13,8 @@ Create Date: 2026-12-23
   tenant, vale o calendário; a primeira posição guarda a abertura daquele dia.
 - Dia útil: segunda a sexta fora de feriados_nacionais (0070), que inclui Carnaval e Corpus Christi.
 - Só a Justos muda: janela_venda e o fechamento das outras seguradoras seguem iguais.
+- justos_apolices.nunca_contou: a apólice sumiu do extrato com o mês da emissão aberto; não
+  desconta depois que ele fechar.
 - A subida guarda a abertura da regra antiga: mês já fechado não reabre. A descida devolve as
   funções anteriores, lidas dos arquivos delas; pelo calendário nenhum mês fica aberto por mais
   tempo do que o dia 1.
@@ -46,6 +48,8 @@ HOJE = "(now() AT TIME ZONE 'America/Sao_Paulo')::date"
 TENANT = "tenant_id = (SELECT app_current_tenant())"
 
 DDL = f"""
+ALTER TABLE justos_apolices ADD COLUMN nunca_contou boolean NOT NULL DEFAULT false;
+
 CREATE TABLE justos_fechamentos (
     tenant_id uuid PRIMARY KEY REFERENCES inquilinos (id),
     aberta_desde date NOT NULL CHECK (extract(day FROM aberta_desde) = 1),
@@ -177,5 +181,6 @@ def downgrade() -> None:
     DROP FUNCTION public.justos_fechar(uuid, uuid, text), public.justos_guardar_abertura(),
         public.justos_abertura(uuid), public.justos_primeiro_dia_util(date);
     DROP TABLE justos_fechamentos;
+    ALTER TABLE justos_apolices DROP COLUMN nunca_contou;
     """
     )

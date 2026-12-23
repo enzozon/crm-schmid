@@ -1,0 +1,153 @@
+# ruff: noqa: F811, E402
+"""Dezembro e janeiro fechando juntos (specs 045 e 052, #488): o desconto de janeiro vale para a
+emissão que a posição gravada agora leva para dezembro. Só dados fictícios, PostgreSQL com RLS."""
+
+import os
+from datetime import date
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from app.cadastros.listas import FalhaLista
+from app.justos import apolices
+from tests.test_justos_coleta_db import (
+    configurar,
+    portal,  # noqa: F401
+)
+from tests.test_justos_coletor import linha
+from tests.test_justos_db import sql
+from tests.test_justos_fechamento_db import DEZ, JAN, UTIL, Cenario, Emissoes
+from tests.test_metas_c1 import Time, time_a  # noqa: F401
+
+FEV = date(2027, 2, 1)
+# Já publicada em dezembro antes de a apólice do caso aparecer: R$ 1,00 em toda conta.
+ANTES = linha("x", "1.00", "2026-12-05")
+DEVOLVIDA = [ANTES, linha("m", "100.00", "2026-12-30"), linha("m", "-100.00", "2027-01-10")]
+ANUAL: Emissoes = {"a": (date(2026, 12, 10), "10.00", 10)}
+ENCOLHIDA: Emissoes = {"a": (date(2026, 12, 10), "10.00", 3)}
+CANCELADA = {"a": "cancelada"}
+
+
+@pytest.fixture
+def aberto(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> Cenario:
+    """Dezembro/2026 aberto, com a coleta ligada e nada lido."""
+    return Cenario(owner_engine, time_a, portal, monkeypatch)
+
+
+def publicado(c: Cenario, emissoes: Any, dia: date = date(2026, 12, 30)) -> None:
+    assert c.coletar(dia, emissoes) is True
+    assert c.publicar() == 200
+
+
+def total(c: Cenario) -> int:
+    return (c.nas_metas(DEZ) or 0) + (c.nas_metas(JAN) or 0)
+
+
+def conferir(c: Cenario, dia: date, emissoes: Any, esperado: int, **k: Any) -> None:
+    """Na coleta `dia` e nas seguintes o total de dezembro + janeiro é o mesmo."""
+    for quando in (dia, date(2027, 2, 3), date(2027, 2, 4)):
+        assert c.coletar(quando, emissoes, **k) is True
+        assert total(c) == esperado
+
+
+def test_sem_segredo_em_janeiro(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, [ANTES], date(2026, 12, 29))
+    c.mp.delenv(apolices.SEGREDO)
+    for dia in (date(2027, 1, 11), FEV):
+        assert c.coletar(dia, DEVOLVIDA) is True
+        assert c.aberta == DEZ
+    c.mp.setenv(apolices.SEGREDO, "segredo-ficticio-" * 2)
+    conferir(c, date(2027, 2, 2), DEVOLVIDA, 100)
+    assert c.aberta == FEV
+
+
+def test_portal_fora_janeiro_inteiro(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, [ANTES], date(2026, 12, 29))
+    for dia in (date(2027, 1, 11), FEV):
+        assert c.coletar(dia, FalhaLista("erro_portal")) is False
+    conferir(c, date(2027, 2, 2), DEVOLVIDA, 100)
+    assert c.aberta == FEV
+
+
+def test_automatica_suspensa_ate_fevereiro(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, [ANTES], date(2026, 12, 21))
+    configurar(c.time, ligada=False)
+    configurar(c.time)
+    antes = linha("x", "1.00", "2026-12-05")
+    inteira = [antes, linha("a", "10.00", "2026-12-22", (1, 10))]
+    encolhida = [antes, linha("a", "10.00", "2026-12-22", (1, 3))]
+    assert c.coletar(date(2026, 12, 23), inteira) is True
+    for dia in (date(2027, 1, 8), date(2027, 2, 2)):
+        assert c.coletar(dia, encolhida, CANCELADA) is True
+    assert c.publicar() == 200
+    assert (total(c), c.aberta) == (3100, FEV)
+    conferir(c, date(2027, 2, 2), encolhida, 3100, lista=CANCELADA)
+
+
+def test_apolice_que_some_antes_de_o_mes_fechar(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, ANUAL)
+    assert c.coletar(date(2027, 1, 2), ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, -7000)
+    assert c.coletar(UTIL, {}) is True
+    assert (total(c), c.aberta) == (0, JAN)
+    conferir(c, date(2027, 1, 5), {}, 0)
+
+
+def test_apolice_que_some_e_volta_com_o_mes_aberto(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, ANUAL)
+    assert c.coletar(date(2027, 1, 1), {}) is True
+    assert total(c) == 0
+    conferir(c, date(2027, 1, 2), ENCOLHIDA, 3000, lista=CANCELADA)
+
+
+def test_apolice_que_some_depois_de_o_mes_fechar_mantem_o_desconto(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, ANUAL)
+    assert c.coletar(UTIL, ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (10000, -7000, JAN)
+    conferir(c, date(2027, 1, 5), {}, 3000)
+
+
+def _emissao_pulada(c: Cenario) -> None:
+    """Dezembro fica de fora da posição: janeiro não desconta o que nunca contou."""
+    inteira = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
+    encolhida = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+    assert c.coletar(date(2026, 12, 30), inteira) is True
+    assert c.coletar(date(2027, 1, 2), inteira) is True
+    assert c.publicar() == 200
+    assert c.coletar(UTIL, encolhida, CANCELADA) is True
+    [(movido,)] = sql(c.engine, "SELECT sum(centavos)::bigint FROM justos_apolices_movimentos")
+    assert (movido, c.nas_metas(JAN)) == (7000, 0)
+
+
+def test_mes_da_emissao_com_lancamento_manual(aberto: Cenario) -> None:
+    c = aberto
+    sql(
+        c.engine,
+        """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
+        VALUES(:t,:u,'justos','ficticia',:m,1000)""",
+        t=c.time.tenant,
+        u=c.time.ids["davi"],
+        m=DEZ,
+    )
+    _emissao_pulada(c)
+    assert c.nas_metas(DEZ) is None
+
+
+def test_mes_da_emissao_publicado_para_outro_titular(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, [ANTES])
+    assert configurar(c.time, "davi").status_code == 200
+    _emissao_pulada(c)
+    assert c.nas_metas(DEZ) == 100

@@ -183,7 +183,7 @@ def aplicar(
         try:
             with db.begin_nested():
                 emissoes = _conciliar(db, tenant, chave, apuracao.emissoes, lista, agora, abertura)
-                ajustes = _descontos(db, tenant, titular, None)
+                ajustes = _descontos(db, tenant, titular, abertura)
                 dias, meses = somar(extratos, emissoes, ajustes)
             conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
             return conferida, None if lista is not None else "lista_indisponivel", True
@@ -193,7 +193,7 @@ def aplicar(
             falha = "falha_nas_apolices"
     # Sem os originais, o portal já encolheu a anual dos meses abertos: só vale o desconto guardado
     # de emissão de mês fechado, senão a mesma apólice sairia duas vezes.
-    ajustes = _descontos(db, tenant, titular, abertura)
+    ajustes = _descontos(db, tenant, titular, abertura, so_fechadas=True)
     for e in apuracao.emissoes:  # a mensal devolvida em mês aberto se prova pelo próprio extrato
         if e.dia >= abertura and e.devolvida_em and not e.cobrada_de_novo:
             ajustes[e.devolvida_em] = ajustes.get(e.devolvida_em, 0) - e.centavos
@@ -254,8 +254,9 @@ def _conciliar(
             ON CONFLICT (tenant_id,codigo) DO UPDATE SET emissao=EXCLUDED.emissao,
                 parcelas_originais=EXCLUDED.parcelas_originais,
                 emitido_centavos=EXCLUDED.emitido_centavos,a_conferir=EXCLUDED.a_conferir,
-                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em)"""),
-            linhas,
+                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em),
+                nunca_contou=a.nunca_contou AND EXCLUDED.emissao<:ab"""),
+            [li | {"ab": abertura} for li in linhas],
         )
     if movimentos:
         db.execute(
@@ -268,19 +269,24 @@ def _conciliar(
         )
     db.execute(
         text(
-            "UPDATE justos_apolices SET a_conferir='fora_do_extrato'"
+            # Sumiu com o mês da emissão aberto: a posição gravada agora não a leva, então não
+            # conta nem depois que o mês fechar.
+            "UPDATE justos_apolices SET a_conferir='fora_do_extrato',"
+            " nunca_contou=nunca_contou OR emissao>=:ab"
             " WHERE tenant_id=:t AND codigo<>ALL(:c)"
         ),
-        {"t": tenant, "c": list(atuais)},
+        {"t": tenant, "c": list(atuais), "ab": abertura},
     )
     return saida
 
 
 def _descontos(
-    db: Session, tenant: UUID, titular: UUID, emitida_antes: date | None
+    db: Session, tenant: UUID, titular: UUID, abertura: date, so_fechadas: bool = False
 ) -> dict[date, int]:
     """O que sai das Metas em cada dia: cancelamento no mesmo mês da emissão, ou de apólice que já
-    contou para o titular em mês publicado. `emitida_antes` limita às emissões anteriores a ela.
+    contou para o titular. Emissão de mês aberto conta se a posição sendo gravada a leva para o
+    mês: apólice no extrato e mês sem lançamento manual nem de outro titular. Emissão de mês fechado
+    (antes de `abertura`) conta se já estava em mês publicado. `so_fechadas` ignora as abertas.
 
     Posição sem `com_apolices` tem a emissão crua do portal: a anual contou inteira só se foi lida
     antes do primeiro cancelamento, porque depois dele o portal a encolheu; a mensal nunca encolhe.
@@ -293,10 +299,25 @@ def _descontos(
               FROM justos_apolices_movimentos m
               JOIN justos_apolices a ON a.tenant_id=m.tenant_id AND a.codigo=m.codigo
              WHERE m.tenant_id=:t
-               AND (CAST(:x AS date) IS NULL OR a.emissao<CAST(:x AS date))
+               AND (NOT :f OR a.emissao<:ab)
                AND (date_trunc('month',a.emissao)=date_trunc('month',m.dia)
                         AND a.a_conferir IS DISTINCT FROM 'fora_do_extrato'
-                    OR date_trunc('month',a.emissao)<>date_trunc('month',m.dia) AND EXISTS(
+                    OR date_trunc('month',a.emissao)<>date_trunc('month',m.dia)
+                        AND a.emissao>=:ab
+                        AND a.a_conferir IS DISTINCT FROM 'fora_do_extrato'
+                        AND NOT EXISTS(SELECT 1 FROM justos_renda_competencias c
+                              JOIN justos_renda_importacoes i
+                                ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
+                             WHERE c.tenant_id=a.tenant_id AND i.usuario_id<>:u
+                               AND c.competencia=date_trunc('month',a.emissao)::date)
+                        AND NOT EXISTS(SELECT 1 FROM metas_vendas v
+                             WHERE v.tenant_id=a.tenant_id AND v.seguradora_codigo='justos'
+                               AND date_trunc('month',v.data)=date_trunc('month',a.emissao))
+                        AND NOT EXISTS(SELECT 1 FROM metas_acumulados v
+                             WHERE v.tenant_id=a.tenant_id AND v.seguradora_codigo='justos'
+                               AND date_trunc('month',v.data)=date_trunc('month',a.emissao))
+                    OR date_trunc('month',a.emissao)<>date_trunc('month',m.dia)
+                        AND a.emissao<:ab AND NOT a.nunca_contou AND EXISTS(
                         SELECT 1 FROM justos_renda_competencias c
                           JOIN justos_renda_importacoes i
                             ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
@@ -311,6 +332,6 @@ def _descontos(
                                 SELECT min(p.vista_em) FROM justos_apolices p
                                  WHERE p.tenant_id=a.tenant_id))))
              GROUP BY m.dia HAVING sum(m.centavos)<>0"""),
-            {"t": tenant, "u": titular, "x": emitida_antes},
+            {"t": tenant, "u": titular, "ab": abertura, "f": so_fechadas},
         )
     }
