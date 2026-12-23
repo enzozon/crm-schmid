@@ -251,6 +251,25 @@ def _segue_aberto(engine: Engine, tenant: UUID) -> str:
     )
 
 
+def _avisar_preso(engine: Engine, tenant: UUID) -> None:
+    """A coleta concluiu do primeiro dia útil em diante e o mês passado não fechou: falta algo que
+    só o editor resolve. Um aviso só por mês preso."""
+    hoje = datetime.now(UTC).astimezone(FUSO).date()
+    mes = hoje.replace(day=1)
+    with Session(engine) as db:
+        aberta = abertura_justos(db, tenant)
+        util = db.scalar(text("SELECT justos_primeiro_dia_util(:m)"), {"m": mes})
+    if aberta < mes and hoje >= util:
+        # shortcut: `parcial` é o motivo existente mais próximo; trocar quando avisos.py tiver um só
+        # do fechamento.
+        avisar(
+            engine, tenant, ROBO, "parcial",
+            f"Justos: a leitura foi gravada, mas o mês {aberta:%m/%Y} passou do primeiro dia útil "
+            "sem fechar. O motivo está na tela da Justos.",
+            chave=f"justos_mes_preso {aberta:%Y-%m}", desde=datetime.min.replace(tzinfo=UTC),
+        )  # fmt: skip
+
+
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
 ) -> tuple[PendenciasJustos, int, str | None, str | None]:
@@ -304,6 +323,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                     engine, tenant, ROBO, "justos_apolices",
                     texto_falha(sem_apolices) + _segue_aberto(engine, tenant),
                 )  # fmt: skip
+            else:
+                _avisar_preso(engine, tenant)
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True
