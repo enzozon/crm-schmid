@@ -13,11 +13,25 @@ from bot_zurich.validacao import BANCOS_COM_DIGITO, arquivo_valido
 
 from app.robos import bradesco_cadastro
 from app.robos.avisos import NOMES, montar
+from app.robos.campos import descrever
 from app.robos.canario_zurich import CRMFicticio, leitura_ficticia, pedido_ficticio
 from app.robos.fila import SEGURADORAS
 from app.robos.mapfre import pdf_ficticio
 
 COMPROVANTE = "comprovante_bancario"
+
+
+@pytest.mark.parametrize(
+    ("campo", "orientacao"),
+    [
+        ("banco", "Confira ou troque o comprovante bancário."),
+        ("domicilio_fiscal", "Confira ou troque a inscrição municipal."),
+        ("banco_codigo", "Abra Editar dados do pedido e corrija o campo."),
+    ],
+)
+def test_orientacao_zurich_para_campo_ausente(campo: str, orientacao: str) -> None:
+    (erro,) = descrever("zurich", "campo_ausente", [campo])
+    assert erro.como_corrigir == orientacao
 
 
 def test_banco_do_comprovante_e_comparado_com_o_do_pedido() -> None:

@@ -193,6 +193,10 @@ def descrever(
         acao = "Abra Editar dados do pedido e corrija o campo."
         if motivo in MOTIVOS_DOCUMENTAIS:
             acao = "Abra os documentos do pedido e confira o anexo."
+        elif robo == "zurich" and motivo == "campo_ausente" and chave == "banco":
+            acao = "Confira ou troque o comprovante bancário."
+        elif robo == "zurich" and motivo == "campo_ausente" and chave == "domicilio_fiscal":
+            acao = "Confira ou troque a inscrição municipal."
         elif robo == "excelsior" and motivo in {
             "assessoria_nome_vazio",
             "contato_tipo_ausente",
