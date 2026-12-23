@@ -2,7 +2,8 @@
 
 Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 0. apaga pedido_dados_bancarios (#514): pedido com par concluído, 5 anos depois do último par,
-   com todos finais; sem par concluído, 12 meses depois do último movimento;
+   com todos finais; sem par concluído, 12 meses depois do último movimento. Pedidos com
+   ação MetLife ativa aguardam a próxima rodada;
 1. cadastro_expurgar_documentos(6): apaga as linhas com excluir_em vencido e as de pedido
    abandonado há 6 meses; robo_expurgar_execucoes(12): prévias e finalizações do robô de pedido
    cujo último par ficou final há 12 meses (spec 017j); funil_expurgar_leads(90): leads do
@@ -46,7 +47,16 @@ ANOS_BANCARIOS = 5  # #514: pedido com par concluído
 # as datas dos pares, e a edição posterior fica na auditoria.
 EXPURGAR_BANCARIOS = text("""
 DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
- WHERE c.tenant_id = b.tenant_id AND c.id = b.pedido_id AND CASE
+ WHERE c.tenant_id = b.tenant_id AND c.id = b.pedido_id
+ -- Mesmo prazo de metlife_congelar_edicao (0069): ação órfã não impede o DELETE.
+ AND NOT EXISTS (
+   SELECT 1 FROM metlife_acoes a JOIN pedido_seguradoras s
+     ON (s.tenant_id, s.id) = (a.tenant_id, a.par_id)
+    WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id
+      AND ((a.situacao = 'pendente' AND a.criado_em >= now() - interval '24 hours')
+        OR (a.situacao = 'rodando' AND (a.trava_ate < now()) IS NOT TRUE))
+ )
+ AND CASE
    WHEN EXISTS (SELECT 1 FROM pedido_seguradoras s WHERE s.tenant_id = c.tenant_id
                    AND s.pedido_id = c.id AND s.status = 'concluido')
    THEN (SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))

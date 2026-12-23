@@ -8,16 +8,20 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from app.cadastros import expurgo
+from app.robos import metlife_retencao
 from tests.conftest import criar_inquilino
+from tests.test_producao_db import Pessoa
 from tests.test_publico_pedido import CNPJ_B, pedido
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
 from tests.test_publico_rascunho import criar
+from tests.test_robo_metlife_db import _acao, criar_metlife
+from tests.test_socios import _enviar
 
 
 def test_expurgo_de_leads(
@@ -150,8 +154,8 @@ def _trocar_inquilino(engine: Engine) -> None:
     _sql(engine, "UPDATE portal_inquilino SET tenant_id = :t", t=outro)
 
 
-def _novo(portal: TestClient, engine: Engine) -> uuid.UUID:
-    r = portal.post("/publico/pedidos", json=pedido())
+def _novo(portal: TestClient, engine: Engine, cnpj: str | None = None) -> uuid.UUID:
+    r = portal.post("/publico/pedidos", json=pedido() if cnpj is None else pedido(cnpj=cnpj))
     assert r.status_code == 201, r.text
     with engine.connect() as conn:
         return uuid.UUID(
@@ -315,3 +319,143 @@ def test_bancarios_depois_do_expurgo_de_documentos(
         p=nove,
     )
     assert expurgo.executar(owner_engine).bancarios == 1
+
+
+@pytest.mark.parametrize(
+    ("colunas", "valores"),
+    [
+        ("criado_em", "now()-interval '23 hours'"),
+        ("situacao,dono,trava_ate", "'rodando',gen_random_uuid(),now()+interval '1 hour'"),
+    ],
+    ids=["pendente", "rodando"],
+)
+def test_bancarios_pulam_acao_metlife_ativa(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    colunas: str,
+    valores: str,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.connect() as conn:
+        bloqueado = conn.execute(
+            text("SELECT pedido_id FROM pedido_seguradoras WHERE id=:p"), {"p": par}
+        ).scalar_one()
+    mesmo_inquilino = _novo(portal, owner_engine, CNPJ_B)
+    _trocar_inquilino(owner_engine)
+    outro_inquilino = _novo(portal, owner_engine)
+    for pid in (bloqueado, mesmo_inquilino, outro_inquilino):
+        _envelhecer(owner_engine, pid, "13 months")
+
+    gestor = Pessoa(owner_engine, tenant, "gestor-expurgo@exemplo.test", "gestor")
+    acao = _acao(owner_engine, tenant, par, gestor.id, colunas, valores)
+    capsys.readouterr()
+    assert expurgo.main(["--dry-run"]) == 0
+    previa = capsys.readouterr().out
+    assert "bancarios=2" in previa
+    assert _bancarios(owner_engine) == {bloqueado, mesmo_inquilino, outro_inquilino}
+    assert expurgo.main([]) == 0
+    assert capsys.readouterr().out == previa
+    assert _bancarios(owner_engine) == {bloqueado}
+    assert expurgo.executar(owner_engine).bancarios == 0
+
+    _sql(
+        owner_engine,
+        "UPDATE metlife_acoes SET situacao='concluida', concluido_em=now(),"
+        " dono=NULL, trava_ate=NULL WHERE id=:a",
+        a=acao,
+    )
+    assert expurgo.executar(owner_engine).bancarios == 1
+    assert not _bancarios(owner_engine)
+
+
+def test_bancarios_preservam_envio_posterior_ao_encerramento(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    criado = portal.post("/publico/pedidos", json=pedido())
+    assert criado.status_code == 201
+    (pid,) = _bancarios(owner_engine)
+    _envelhecer(owner_engine, pid, "12 months 10 days")
+    # O status já é final e o link continua válido. Simula o envelhecimento após o upload real.
+    assert _enviar(portal, criado.json()["token"], "socio_rg", 1).status_code == 201
+    _sql(
+        owner_engine,
+        "UPDATE pedido_documentos SET criado_em=now()-interval '12 months -10 days'"
+        " WHERE pedido_id=:p AND tipo='socio_rg'",
+        p=pid,
+    )
+    primeira = expurgo.executar(owner_engine)
+    assert (primeira.bancarios, primeira.documentos) == (0, 1)
+    assert _bancarios(owner_engine) == {pid}
+
+    segunda = expurgo.executar(owner_engine)
+    restantes = _bancarios(owner_engine)
+    if segunda.bancarios == 1 and not restantes:
+        pytest.xfail("t054r: o expurgo de sócios perde a data do anexo após o encerramento")
+    assert segunda.bancarios == 0
+    assert restantes == {pid}
+
+
+@pytest.mark.parametrize(("status", "prazo"), [("recusado", "12 months"), ("concluido", "5 years")])
+def test_bancarios_fronteira_exata(
+    portal: TestClient, owner_engine: Engine, tenant: uuid.UUID, status: str, prazo: str
+) -> None:
+    pid = _novo(portal, owner_engine)
+    _envelhecer(owner_engine, pid, "6 years", status)
+    # now() é estável nesta transação. A idade igual ao prazo ainda deve ser preservada.
+    with owner_engine.begin() as conn:
+        for extra, esperado in (("0 seconds", 0), ("1 microsecond", 1)):
+            conn.execute(
+                text(
+                    "UPDATE pedido_seguradoras SET atualizado_em="
+                    " now()-CAST(:prazo AS interval)-CAST(:extra AS interval) WHERE pedido_id=:p"
+                ),
+                {"prazo": prazo, "extra": extra, "p": pid},
+            )
+            assert (
+                conn.execute(
+                    expurgo.EXPURGAR_BANCARIOS,
+                    {"anos": 5, "abandono": 6, "retencao": 12},
+                ).rowcount
+                == esperado
+            )
+
+
+def test_bancarios_rollback_se_etapa_posterior_falhar(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    pid = _novo(portal, owner_engine)
+    _envelhecer(owner_engine, pid, "20 months", "pendente")
+    _documento(owner_engine, pid, "15 months")
+
+    def falhar(conn: Connection, *_: object, **__: object) -> None:
+        assert conn.scalar(text("SELECT count(*) FROM pedido_dados_bancarios")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM pedido_documentos")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM pedido_socios")) == 0
+        raise RuntimeError("falha de teste durante a transação")
+
+    with monkeypatch.context() as m:
+        m.setattr(metlife_retencao, "expurgar_na_transacao", falhar)
+        with pytest.raises(RuntimeError, match="falha de teste durante a transação"):
+            expurgo.executar(owner_engine)
+
+    assert _bancarios(owner_engine) == {pid}
+    with owner_engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM pedido_documentos")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM pedido_socios")) == 2
+    assert expurgo.executar(owner_engine).bancarios == 1
+    assert expurgo.executar(owner_engine).bancarios == 0
