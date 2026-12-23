@@ -14,10 +14,10 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 3. Atraso, suspensão, fim natural e mensal não renovada não descontam. Mensal desconta só se a primeira cobrança for devolvida.
 4. **O portal encolhe o número de parcelas ao cancelar.** Por isso o original é guardado na primeira vez que a apólice aparece vigente, e a emitida passa a usar o guardado, nunca o encolhido. É isso que impede o desconto em dobro.
 5. **A conferir, sem estimar valor:** já cancelada na primeira vista (original desconhecido), à vista cancelada, cancelada sem redução de parcelas, parcelas mudaram sem cancelamento, primeira cobrança mensal devolvida e cobrada de novo, apólice fora da lista ou do extrato.
-6. **Metas:** o cancelamento entra no mês em que a coleta o vê (na mensal já devolvida na primeira vista, no dia do estorno). Desconta se a emissão é do mesmo mês ou se já contou em mês publicado para o mesmo titular. Mês fechado não muda.
-7. Mês publicado antes desta versão também conta como publicado. Se ele fechou por uma coleta sem conferência, feita depois do cancelamento, o valor já estava encolhido e não desconta de novo.
+6. **Metas:** o cancelamento entra no mês em que a coleta o vê (na mensal devolvida, no dia do estorno, salvo se o mês do estorno já fechou). Desconta se a emissão é do mesmo mês ou se já contou em mês publicado para o mesmo titular. Mês fechado não muda.
+7. Mês publicado antes desta versão também conta como publicado. Se ele fechou por uma coleta sem conferência, feita depois do cancelamento, o valor da anual já estava encolhido e não desconta de novo; a mensal o portal nunca encolhe, e desconta.
 8. Apólice reativada devolve o desconto no dia em que a coleta a vê ativa.
-9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
+9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. A mensal devolvida em mês aberto continua descontando, lida do próprio extrato. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
 
 ## Modelo de dados (migração 0090, reversível)
 | Tabela | Conteúdo |

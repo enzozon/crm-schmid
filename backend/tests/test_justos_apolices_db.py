@@ -44,7 +44,9 @@ def coletar(
     # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
     sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
     sql(engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
-    linhas = linhas or [linha_portal(APOLICE, "100.00", str(mes), (1, parcelas))]
+    linhas = (
+        linhas if linhas is not None else [linha_portal(APOLICE, "100.00", str(mes), (1, parcelas))]
+    )
     portal(
         [
             extrato(m, bruto(f"{m:%Y-%m}", linhas if m == mes else [], provisorio=m == ABERTA))
@@ -201,19 +203,51 @@ def test_sem_o_segredo_no_mes_da_emissao_vale_o_que_o_portal_mostra(
     assert realizado(time_a) == 30000
 
 
-def test_sem_o_segredo_a_mensal_devolvida_segue_descontada(
-    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def mensal(*valores: str, mes: date = ABERTA) -> list[Any]:
+    """Cobranças e estornos de uma mensal, uma hora depois da outra, no primeiro dia do mês."""
+    return [linha_portal(APOLICE, v, f"{mes}T{12 + i}:00:00-03:00") for i, v in enumerate(valores)]
+
+
+@pytest.mark.parametrize(
+    "depois,mes,liquida",
+    [
+        (mensal("100.00", "-100.00"), (10000, -10000), 0),
+        (mensal("100.00", "-100.00", "100.00"), (10000, 0), 10000),
+        ([], (0, 0), 0),
+    ],
+    ids=["devolvida", "cobrada_de_novo", "fora_do_extrato"],
+)
+def test_sem_o_segredo_a_mensal_vale_pelo_extrato(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch,
+    depois: Any, mes: Any, liquida: int,
+) -> None:  # fmt: skip
     configurar(time_a)
-    linhas = [
-        linha_portal(APOLICE, "100.00", f"{ABERTA}T12:00:00-03:00"),
-        linha_portal(APOLICE, "-100.00", f"{ABERTA}T13:00:00-03:00"),
-    ]
-    publicar(time_a, coletar(owner_engine, time_a, portal, 0, {}, ABERTA, linhas))
+    devolvida = mensal("100.00", "-100.00")
+    publicar(time_a, coletar(owner_engine, time_a, portal, 0, {}, ABERTA, devolvida))
     assert realizado(time_a) == 0
     monkeypatch.delenv(SEGREDO)
-    coletar(owner_engine, time_a, portal, 0, {}, ABERTA, linhas)
-    assert realizado(time_a) == 0
+    p = coletar(owner_engine, time_a, portal, 0, {}, ABERTA, depois)
+    lido = p.payload["months"][-1]
+    assert (lido["premium_cents"], lido["adjustment_cents"]) == mes
+    assert estado(time_a)["apolices_falha"]
+    assert realizado(time_a) == liquida
+
+
+def test_mensal_devolvida_depois_do_mes_publicado_sem_conferencia_desconta(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O portal não encolhe a mensal: a posição crua contou inteira, mesmo lida após o estorno."""
+    segredo = os.environ[SEGREDO]
+    configurar(time_a)
+    monkeypatch.delenv(SEGREDO)
+    cobrada = mensal("100.00", mes=FECHADA)
+    p = coletar(owner_engine, time_a, portal, 0, {}, FECHADA, cobrada)
+    publicar(time_a, p)
+    oficializar(owner_engine, time_a, p.id, FECHADA)
+    monkeypatch.setenv(SEGREDO, segredo)
+    estorno = linha_portal(APOLICE, "-100.00", str(ABERTA))
+    coletar(owner_engine, time_a, portal, 0, {}, FECHADA, [*cobrada, estorno])
+    assert realizado(time_a) == -10000
 
 
 def test_lista_fora_do_ar_mantem_os_originais_e_avisa(
