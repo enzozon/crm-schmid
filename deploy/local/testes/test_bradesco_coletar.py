@@ -204,11 +204,12 @@ def test_relogin_recupera_na_segunda(
 
 def test_limpar_prints_apaga_so_os_antigos(tmp_path: Path) -> None:
     falhas = tmp_path / "robo-falhas"
-    velha, nova = falhas / "bradesco-2026-11-01", falhas / "bradesco-2026-12-09"
+    velha, nova = falhas / "bradesco-2026-11-01", falhas / "bradesco-2026-11-03"
     velha.mkdir(parents=True)
     nova.mkdir()
     agora = time.time()
-    os.utime(velha, (agora - 8 * 86400, agora - 8 * 86400))
+    os.utime(velha, (agora - 31 * 86400, agora - 31 * 86400))
+    os.utime(nova, (agora - 29 * 86400, agora - 29 * 86400))
     bc.limpar_prints(agora)
     assert not velha.exists()
     assert nova.exists()

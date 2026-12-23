@@ -60,7 +60,8 @@ MESES = [
 ]  # fmt: skip
 
 
-# prints da tela de login que falhou (local, 0700, 7 dias)
+# prints da tela de login que falhou (local, 0700, 30 dias)
+RETENCAO_FALHAS_SEGUNDOS = 30 * 86400
 FALHAS = Path(
     os.environ.get("CRM_ROBO_FALHAS", Path.home() / ".local/state/crm/robo-falhas")
 )
@@ -146,7 +147,7 @@ async def _texto(pg: Page) -> str:
 
 
 def limpar_prints(agora: float | None = None) -> None:
-    limite = (time.time() if agora is None else agora) - 7 * 86400
+    limite = (time.time() if agora is None else agora) - RETENCAO_FALHAS_SEGUNDOS
     for pasta in FALHAS.glob("bradesco-*"):
         if pasta.is_dir() and pasta.stat().st_mtime < limite:
             shutil.rmtree(pasta, ignore_errors=True)
