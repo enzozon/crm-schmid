@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import zipfile
 from collections.abc import Callable
@@ -372,6 +373,18 @@ def test_registro_nao_pode_ser_alterado(time_a: Time, owner_engine: Engine, coma
     importado(time_a.cliente("gestor"), pacote(mes(date(2020, 11, 1)), idade=6 * ANOS))
     with pytest.raises(DBAPIError, match="CR409|não pode ser"), owner_engine.begin() as conn:
         conn.execute(text(comando))
+
+
+def test_texto_da_guarda_de_5_anos() -> None:
+    raiz = Path(__file__).resolve().parents[2]
+    spec = (raiz / "docs/specs/055-producao-youse.md").read_text(encoding="utf-8")
+    regras = spec.split("## Regras de negócio")[1].split("\n## ")[0]
+    numeros = [int(n) for n in re.findall(r"^(\d+)\. ", regras, re.M)]
+    assert numeros == list(range(1, len(numeros) + 1))
+    for caminho in ("bots/youse/README.md", "bots/youse/src/bot_youse_renda/rodada.py"):
+        texto = (raiz / caminho).read_text(encoding="utf-8")
+        assert "5 anos" in texto, caminho
+        assert not re.search("Guarda permanente|sem prazo", texto), caminho
 
 
 def test_cli_do_operador(time_a: Time, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

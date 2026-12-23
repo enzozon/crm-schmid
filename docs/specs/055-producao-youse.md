@@ -16,10 +16,10 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar cada 
 5. **Ordem.** Coleta mais antiga que a ativa é catalogada, mas não substitui. Coleta que vai até um dia anterior ao do mês ativo (parcial depois do fechado) também não substitui. Coleta com data futura é recusada.
 6. **Repetição.** O mesmo lote importado de novo não grava nada.
 7. **Conta errada.** Pacote de assessoria diferente da já importada é recusado.
-8. **Guarda.** O portal só devolve cerca de seis meses. Os relatórios originais ficam guardados por 5 anos a partir da coleta. Antes disso o banco recusa a exclusão, inclusive do dono. Depois, ela é permitida e registrada na própria linha: quando e quem, ou qual papel do banco, sem o conteúdo apagado. Indicadores e catálogo não têm prazo, e o banco recusa `DELETE` e `TRUNCATE` nas três tabelas. Nada é excluído sozinho: não há rotina de exclusão nesta entrega.
+8. **Guarda.** O portal só devolve cerca de seis meses. Os relatórios originais ficam guardados por 5 anos a partir da coleta. Antes disso o banco recusa a exclusão, inclusive do dono. Depois, ela é permitida e registrada na própria linha: quando e quem, ou qual papel do banco, sem o conteúdo apagado. Indicadores e catálogo não têm prazo, e o banco recusa `DELETE` e `TRUNCATE` nas três tabelas. Nada é excluído sozinho: não há rotina de exclusão nesta entrega. A cópia na máquina do coletor segue os mesmos 5 anos.
 9. **Só gestor.** Os números são da assessoria inteira, sem divisão por corretora. Tela, API e RLS ficam fechadas para comercial e administrativo.
-9. **Ano.** Soma dos meses ativos. Apólices ativas é estoque: vale o último mês.
-10. **Metas.** Estes números não entram em Metas nem em comissão.
+10. **Ano.** Soma dos meses ativos. Apólices ativas é estoque: vale o último mês.
+11. **Metas.** Estes números não entram em Metas nem em comissão.
 
 ## Modelo de dados
 | Tabela | Conteúdo | Quem lê | Quem grava |

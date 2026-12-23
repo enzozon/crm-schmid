@@ -1,6 +1,7 @@
 """Uma rodada completa (design, seções 7.1 e 7.4): trava, sessão, meses, conferência e lote.
 
-Downloads e lotes ficam guardados sem prazo: o bot nunca apaga o que coletou.
+Downloads e lotes ficam na máquina do coletor por 5 anos a partir da coleta, como no CRM.
+O bot não apaga nada sozinho.
 
 Códigos de saída: 0 ok, 5 sem novidade, 6 algum mês não confere, 7 precisa de login, 1 erro.
 """

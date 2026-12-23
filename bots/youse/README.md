@@ -73,7 +73,7 @@ flowchart LR
 - **Senha fora do código.** Usuário e senha vêm de variáveis de ambiente, carregadas do arquivo de segredos da máquina. A senha não aparece em `repr`, erro de validação, log, JSON de saída nem mensagem de exceção (`sessao.saneado`). Há testes para cada um desses casos.
 - **Sem dado real no repositório.** Os testes usam um portal falso e CSVs fictícios. `.gitignore` bloqueia `*.csv` fora de `tests/fixtures`, as pastas `dados/` e `perfil/` e qualquer `.env`.
 - **Mensagens sem conteúdo.** Os erros de leitura dizem o motivo, a linha e a coluna, nunca o número da apólice ou o valor.
-- **Guarda permanente.** O bot nunca apaga os CSVs nem os lotes: o portal só devolve cerca de 6 meses, e eles são o histórico. Até a integração com o CRM, ficam só na máquina do coletor e precisam de backup.
+- **Guarda de 5 anos.** O portal só devolve cerca de 6 meses, então os CSVs e os lotes são o histórico. A cópia na máquina do coletor segue os 5 anos a partir da coleta, como a do CRM: antes disso não se apaga e precisa de backup. O bot não apaga nada sozinho.
 
 ## Como rodar
 
