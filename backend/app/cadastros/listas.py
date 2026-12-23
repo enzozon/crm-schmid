@@ -604,10 +604,21 @@ def _ler[T](
                 pagina.goto(tela_login, wait_until="domcontentloaded")
                 try:
                     senha = pagina.locator(CAMPO_SENHA).first
-                    sair = pagina.locator(_MAPFRE_SAIR).filter(has_text=re.compile(r"^\s*Sair\s*$"))
-                    senha.or_(sair).first.wait_for()
-                    if sair.count():  # MAPFRE: a tela guarda a sessão morta e pede para sair
-                        sair.first.click()
+                    fechar = (
+                        pagina.locator(_MAPFRE_SAIR)
+                        .filter(has_text=re.compile(r"^\s*Sair\s*$"))
+                        .first
+                    )
+                    if tela_login == _TELA_LOGIN["mapfre"]:
+                        entendido = (
+                            pagina.locator(f"{_MAPFRE_EXPIROU}:visible ion-button:visible")
+                            .filter(has_text=re.compile(r"^\s*Entendido\s*$"))
+                            .last
+                        )
+                        fechar = fechar.or_(entendido).last
+                    senha.or_(fechar).first.wait_for()
+                    if fechar.count():
+                        fechar.click()
                         senha.wait_for()
                 except PlaywrightError:
                     _sessao(pagina)  # sem tela de login, o portal renovou a sessão: lê de novo
