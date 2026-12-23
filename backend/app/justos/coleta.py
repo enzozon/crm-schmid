@@ -260,10 +260,8 @@ def _avisar_preso(engine: Engine, tenant: UUID) -> None:
         aberta = abertura_justos(db, tenant)
         util = db.scalar(text("SELECT justos_primeiro_dia_util(:m)"), {"m": mes})
     if aberta < mes and hoje >= util:
-        # shortcut: `parcial` é o motivo existente mais próximo; trocar quando avisos.py tiver um só
-        # do fechamento.
         avisar(
-            engine, tenant, ROBO, "parcial",
+            engine, tenant, ROBO, "mes_preso",
             f"Justos: a leitura foi gravada, mas o mês {aberta:%m/%Y} passou do primeiro dia útil "
             "sem fechar. O motivo está na tela da Justos.",
             chave=f"justos_mes_preso {aberta:%Y-%m}", desde=datetime.min.replace(tzinfo=UTC),

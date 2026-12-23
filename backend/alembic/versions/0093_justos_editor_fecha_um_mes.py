@@ -1,7 +1,7 @@
 """Justos: a publicação do editor fecha um mês por vez (specs 045 e 052, #505)
 
 Revision ID: 0093
-Revises: 0091
+Revises: 0092
 Create Date: 2026-12-23
 
 - Os descontos são calculados na coleta. Se o editor libera um mês depois dela e publica essa
@@ -22,7 +22,7 @@ from pathlib import Path
 from alembic import op
 
 revision = "0093"
-down_revision = "0091"
+down_revision = "0092"
 branch_labels = None
 depends_on = None
 
