@@ -1,6 +1,6 @@
 # Spec 053 — Conferência de dados (portal × arquivo × banco × tela × Metas)
 
-- **Status:** rascunho (entrega a: o Enzo escolhe entre os protótipos A e B)
+- **Status:** protótipo escolhido (`prototipos/conferencia-dados/final.html`); entrega a concluída, próxima é a entrega b
 - **Issue:** #494
 - **Tamanho (/maestro):** crítica (muda o que vai para as Metas e o que o Enzo confia)
 - **Autor / data:** agy (t060) — 2026-12-23. Protótipos: `prototipos/conferencia-dados/`.
@@ -18,7 +18,7 @@ O Enzo abre uma tela e vê, com prova, se o CRM bate com o que foi extraído de 
 3. **Quando roda:** depois de cada coleta e **antes de publicar nas Metas**. Hoje a Justos publica na mesma transação da gravação (`justos/coleta.py:160`, `_gravar`) e o acumulado Bradesco depois da importação (`metas/coleta.py:22`). A conferência entra entre os dois passos.
 4. **Trava das Metas, por medida:** a medida que diverge ou está sem prova **não atualiza as Metas**, e vale o último valor bom dela. No mês parcial, o que confere é publicado e só a medida que falta fica barrada: a comissão provisória do mês corrente não segura o prêmio. Prêmio e cancelamento andam juntos, porque a líquida depende dos dois. Mês já publicado sem arquivo guardado continua publicado, marcado "sem prova"; a tela mostra o motivo; o Enzo recebe aviso pelo canal de `robos/avisos.py:321` (`avisar`). Reaproveita `meses_pulados` da Justos (migração 0085, `justos_renda_publicar_meses`). Só a regra de "mês oficial" já existente pode liberar, nunca um clique de ignorar.
 5. **Limite da prova:** prova que o CRM **reproduz o portal**, não que o portal está completo. Faltas ficam na lista própria **"o portal não trouxe"** (exemplo: as 7 apólices ativas que a Justos não listou na produção; achado 3 e item 12 da auditoria). Entra nessa lista o que outra fonte do portal mostra e a produção não: Justos `consulting/policies` ativas sem linha; Bradesco, apólice na base e fora do BI. Está fora da conta de "confere".
-6. **Linha aberta mostra:** hora da coleta, regra usada (código + versão), SHA-256 do arquivo e a diferença até a corretora e a apólice pelo código irreversível já autorizado (HMAC; nunca nome, CPF ou placa).
+6. **Linha aberta mostra:** hora da coleta, regra usada (código + versão), SHA-256 do arquivo e a diferença até a corretora e a apólice pelo código irreversível já autorizado (HMAC; nunca nome, CPF ou placa de segurado). A prova guarda só o código da corretora; a tela mostra o nome dela, buscado no cadastro do CRM na hora, conforme a permissão de quem vê. Sem cadastro, mostra "não vinculada" e o código.
 
 ## De onde sai cada coluna
 | Coluna | Justos | Bradesco | Youse |
@@ -61,12 +61,10 @@ a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de 
 - Teste de RLS entre tenants; segundo cálculo revisado por outro agente; sem dado real em fixtures.
 
 ## Decisões
+- **Protótipo (Enzo, 23/12/2026):** segue o B (pendências primeiro), com a tabela do A numa aba. A referência para a tela é `final.html`; `a.html` e `b.html` ficam como histórico.
+- **Arquivo do Bradesco (Enzo, 23/12/2026, "sem nomes"):** o arquivo do BI traz nomes, então o original não é guardado. Guarda-se uma versão sem nomes, refeita das linhas lidas, com o SHA-256 dela.
 - A tolerância de 1 centavo por linha vale também para a comissão. Os 2 centavos por corretora vistos na auditoria são a soma de linhas e cabem nela.
 - Guardar a leitura da Justos por 5 anos, sem nome, CPF nem placa: aprovado no pedido de 23/12/2026. A spec 046 é atualizada na entrega b.
-
-## Perguntas em aberto ao Enzo
-1. Qual protótipo segue: A, B, ou B com a tabela do A numa aba (recomendado)?
-2. Bradesco: o arquivo do BI traz nomes. Guardar uma versão sem nomes, refeita das linhas (recomendado), ou só o SHA-256?
 
 ## Fora do escopo
 Corrigir cancelamento da Justos (#474), robôs novos de outras seguradoras (seção 5 do pedido), qualquer valor real em fixtures.
