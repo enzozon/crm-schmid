@@ -529,3 +529,55 @@ def test_ranking_comercial_so_compara_e_lista_a_carteira(
     assert [i["corretor_id"] for i in ranking["sem_producao"]] == [str(sem_producao)]
     assert [i["regra"] for i in ranking["insights"]] == ["a"]
     assert str(alheia) not in comercial.text and "900000" not in comercial.text
+
+
+def test_ficha_mensal_com_lacuna_comissao_e_isolamento(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    propria = cadastrar(owner_engine, time_a, A)
+    alheia = cadastrar(owner_engine, time_a, B, "lia")
+    outro_tenant = cadastrar(owner_engine, time_b, A)
+    gravar_ranking(owner_engine, time_a, MAR, {JAN: [(A, 200)], MAR: [(B, 500)]})
+    gravar_ranking(owner_engine, time_b, ABR, {JAN: [(A, 600)], MAR: [(A, 800)]})
+
+    resposta = ler(time_a, "editor", f"/{propria}/meses", mes=MAR)
+    assert resposta.status_code == 200
+    assert resposta.json() == [
+        dict(
+            competencia=str(JAN),
+            premio_centavos=200,
+            quantidade=1,
+            situacao_mes="ok",
+            fechado=True,
+            comissao_centavos=100,
+        ),
+        dict(
+            competencia=str(FEV),
+            premio_centavos=None,
+            quantidade=None,
+            situacao_mes="sem_detalhe",
+            fechado=True,
+            comissao_centavos=None,
+        ),
+        dict(
+            competencia=str(MAR),
+            premio_centavos=0,
+            quantidade=0,
+            situacao_mes="ok",
+            fechado=False,
+            comissao_centavos=None,
+        ),
+    ]
+    for quem in ("lia", "davi"):
+        ficha = ler(time_a, quem, f"/{propria}/meses", mes=MAR).json()
+        assert [i["premio_centavos"] for i in ficha] == [200, None, 0]
+        assert all("comissao_centavos" not in i for i in ficha)
+
+    terceiro = ler(time_b, "editor", f"/{outro_tenant}/meses", mes=MAR).json()
+    assert [i["premio_centavos"] for i in terceiro] == [600, None, 800]
+    assert terceiro[-1]["fechado"] is True
+    assert ler(time_a, "editor", "/nao-vinculadas", mes=MAR).status_code == 200
+    for corretor in (UUID(int=0), alheia, outro_tenant):
+        resposta = ler(time_a, "davi", f"/{corretor}/meses", mes=MAR)
+        assert resposta.status_code == 404
+        assert resposta.json() == {"detail": "Corretora não encontrada"}

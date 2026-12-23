@@ -254,6 +254,15 @@ class RankingJustos(PeriodoCorretorasJustos):
     sem_producao: list[CorretoraSemProducaoJustos] | None = None
 
 
+class MesCorretoraJustos(BaseModel):
+    competencia: date
+    premio_centavos: int | None
+    quantidade: int | None
+    situacao_mes: Literal["ok", "sem_detalhe"]
+    fechado: bool
+    comissao_centavos: int | None = None
+
+
 class NaoVinculadasJustos(PeriodoCorretorasJustos):
     itens: list[NaoVinculadaJustos]
 

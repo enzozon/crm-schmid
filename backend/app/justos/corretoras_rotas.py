@@ -4,7 +4,7 @@ from datetime import date
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth.deps import UsuarioAtualDep, exige_papel
 from app.justos import corretoras_calculo as calculo
@@ -15,6 +15,7 @@ from app.justos.schemas import (
     CorretoraJustos,
     CorretoraSemProducaoJustos,
     InsightCorretorasJustos,
+    MesCorretoraJustos,
     NaoVinculadaJustos,
     NaoVinculadasJustos,
     RankingJustos,
@@ -36,6 +37,10 @@ LIGACAO = """corretores c ON c.tenant_id = j.tenant_id AND c.documento = j.docum
     AND c.anonimizado_em IS NULL"""
 # Corretora só com parcelas antigas não produziu: aparece apenas para quem vê a comissão.
 PRODUZIU = "HAVING sum(j.quantidade) > 0 OR :editor"
+
+
+def _meses_da_serie(fim: date) -> list[date]:
+    return [mes for mes in meses_ate(fim) if mes >= calculo.INICIO]
 
 
 def _periodo(ctx: Contexto, competencia: date, periodo: Periodo, editor: bool) -> dict[str, Any]:
@@ -83,8 +88,8 @@ def _producao_mes(
 
 def _total(ctx: Contexto, inicio: date, fim: date) -> tuple[int, int]:
     r = ctx.sql(
-        """SELECT coalesce(sum(premio_centavos),0) AS premio,
-                  coalesce(sum(quantidade),0) AS quantidade
+        """SELECT coalesce(sum(premio_centavos),0)::bigint AS premio,
+                  coalesce(sum(quantidade),0)::bigint AS quantidade
         FROM justos_corretoras WHERE competencia BETWEEN :a AND :b""",
         a=inicio,
         b=fim,
@@ -139,15 +144,12 @@ def ranking(
     producao = _producao_mes(ctx, atual, gravados) if not incompleto else None
     anterior = _producao_mes(ctx, base, gravados) if not incompleto else None
     comparar = base is not None and producao is not None and (periodo == "ano" or fechado)
-    total = quantidade = None
-    if not comercial:
-        total, quantidade = _total(ctx, p["inicio"], fim)
-
+    juncao = "JOIN" if comercial else "LEFT JOIN"
     linhas = {
         r["corretor_id"]: dict(r)
         for r in ctx.sql(
             f"""SELECT c.id AS corretor_id,c.nome,{SOMAS}
-            FROM justos_corretoras j JOIN {LIGACAO}
+            FROM justos_corretoras j {juncao} {LIGACAO}
             WHERE j.competencia BETWEEN :a AND :b
             GROUP BY c.id,c.nome""",
             a=p["inicio"],
@@ -155,6 +157,11 @@ def ranking(
             editor=editor,
         ).mappings()
     }
+    total = quantidade = None
+    if not comercial:
+        total = sum(r["premio_centavos"] for r in linhas.values())
+        quantidade = sum(r["quantidade"] for r in linhas.values())
+    linhas.pop(None, None)
     visiveis = [r for r in linhas.values() if editor or r["quantidade"] > 0]
     if periodo == "mes" and comparar and anterior:
         visiveis.extend(
@@ -198,7 +205,7 @@ def ranking(
                 anterior,
                 total_mes,
                 len(sem_producao) if not comercial and gravados else None,
-                [m for m in meses_ate(fim_historico) if m not in gravados],
+                [m for m in _meses_da_serie(fim_historico) if m not in gravados],
                 sorted(faltantes),
                 fim_historico,
             )
@@ -241,3 +248,57 @@ def nao_vinculadas(ctx: Ctx, competencia: date, periodo: Periodo = "mes") -> Nao
         for r in linhas
     ]
     return NaoVinculadasJustos(**p, itens=itens)
+
+
+@router.get("/{corretor_id}/meses", response_model_exclude_unset=True)
+def ficha(
+    ctx: Ctx, usuario: UsuarioAtualDep, corretor_id: UUID, competencia: date
+) -> list[MesCorretoraJustos]:
+    """Série mensal do prêmio emitido da Justos para uma corretora da carteira visível."""
+    comercial = usuario.papel == "comercial"
+    editor = ctx.editor and not comercial
+    corretor = ctx.sql(
+        """SELECT documento FROM corretores
+        WHERE id = :id AND tenant_id = :tenant AND anonimizado_em IS NULL
+          AND (NOT :comercial OR responsavel_id = :usuario)""",
+        id=corretor_id,
+        tenant=ctx.tenant,
+        comercial=comercial,
+        usuario=ctx.usuario,
+    ).first()
+    if corretor is None:
+        raise HTTPException(404, "Corretora não encontrada")
+
+    fim = competencia.replace(day=1)
+    abertura = abertura_justos(ctx.db, ctx.tenant)
+    gravados = {
+        r.competencia: r
+        for r in ctx.sql(
+            """SELECT m.competencia,coalesce(j.premio_centavos,0) AS premio,
+                coalesce(j.quantidade,0) AS quantidade,
+                CASE WHEN :editor THEN j.comissao_centavos END AS comissao
+            FROM justos_corretoras_meses m
+            LEFT JOIN justos_corretoras j ON j.tenant_id = m.tenant_id
+                AND j.competencia = m.competencia AND j.documento = :documento
+            WHERE m.tenant_id = :tenant AND m.competencia BETWEEN :inicio AND :fim""",
+            editor=editor,
+            documento=corretor.documento,
+            tenant=ctx.tenant,
+            inicio=calculo.INICIO,
+            fim=fim,
+        )
+    }
+    itens = []
+    for mes in _meses_da_serie(fim):
+        detalhe = gravados.get(mes)
+        item = MesCorretoraJustos(
+            competencia=mes,
+            premio_centavos=detalhe.premio if detalhe is not None else None,
+            quantidade=detalhe.quantidade if detalhe is not None else None,
+            situacao_mes="ok" if detalhe is not None else "sem_detalhe",
+            fechado=calculo.fechado(mes, abertura),
+        )
+        if editor:
+            item.comissao_centavos = detalhe.comissao if detalhe is not None else None
+        itens.append(item)
+    return itens
