@@ -119,6 +119,11 @@ export function podeImportarProducao(papel: Papel | undefined): boolean {
   return papel === 'gestor' || papel === 'administrativo';
 }
 
+/** O total da Youse é da assessoria inteira, sem divisão por carteira. */
+export function podeVerYouse(papel: Papel | undefined): boolean {
+  return papel === 'gestor';
+}
+
 export function podeGerenciarRamosInternos(papel: Papel | undefined): boolean {
   return papel === 'gestor';
 }

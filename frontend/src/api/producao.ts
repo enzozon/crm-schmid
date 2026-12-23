@@ -228,7 +228,7 @@ export function buildCorretorasCsvPath(params: ListCorretorasProducaoParams = {}
   return qs ? `/producao/corretoras.csv?${qs}` : '/producao/corretoras.csv';
 }
 
-function triggerDownload(blob: Blob, fallbackFilename: string, disposition: string | null): void {
+export function triggerDownload(blob: Blob, fallbackFilename: string, disposition: string | null): void {
   let filename = fallbackFilename;
   if (disposition) {
     const match = /filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i.exec(disposition);

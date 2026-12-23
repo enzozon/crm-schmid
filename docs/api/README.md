@@ -66,6 +66,7 @@ Os exemplos são fictícios. As respostas aplicam mascaramento conforme o campo 
 - [Corretores](corretores.md)
 - [Base de corretores](base-corretores.md)
 - [Produção](producao.md)
+- [Youse: produção mensal](producao-youse.md)
 - [Alertas comerciais Bradesco](alertas.md)
 - [Portal do corretor](portal.md)
 - [Painel do gestor](painel.md)

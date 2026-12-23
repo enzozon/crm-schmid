@@ -17,6 +17,7 @@ import {
   formatarInteiro,
   formatarMoeda,
   formatarPctPontos,
+  podeVerYouse,
 } from '../../utils/producaoFormat';
 import { lerConfiguracao, reais } from '../metas/api';
 
@@ -567,6 +568,14 @@ export function ProducaoEscolhaPage() {
           </div>
         </article>
       </div>
+
+      {podeVerYouse(user?.papel) ? (
+        <p>
+          <Link to="/producao/youse" className="btn btn-secondary btn-sm">
+            Abrir Youse →
+          </Link>
+        </p>
+      ) : null}
     </AppShell>
   );
 }
