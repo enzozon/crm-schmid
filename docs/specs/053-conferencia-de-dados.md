@@ -1,0 +1,70 @@
+# Spec 053 — Conferência de dados (portal × arquivo × banco × tela × Metas)
+
+- **Status:** rascunho (entrega a: o Enzo escolhe entre os protótipos A e B)
+- **Issue:** #494
+- **Tamanho (/maestro):** crítica (muda o que vai para as Metas e o que o Enzo confia)
+- **Autor / data:** agy (t060) — 2026-12-23. Protótipos: `prototipos/conferencia-dados/`.
+
+## Objetivo
+O Enzo abre uma tela e vê, com prova, se o CRM bate com o que foi extraído de cada site, por seguradora e mês, para prêmio, quantidade, cancelamento e comissão. Mês que não bate não vai para as Metas.
+
+## Regras de negócio
+1. **Situações** (por seguradora × mês × medida). Tolerância: 1 centavo por linha, como a regra 6 da Justos (`justos/coletor.py:197`), e zero para quantidades.
+   - **Confere:** as 5 colunas (portal, arquivo, banco, tela, Metas) existem e a diferença está dentro da tolerância.
+   - **Diverge:** todas existem e alguma passa da tolerância. Barra a publicação.
+   - **Parcial:** parte das medidas ou parte das colunas confere e o resto não pôde ser lido (ex.: mês provisório sem comissão por linha, `coletor.py:215`). Não publica a medida faltante.
+   - **Sem prova:** falta o arquivo extraído, o resumo do portal ou o segundo cálculo. **Falta de arquivo nunca é "confere"**: sem arquivo, a linha é "sem prova" e o mês fica barrado se ainda não foi publicado.
+2. **Segundo cálculo independente:** parte só do arquivo extraído e **não importa nenhuma função do robô** (`coletor.py`, `importadores/`). Ponto de partida: o script da t477c (`docs/auditorias/justos-robo-producao.md`, seção 12), que bateu nos 12 meses de 2026. Compara também com o resumo do próprio portal, quando existe (Justos: `summary`, `docs/auditorias/justos-robo-producao.md` §2).
+3. **Quando roda:** depois de cada coleta e **antes de publicar nas Metas**. Hoje a Justos publica na mesma transação da gravação (`justos/coleta.py:160`, `_gravar`) e o acumulado Bradesco depois da importação (`metas/coleta.py:22`). A conferência entra entre os dois passos.
+4. **Trava das Metas:** mês que diverge, fica parcial ou sem prova **não atualiza as Metas**; vale o último valor bom; a tela mostra o motivo; o Enzo recebe aviso pelo canal de `robos/avisos.py:321` (`avisar`). Reaproveita `meses_pulados` da Justos (migração 0085, `justos_renda_publicar_meses`). Só a regra de "mês oficial" já existente pode liberar, nunca um clique de ignorar.
+5. **Limite da prova:** prova que o CRM **reproduz o portal**, não que o portal está completo. Faltas ficam na lista própria **"o portal não trouxe"** (exemplo: as 7 apólices ativas que a Justos não listou na produção; achado 3 e item 12 da auditoria). Entra nessa lista o que outra fonte do portal mostra e a produção não: Justos `consulting/policies` ativas sem linha; Bradesco, apólice na base e fora do BI. Está fora da conta de "confere".
+6. **Linha aberta mostra:** hora da coleta, regra usada (código + versão), SHA-256 do arquivo e a diferença até a corretora e a apólice pelo código irreversível já autorizado (HMAC; nunca nome, CPF ou placa).
+
+## De onde sai cada coluna
+| Coluna | Justos | Bradesco | Youse |
+|---|---|---|---|
+| Portal | `summary` por mês (`coletor.py:163` `extrato`, campos `bilhetes_issued`, `statement_gross`) | PDF/XLSX do BI e "Prêmio aceito"; totais do próprio arquivo (`producao/importacoes.py:71` `totais`) | **não existe hoje** (robô só cadastra pedido: `robos/youse.py`; sem leitura de produção) |
+| Arquivo extraído | linhas lidas em memória (`coletor.py:87` `Linha`); **não é guardado hoje** | arquivo enviado/coletado; guarda nome, SHA-256 e tamanho, **não o conteúdo** (`importacoes.py:224`, `arquivo_bytes` é inteiro) | **não existe hoje** |
+| Banco | `justos_renda_importacoes.payload` (pacote v1, `coleta.py:45`) e detalhe por corretora (`corretoras.py:98`) | `importacoes_producao` + produção/parcelas (0004), impressão do conteúdo (`importacoes.py:109`) | **não existe hoje** |
+| Tela | Produção Justos (`frontend/src/pages/producao/JustosPage.tsx`) | Produção Bradesco (`frontend/src/pages/producao/`) | **não existe hoje** |
+| Metas | `justos_renda_competencias` (publicadas, 0083/0085) | `metas_sincronizar_acumulado_bradesco` (`metas/coleta.py:30`) | **não existe hoje** |
+| Cancelamento | só após #474 (hoje `adjustment_cents` fixo em 0, `coletor.py:267`) | a conferir no BI | **não existe hoje** |
+| Comissão | `commission_csv_cents` × `commission_panel_cents` (`schemas.py:72`) | **não existe hoje** na produção lida | **não existe hoje** |
+
+Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia nem verde. Quando a entrega c/d criar a coluna, a linha passa a usar a regra 1.
+
+## Arquivo de prova
+- Guardar **5 anos** o que foi extraído, **sem nome, CPF nem placa** (a Justos já descarta nome e placa antes de sair do navegador; `auditoria` §8), **fora do git**, diretório com permissão 0700/arquivos 0600, **dentro do backup** (`deploy/`).
+- Hoje: a leitura da Justos **não é guardada**; o Bradesco guarda nome, SHA-256 e tamanho, não o conteúdo (conferido em `importacoes.py:224` e 0004:747). Conferir na entrega c se `resumo` (jsonb) traz algo além de contagens e soma.
+- Arquivo que não puder ser limpo **não é guardado**; para o Enzo decidir antes. Mês sem arquivo guardado vira "sem prova" na reconferência.
+
+## Quem vê
+Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a regra da Youse **não está escrita no código hoje** (pergunta 3).
+
+## Fechamento mensal e saúde das rotinas
+- **Fechamento:** no 1º dia útil, uma tela lado a lado (portal · CRM · Metas) do mês anterior, com botão "marcar conferido" só para quem edita Metas. Mês com situação diferente de "confere" mostra o motivo antes de fechar (achado 4: fechamento em fim de semana/feriado).
+- **Saúde:** última execução boa de coleta, leitura, backup e teste diário, reaproveitando `frontend/src/pages/robos` (`RobosPage.tsx`, `CartaoRobo.tsx`) e `GET /robos` (`robos/rotas.py:277`, `quadro_saude`) mais batimento (`robos/batimento.py:67`). Backup e teste diário **não existem hoje** como batimento: entram na entrega b.
+
+## Dados pessoais e modelo
+- Nada pessoal na prova: só somas, contagens, SHA-256 e HMAC da apólice/corretora. Logs e avisos só com códigos.
+- Tabelas novas (entrega b, definir na implementação): `conferencias` (tenant, seguradora, mês, medida, situação, valores por coluna, regra+versão, hora, SHA-256, motivo) e `conferencia_faltas` ("o portal não trouxe"). RLS por tenant + teste de isolamento (AGENTS.md). Migração reversível (DROP).
+
+## Ordem das entregas
+a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de prova, trava, tela, fechamento, saúde); c) Bradesco (todos os meses de 2026); d) Youse (primeiro precisa existir leitura de produção); e) cada robô novo nasce com a conferência.
+
+## Critérios de aceite
+- **Dado** um valor alterado de propósito em teste **quando** a conferência roda **então** a linha é "diverge", a publicação do mês é barrada, o último valor bom permanece e o aviso sai.
+- **Dado** um mês sem arquivo guardado **quando** a tela abre **então** mostra "sem prova", nunca "confere".
+- **Dado** Justos e Bradesco **então** todos os meses de 2026 aparecem com situação, hora, regra e SHA-256.
+- **Dado** uma apólice ativa no portal sem linha de produção **então** aparece em "o portal não trouxe".
+- **Dado** um usuário sem edição de Metas **então** a coluna e a linha de comissão não vêm na resposta da API (não só ocultas na tela).
+- Teste de RLS entre tenants; segundo cálculo revisado por outro agente; sem dado real em fixtures.
+
+## Perguntas em aberto ao Enzo
+1. A tolerância de 1 centavo por linha serve também para a comissão (a auditoria viu até 2 centavos por corretora)? 
+2. Guardar a leitura da Justos sem nome/placa por 5 anos muda a regra de privacidade da spec 046: aprova?
+3. Qual é a regra mais restrita da Youse (quem pode ver)?
+4. Bradesco: o arquivo do BI não pode ser limpo de nome. Guardamos só a versão sem nome (reconstruída das linhas) ou nada além do SHA-256?
+
+## Fora do escopo
+Corrigir cancelamento da Justos (#474), robôs novos de outras seguradoras (seção 5 do pedido), qualquer valor real em fixtures.
