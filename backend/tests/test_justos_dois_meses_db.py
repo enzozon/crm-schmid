@@ -132,6 +132,19 @@ def test_apolice_que_some_e_volta_com_o_mes_aberto(aberto: Cenario) -> None:
     conferir(c, date(2027, 1, 2), ENCOLHIDA, 3000, lista=CANCELADA)
 
 
+def test_apolice_que_volta_na_coleta_que_fecha_desconta_depois(aberto: Cenario) -> None:
+    """Dezembro fecha em 04/01 com a apólice de volta: ela contou, e o cancelamento
+    visto em 05/01 desconta."""
+    c = aberto
+    publicado(c, ANUAL)
+    assert c.coletar(date(2027, 1, 1), {}) is True
+    assert total(c) == 0
+    assert c.coletar(UTIL, ANUAL) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, JAN)
+    conferir(c, date(2027, 1, 5), ENCOLHIDA, 3000, lista=CANCELADA)
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, -7000)
+
+
 def test_apolice_que_some_depois_de_o_mes_fechar_mantem_o_desconto(aberto: Cenario) -> None:
     c = aberto
     publicado(c, ANUAL)
