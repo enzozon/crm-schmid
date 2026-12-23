@@ -21,6 +21,7 @@ from app.cadastros import leitura_portais as lt
 from app.cadastros import listas
 from app.cadastros.listas import FalhaLista
 from app.justos import coleta
+from app.justos.apolices import SEGREDO
 from app.justos.coletor import FUSO, Extrato, apurar, extrato, meses_ate
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
@@ -61,14 +62,18 @@ def extratos(
 
 @pytest.fixture
 def portal(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], None]:
-    """Troca a leitura da aba: devolve os extratos ou levanta a falha."""
+    """Troca a leitura da aba: devolve os extratos ou levanta a falha. Sem `lista`, todas as
+    anuais estão vigentes."""
     avisos: list[tuple[str, str]] = []
+    monkeypatch.setenv(SEGREDO, "segredo-ficticio-" * 2)
 
-    def responder(resposta: Any) -> None:
+    def responder(resposta: Any, lista: Any = "vigentes") -> None:
         def ler(*_: Any, **__: Any) -> Any:
             if isinstance(resposta, Exception):
                 raise resposta
-            return resposta
+            if lista != "vigentes":
+                return resposta, lista
+            return resposta, {li.apolice: "vigente" for e in resposta for li in e.linhas}
 
         monkeypatch.setattr(listas, "ler_na_aba", ler)
 

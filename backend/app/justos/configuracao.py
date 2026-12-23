@@ -50,6 +50,13 @@ FALHAS = {
     "corretoras_fora_do_oficial": "A soma das corretoras não bate com o total oficial do mês "
     "fechado",
     "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
+    "segredo_ausente": "Falta no servidor o segredo que protege o código das apólices. A coleta "
+    "seguiu sem conferir cancelamentos.",
+    "segredo_mudou": "O segredo que protege o código das apólices mudou. A coleta seguiu sem "
+    "conferir cancelamentos.",
+    "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
+    "ficam para a próxima coleta.",
+    "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
@@ -75,7 +82,8 @@ def ler(ctx: Ctx) -> ColetaJustos:
     r = (
         ctx.sql(
             """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
-            publicar_automatico,suspensa_por,meses_pulados,corretoras_falha
+            publicar_automatico,suspensa_por,meses_pulados,corretoras_falha,
+            apolices_falha
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -91,6 +99,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]
             else None,
+            "apolices_falha": texto_falha(r["apolices_falha"]) if r["apolices_falha"] else None,
         }
     )
 

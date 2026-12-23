@@ -170,6 +170,25 @@ class ColetaJustos(BaseModel):
     suspensa_por: Literal["despublicada", "titular_trocado", "coleta_desligada"] | None = None
     meses_pulados: list[CompetenciaPulada] = []  # na última publicação do titular
     corretoras_falha: str | None = None  # por que a última coleta não gravou o detalhe (spec 051)
+    apolices_falha: str | None = None  # por que a última não conferiu cancelamentos (spec 052)
+
+
+class MesCancelamentosJustos(BaseModel):
+    competencia: date
+    emitida_centavos: int  # pelo número original de parcelas, no mês da emissão
+    cancelada_centavos: int  # a parte que não será cobrada, no mês em que apareceu
+    liquida_centavos: int
+    a_conferir: int  # apólices emitidas no mês que o portal não permite calcular
+
+
+class CancelamentosJustos(BaseModel):
+    ano: int
+    atualizado_em: datetime | None  # última conferência com a lista do portal; vazio: nenhuma
+    meses: list[MesCancelamentosJustos]
+    emitida_centavos: int
+    cancelada_centavos: int
+    liquida_centavos: int
+    a_conferir: int
 
 
 class CorretoraJustos(BaseModel):

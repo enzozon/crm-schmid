@@ -4,6 +4,7 @@ fictícios, PostgreSQL com RLS."""
 
 import os
 import subprocess
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,8 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app.justos import coleta
-from app.justos.coletor import FUSO, apurar, extrato, meses_ate
+from app.justos.coletor import FUSO, extrato, meses_ate
+from app.justos.corretoras import detalhar
 from app.robos import avisos
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
@@ -220,23 +222,23 @@ def test_divergencia_nao_grava_corretora_e_a_total_segue(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
 
-    def com_diferenca(*args: Any) -> Any:
+    def com_diferenca(extratos: Any, apuracao: Any) -> Any:
         """Um centavo a mais em uma emissão da divisão; o total conferido fica certo."""
-        apuracao = apurar(*args)
-        doc, dia, centavos = apuracao.emissoes[0]
-        apuracao.emissoes[0] = (doc, dia, centavos + 1)
-        return apuracao
+        primeira, *resto = apuracao.emissoes
+        errada = replace(primeira, centavos=primeira.centavos + 1)
+        return detalhar(extratos, replace(apuracao, emissoes=[errada, *resto]))
 
-    monkeypatch.setattr(coleta, "apurar", com_diferenca)
-    coletar(owner_engine, time_a, portal, {ABERTA: [emissao(B, "20.00")]})
-    monkeypatch.setattr(coleta, "apurar", apurar)
+    monkeypatch.setattr(coleta, "detalhar", com_diferenca)
+    duas = {ABERTA: [emissao(A, "10.00"), emissao(B, "20.00")]}
+    coletar(owner_engine, time_a, portal, duas)
+    monkeypatch.setattr(coleta, "detalhar", detalhar)
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}  # fica o anterior
     motivo = f"A soma das corretoras não bate com o total conferido em {ABERTA:%Y-%m}."
     estado = time_a.cliente("editor").get("/justos/coleta").json()
     assert estado["corretoras_falha"] == motivo and estado["falha"] is None
     assert portal.avisos == [("justos_corretoras", motivo)]
     [vigente] = [p for p in posicoes(owner_engine, time_a.tenant) if p.ativa]
-    assert vigente.payload["months"][-1]["premium_cents"] == 2000
+    assert vigente.payload["months"][-1]["premium_cents"] == 3000
     # linha sem corretora: mesma regra
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(None, "30.00")]})
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
@@ -420,6 +422,7 @@ def test_migracao_desce_e_sobe(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    sql(owner_engine, "DELETE FROM justos_apolices")  # senão a 0090 recusa antes
     alembic("downgrade", "0087", recusa="0088 recusado")
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
     nova = configurar_sql()

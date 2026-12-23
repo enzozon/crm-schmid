@@ -107,6 +107,20 @@ class Extrato:
 
 
 @dataclass(frozen=True)
+class Emissao:
+    """Uma apólice que conta na produção, no dia em que foi emitida."""
+
+    corretora: str | None = field(repr=False)
+    dia: date
+    centavos: int = field(repr=False)  # anual: parcela 1 x parcelas que o portal mostra hoje
+    apolice: str = field(repr=False)  # só na memória da coleta
+    anual: bool
+    parcelas: int
+    devolvida_em: date | None = None  # mensal: estorno integral logo depois da primeira cobrança
+    cobrada_de_novo: bool = False  # mensal devolvida que voltou a ter cobrança
+
+
+@dataclass(frozen=True)
 class Apuracao:
     dias: list[DiaJustos]
     meses: list[MesJustos]
@@ -114,8 +128,7 @@ class Apuracao:
     mensais_sem_cobranca: int  # primeiro mês só com estorno: não há prêmio para as Metas
     mensais_com_duas_cobrancas: int  # no primeiro mês; só a primeira entra nas Metas
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
-    # (corretora, dia, centavos) de cada emissão das Metas, para o detalhe da spec 051
-    emissoes: list[tuple[str | None, date, int]] = field(repr=False)
+    emissoes: list[Emissao] = field(repr=False)  # para os detalhes das specs 051 e 052
 
 
 def _numero(valor: Any, campo: str) -> Decimal:
@@ -227,12 +240,13 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
         for li in e.linhas:
             apolices[li.apolice].append((e.mes, li))
 
-    emissoes: list[tuple[str | None, date, int]] = []
+    emissoes: list[Emissao] = []
     sem_parcela_1 = sem_cobranca = duas_cobrancas = 0
     for movimentos in apolices.values():
         if len({li.tipo for _, li in movimentos}) != 1:
             raise FalhaLista("apolice_anual_e_mensal")
         primeiro_mes = movimentos[0][0]  # os extratos vêm em ordem de mês
+        depois: list[Linha] = []
         if movimentos[0][1].tipo == "annual":
             primeiras = [li for _, li in movimentos if li.parcela and li.parcela[0] == 1]
             if len(primeiras) > 1:
@@ -252,39 +266,29 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
             duas_cobrancas += len(cobrancas) > 1 and primeiro_mes >= METAS_DESDE
             emissao = min(cobrancas, key=lambda li: (li.movido_em, li.premio))
             parcelas = 1
+            depois = sorted(
+                (li for _, li in movimentos if li is not emissao),
+                key=lambda li: li.movido_em,
+            )
+            depois = [li for li in depois if li.movido_em >= emissao.movido_em]
         if emissao.dia > hoje:
             raise FalhaLista("emissao_futura")
         if emissao.dia >= METAS_DESDE:
-            centavos = _centavos(emissao.premio * parcelas)
-            emissoes.append((emissao.corretora, emissao.dia, centavos))
-
-    por_dia: dict[date, list[int]] = defaultdict(list)
-    for _, dia, centavos in emissoes:
-        por_dia[dia].append(centavos)
-    do_ano = [e for e in extratos if e.mes >= METAS_DESDE]
-    try:
-        dias = [
-            DiaJustos(date=dia, premium_cents=sum(v), adjustment_cents=0, documents=len(v))
-            for dia, v in sorted(por_dia.items())
-        ]
-        meses = []
-        for e in do_ano:
-            do_mes = [d for d in dias if d.date.replace(day=1) == e.mes]
-            meses.append(
-                MesJustos(
-                    month=e.mes,
-                    premium_cents=sum(d.premium_cents for d in do_mes),
-                    adjustment_cents=0,
-                    documents=sum(d.documents for d in do_mes),
-                    movement_cents=_centavos(e.premio),
-                    movement_rows=e.total,
-                    commission_csv_cents=None,
-                    commission_panel_cents=_centavos(e.comissao),  # regra 4: valor do portal
-                    commission_provisional=e.provisorio,
+            devolvida = bool(depois) and depois[0].premio == -emissao.premio
+            emissoes.append(
+                Emissao(
+                    corretora=emissao.corretora,
+                    dia=emissao.dia,
+                    centavos=_centavos(emissao.premio * parcelas),
+                    apolice=emissao.apolice,
+                    anual=emissao.tipo == "annual",
+                    parcelas=parcelas,
+                    devolvida_em=min(depois[0].dia, hoje) if devolvida else None,
+                    cobrada_de_novo=devolvida and any(li.premio > 0 for li in depois),
                 )
             )
-    except ValidationError:  # a mensagem do Pydantic traz o valor
-        raise FalhaLista("valor_fora_do_limite") from None
+
+    dias, meses = somar(extratos, emissoes, {})
     return Apuracao(
         dias=dias,
         meses=meses,
@@ -300,6 +304,45 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
         ),
         emissoes=emissoes,
     )
+
+
+def somar(
+    extratos: list[Extrato], emissoes: list[Emissao], ajustes: dict[date, int]
+) -> tuple[list[DiaJustos], list[MesJustos]]:
+    """Dias e meses das Metas; `ajustes` traz o desconto (negativo) de cada dia, em centavos."""
+    por_dia: dict[date, list[int]] = defaultdict(list)
+    for emissao in emissoes:
+        por_dia[emissao.dia].append(emissao.centavos)
+    do_ano = [e for e in extratos if e.mes >= METAS_DESDE]
+    try:
+        dias = [
+            DiaJustos(
+                date=dia,
+                premium_cents=sum(por_dia.get(dia, [])),
+                adjustment_cents=ajustes.get(dia, 0),
+                documents=len(por_dia.get(dia, [])),
+            )
+            for dia in sorted({*por_dia, *ajustes})
+        ]
+        meses = []
+        for e in do_ano:
+            do_mes = [d for d in dias if d.date.replace(day=1) == e.mes]
+            meses.append(
+                MesJustos(
+                    month=e.mes,
+                    premium_cents=sum(d.premium_cents for d in do_mes),
+                    adjustment_cents=sum(d.adjustment_cents for d in do_mes),
+                    documents=sum(d.documents for d in do_mes),
+                    movement_cents=_centavos(e.premio),
+                    movement_rows=e.total,
+                    commission_csv_cents=None,
+                    commission_panel_cents=_centavos(e.comissao),  # regra 4: valor do portal
+                    commission_provisional=e.provisorio,
+                )
+            )
+    except ValidationError:  # a mensagem do Pydantic traz o valor
+        raise FalhaLista("valor_fora_do_limite") from None
+    return dias, meses
 
 
 def imprimir(extratos: list[Extrato], apuracao: Apuracao, valores: bool) -> None:

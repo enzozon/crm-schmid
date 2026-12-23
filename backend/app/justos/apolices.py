@@ -1,0 +1,305 @@
+"""Cancelamentos da Justos (spec 052): emitida pelo número original de parcelas e o que saiu depois.
+
+O portal encolhe o número de parcelas quando cancela, então o original é guardado na primeira vez
+que a apólice aparece sem cancelamento. No banco ela é só um HMAC com segredo do ambiente: nada
+daqui vai para log ou aviso além do código do motivo.
+"""
+
+import hmac
+import os
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.cadastros.listas import FalhaLista
+from app.justos.coletor import FUSO, Apuracao, Emissao, Extrato, somar
+
+SEGREDO = "JUSTOS_APOLICE_SEGREDO"
+MINIMO_SEGREDO = 32
+# Contrato de um ano: o portal grava o fim natural com poucos dias de diferença.
+DIAS_FIM_NATURAL = 355
+
+Situacao = Literal["vigente", "cancelada"]
+Lista = dict[str, Situacao]  # uuid da apólice anual, só na memória da coleta
+
+_LER_LISTA = """async (ano) => {
+    const token = localStorage.getItem('token');
+    if (!token) return {erro: 'navegador_sem_login'};
+    const txt = v => typeof v === 'string' ? v : null;
+    const linhas = [];
+    let total = null;
+    for (let pagina = 1; pagina <= 1000; pagina++) {
+        let corpo;
+        try {
+            const resposta = await fetch(
+                'https://api.justos.com.br/consulting/policies'
+                    + `?created_from=2020-01-01&created_to=${ano}-12-31`
+                    + `&page=${pagina}&per_page=100`,
+                {headers: {Authorization: `Bearer ${token}`}, redirect: 'error',
+                 signal: AbortSignal.timeout(30000)});
+            if (!resposta.ok) return {erro: 'erro_portal'};
+            corpo = await resposta.json();
+        } catch {
+            return {erro: 'erro_portal'};
+        }
+        const t = corpo?.meta?.total;
+        if (!Array.isArray(corpo?.data) || !Number.isInteger(t) || t < 0) {
+            return {erro: 'formato_novo resposta'};
+        }
+        if (pagina === 1) total = t;
+        if (t !== total || corpo.data.length !== Math.min(100, total - linhas.length)) {
+            return {erro: 'paginacao_incompleta'};
+        }
+        for (const l of corpo.data) {
+            linhas.push({apolice: txt(l?.uuid), tipo: txt(l?.policy_type), situacao: txt(l?.status),
+                inicio: txt(l?.valid_from), fim: txt(l?.valid_until)});
+        }
+        if (linhas.length === total) return {linhas};
+    }
+    return {erro: 'paginacao_incompleta'};
+}"""
+
+
+def segredo() -> bytes | None:
+    valor = os.environ.get(SEGREDO, "").strip()
+    return valor.encode() if len(valor) >= MINIMO_SEGREDO else None
+
+
+def _dia(valor: str | None) -> date:
+    try:
+        quando = datetime.fromisoformat(valor or "")
+    except ValueError:
+        raise FalhaLista("formato_novo vigencia") from None
+    return quando.astimezone(FUSO).date() if quando.tzinfo else quando.date()
+
+
+def interpretar(bruto: dict[str, Any]) -> Lista:
+    """Situação de cada anual. Cancelada é a inativa que terminou antes do fim do contrato."""
+    if "erro" in bruto:
+        raise FalhaLista(bruto["erro"])
+    lista: Lista = {}
+    vistas: set[str] = set()
+    for li in bruto["linhas"]:
+        if (
+            not li["apolice"]
+            or li["tipo"] not in ("annual", "monthly")
+            or li["situacao"] not in ("active", "suspended", "inactive")
+        ):
+            raise FalhaLista("formato_novo apolice")
+        if li["apolice"] in vistas:  # a ordem mudou entre páginas: outra apólice se perdeu
+            raise FalhaLista("linha_repetida")
+        vistas.add(li["apolice"])
+        if li["tipo"] == "monthly":  # a mensal se resolve pelo extrato
+            continue
+        cancelada = (
+            li["situacao"] == "inactive"
+            and (_dia(li["fim"]) - _dia(li["inicio"])).days < DIAS_FIM_NATURAL
+        )
+        lista[li["apolice"]] = "cancelada" if cancelada else "vigente"
+    return lista
+
+
+def ler_lista(pagina: Page, hoje: date) -> Lista | None:
+    """None quando o portal não entrega a lista inteira: a coleta do extrato segue sem ela."""
+    try:
+        return interpretar(pagina.evaluate(_LER_LISTA, hoje.year))
+    except FalhaLista as falha:
+        print(f"justos_renda: lista de apolices {falha}")
+    except (KeyError, TypeError, AttributeError, PlaywrightError):
+        print("justos_renda: lista de apolices falha_na_leitura")
+    return None
+
+
+@dataclass(frozen=True)
+class Guardada:
+    parcelas: int | None  # número original; None quando já estava cancelada na primeira vista
+    emitido: int = field(repr=False)
+    cancelado: int = field(repr=False)
+    a_conferir: str | None
+
+
+def situar(
+    e: Emissao, situacao: Situacao | None, lista_lida: bool, antes: Guardada | None
+) -> Guardada:
+    """Emitido e cancelado de uma apólice hoje. O que o portal não prova fica a conferir."""
+    if not e.anual:
+        if e.cobrada_de_novo:
+            return Guardada(1, e.centavos, 0, "cobrada_de_novo")
+        return Guardada(1, e.centavos, e.centavos if e.devolvida_em else 0, None)
+    original = antes.parcelas if antes else None
+    emitido = antes.emitido if antes and original else e.centavos
+    sem_original = antes is not None and antes.a_conferir == "original_desconhecido"
+    if situacao is None:
+        motivo = "fora_da_lista" if antes is None or lista_lida else antes.a_conferir
+        return Guardada(
+            original,
+            emitido,
+            antes.cancelado if antes else 0,
+            "original_desconhecido" if sem_original else motivo,
+        )
+    if original is None:
+        if situacao == "cancelada" or sem_original:
+            return Guardada(None, e.centavos, 0, "original_desconhecido")
+        original = e.parcelas
+    if situacao == "vigente":
+        if e.parcelas != original:
+            return Guardada(original, emitido, 0, "parcelas_mudaram")
+        return Guardada(original, e.centavos, 0, None)
+    if original == 1:
+        return Guardada(original, emitido, 0, "a_vista")
+    if e.parcelas < original:
+        return Guardada(original, emitido, max(0, emitido - e.centavos), None)
+    motivo = "sem_reducao" if e.parcelas == original else "parcelas_mudaram"
+    return Guardada(original, emitido, 0, motivo)
+
+
+def _codigo(chave: bytes, tenant: UUID, apolice: str) -> str:
+    return hmac.digest(chave, f"{tenant}:{apolice}".encode(), "sha256").hex()
+
+
+def aplicar(
+    db: Session, tenant: UUID, titular: UUID, extratos: list[Extrato], apuracao: Apuracao,
+    lista: Lista | None, agora: datetime, abertura: date,
+) -> tuple[Apuracao, str | None, bool]:  # fmt: skip
+    """Apuração com a emitida original e os descontos das Metas, o motivo de não ter conferido e
+    se as emissões saíram do que está guardado. Falha aqui nunca derruba a coleta."""
+    chave = segredo()
+    falha = "segredo_ausente"
+    if chave:
+        try:
+            with db.begin_nested():
+                emissoes = _conciliar(db, tenant, chave, apuracao.emissoes, lista, agora)
+                ajustes = _descontos(db, tenant, titular, None)
+                dias, meses = somar(extratos, emissoes, ajustes)
+            conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
+            return conferida, None if lista is not None else "lista_indisponivel", True
+        except FalhaLista as erro:
+            falha = str(erro)
+        except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
+            falha = "falha_nas_apolices"
+    # Sem os originais, o portal já encolheu a emissão dos meses abertos: só vale o desconto de
+    # emissão de mês fechado, senão a mesma apólice sairia duas vezes.
+    ajustes = _descontos(db, tenant, titular, abertura)
+    dias, meses = somar(extratos, apuracao.emissoes, ajustes)
+    return replace(apuracao, dias=dias, meses=meses), falha, False
+
+
+def _conciliar(
+    db: Session, tenant: UUID, chave: bytes, emissoes: Iterable[Emissao],
+    lista: Lista | None, agora: datetime,
+) -> list[Emissao]:  # fmt: skip
+    guardadas = {
+        r.codigo: Guardada(r.parcelas_originais, r.emitido_centavos, r.cancelado, r.a_conferir)
+        for r in db.execute(
+            text("""
+            SELECT a.codigo,a.parcelas_originais,a.emitido_centavos,a.a_conferir,
+                   coalesce((SELECT sum(m.centavos) FROM justos_apolices_movimentos m
+                       WHERE m.tenant_id=a.tenant_id AND m.codigo=a.codigo),0)::bigint AS cancelado
+              FROM justos_apolices a WHERE a.tenant_id=:t"""),
+            {"t": tenant},
+        )
+    }
+    atuais = {_codigo(chave, tenant, e.apolice): e for e in emissoes}
+    if guardadas and atuais and not guardadas.keys() & atuais.keys():
+        raise FalhaLista("segredo_mudou")
+    hoje = agora.astimezone(FUSO).date()
+    saida, linhas, movimentos = [], [], []
+    for codigo, e in atuais.items():
+        antes = guardadas.get(codigo)
+        situacao = (lista or {}).get(e.apolice)
+        nova = situar(e, situacao, lista is not None, antes)
+        saida.append(replace(e, centavos=nova.emitido))
+        linhas.append(
+            {
+                "t": tenant,
+                "c": codigo,
+                "n": e.anual,
+                "d": e.dia,
+                "p": nova.parcelas,
+                "e": nova.emitido,
+                "v": agora,
+                "f": agora if lista is not None else None,
+                "a": nova.a_conferir,
+            }
+        )
+        delta = nova.cancelado - (antes.cancelado if antes else 0)
+        if delta:
+            # Vista pela primeira vez já devolvida: vale o dia do estorno, que o extrato informa.
+            dia = e.devolvida_em if antes is None and e.devolvida_em else hoje
+            movimentos.append({"t": tenant, "c": codigo, "d": dia, "v": delta})
+    if linhas:
+        db.execute(
+            text("""
+            INSERT INTO justos_apolices AS a (tenant_id,codigo,anual,emissao,parcelas_originais,
+                emitido_centavos,vista_em,conferida_em,a_conferir)
+            VALUES(:t,:c,:n,:d,:p,:e,:v,:f,:a)
+            ON CONFLICT (tenant_id,codigo) DO UPDATE SET emissao=EXCLUDED.emissao,
+                parcelas_originais=EXCLUDED.parcelas_originais,
+                emitido_centavos=EXCLUDED.emitido_centavos,a_conferir=EXCLUDED.a_conferir,
+                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em)"""),
+            linhas,
+        )
+    if movimentos:
+        db.execute(
+            text("""
+            INSERT INTO justos_apolices_movimentos AS m (tenant_id,codigo,dia,centavos)
+            VALUES(:t,:c,:d,:v)
+            ON CONFLICT (tenant_id,codigo,dia) DO UPDATE SET centavos=m.centavos+EXCLUDED.centavos
+            """),
+            movimentos,
+        )
+    db.execute(
+        text(
+            "UPDATE justos_apolices SET a_conferir='fora_do_extrato'"
+            " WHERE tenant_id=:t AND codigo<>ALL(:c)"
+        ),
+        {"t": tenant, "c": list(atuais)},
+    )
+    return saida
+
+
+def _descontos(
+    db: Session, tenant: UUID, titular: UUID, emitida_antes: date | None
+) -> dict[date, int]:
+    """O que sai das Metas em cada dia: cancelamento no mesmo mês da emissão, ou de apólice que já
+    contou para o titular em mês publicado. `emitida_antes` limita às emissões anteriores a ela.
+
+    Posição sem `com_apolices` tem a emissão crua do portal: contou inteira só se foi lida antes do
+    primeiro cancelamento; depois dele o portal já a encolheu. A primeira conferência do tenant
+    não sabe quando cada apólice apareceu, e vale a data de emissão."""
+    return {
+        r.dia: -r.centavos
+        for r in db.execute(
+            text("""
+            SELECT m.dia,sum(m.centavos)::bigint AS centavos
+              FROM justos_apolices_movimentos m
+              JOIN justos_apolices a ON a.tenant_id=m.tenant_id AND a.codigo=m.codigo
+             WHERE m.tenant_id=:t
+               AND (CAST(:x AS date) IS NULL OR a.emissao<CAST(:x AS date))
+               AND (date_trunc('month',a.emissao)=date_trunc('month',m.dia)
+                        AND a.a_conferir IS DISTINCT FROM 'fora_do_extrato'
+                    OR date_trunc('month',a.emissao)<>date_trunc('month',m.dia) AND EXISTS(
+                        SELECT 1 FROM justos_renda_competencias c
+                          JOIN justos_renda_importacoes i
+                            ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
+                         WHERE c.tenant_id=a.tenant_id AND i.usuario_id=:u
+                           AND (i.com_apolices
+                                OR (i.gerado_em AT TIME ZONE 'America/Sao_Paulo')::date<(
+                                    SELECT min(p.dia) FROM justos_apolices_movimentos p
+                                     WHERE p.tenant_id=a.tenant_id AND p.codigo=a.codigo))
+                           AND c.competencia=date_trunc('month',a.emissao)::date
+                           AND i.fim>=a.emissao
+                           AND (i.gerado_em>=a.vista_em OR a.vista_em=(
+                                SELECT min(p.vista_em) FROM justos_apolices p
+                                 WHERE p.tenant_id=a.tenant_id))))
+             GROUP BY m.dia HAVING sum(m.centavos)<>0"""),
+            {"t": tenant, "u": titular, "x": emitida_antes},
+        )
+    }
