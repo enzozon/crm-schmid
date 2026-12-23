@@ -236,9 +236,11 @@ def test_ia_bloqueia_importado_sem_aceite_ate_ciencia_em_completar(
             {"t": fixture_cad.tenant, "p": pedido, "token": token},
         )
         # o aceite do Forms legado já libera a IA (0032); sem ele, só a Ciência do completar
-        assert conn.execute(text(_PROXIMO)).mappings().one()["pedido_id"] == pedido
+        assert (
+            conn.execute(text(_PROXIMO), {"pedidos": None}).mappings().one()["pedido_id"] == pedido
+        )
         conn.execute(text("DELETE FROM pedido_aceites WHERE pedido_id = :p"), {"p": pedido})
-        assert conn.execute(text(_PROXIMO)).first() is None
+        assert conn.execute(text(_PROXIMO), {"pedidos": None}).first() is None
     d = dados(seguradoras=("bradesco",))
     with publico_engine.begin() as conn:
         conn.execute(
@@ -246,7 +248,9 @@ def test_ia_bloqueia_importado_sem_aceite_ate_ciencia_em_completar(
             {"token": token, "d": json.dumps(d)},
         )
     with owner_engine.begin() as conn:
-        assert conn.execute(text(_PROXIMO)).mappings().one()["pedido_id"] == pedido
+        assert (
+            conn.execute(text(_PROXIMO), {"pedidos": None}).mappings().one()["pedido_id"] == pedido
+        )
 
 
 def test_delta_em_ordem_cronologica_e_falha_de_banco_atomica(

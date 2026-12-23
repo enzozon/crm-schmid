@@ -103,8 +103,9 @@ Funções `SECURITY DEFINER` (EXECUTE só para `crm_app`):
 | GET | `/api/cadastros/pedidos/{id}/extracoes` | gestor, administrativo | `ExtracaoIA[]` | 403 comercial; 404 |
 | POST | `/api/cadastros/extracoes/{id}/revisar` | gestor, administrativo | `ExtracaoIA` | 403 comercial; 404 |
 
-Worker: `uv run python -m app.ia.extracao [--limite N]`, com `MIGRATION_DATABASE_URL`
-(`crm_owner`), como o expurgo.
+Worker: `uv run python -m app.ia.extracao [--limite N] [--pedido ID ...]`, com
+`MIGRATION_DATABASE_URL` (`crm_owner`), como o expurgo. Com `--pedido`, lê só os documentos
+dos pedidos informados; as regras de autorização continuam valendo.
 
 ## Telas
 - Detalhe do pedido (`CadastroPedidoPage`), seção **"Conferência por IA"**, só para gestor e
