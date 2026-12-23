@@ -174,7 +174,7 @@ def _envelhecer(engine: Engine, pid: uuid.UUID, idade: str, status: str = "recus
     _sql(
         engine,
         f"UPDATE pedidos_cadastro SET criado_em = {quando}, documentos_expurgados_em = NULL,"
-        " socios_expurgados_em = NULL WHERE id = :p",
+        f" socios_expurgados_em = NULL, token_expira_em = {quando} WHERE id = :p",
         **p,
     )
     _sql(
@@ -385,24 +385,76 @@ def test_bancarios_preservam_envio_posterior_ao_encerramento(
     assert criado.status_code == 201
     (pid,) = _bancarios(owner_engine)
     _envelhecer(owner_engine, pid, "12 months 10 days")
-    # O status já é final e o link continua válido. Simula o envelhecimento após o upload real.
-    assert _enviar(portal, criado.json()["token"], "socio_rg", 1).status_code == 201
-    _sql(
-        owner_engine,
-        "UPDATE pedido_documentos SET criado_em=now()-interval '12 months -10 days'"
-        " WHERE pedido_id=:p AND tipo='socio_rg'",
-        p=pid,
+    # O status já é final e o link continua válido. Simula o envelhecimento após os uploads reais.
+    _sql(owner_engine, "UPDATE pedidos_cadastro SET token_expira_em = now() + interval '1 day'")
+    for tipo, idade in (("socio_rg", "12 months -5 days"), ("socio_cpf", "12 months -10 days")):
+        assert _enviar(portal, criado.json()["token"], tipo, 1).status_code == 201
+        _sql(
+            owner_engine,
+            "UPDATE pedido_documentos SET criado_em = now() - CAST(:i AS interval)"
+            " WHERE pedido_id = :p AND tipo = :t",
+            p=pid,
+            i=idade,
+            t=tipo,
+        )
+    _sql(owner_engine, "UPDATE pedidos_cadastro SET token_expira_em = now() - interval '11 months'")
+    with owner_engine.connect() as conn:
+        ultimo = conn.scalar(text("SELECT max(criado_em) FROM pedido_documentos"))
+        historico = conn.scalar(text("SELECT count(*) FROM pedido_historico"))
+    registro = (
+        "SELECT em, usuario_id, campos FROM auditoria_cadastro"
+        " WHERE pedido_id = :p AND 'anexar_documento' = ANY (campos)"
     )
-    primeira = expurgo.executar(owner_engine)
-    assert (primeira.bancarios, primeira.documentos) == (0, 1)
-    assert _bancarios(owner_engine) == {pid}
 
-    segunda = expurgo.executar(owner_engine)
-    restantes = _bancarios(owner_engine)
-    if segunda.bancarios == 1 and not restantes:
-        pytest.xfail("t054r: o expurgo de sócios perde a data do anexo após o encerramento")
-    assert segunda.bancarios == 0
-    assert restantes == {pid}
+    simulada = expurgo.executar(owner_engine, dry_run=True)
+    with owner_engine.connect() as conn:
+        assert conn.execute(text(registro), {"p": pid}).all() == []
+    primeira = expurgo.executar(owner_engine)
+    assert (primeira.bancarios, primeira.documentos) == (0, 2)
+    assert (simulada.bancarios, simulada.documentos) == (0, 2)
+    for _ in range(2):
+        assert expurgo.executar(owner_engine).bancarios == 0
+    assert _bancarios(owner_engine) == {pid}
+    with owner_engine.connect() as conn:
+        # um registro só, com a data do envio mais recente
+        assert [tuple(r) for r in conn.execute(text(registro), {"p": pid})] == [
+            (ultimo, None, ["anexar_documento", "socio_cpf"])
+        ]
+        assert conn.scalar(text("SELECT count(*) FROM pedido_historico")) == historico
+
+    # 12 meses exatos do último envio; a validade do link, mais nova, não estende
+    recuo = "UPDATE auditoria_cadastro SET em = em - CAST(:i AS interval) WHERE pedido_id = :p"
+    _sql(owner_engine, recuo, p=pid, i="9 days 23 hours")
+    assert _vence(owner_engine) == 0
+    _sql(owner_engine, recuo, p=pid, i="2 hours")
+    assert expurgo.executar(owner_engine).bancarios == 1
+    assert not _bancarios(owner_engine)
+
+
+def test_bancarios_de_pedido_limpo_antes_do_registro_do_envio(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sem a data do envio, vale o fim do link, limitado pela data da limpeza."""
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    pid = _novo(portal, owner_engine)
+    _envelhecer(owner_engine, pid, "20 months")
+    _sql(owner_engine, "DELETE FROM pedido_socios WHERE pedido_id = :p", p=pid)
+    datas = (
+        "UPDATE pedidos_cadastro SET token_expira_em = now() - CAST(:link AS interval),"
+        " socios_expurgados_em = now() - CAST(:limpeza AS interval) WHERE id = :p"
+    )
+    for link, limpeza, vence in (
+        ("12 months -1 day", "1 day", 0),
+        ("12 months 1 day", "1 day", 1),
+        ("1 day", "12 months 1 day", 1),
+        (None, "1 day", 1),  # nunca teve link: não houve envio pelo portal
+    ):
+        _sql(owner_engine, datas, p=pid, link=link, limpeza=limpeza)
+        assert _vence(owner_engine) == vence, (link, limpeza)
 
 
 @pytest.mark.parametrize(("status", "prazo"), [("recusado", "12 months"), ("concluido", "5 years")])

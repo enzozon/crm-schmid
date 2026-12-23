@@ -44,7 +44,9 @@ ANOS_BANCARIOS = 5  # #514: pedido com par concluído
 # #514. Documentos e sócios já expurgados perderam a data do movimento: como a limpeza só
 # apaga abandonado há :abandono meses, o movimento é anterior a "data da limpeza - :abandono".
 # Nos sócios isso só vale com par não final: o outro caminho (pares finais há 12 meses) mantém
-# as datas dos pares, e a edição posterior fica na auditoria.
+# as datas dos pares, e a edição posterior fica na auditoria. A data do último documento de sócio
+# vai para a auditoria antes da limpeza (GUARDAR_ENVIO_SOCIO). Pedido limpo antes disso existir: o
+# envio só era possível com o link válido, então conta a validade do link (só adia).
 EXPURGAR_BANCARIOS = text("""
 DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
  WHERE c.tenant_id = b.tenant_id AND c.id = b.pedido_id
@@ -77,15 +79,41 @@ DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
             WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id),
           (SELECT max(a.em) FROM auditoria_cadastro a
             WHERE a.tenant_id = c.tenant_id AND a.pedido_id = c.id
-              AND a.acao IN ('editar_complemento', 'remover_documento')),
+              AND (a.acao IN ('editar_complemento', 'remover_documento')
+                   OR (a.acao = 'editar_pedido' AND 'anexar_documento' = ANY (a.campos)))),
           c.documentos_expurgados_em - make_interval(months => :abandono),
           CASE WHEN NOT coalesce((
                  SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))
                    FROM pedido_seguradoras s
                   WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id), false)
-               THEN c.socios_expurgados_em - make_interval(months => :abandono) END
+               THEN c.socios_expurgados_em - make_interval(months => :abandono)
+               WHEN c.token_expira_em IS NOT NULL AND c.socios_expurgados_em IS NOT NULL
+                    AND NOT EXISTS (
+                      SELECT 1 FROM auditoria_cadastro a
+                       WHERE a.tenant_id = c.tenant_id AND a.pedido_id = c.id
+                         AND a.usuario_id IS NULL AND a.acao = 'editar_pedido'
+                         AND 'anexar_documento' = ANY (a.campos))
+               THEN least(c.token_expira_em, c.socios_expurgados_em) END
         ) < now() - make_interval(months => :retencao)
  END
+""")
+
+# #514: cadastro_expurgar_socios apaga estes documentos. Mesmo formato do anexo feito pela equipe
+# (0059), com a data do envio e sem usuário; o gatilho do histórico (0074) ignora esse formato.
+GUARDAR_ENVIO_SOCIO = text("""
+INSERT INTO auditoria_cadastro (tenant_id, acao, pedido_id, campos, em)
+SELECT DISTINCT ON (d.tenant_id, d.pedido_id)
+       d.tenant_id, 'editar_pedido', d.pedido_id, ARRAY['anexar_documento', d.tipo], d.criado_em
+  FROM pedido_documentos d
+  JOIN pedido_dados_bancarios b ON (b.tenant_id, b.pedido_id) = (d.tenant_id, d.pedido_id)
+ WHERE d.tipo IN ('socio_rg', 'socio_cpf', 'socio_susep')
+   AND EXISTS (SELECT 1 FROM pedido_socios x
+                WHERE x.tenant_id = d.tenant_id AND x.pedido_id = d.pedido_id)
+   AND (SELECT bool_and(s.status IN ('recusado', 'cancelado'))
+               AND max(s.atualizado_em) < now() - make_interval(months => :retencao)
+          FROM pedido_seguradoras s
+         WHERE s.tenant_id = d.tenant_id AND s.pedido_id = d.pedido_id)
+ ORDER BY d.tenant_id, d.pedido_id, d.criado_em DESC
 """)
 
 
@@ -139,6 +167,7 @@ def executar(engine: Engine, agora: float | None = None, *, dry_run: bool = Fals
         r.leads = int(
             conn.execute(text("SELECT funil_expurgar_leads(:d)"), {"d": DIAS_LEADS}).scalar_one()
         )
+        conn.execute(GUARDAR_ENVIO_SOCIO, {"retencao": MESES_RETENCAO})
         chaves += conn.execute(
             text("SELECT cadastro_expurgar_socios(:a, :r)"),
             {"a": MESES_ABANDONO, "r": MESES_RETENCAO},
