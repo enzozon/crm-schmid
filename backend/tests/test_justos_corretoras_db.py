@@ -581,3 +581,18 @@ def test_ficha_mensal_com_lacuna_comissao_e_isolamento(
         resposta = ler(time_a, "davi", f"/{corretor}/meses", mes=MAR)
         assert resposta.status_code == 404
         assert resposta.json() == {"detail": "Corretora não encontrada"}
+
+
+def test_quem_so_tem_parcela_antiga_parou_tambem_para_gestor_sem_metas(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, A)
+    cadastrar(owner_engine, time_a, B)
+    gravar_ranking(owner_engine, time_a, MAR, {JAN: [(A, 200), (B, 100)], FEV: [(A, 0), (B, 100)]})
+    r = ler(time_a, "gestor", mes=FEV).json()
+    assert [(i["premio_centavos"], i["situacao"]) for i in r["itens"]] == [
+        (100, "cresceu"),
+        (0, "parou"),
+    ]
+    assert "1 corretora parou" in {i["regra"]: i["texto"] for i in r["insights"]}["b"]
+    assert all("comissao_centavos" not in i for i in r["itens"])

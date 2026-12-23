@@ -58,14 +58,15 @@ def test_insights_em_ordem_e_com_periodo() -> None:
     base = {a: ("A", 100000), b: ("B", 100000), d: ("D", 200000)}
     frases = dict(insights(MAR, FEV, atual, base, 800000, 2, [JAN], [ABR], ABR))
     assert list(frases) == list("abcde")
-    assert "2026-02 a 2026-03" in frases["a"] and "A (R$ 3.000,00)" in frases["a"]
+    assert "02/2026 a 03/2026" in frases["a"] and "A (R$ 3.000,00)" in frases["a"]
     assert "D (R$ 2.000,00)" in frases["a"]
-    assert "1 corretora(s)" in frases["b"] and "R$ 2.000,00 em 2026-02" in frases["b"]
-    assert "75,0% de 2026-03" in frases["c"]
+    assert frases["b"] == "1 corretora parou em 03/2026; em 02/2026 somava R$ 2.000,00."
+    assert "75,0% de 03/2026" in frases["c"]
     assert (
-        "2 corretora(s)" in frases["d"] and "nos meses com detalhe (faltam 2026-01)" in frases["d"]
+        "2 corretoras ativas" in frases["d"]
+        and "nos meses com detalhe (faltam 01/2026)" in frases["d"]
     )
-    assert frases["e"] == "1 mês(es) sem detalhe: 2026-04."
+    assert frases["e"] == "1 mês sem detalhe: 04/2026."
     assert [regra for regra, _ in insights(MAR, FEV, atual, base, None, None, [], [ABR], ABR)] == [
         "a",
         "e",

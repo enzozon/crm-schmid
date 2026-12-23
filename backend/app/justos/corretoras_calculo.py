@@ -58,6 +58,10 @@ def _percentual(pontos_base: int) -> str:
     return f"{inteiro},{decimal}%"
 
 
+def _conta(n: int, um: str, varias: str) -> str:
+    return f"{n} {um if n == 1 else varias}"
+
+
 def insights(
     atual: date | None,
     base: date | None,
@@ -91,13 +95,15 @@ def insights(
                 valor, nome = min(valores, key=lambda item: (-item[0], item[1]))
                 extremos.append(f"{rotulo}: {nome} ({_reais(valor)})")
         if extremos:
-            frases.append(("a", f"{base:%Y-%m} a {atual:%Y-%m}: {'; '.join(extremos)}."))
+            frases.append(("a", f"{base:%m/%Y} a {atual:%m/%Y}: {'; '.join(extremos)}."))
         if total is not None and pararam:
             frases.append(
                 (
                     "b",
-                    f"{len(pararam)} corretora(s) pararam em {atual:%Y-%m} e somavam "
-                    f"{_reais(sum(pararam))} em {base:%Y-%m}.",
+                    f"{_conta(len(pararam), 'corretora parou', 'corretoras pararam')} em "
+                    f"{atual:%m/%Y}; em {base:%m/%Y} "
+                    f"{'somava' if len(pararam) == 1 else 'somavam'} "
+                    f"{_reais(sum(pararam))}.",
                 )
             )
     if atual is not None and producao is not None and total is not None:
@@ -105,21 +111,24 @@ def insights(
         parte = participacao(sum(maiores), total) if len(maiores) == 3 else None
         if parte is not None:
             frases.append(
-                ("c", f"As 3 maiores respondem por {_percentual(parte)} de {atual:%Y-%m}.")
+                ("c", f"As 3 maiores respondem por {_percentual(parte)} de {atual:%m/%Y}.")
             )
     if sem_producao is not None:
         ressalva = ""
         if faltantes_historico:
-            meses = ", ".join(f"{mes:%Y-%m}" for mes in faltantes_historico)
+            meses = ", ".join(f"{mes:%m/%Y}" for mes in faltantes_historico)
             ressalva = f", nos meses com detalhe (faltam {meses})"
         frases.append(
             (
                 "d",
-                f"{sem_producao} corretora(s) ativa(s) sem produção desde janeiro de 2026 "
-                f"até {escolhido:%Y-%m}{ressalva}.",
+                f"{_conta(sem_producao, 'corretora ativa', 'corretoras ativas')} "
+                "sem produção desde janeiro de 2026 "
+                f"até {escolhido:%m/%Y}{ressalva}.",
             )
         )
     if faltantes_consulta:
-        meses = ", ".join(f"{mes:%Y-%m}" for mes in faltantes_consulta)
-        frases.append(("e", f"{len(faltantes_consulta)} mês(es) sem detalhe: {meses}."))
+        meses = ", ".join(f"{mes:%m/%Y}" for mes in faltantes_consulta)
+        frases.append(
+            ("e", f"{_conta(len(faltantes_consulta), 'mês', 'meses')} sem detalhe: {meses}.")
+        )
     return frases

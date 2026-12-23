@@ -164,10 +164,12 @@ def ranking(
     linhas.pop(None, None)
     visiveis = [r for r in linhas.values() if editor or r["quantidade"] > 0]
     if periodo == "mes" and comparar and anterior:
+        # Só parcelas antigas no mês também é "parou": aparece zerada para quem não vê a comissão.
+        ids = {r["corretor_id"] for r in visiveis}
         visiveis.extend(
             dict(corretor_id=corretor_id, nome=nome, premio_centavos=0, quantidade=0)
             for corretor_id, (nome, premio) in anterior.items()
-            if premio > 0 and corretor_id not in linhas
+            if premio > 0 and corretor_id not in ids
         )
     ordenadas = sorted(visiveis, key=lambda r: (-r["premio_centavos"], r["nome"], r["corretor_id"]))
     itens = []
