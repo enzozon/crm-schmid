@@ -4,14 +4,14 @@ import {
   consultarCep,
   editarBancarios,
   editarPedido,
-  lerBancariosMascarados,
+  lerBancarios,
   type Bancarios,
-  type BancarioEntrada,
+  type EditarBancarios,
   type EditarPedido,
   type Pedido,
 } from '../../pages/cadastros/api';
 import { formatarCep, formatarCnpj, soDigitos } from '../../utils/documentos';
-import { IconAlert, IconShield } from '../Icons';
+import { IconAlert } from '../Icons';
 import { ModalDialog } from '../ModalDialog';
 import { mensagemErro } from './dialogos';
 import { valorBR } from './SociosDialog';
@@ -82,7 +82,8 @@ const BANCO = {
   pix_tipo: 'Tipo de chave PIX',
   pix_chave: 'Chave PIX',
 };
-type CampoBanco = keyof typeof BANCO;
+const CAMPOS_CONTA = ['banco_codigo', 'agencia', 'agencia_digito', 'conta', 'digito'] as const;
+type CampoBanco = (typeof CAMPOS_CONTA)[number];
 
 const ROTULOS: Record<string, string> = {
   ...TEXTOS,
@@ -130,17 +131,10 @@ export function EditarPedidoDialog({
   const [producao, setProducao] = useState(() =>
     String(pedido.producao_ano ?? '').replace('.', ','),
   );
-  const [mascarados, setMascarados] = useState<Bancarios | null | undefined>(undefined);
+  const [bancarios, setBancarios] = useState<Bancarios | null | undefined>(undefined);
+  const [erroBanco, setErroBanco] = useState<string | null>(null);
   const [trocarBanco, setTrocarBanco] = useState(false);
-  const [banco, setBanco] = useState<Record<CampoBanco, string>>({
-    banco_codigo: '',
-    agencia: '',
-    agencia_digito: '',
-    conta: '',
-    digito: '',
-    pix_tipo: '',
-    pix_chave: '',
-  });
+  const [banco, setBanco] = useState<Partial<Record<CampoBanco, string>>>({});
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
   const [avisoCep, setAvisoCep] = useState<string | null>(null);
@@ -159,15 +153,21 @@ export function EditarPedidoDialog({
 
   useEffect(() => {
     const controller = new AbortController();
-    lerBancariosMascarados(pedido.id, controller.signal)
-      .then(setMascarados)
+    lerBancarios(pedido.id, controller.signal)
+      .then((dados) => {
+        if (!controller.signal.aborted) setBancarios(dados);
+      })
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) {
           onUnauthorized();
           return;
         }
-        setMascarados(null);
+        if (error instanceof ApiError && error.status === 404) {
+          setBancarios(null);
+        } else {
+          setErroBanco(mensagemErro(error, 'ler os dados bancários'));
+        }
       });
     return () => controller.abort();
   }, [pedido.id, onUnauthorized]);
@@ -261,15 +261,18 @@ export function EditarPedidoDialog({
       }
       mudancas.producao_ano = valor;
     }
-    const entradaBanco: BancarioEntrada | null = trocarBanco
-      ? {
-          banco_codigo: banco.banco_codigo.trim(),
-          agencia: banco.agencia.trim(),
-          conta: banco.conta.trim(),
-          digito: banco.digito.trim(),
-          agencia_digito: banco.agencia_digito.trim() || null,
+    const entradaBanco: EditarBancarios = {};
+    if (trocarBanco) {
+      for (const campo of CAMPOS_CONTA) {
+        const valor = banco[campo]?.trim();
+        if (valor === undefined || valor === (bancarios?.[campo] ?? '').trim()) continue;
+        if (campo === 'agencia_digito') {
+          entradaBanco[campo] = valor.toUpperCase() || null;
+        } else {
+          entradaBanco[campo] = valor;
         }
-      : null;
+      }
+    }
 
     setEnviando(true);
     setErro(null);
@@ -278,7 +281,7 @@ export function EditarPedidoDialog({
       if (Object.keys(mudancas).length > 0) {
         await editarPedido(pedido.id, mudancas);
       }
-      if (entradaBanco) {
+      if (Object.keys(entradaBanco).length > 0) {
         try {
           await editarBancarios(pedido.id, entradaBanco);
         } catch (error: unknown) {
@@ -336,7 +339,7 @@ export function EditarPedidoDialog({
         type="text"
         className="input mono"
         autoComplete="off"
-        value={banco[campo]}
+        value={banco[campo] ?? bancarios?.[campo] ?? ''}
         onChange={(e) => setBanco((atual) => ({ ...atual, [campo]: e.target.value }))}
         aria-invalid={erros[campo] || erros.bancario ? 'true' : undefined}
         disabled={enviando}
@@ -503,14 +506,16 @@ export function EditarPedidoDialog({
         </div>
 
         <h3 className="form-section-title">Banco</h3>
-        {mascarados === undefined ? (
+        {erroBanco ? (
+          <p role="alert">{erroBanco}</p>
+        ) : bancarios === undefined ? (
           <p className="surface-card-desc">Carregando dados bancários…</p>
-        ) : mascarados ? (
-          <dl className="detail-grid" aria-label="Dados bancários atuais (mascarados)">
-            {(Object.keys(BANCO) as CampoBanco[]).map((campo) => (
+        ) : bancarios ? (
+          <dl className="detail-grid" aria-label="Dados bancários atuais">
+            {(Object.keys(BANCO) as (keyof typeof BANCO)[]).map((campo) => (
               <div key={campo} className="detail-field">
                 <dt>{BANCO[campo]}</dt>
-                <dd className="mono">{mascarados[campo] ?? '—'}</dd>
+                <dd className="mono">{bancarios[campo] ?? '—'}</dd>
               </div>
             ))}
           </dl>
@@ -522,16 +527,12 @@ export function EditarPedidoDialog({
             type="checkbox"
             checked={trocarBanco}
             onChange={(e) => setTrocarBanco(e.target.checked)}
-            disabled={enviando}
+            disabled={enviando || bancarios === undefined}
           />
-          <span>{mascarados ? 'Trocar dados bancários' : 'Informar dados bancários'}</span>
+          <span>{bancarios ? 'Trocar dados bancários' : 'Informar dados bancários'}</span>
         </label>
         {trocarBanco ? (
           <>
-            <div className="alert alert-warn" role="note">
-              {IconShield}
-              <span>Digite todos os dados de novo. A troca fica registrada na auditoria.</span>
-            </div>
             {erros.bancario ? (
               <p className="field-error">
                 {IconAlert}
@@ -539,7 +540,7 @@ export function EditarPedidoDialog({
               </p>
             ) : null}
             <div className="form-grid-3">
-              {(['banco_codigo', 'agencia', 'agencia_digito', 'conta', 'digito'] as const).map(campoBanco)}
+              {CAMPOS_CONTA.map(campoBanco)}
             </div>
           </>
         ) : null}

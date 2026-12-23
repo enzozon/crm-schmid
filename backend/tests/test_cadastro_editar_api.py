@@ -163,12 +163,20 @@ def test_permissoes_por_papel_e_tenant(
             entrar(cliente, pessoa)
             assert cliente.patch(f"{BASE}/{pedido}", json={"numero": "1"}).status_code == 403
             assert cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO).status_code == 403
+            assert (
+                cliente.patch(f"{BASE}/{pedido}/bancarios", json={"conta": NOVA_CONTA}).status_code
+                == 403
+            )
             assert cliente.get(f"{BASE}/{pedido}/bancarios/mascarados").status_code == 403
             assert cliente.get("/cadastros/cep/01001000").status_code == 403
         entrar(cliente, equipe["gestor_t2"])
         for alvo in (pedido, uuid4()):
             assert cliente.patch(f"{BASE}/{alvo}", json={"numero": "1"}).status_code == 404
             assert cliente.put(f"{BASE}/{alvo}/bancarios", json=BANCO).status_code == 404
+            assert (
+                cliente.patch(f"{BASE}/{alvo}/bancarios", json={"conta": NOVA_CONTA}).status_code
+                == 404
+            )
             assert cliente.get(f"{BASE}/{alvo}/bancarios/mascarados").status_code == 404
     assert pedido_db(owner_engine, pedido) == antes
     assert auditoria(owner_engine, pedido) == []
@@ -225,6 +233,29 @@ def test_bancarios_mascarados_troca_e_auditoria(
     assert all(v not in logs.texto for v in (NOVA_CONTA, PIX_UUID, CONTA, PIX, EMAIL))
 
 
+def test_edita_so_a_conta_preservando_os_outros_dados(
+    cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa], logs: Captura
+) -> None:
+    pedido = cadastro[0]
+    url = f"{BASE}/{pedido}/bancarios"
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        assert cliente.put(url, json={**BANCO, "agencia_digito": "X"}).status_code == 200
+        antes = cliente.get(url).json()
+        resposta = cliente.patch(url, json={"conta": "99988001"})
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.json() == {"campos_alterados": ["conta"]}
+        assert cliente.get(url).json() == {**antes, "conta": "99988001"}
+        assert cliente.patch(url, json={"conta": "99988001"}).json() == {"campos_alterados": []}
+        invalido = cliente.patch(url, json={"agencia_digito": "valor-ficticio-invalido"})
+        assert invalido.status_code == 422
+        assert "valor-ficticio-invalido" not in invalido.text
+    edicoes = auditoria(owner_engine, pedido)
+    assert len(edicoes) == 2
+    assert edicoes[-1][:2] == ("editar_bancarios", ["conta"])
+    assert all(valor not in logs.texto for valor in ("99988001", NOVA_CONTA, PIX))
+
+
 def test_pedido_sem_bancarios(
     cadastro: tuple[UUID, UUID], owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
@@ -259,6 +290,7 @@ def test_robo_em_execucao_bloqueia(
         for resposta in (
             cliente.patch(f"{BASE}/{pedido}", json={"numero": "1"}),
             cliente.put(f"{BASE}/{pedido}/bancarios", json=BANCO),
+            cliente.patch(f"{BASE}/{pedido}/bancarios", json={"conta": NOVA_CONTA}),
         ):
             assert resposta.status_code == 409
             assert resposta.json() == {"detail": "robo_em_execucao"}
