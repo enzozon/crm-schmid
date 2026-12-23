@@ -39,6 +39,11 @@ def _status(reg: RegistroFonte) -> tuple[str | None, str | None]:
     return bruto, mapear_status_portal(bruto)
 
 
+def _codigo_vinculo(reg: RegistroFonte) -> str | None:
+    """Código derivado do nome (MAPFRE) não vai ao vínculo: fica o que já estava."""
+    return None if reg.codigo.startswith("nome-") else reg.codigo
+
+
 def cruzar(
     conn: Connection,
     tenant: UUID,
@@ -155,10 +160,11 @@ def cruzar(
         com os manual_diverge ainda abertos do par, grava auditoria_revisao (0010)."""
         carga.sql(
             "UPDATE vinculos_seguradora SET status_verificado = 'cadastrado',"
-            " codigo_na_seguradora = :cod, fonte = CAST(:f AS fonte_vinculo),"
+            " codigo_na_seguradora = COALESCE(:cod, codigo_na_seguradora),"
+            " fonte = CAST(:f AS fonte_vinculo),"
             " verificado_em = :em, verificado_por = :u"
             " WHERE tenant_id = :t AND corretor_id = :c AND seguradora = :s",
-            cod=reg.codigo,
+            cod=_codigo_vinculo(reg),
             f=fonte,
             em=lista_em,
             u=carga.importacao,
@@ -261,7 +267,8 @@ def cruzar(
             " CAST(:f AS fonte_vinculo), :em, :u)"
             " ON CONFLICT (tenant_id, corretor_id, seguradora) DO UPDATE"
             " SET status_verificado = EXCLUDED.status_verificado,"
-            " codigo_na_seguradora = EXCLUDED.codigo_na_seguradora, fonte = EXCLUDED.fonte,"
+            " codigo_na_seguradora = COALESCE(EXCLUDED.codigo_na_seguradora,"
+            " vinculos_seguradora.codigo_na_seguradora), fonte = EXCLUDED.fonte,"
             " verificado_em = EXCLUDED.verificado_em, verificado_por = EXCLUDED.verificado_por"
             " WHERE vinculos_seguradora.fonte <> 'manual'"
             " AND (vinculos_seguradora.verificado_em IS NULL"
@@ -270,7 +277,7 @@ def cruzar(
             c=r.corretor_id,
             s=seg,
             v=status,
-            cod=reg.codigo,
+            cod=_codigo_vinculo(reg),
             f=fonte,
             em=lista_em,
             u=carga.importacao,

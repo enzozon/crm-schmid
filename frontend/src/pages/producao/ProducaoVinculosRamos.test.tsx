@@ -411,4 +411,29 @@ describe('Não vinculados e Ramos internos (acesso por papel, vínculos e ediç�
     ]);
     expect(screen.getByRole('button', { name: 'Salvar alterações' })).toBeDisabled();
   });
+
+  it('usa layout em bloco móvel com rótulos e botão Remover visível no celular', async () => {
+    window.history.replaceState(null, '', '/producao/bradesco/ramos-internos');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.endsWith('/producao/ramos-internos')) return jsonResponse(RAMOS_INTERNOS_FIXTURE);
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    const tabela = await screen.findByRole('table');
+    expect(tabela).toHaveClass('tabela-bloco-movel');
+
+    fireEvent.change(screen.getByLabelText('Código do ramo'), { target: { value: '171' } });
+    fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'residencial' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+
+    const row171 = screen.getByLabelText('Produto do ramo 171').closest('tr')!;
+    const celulas = within(row171).getAllByRole('cell');
+    expect(celulas.map((c) => c.getAttribute('data-rotulo'))).toEqual(['Código', 'Produto', 'Situação']);
+    expect(celulas[2]).toHaveClass('bloco-acoes');
+    expect(within(row171).getByRole('button', { name: 'Remover' })).toBeInTheDocument();
+  });
 });

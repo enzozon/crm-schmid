@@ -151,7 +151,7 @@ function Manuais({ manuais, ocupado, excluir }: {
               <th scope="col">Data</th>
               <th scope="col">Tipo</th>
               <th scope="col" className="num-col">Valor</th>
-              <th scope="col">Ação</th>
+              <th scope="col" className="col-acoes">Ação</th>
             </tr>
           </thead>
           <tbody>
@@ -161,7 +161,7 @@ function Manuais({ manuais, ocupado, excluir }: {
                 <td>{formatarData(m.data)}</td>
                 <td>{TIPO[m.tipo]}</td>
                 <td className="num-col">{reais(m.valor_centavos)}</td>
-                <td>
+                <td className="col-acoes">
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"

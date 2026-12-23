@@ -442,4 +442,15 @@ describe('página da Justos', () => {
     await screen.findByRole('region', { name: 'Ritmo do mês' });
     expect(screen.getByRole('row', { name: /^Ajustes e cancelamentos/ })).toBeInTheDocument();
   });
+
+  it('mantém coluna de ações fixa (col-acoes) e nome acessível do botão Excluir nos manuais', async () => {
+    abrir(true, { aba: '/configurar', manuais: [MANUAL] });
+    const regiao = await screen.findByRole('region', { name: 'Tabela de lançamentos manuais' });
+    const thAcao = within(regiao).getByRole('columnheader', { name: 'Ação' });
+    expect(thAcao).toHaveClass('col-acoes');
+    const botao = within(regiao).getByRole('button', {
+      name: /^Excluir venda de Outra Pessoa, 03\/02\/2026, R\$\s123,45$/,
+    });
+    expect(botao.closest('td')).toHaveClass('col-acoes');
+  });
 });

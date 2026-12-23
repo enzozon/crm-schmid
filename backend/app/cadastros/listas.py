@@ -1,4 +1,4 @@
-"""Coleta somente leitura dos portais já autenticados no Chrome dedicado."""
+"""Coleta listas no Chrome dedicado, só leitura."""
 
 import csv
 import hashlib
@@ -24,13 +24,13 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters._portal_csv import ler_coletado
-from app.base_corretores.normalizacao import normalizar_documento
+from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
 from app.db import sqlalchemy_url
 
 _CDP = "http://127.0.0.1:9224"
 _PASTA = Path.home() / ".local/state/crm/listas"
 _CAB = ("codigo", "nome", "cnpj", "status_no_portal")
-_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse)_[\w-]+\.csv")
+_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse|mapfre)_[\w-]+\.csv")
 # um processo por vez no Chrome 9224 (listas, vistoria, Drive): spec 043, ajuste 14
 _TRAVA_CHROME = Path.home() / ".local/state/crm/chrome-9224.trava"
 _HOSTS = {
@@ -38,12 +38,14 @@ _HOSTS = {
     "ezze": "portal.ezzeseguros.com.br",
     "suhai": "suhaiseguradoracotacao.com.br",
     "justos": "assessorias.justos.com.br",
+    "mapfre": "negocios.mapfre.com.br",
 }
 # A Suhai mantém a tela de dentro com a sessão vencida no servidor: o login só aparece indo até ele.
 # A Justos também: o 401 só chega à consulta do extrato, com a tela ainda aberta.
 _TELA_LOGIN = {
     "suhai": "https://suhaiseguradoracotacao.com.br/login",
     "justos": "https://assessorias.justos.com.br/login",
+    "mapfre": "https://negocios.mapfre.com.br/acesso",
 }
 CAMPO_SENHA = 'input[type="password"]:visible'
 _CAPTCHA_VISIVEL = (
@@ -131,9 +133,13 @@ def entrar(pagina: Page) -> None:
     usuario.click(force=True)
     senha.click(force=True)
     pagina.wait_for_timeout(1000)
-    if not usuario.evaluate(_AUTOFILL) or not senha.evaluate(_AUTOFILL):
+    # MAPFRE: a máscara do CPF apaga a marca de preenchimento; lá basta não estar vazio
+    com_mascara = _host_ok(pagina.url, _HOSTS["mapfre"])
+    usuario_ok = usuario.evaluate("e => e.value !== ''" if com_mascara else _AUTOFILL)
+    if not usuario_ok or not senha.evaluate(_AUTOFILL):
         raise FalhaLista("login_campo_vazio")
-    formulario.locator(f"{_PREENCHIDO} {CAMPO_SENHA}:-webkit-autofill").press("Enter")
+    preenchido = ":scope" if com_mascara else _PREENCHIDO
+    formulario.locator(f"{preenchido} {CAMPO_SENHA}:-webkit-autofill").press("Enter")
     pagina.wait_for_timeout(10000)
     _conferir_desafio_login(0, pagina.locator("body").inner_text())
     try:
@@ -476,11 +482,74 @@ def ler_justos(pagina: Page) -> Coleta:
     return linhas, total
 
 
+# seletor de corretora do robô antigo de consulta (scripts/mapfre_cnpj.py)
+_MAPFRE_TELA = "https://negocios.mapfre.com.br/tela-principal"
+_MAPFRE_ABRIR = "rounded-select-whith-filter.broker-select-with-icon ion-item"
+_MAPFRE_EXPIROU = "ion-modal.session-expired-modal"
+_MAPFRE_CODIGO = "ion-modal.broker-internal-code-modal:visible"
+_MAPFRE_SAIR = "ion-modal.confirm-modal ion-button:visible"
+_MAPFRE_CAMPO = f"{_MAPFRE_CODIGO} select-whith-filter ion-input"
+_MAPFRE_ITENS = "ion-list.select-filter__list ion-item"
+
+
+def _sessao_mapfre(pagina: Page) -> None:
+    _sessao(pagina)
+    if "acesso" in urlsplit(pagina.url).path.lower():
+        raise FalhaLista("navegador_sem_login")
+
+
+def ler_mapfre(pagina: Page) -> Coleta:
+    """Lê os nomes cortados no seletor, sem código nem documento.
+
+    Depois do login, a janela do código interno cobre a tela e traz a mesma lista no primeiro
+    campo: lê ali, sem escolher nem salvar. Fecha a lista com Esc.
+    """
+    _sessao_mapfre(pagina)
+    itens = pagina.locator(_MAPFRE_ITENS)
+    abriu = not itens.count()
+    if abriu:
+        try:
+            pagina.goto(_MAPFRE_TELA, wait_until="domcontentloaded")
+            _sessao_mapfre(pagina)
+            try:
+                pagina.locator(_MAPFRE_ABRIR).first.click()
+            except PlaywrightError:
+                if not pagina.locator(_MAPFRE_CODIGO).count():
+                    raise
+                try:
+                    pagina.locator(_MAPFRE_CAMPO).first.click()
+                except PlaywrightError:
+                    # sessão vencida no servidor: o 401 só chega à lista e a janela não carrega
+                    raise FalhaLista("navegador_sem_login") from None
+            itens.first.wait_for()
+            pagina.wait_for_timeout(1000)
+        except PlaywrightError:
+            _sessao_mapfre(pagina)
+            # só depois de recarregar: antes disso a janela pode ser de uma sessão já renovada
+            if pagina.locator(_MAPFRE_EXPIROU).count():
+                raise FalhaLista("navegador_sem_login") from None
+            raise FalhaLista("tela_inesperada_ou_incompleta") from None
+    nomes = [n.replace("\u200b", "").strip() for n in itens.all_text_contents()]
+    if abriu:
+        pagina.keyboard.press("Escape")
+    # sem o "TODOS" a lista está filtrada ou é outra
+    if "TODOS" not in {n.upper() for n in nomes}:
+        raise FalhaLista("tela_inesperada_ou_incompleta")
+    linhas = [
+        # o código sai do nome: estável entre leituras; nunca vai para o vínculo
+        _linha("nome-" + hashlib.sha256(normalizar_nome(n).encode()).hexdigest()[:12], n, None, "")
+        for n in nomes
+        if n.upper() != "TODOS"
+    ]
+    return linhas, len(linhas)
+
+
 LEITORES: dict[str, Callable[[Page], Coleta]] = {
     "zurich": ler_zurich,
     "ezze": ler_ezze,
     "suhai": ler_suhai,
     "justos": ler_justos,
+    "mapfre": ler_mapfre,
 }
 
 
@@ -534,7 +603,12 @@ def _ler[T](
             if tela_login:
                 pagina.goto(tela_login, wait_until="domcontentloaded")
                 try:
-                    pagina.locator('input[type="password"]:visible').first.wait_for()
+                    senha = pagina.locator(CAMPO_SENHA).first
+                    sair = pagina.locator(_MAPFRE_SAIR).filter(has_text=re.compile(r"^\s*Sair\s*$"))
+                    senha.or_(sair).first.wait_for()
+                    if sair.count():  # MAPFRE: a tela guarda a sessão morta e pede para sair
+                        sair.first.click()
+                        senha.wait_for()
                 except PlaywrightError:
                     _sessao(pagina)  # sem tela de login, o portal renovou a sessão: lê de novo
             pagina.wait_for_timeout(3000)
