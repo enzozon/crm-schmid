@@ -589,7 +589,7 @@ def test_quem_so_tem_parcela_antiga_parou_tambem_para_gestor_sem_metas(
     cadastrar(owner_engine, time_a, A)
     cadastrar(owner_engine, time_a, B)
     gravar_ranking(owner_engine, time_a, MAR, {JAN: [(A, 200), (B, 100)], FEV: [(A, 0), (B, 100)]})
-    r = ler(time_a, "gestor", mes=FEV).json()
+    r = ler(time_a, "lia", mes=FEV).json()
     assert [(i["premio_centavos"], i["situacao"]) for i in r["itens"]] == [
         (100, "cresceu"),
         (0, "parou"),
