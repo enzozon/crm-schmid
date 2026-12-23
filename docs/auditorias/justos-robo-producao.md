@@ -180,3 +180,17 @@ Dia 1 em fim de semana nos próximos dois anos: 01/05 e 01/08/2027; 01/01, 01/04
 5. Aceitar estorno anual e isolar defeito de mês antigo já fechado.
 6. Nova tentativa espaçada na rede, motivo próprio para bloqueio e aviso de `chrome_ocupado`.
 7. Textos da tela e documentação do portal.
+
+## 12. Situação em 23/12/2026
+
+Os números foram recalculados por um segundo script independente, escrito sem ver o primeiro: iguais nas quatro medidas dos 12 meses e linha a linha nas anuais canceladas. A única diferença foi de escopo: o segundo também lista anuais canceladas sem nenhuma linha no extrato, que não entram na produção.
+
+| Achado | Onde está |
+|---|---|
+| 1, 2, 9, 10 e 11 | #474 (emitida, cancelada e líquida; spec 052) |
+| 4 | #488 (última leitura até o primeiro dia útil) |
+| 5, 6, 7 e 8 | #490 |
+| 3 e 13 | #491 |
+| 12 | pergunta à Justos |
+| 14 | #475 (tela por corretora) |
+| 15 | este documento, seção 2 |
