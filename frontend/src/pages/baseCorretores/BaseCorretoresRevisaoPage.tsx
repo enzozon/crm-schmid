@@ -873,22 +873,22 @@ export function BaseCorretoresRevisaoPage() {
             ) : (
               <>
                 <div className="table-scroll">
-                  <table className="data-table revisao-table">
+                  <table role="table" className="data-table revisao-table tabela-bloco-movel">
                     <caption className="sr-only">Itens pendentes na fila de revisão</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Item</th>
-                        <th scope="col">Origem / Resumo</th>
-                        <th scope="col">Principal candidato</th>
-                        <th scope="col">Score</th>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">Item</th>
+                        <th role="columnheader" scope="col">Origem / Resumo</th>
+                        <th role="columnheader" scope="col">Principal candidato</th>
+                        <th role="columnheader" scope="col">Score</th>
                         {isGestor ? (
-                          <th scope="col" className="revisao-col-acoes">
+                          <th role="columnheader" scope="col" className="revisao-col-acoes">
                             Decisão
                           </th>
                         ) : null}
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {itens.map((item) => {
                         const decisao = decisoesSessao[item.id];
                         const isBusy = busyItemIds.has(item.id) || batchBusy;
@@ -896,10 +896,11 @@ export function BaseCorretoresRevisaoPage() {
 
                         return (
                           <tr
+                            role="row"
                             key={item.id}
                             className={decisao ? 'revisao-row-decided' : undefined}
                           >
-                            <td className="revisao-col-item">
+                            <td role="cell" className="revisao-col-item" data-rotulo="Item">
                               <div className="revisao-item-meta">
                                 <span className="mono revisao-item-id">#{item.id}</span>
                                 <span className="badge badge-neutral">
@@ -911,14 +912,14 @@ export function BaseCorretoresRevisaoPage() {
                               </div>
                             </td>
 
-                            <td className="revisao-col-resumo">
+                            <td role="cell" className="revisao-col-resumo" data-rotulo="Origem / resumo">
                               <div className="revisao-resumo-text">{item.resumo}</div>
                               {item.corretor_nome ? (
                                 <div className="revisao-resumo-sub">{item.corretor_nome}</div>
                               ) : null}
                             </td>
 
-                            <td>
+                            <td role="cell" data-rotulo="Principal candidato">
                               {item.candidato ? (
                                 <div className="revisao-cand-name">
                                   {item.candidato.nome ?? item.candidato.corretor_id}
@@ -928,7 +929,7 @@ export function BaseCorretoresRevisaoPage() {
                               )}
                             </td>
 
-                            <td className="revisao-col-score">
+                            <td role="cell" className="revisao-col-score" data-rotulo="Score">
                               {score !== null && score !== undefined ? (
                                 <div className="revisao-score-row">
                                   <div className="revisao-score-bar" aria-hidden="true">
@@ -947,7 +948,7 @@ export function BaseCorretoresRevisaoPage() {
                             </td>
 
                             {isGestor ? (
-                              <td className="revisao-col-acoes">
+                              <td role="cell" className="revisao-col-acoes bloco-acoes" data-rotulo="Decisão">
                                 {decisao ? (
                                   <div className="revisao-actions-cell">
                                     <span className={DECISAO_BADGE[decisao.acao].className}>

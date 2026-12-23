@@ -272,32 +272,36 @@ function Vigencias({ cfg, onSalvar }: { cfg: Configuracao; onSalvar: Salvar }) {
         <p className="mp-vazio">Nenhuma vigência cadastrada.</p>
       ) : (
         <div className="table-scroll mp-tabela">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Pessoa</th>
-                <th scope="col">Tipo</th>
-                <th scope="col">Seguradora</th>
-                <th scope="col">Produto</th>
-                <th scope="col">De</th>
-                <th scope="col">Até</th>
-                <th scope="col" className="mp-acoes">Encerrar em</th>
+          <table role="table" className="data-table tabela-bloco-movel">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Pessoa</th>
+                <th role="columnheader" scope="col">Tipo</th>
+                <th role="columnheader" scope="col">Seguradora</th>
+                <th role="columnheader" scope="col">Produto</th>
+                <th role="columnheader" scope="col">De</th>
+                <th role="columnheader" scope="col">Até</th>
+                <th role="columnheader" scope="col" className="mp-acoes">Encerrar em</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {cfg.vigencias.map((v) => (
-                <tr key={v.id}>
-                  <td className="mp-nome">{nome(v.usuario_id)}</td>
-                  <td>
+                <tr role="row" key={v.id}>
+                  <td role="cell" className="mp-nome" data-rotulo="Pessoa">{nome(v.usuario_id)}</td>
+                  <td role="cell" data-rotulo="Tipo">
                     <span className="badge badge-neutral">{TIPO_LABEL[v.tipo]}</span>
                   </td>
-                  <td>{seguradora(v.seguradora_codigo)}</td>
-                  <td>{v.produto ?? '—'}</td>
-                  <td className="tabular">{dataBR(v.active_from)}</td>
-                  <td className="tabular">
+                  <td role="cell" data-rotulo="Seguradora">{seguradora(v.seguradora_codigo)}</td>
+                  <td role="cell" data-rotulo="Produto">{v.produto ?? '—'}</td>
+                  <td role="cell" className="tabular" data-rotulo="De">{dataBR(v.active_from)}</td>
+                  <td role="cell" className="tabular" data-rotulo="Até">
                     {v.active_until ? dataBR(v.active_until) : <span className="badge badge-success">em aberto</span>}
                   </td>
-                  <td className="mp-acoes">
+                  <td
+                    role="cell"
+                    className="mp-acoes bloco-acoes"
+                    data-rotulo={v.active_until ? undefined : 'Encerrar em'}
+                  >
                     {v.active_until ? null : (
                       <span className="row-actions">
                         <input
