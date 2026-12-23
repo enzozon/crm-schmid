@@ -96,6 +96,11 @@ def test_sem_lista_mantem_o_que_ja_se_sabia() -> None:
     assert situar(TRES, None, False, cancelada) == cancelada
 
 
+def test_voltou_ao_extrato_sem_a_lista_mantem_o_cancelado() -> None:
+    antes = Guardada(10, 100000, 70000, "fora_do_extrato")
+    assert situar(TRES, None, False, antes) == Guardada(10, 100000, 70000, None)
+
+
 @pytest.mark.parametrize(
     ("depois", "cancelado", "motivo"),
     [

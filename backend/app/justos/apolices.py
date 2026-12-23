@@ -143,6 +143,8 @@ def situar(
     )
     if situacao is None:
         motivo = "fora_da_lista" if antes is None or lista_lida else antes.a_conferir
+        if motivo == "fora_do_extrato":  # voltou ao extrato: a ausência acabou
+            motivo = None
         return Guardada(
             original,
             emitido,
