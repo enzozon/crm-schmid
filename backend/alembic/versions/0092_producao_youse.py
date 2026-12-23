@@ -8,9 +8,9 @@ Create Date: 2026-12-22
 - producao_youse_relatorios: os CSVs originais de cada coleta.
 - producao_youse_mensal: os 9 indicadores por coleta e competência; um ativo por competência.
 - Só gestor lê e grava: o total é da assessoria, sem divisão por carteira.
-- Guarda: o portal só devolve cerca de seis meses. Gatilhos recusam DELETE nas três tabelas,
-  inclusive do dono. O conteúdo de um relatório pode ser excluído (vira NULL) a partir de 5 anos da
-  coleta; o próprio gatilho registra na linha quando e quem, ou qual papel do banco.
+- Guarda: o portal só devolve cerca de seis meses. Gatilhos recusam DELETE e TRUNCATE nas três
+  tabelas, inclusive do dono. O conteúdo de um relatório pode ser excluído (vira NULL) a partir de
+  5 anos da coleta; o próprio gatilho registra na linha quando e quem, ou qual papel do banco.
 - exportacao_auditar aceita o alvo 'youse' (baixar o relatório original deixa registro).
 - A descida recusa se houver coleta (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 confirma).
 """
@@ -125,7 +125,8 @@ CREATE FUNCTION public.producao_youse_nao_apaga() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     RAISE EXCEPTION 'linha de % não pode ser %', TG_TABLE_NAME,
-        CASE TG_OP WHEN 'DELETE' THEN 'apagada' ELSE 'alterada' END USING ERRCODE = 'CR409';
+        CASE TG_OP WHEN 'DELETE' THEN 'apagada' WHEN 'TRUNCATE' THEN 'esvaziada'
+        ELSE 'alterada' END USING ERRCODE = 'CR409';
 END $$;
 CREATE FUNCTION public.producao_youse_excluir_relatorio() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
@@ -155,6 +156,12 @@ CREATE TRIGGER excluir BEFORE UPDATE ON producao_youse_relatorios
     FOR EACH ROW EXECUTE FUNCTION producao_youse_excluir_relatorio();
 CREATE TRIGGER nao_apaga BEFORE DELETE ON producao_youse_mensal
     FOR EACH ROW EXECUTE FUNCTION producao_youse_nao_apaga();
+CREATE TRIGGER nao_esvazia BEFORE TRUNCATE ON producao_youse_coletas
+    FOR EACH STATEMENT EXECUTE FUNCTION producao_youse_nao_apaga();
+CREATE TRIGGER nao_esvazia BEFORE TRUNCATE ON producao_youse_relatorios
+    FOR EACH STATEMENT EXECUTE FUNCTION producao_youse_nao_apaga();
+CREATE TRIGGER nao_esvazia BEFORE TRUNCATE ON producao_youse_mensal
+    FOR EACH STATEMENT EXECUTE FUNCTION producao_youse_nao_apaga();
 """
 
 FUNCAO = "public.exportacao_auditar(text, jsonb, integer)"

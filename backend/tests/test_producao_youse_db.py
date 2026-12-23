@@ -280,6 +280,13 @@ def test_linha_nunca_e_apagada(time_a: Time, owner_engine: Engine, tabela: str) 
         conn.execute(text(f"DELETE FROM {tabela}"))
 
 
+@pytest.mark.parametrize("tabela", TABELAS)
+def test_tabela_nunca_e_esvaziada(time_a: Time, owner_engine: Engine, tabela: str) -> None:
+    importado(time_a.cliente("gestor"), pacote(mes(NOV)))
+    with pytest.raises(DBAPIError, match="não pode ser esvaziada"), owner_engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tabela} CASCADE"))
+
+
 def test_relatorio_fica_guardado_por_5_anos(time_a: Time, owner_engine: Engine) -> None:
     importado(
         time_a.cliente("gestor"), pacote(mes(date(2020, 11, 1)), idade=5 * ANOS - 3 * 24 * 60)
