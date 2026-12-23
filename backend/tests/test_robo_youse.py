@@ -521,6 +521,25 @@ def test_canario_em_falha_barra_o_preparo(disparado: str, owner_engine: Engine) 
 
 
 @pytest.mark.navegador
+def test_marca_aceites_sem_area_clicavel_sem_abrir_os_links(chromium: None, falsa: Falsa) -> None:
+    with aba_local() as page:
+        page.goto(f"{url_da(falsa)}/corretoras/cadastro")
+        page.locator('[name="documentNumber"]').fill("0" * 14)
+        for nome in ("commercialEmail", "stateTaxId", "municipalTaxId"):
+            page.locator(f'[name="{nome}"]').fill("teste")
+        page.get_by_role("button", name="CONTINUAR").click()
+
+        abas_abertas: list[Page] = []
+        page.context.on("page", lambda aba: abas_abertas.append(aba))
+        robo._aceitar_termos(page)
+
+        assert page.locator('[name="term"]').is_checked()
+        assert page.locator('[name="policy"]').is_checked()
+        assert abas_abertas == []
+        assert page.context.pages == [page]
+
+
+@pytest.mark.navegador
 def test_preparar_preenche_tudo_e_nao_deixa_sair_mutation_nem_arquivo(
     chromium: None,
     disparado: str,
