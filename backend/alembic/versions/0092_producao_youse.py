@@ -108,7 +108,7 @@ CREATE POLICY leitura ON producao_youse_relatorios FOR SELECT TO crm_app
 CREATE POLICY leitura ON producao_youse_mensal FOR SELECT TO crm_app
     USING ({TENANT} AND {GESTOR});
 CREATE POLICY inserir ON producao_youse_coletas FOR INSERT TO crm_app
-    WITH CHECK ({TENANT} AND {GESTOR});
+    WITH CHECK ({TENANT} AND {GESTOR} AND importado_por = (SELECT app_current_usuario()));
 CREATE POLICY inserir ON producao_youse_relatorios FOR INSERT TO crm_app
     WITH CHECK ({TENANT} AND {GESTOR});
 CREATE POLICY inserir ON producao_youse_mensal FOR INSERT TO crm_app
@@ -117,7 +117,9 @@ CREATE POLICY substituir ON producao_youse_mensal FOR UPDATE TO crm_app
     USING ({TENANT} AND {GESTOR}) WITH CHECK ({TENANT} AND {GESTOR});
 REVOKE ALL ON {TABELAS} FROM PUBLIC, crm_app, crm_auth, crm_publico;
 GRANT SELECT ON {TABELAS} TO crm_app;
-GRANT INSERT ON producao_youse_coletas, producao_youse_mensal TO crm_app;
+GRANT INSERT (tenant_id, lote_sha256, coletado_em, assessoria, importado_por)
+    ON producao_youse_coletas TO crm_app;
+GRANT INSERT ON producao_youse_mensal TO crm_app;
 GRANT INSERT (tenant_id, coleta_id, sha256, conteudo) ON producao_youse_relatorios TO crm_app;
 GRANT UPDATE (situacao) ON producao_youse_mensal TO crm_app;
 

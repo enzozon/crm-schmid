@@ -273,6 +273,25 @@ def _vistos(time: Time, quem: str, owner_engine: Engine, app_engine: Engine) -> 
         return [conn.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() for t in TABELAS]
 
 
+@pytest.mark.parametrize("campo", ["importado_por", "importado_em"])
+def test_app_nao_escolhe_quem_nem_quando_importou(
+    time_a: Time, owner_engine: Engine, app_engine: Engine, campo: str
+) -> None:
+    valor = f"'{time_a.ids['davi']}'" if campo == "importado_por" else "'2020-01-01'"
+    token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["gestor"])
+    with (
+        pytest.raises(DBAPIError, match="row-level security|permission denied"),
+        app_engine.begin() as conn,
+    ):
+        contexto(conn, time_a.tenant, token)
+        conn.execute(
+            text(
+                "INSERT INTO producao_youse_coletas (lote_sha256, coletado_em, assessoria,"
+                f" {campo}) VALUES (repeat('a', 64), now(), 'ASSESSORIA FICTICIA', {valor})"
+            )
+        )
+
+
 ANOS = 365 * 24 * 60  # em minutos, a unidade de `idade`
 
 
