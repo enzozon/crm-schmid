@@ -9,8 +9,9 @@ Create Date: 2026-12-23
   o editor fecha só o mês mais antigo, e a coleta seguinte recalcula e fecha o outro.
 - justos_fechamentos.importacao_id: a leitura que fechou o último mês. Publicá-la de novo não fecha
   o mês seguinte.
-- justos_apolices.nunca_contou: a coleta não mexe na marca enquanto o mês é de outro titular. Se o
-  editor passa o mês para a leitura de agora, a marca vira a dela: contou o que está no extrato.
+- justos_apolices.nunca_contou: só a publicação, do editor ou da coleta, muda a marca, e só nos
+  meses abertos que ficaram com essa leitura: contou o que está no extrato dela. Leitura guardada
+  sem publicar não diz nada sobre o que o mês contou.
 - Só vale para a leitura que conferiu as apólices (com_apolices): sem elas não há desconto a
   recalcular, e o arquivo importado segue fechando tudo o que já passou.
 - A descida devolve a justos_fechar da 0091, lida do arquivo dela.
@@ -28,7 +29,7 @@ depends_on = None
 
 ANTES_DE_FECHAR = "    UPDATE public.justos_fechamentos SET aberta_desde = v_mes,"
 ABERTURA = "    v_antes := public.justos_abertura(p_tenant);\n"
-MARCA = """    IF p_operador <> 'coleta-justos' AND r.com_apolices THEN
+MARCA = """    IF r.com_apolices THEN
         UPDATE public.justos_apolices a
            SET nunca_contou = a.a_conferir IS NOT DISTINCT FROM 'fora_do_extrato'
           FROM public.justos_renda_competencias c

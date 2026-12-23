@@ -167,8 +167,7 @@ def situar(
     return Guardada(original, emitido, 0, motivo)
 
 
-# A marca `nunca_contou` é da leitura publicada no mês da emissão: com o mês de outro titular, a
-# posição de agora não vai para ele e não diz nada sobre a marca.
+# Com o mês da emissão publicado para outro titular, a posição de agora não vai para ele.
 _MES_DE_OUTRO = """EXISTS(SELECT 1 FROM justos_renda_competencias c
     JOIN justos_renda_importacoes i ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
     WHERE c.tenant_id=a.tenant_id AND i.usuario_id<>:u
@@ -190,9 +189,7 @@ def aplicar(
     if chave:
         try:
             with db.begin_nested():
-                emissoes = _conciliar(
-                    db, tenant, titular, chave, apuracao.emissoes, lista, agora, abertura
-                )
+                emissoes = _conciliar(db, tenant, chave, apuracao.emissoes, lista, agora, abertura)
                 ajustes = _descontos(db, tenant, titular, abertura)
                 dias, meses = somar(extratos, emissoes, ajustes)
             conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
@@ -212,7 +209,7 @@ def aplicar(
 
 
 def _conciliar(
-    db: Session, tenant: UUID, titular: UUID, chave: bytes, emissoes: Iterable[Emissao],
+    db: Session, tenant: UUID, chave: bytes, emissoes: Iterable[Emissao],
     lista: Lista | None, agora: datetime, abertura: date,
 ) -> list[Emissao]:  # fmt: skip
     guardadas = {
@@ -257,16 +254,15 @@ def _conciliar(
             movimentos.append({"t": tenant, "c": codigo, "d": dia, "v": delta})
     if linhas:
         db.execute(
-            text(f"""
+            text("""
             INSERT INTO justos_apolices AS a (tenant_id,codigo,anual,emissao,parcelas_originais,
                 emitido_centavos,vista_em,conferida_em,a_conferir)
             VALUES(:t,:c,:n,:d,:p,:e,:v,:f,:a)
             ON CONFLICT (tenant_id,codigo) DO UPDATE SET emissao=EXCLUDED.emissao,
                 parcelas_originais=EXCLUDED.parcelas_originais,
                 emitido_centavos=EXCLUDED.emitido_centavos,a_conferir=EXCLUDED.a_conferir,
-                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em),
-                nunca_contou=a.nunca_contou AND (EXCLUDED.emissao<:ab OR {_MES_DE_OUTRO})"""),
-            [li | {"ab": abertura, "u": titular} for li in linhas],
+                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em)"""),
+            linhas,
         )
     if movimentos:
         db.execute(
@@ -279,13 +275,11 @@ def _conciliar(
         )
     db.execute(
         text(
-            # Sumiu com o mês da emissão aberto: a posição gravada agora não a leva, então não
-            # conta nem depois que o mês fechar.
-            "UPDATE justos_apolices a SET a_conferir='fora_do_extrato',"
-            f" nunca_contou=nunca_contou OR emissao>=:ab AND NOT {_MES_DE_OUTRO}"
+            # Se contou no mês da emissão (`nunca_contou`), quem diz é a publicação (justos_fechar).
+            "UPDATE justos_apolices SET a_conferir='fora_do_extrato'"
             " WHERE tenant_id=:t AND codigo<>ALL(:c)"
         ),
-        {"t": tenant, "c": list(atuais), "ab": abertura, "u": titular},
+        {"t": tenant, "c": list(atuais)},
     )
     return saida
 

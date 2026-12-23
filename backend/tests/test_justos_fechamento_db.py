@@ -488,11 +488,32 @@ def test_primeira_posicao_guarda_a_abertura_do_calendario(
     assert (tenant, sem_linha, guardada) == (time_a.tenant, esperada, esperada)
 
 
-def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) -> None:
-    def alembic(*args: str) -> None:
-        r = subprocess.run(["alembic", *args], cwd=ALEMBIC, capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
+def alembic(*args: str) -> None:
+    r = subprocess.run(["alembic", *args], cwd=ALEMBIC, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
+
+def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
+    c = dezembro
+    assert c.coletar(UTIL, UMA) is True
+    assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
+    permissoes = """SELECT proowner, prosecdef, proacl::text, proconfig FROM pg_proc
+        WHERE oid='public.justos_fechar(uuid,uuid,text)'::regprocedure"""
+    antes = sql(c.engine, permissoes)
+    funcoes = sql(c.engine, FUNCOES)
+    try:
+        alembic("downgrade", "0092")
+        assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
+        assert sql(c.engine, permissoes) == antes
+    finally:
+        alembic("upgrade", "0093")
+    assert sql(c.engine, FUNCOES) == funcoes
+    assert sql(c.engine, permissoes) == antes
+    assert c.coletar(date(2027, 2, 1), UMA) is True
+    assert (c.aberta, c.nas_metas(DEZ)) == (date(2027, 2, 1), 10000)
+
+
+def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) -> None:
     assert importar(time_a.cliente("editor"), time_a, montar({ABERTA: 100})).status_code == 200
     novas = sql(owner_engine, FUNCOES)
     try:
