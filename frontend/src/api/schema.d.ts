@@ -2455,7 +2455,8 @@ export interface paths {
         /**
          * Remover Documento
          * @description Só em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`
-         *     se já valeu para um par liberado; 409 `robo_em_execucao` com o robô rodando.
+         *     se já valeu para um par liberado e não sobra cópia igual (mesmo tipo e conteúdo); 409
+         *     `robo_em_execucao` com o robô rodando.
          */
         delete: operations["remover_documento_cadastros_pedidos__id__documentos__documento__delete"];
         options?: never;
