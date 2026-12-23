@@ -365,11 +365,11 @@ function prova(r,med,titulo){
  if(d){
   const tab=(rot,linhas)=>`<table class="data-table"><caption class="sr-only">Diferença por ${rot.toLowerCase()}</caption><thead><tr><th scope="col">${rot}</th><th scope="col" class="num">Diferença</th></tr></thead><tbody>${linhas.join('')}</tbody></table>`;
   const qtd=med==='quantidade',n=c.corretoras.flatMap(q=>q[1]).length;
-  h+='<h4>Onde está a diferença</h4>'+tab('Corretora',c.corretoras.map(([tot,aps],i)=>`<tr><th scope="row"><span class="cod">${hex(r.m*9+i+3,8)}</span> <span class="anota">${aps.length===1?'1 apólice':aps.length+' apólices'}</span></th><td class="num"><span class="dif">${sinal(qtd?-aps.length:tot,med)}</span></td></tr>`));
+  h+='<h4>Onde está a diferença</h4>'+tab('Corretora',c.corretoras.map(([tot,aps],i)=>`<tr><th scope="row">Corretora Exemplo ${'ABCDEFGH'[i]||i+1} <span class="anota">${aps.length===1?'1 apólice':aps.length+' apólices'}</span></th><td class="num"><span class="dif">${sinal(qtd?-aps.length:tot,med)}</span></td></tr>`));
   h+=`<details><summary>Ver as ${n} apólices ${ic('seta')}</summary>`+tab('Apólice',c.corretoras.flatMap(([,aps],i)=>aps.map((a,j)=>`<tr><td><span class="cod">${hex(r.m*31+i*7+j+21,12)}</span></td><td class="num">${sinal(qtd?-1:a,med)}</td></tr>`)))+'</details>';
  }
  const sem=c.semArquivo;
- h+=`<details><summary>Dados técnicos ${ic('seta')}</summary><dl class="ficha"><dt>Coleta</dt><dd>${r.coleta}</dd><dt>Regra</dt><dd class="cod">${r.seg==='justos'?'justos.emitida_liquida, versão 3':'bradesco.bi_acumulado, versão 2'}</dd><dt>SHA-256 do arquivo</dt><dd${sem?'':' class="cod"'}>${sem?'Não há: '+sem+'.':hex(DADOS.indexOf(r)+41,64)}</dd><dt>Códigos</dt><dd>Corretora e apólice aparecem por HMAC, sem nome nem número.</dd><dt>Alcance</dt><dd>Prova que o CRM repete o portal. Não prova que o portal está completo.</dd></dl></details>`;
+ h+=`<details><summary>Dados técnicos ${ic('seta')}</summary><dl class="ficha"><dt>Coleta</dt><dd>${r.coleta}</dd><dt>Regra</dt><dd class="cod">${r.seg==='justos'?'justos.emitida_liquida, versão 3':'bradesco.bi_acumulado, versão 2'}</dd><dt>SHA-256 do arquivo</dt><dd${sem?'':' class="cod"'}>${sem?'Não há: '+sem+'.':hex(DADOS.indexOf(r)+41,64)}</dd><dt>Códigos</dt><dd>A prova guarda corretora e apólice por HMAC. O nome da corretora vem do cadastro do CRM.</dd><dt>Alcance</dt><dd>Prova que o CRM repete o portal. Não prova que o portal está completo.</dd></dl></details>`;
  return h+'</div>';
 }
 
