@@ -154,19 +154,21 @@ def test_comercial_so_a_propria_carteira_e_sem_comissao(
               emissao("pf", "5.00", "1.00")]  # fmt: skip
     coletar(owner_engine, time_a, portal, {ABERTA: linhas}, ())
     r = ler(time_a, "davi")
-    assert [
-        (i["posicao"], i["corretor_id"], i["comissao_centavos"]) for i in r.json()["itens"]
-    ] == [(1, str(propria), None)]
+    assert [(i["posicao"], i["corretor_id"]) for i in r.json()["itens"]] == [(1, str(propria))]
     assert r.json()["comissao_visivel"] is False and r.json()["comissao_vazia"] == []
+    assert "total_centavos" not in r.json() and "total_quantidade" not in r.json()
+    assert "participacao_bp" not in r.json()["itens"][0]
+    assert "comissao_centavos" not in r.json()["itens"][0]
+    assert {i["regra"] for i in r.json()["insights"]} <= {"a", "e"}
     for revelador in (B, C, str(alheia), "3000"):
         assert revelador not in r.text
     assert ler(time_a, "davi", "/nao-vinculadas").status_code == 403
     # a gestão sem edição de Metas vê todas, sem comissão; sem acesso às Metas, nada
     lia = ler(time_a, "lia").json()["itens"]
     assert [i["premio_centavos"] for i in lia] == [3000, 1000]
-    assert {i["comissao_centavos"] for i in lia} == {None}
+    assert all("comissao_centavos" not in i for i in lia)
     soltas = ler(time_a, "lia", "/nao-vinculadas").json()["itens"]
-    assert {i["comissao_centavos"] for i in soltas} == {None}
+    assert all("comissao_centavos" not in i for i in soltas)
     assert ler(time_a, "gestor").status_code == 403
     assert [i["comissao_centavos"] for i in ler(time_a, "editor").json()["itens"]] == [300, 100]
     # a RLS segura a consulta direta
@@ -437,3 +439,93 @@ def test_migracao_desce_e_sobe(
     assert guardado(owner_engine, time_a, ABERTA) == {}
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
+
+
+JAN, FEV, MAR, ABR = (date(2026, mes, 1) for mes in range(1, 5))
+
+
+def gravar_ranking(
+    engine: Engine, time: Time, abertura: date, meses: dict[date, list[tuple[str | None, int]]]
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO justos_fechamentos(tenant_id,aberta_desde) VALUES(:t,:m)"),
+            {"t": time.tenant, "m": abertura},
+        )
+        for mes, linhas in meses.items():
+            conn.execute(
+                text("INSERT INTO justos_corretoras_meses(tenant_id,competencia) VALUES(:t,:m)"),
+                {"t": time.tenant, "m": mes},
+            )
+            for documento, premio in linhas:
+                conn.execute(
+                    text("""INSERT INTO justos_corretoras
+                        (tenant_id,competencia,documento,premio_centavos,quantidade,comissao_centavos)
+                        VALUES(:t,:m,:doc,:p,:q,100)"""),
+                    {
+                        "t": time.tenant,
+                        "m": mes,
+                        "doc": documento,
+                        "p": premio,
+                        "q": int(premio > 0),
+                    },
+                )
+
+
+def test_ranking_participacao_e_total_do_mes_e_ano(time_a: Time, owner_engine: Engine) -> None:
+    cadastrar(owner_engine, time_a, A)
+    cadastrar(owner_engine, time_a, B)
+    gravar_ranking(
+        owner_engine,
+        time_a,
+        ABR,
+        {JAN: [(A, 100), (B, 200)], FEV: [(C, 300), (None, 400), (A, 100)]},
+    )
+    janeiro = ler(time_a, "editor", mes=JAN).json()
+    assert [i["participacao_bp"] for i in janeiro["itens"]] == [6667, 3333]
+    assert all(i.get("situacao") is None for i in janeiro["itens"])
+    for periodo, esperado, quantidade in (("mes", 800, 3), ("ano", 1100, 5)):
+        ranking = ler(time_a, "editor", mes=FEV, periodo=periodo).json()
+        soltas = ler(time_a, "editor", "/nao-vinculadas", mes=FEV, periodo=periodo).json()
+        itens = ranking["itens"] + soltas["itens"]
+        assert ranking["total_centavos"] == sum(i["premio_centavos"] for i in itens) == esperado
+        assert ranking["total_quantidade"] == sum(i["quantidade"] for i in itens) == quantidade
+        assert {i["situacao"] for i in ranking["itens"]} == {"cresceu", "parou"}
+        assert ranking["mes_atual"] == str(FEV) and ranking["mes_base"] == str(JAN)
+
+
+def test_ranking_mes_anterior_aberto_e_ano_com_lacuna(time_a: Time, owner_engine: Engine) -> None:
+    cadastrar(owner_engine, time_a, A)
+    cadastrar(owner_engine, time_a, B)
+    gravar_ranking(owner_engine, time_a, MAR, {FEV: [(A, 200)], MAR: [(B, 100)], ABR: [(B, 300)]})
+    fevereiro = ler(time_a, "editor", mes=FEV).json()
+    assert fevereiro["itens"][0]["situacao"] == "indisponivel"
+    assert fevereiro["itens"][0]["variacao_bp"] is None
+    assert "e" in {i["regra"] for i in fevereiro["insights"]}
+    for escolhido in (MAR, ABR):
+        aberto = ler(time_a, "editor", mes=escolhido).json()
+        assert aberto["fechado"] is False
+        assert aberto["mes_atual"] == str(FEV) and aberto["mes_base"] == str(JAN)
+        assert all(i.get("situacao") is None for i in aberto["itens"])
+    ano = ler(time_a, "editor", mes=ABR, periodo="ano").json()
+    assert ano["competencias_sem_detalhe"] == [str(JAN)]
+    assert not ano["insights"]
+    assert all(i.get("situacao") is None for i in ano["itens"])
+
+
+def test_ranking_comercial_so_compara_e_lista_a_carteira(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    propria = cadastrar(owner_engine, time_a, A)
+    alheia = cadastrar(owner_engine, time_a, B, "lia")
+    sem_producao = cadastrar(owner_engine, time_a, C)
+    gravar_ranking(owner_engine, time_a, MAR, {JAN: [(A, 10), (B, 900000)], FEV: [(A, 20)]})
+    comercial = ler(time_a, "davi", mes=FEV)
+    assert comercial.status_code == 200
+    ranking = comercial.json()
+    assert [i["corretor_id"] for i in ranking["itens"]] == [str(propria)]
+    assert ranking["itens"][0]["anterior_premio_centavos"] == 10
+    assert ranking["itens"][0]["variacao_bp"] == 10000
+    assert [i["corretor_id"] for i in ranking["sem_producao"]] == [str(sem_producao)]
+    assert [i["regra"] for i in ranking["insights"]] == ["a"]
+    assert str(alheia) not in comercial.text and "900000" not in comercial.text

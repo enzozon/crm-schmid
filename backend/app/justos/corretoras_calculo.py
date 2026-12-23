@@ -7,6 +7,7 @@ from uuid import UUID
 
 INICIO = date(2026, 1, 1)
 Situacao = Literal["indisponivel", "nova", "parou", "cresceu", "caiu"]
+Regra = Literal["a", "b", "c", "d", "e"]
 Producao = Mapping[UUID, tuple[str, int]]
 
 
@@ -67,8 +68,8 @@ def insights(
     faltantes_historico: Sequence[date],
     faltantes_consulta: Sequence[date],
     escolhido: date,
-) -> list[tuple[str, str]]:
-    frases: list[tuple[str, str]] = []
+) -> list[tuple[Regra, str]]:
+    frases: list[tuple[Regra, str]] = []
     if atual is not None and base is not None and producao is not None and anterior is not None:
         altas: list[tuple[int, str]] = []
         quedas: list[tuple[int, str]] = []
@@ -99,9 +100,9 @@ def insights(
                     f"{_reais(sum(pararam))} em {base:%Y-%m}.",
                 )
             )
-    if atual is not None and producao is not None and total is not None and len(producao) >= 3:
-        maiores = sorted((valor for _, valor in producao.values()), reverse=True)[:3]
-        parte = participacao(sum(maiores), total)
+    if atual is not None and producao is not None and total is not None:
+        maiores = sorted((valor for _, valor in producao.values() if valor > 0), reverse=True)[:3]
+        parte = participacao(sum(maiores), total) if len(maiores) == 3 else None
         if parte is not None:
             frases.append(
                 ("c", f"As 3 maiores respondem por {_percentual(parte)} de {atual:%Y-%m}.")
