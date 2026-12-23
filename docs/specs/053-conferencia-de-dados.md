@@ -1,6 +1,6 @@
 # Spec 053 — Conferência de dados (portal × arquivo × banco × tela × Metas)
 
-- **Status:** rascunho (entrega a: o Enzo escolhe entre os protótipos A e B)
+- **Status:** protótipo escolhido (`prototipos/conferencia-dados/final.html`); entrega a concluída, próxima é a entrega b
 - **Issue:** #494
 - **Tamanho (/maestro):** crítica (muda o que vai para as Metas e o que o Enzo confia)
 - **Autor / data:** agy (t060) — 2026-12-23. Protótipos: `prototipos/conferencia-dados/`.
@@ -61,12 +61,10 @@ a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de 
 - Teste de RLS entre tenants; segundo cálculo revisado por outro agente; sem dado real em fixtures.
 
 ## Decisões
+- **Protótipo (Enzo, 23/12/2026):** segue o B (pendências primeiro), com a tabela do A numa aba. A referência para a tela é `final.html`; `a.html` e `b.html` ficam como histórico.
+- **Arquivo do Bradesco (Enzo, 23/12/2026, "sem nomes"):** o arquivo do BI traz nomes, então o original não é guardado. Guarda-se uma versão sem nomes, refeita das linhas lidas, com o SHA-256 dela.
 - A tolerância de 1 centavo por linha vale também para a comissão. Os 2 centavos por corretora vistos na auditoria são a soma de linhas e cabem nela.
 - Guardar a leitura da Justos por 5 anos, sem nome, CPF nem placa: aprovado no pedido de 23/12/2026. A spec 046 é atualizada na entrega b.
-
-## Perguntas em aberto ao Enzo
-1. Qual protótipo segue: A, B, ou B com a tabela do A numa aba (recomendado)?
-2. Bradesco: o arquivo do BI traz nomes. Guardar uma versão sem nomes, refeita das linhas (recomendado), ou só o SHA-256?
 
 ## Fora do escopo
 Corrigir cancelamento da Justos (#474), robôs novos de outras seguradoras (seção 5 do pedido), qualquer valor real em fixtures.
