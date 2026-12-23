@@ -1,39 +1,27 @@
-import { useEffect, useId, useRef } from 'react';
-import { SEGURADORAS, type Cartao, type Catalogo, type LeituraRobo, type NomeRobo } from './api';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { SEGURADORAS, type Cartao, type Catalogo, type Fonte, type LeituraRobo, type NomeRobo } from './api';
+import { CartaoFonte } from './CartaoFonte';
 import { CartaoRobo } from './CartaoRobo';
 import { ChipResultado } from './Chips';
 import type { Envio } from './disparo';
 import { LinkPipeline } from './NavegacaoRobos';
 import { fraseRodada, NOME, quando, resolverMotivo } from './robosUtils';
 
-/** Tudo do cartão do Painel, mais as 3 últimas rodadas. Não prende o foco: a cena segue clicável. */
-export function FichaRobo({
-  cartao,
-  leitura,
-  envio,
-  catalogo,
-  gestor,
-  onDisparar,
-  onRecarregar,
+/** Painel ao lado da cena. Não prende o foco: a cena segue clicável. */
+function CaixaFicha({
+  id,
+  idTitulo,
   onFechar,
+  children,
 }: {
-  cartao: Cartao;
-  leitura?: LeituraRobo;
-  envio?: Envio;
-  catalogo: Catalogo;
-  gestor: boolean;
-  onDisparar: (robo: NomeRobo) => void;
-  onRecarregar: () => void;
+  id: string;
+  idTitulo: string;
   onFechar: () => void;
+  children: ReactNode;
 }) {
-  const { robo } = cartao;
-  const nome = NOME[robo];
-  const idTitulo = useId();
-  const idRodadas = useId();
   const caixa = useRef<HTMLElement>(null);
-  const rodadas = leitura?.rodadas;
 
-  useEffect(() => caixa.current?.focus(), [robo]);
+  useEffect(() => caixa.current?.focus(), [id]);
 
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
@@ -51,12 +39,57 @@ export function FichaRobo({
       role="dialog"
       aria-labelledby={idTitulo}
       tabIndex={-1}
-      className={`est-ficha robo-cor-${robo}`}
+      className={`est-ficha robo-cor-${id}`}
     >
       <button type="button" className="btn btn-secondary est-fechar" onClick={onFechar}>
         Fechar
       </button>
+      {children}
+    </section>
+  );
+}
+
+export function FichaFonte({ fonte, recem, onFechar }: { fonte: Fonte; recem: boolean; onFechar: () => void }) {
+  const idTitulo = useId();
+  return (
+    <CaixaFicha id={fonte.id} idTitulo={idTitulo} onFechar={onFechar}>
+      <CartaoFonte fonte={fonte} recem={recem} idTitulo={idTitulo} ficha />
+    </CaixaFicha>
+  );
+}
+
+/** Tudo do cartão do Painel, mais as 3 últimas rodadas. */
+export function FichaRobo({
+  cartao,
+  leitura,
+  envio,
+  catalogo,
+  gestor,
+  recem,
+  onDisparar,
+  onRecarregar,
+  onFechar,
+}: {
+  cartao: Cartao;
+  leitura?: LeituraRobo;
+  envio?: Envio;
+  catalogo: Catalogo;
+  gestor: boolean;
+  recem: boolean;
+  onDisparar: (robo: NomeRobo) => void;
+  onRecarregar: () => void;
+  onFechar: () => void;
+}) {
+  const { robo } = cartao;
+  const nome = NOME[robo];
+  const idTitulo = useId();
+  const idRodadas = useId();
+  const rodadas = leitura?.rodadas;
+
+  return (
+    <CaixaFicha id={robo} idTitulo={idTitulo} onFechar={onFechar}>
       <CartaoRobo
+        recem={recem}
         cartao={cartao}
         leitura={leitura}
         envio={envio}
@@ -112,6 +145,6 @@ export function FichaRobo({
           </ul>
         )}
       </div>
-    </section>
+    </CaixaFicha>
   );
 }

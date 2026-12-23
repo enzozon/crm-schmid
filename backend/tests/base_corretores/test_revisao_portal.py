@@ -196,7 +196,8 @@ def test_saiu_do_portal_marca_sem_cadastro_ou_mantem(
 
     sql(
         owner_engine,
-        "INSERT INTO ausencias_portal VALUES (:t,:c,'mapfre',3,current_date)",
+        "INSERT INTO ausencias_portal"
+        " VALUES (:t,:c,'mapfre',3,(now() AT TIME ZONE 'America/Sao_Paulo')::date)",
         t=tenant,
         c=alfa.id,
     )

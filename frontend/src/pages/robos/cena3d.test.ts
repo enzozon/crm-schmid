@@ -124,6 +124,24 @@ describe('cena3d', () => {
     cena.descartar();
   });
 
+  it('na fila tem gesto próprio e, com movimento reduzido, fica imóvel', () => {
+    const cena = criar();
+    cena.atualizar(poses({ suhai: 'na_fila', mapfre: 'parado' }));
+    avancar(600);
+    const antes = retrato('suhai');
+    avancar(20);
+    expect(retrato('suhai')).not.toBe(antes);
+    cena.descartar();
+
+    const calma = criar({ calmo: true });
+    calma.atualizar(poses({ suhai: 'na_fila', mapfre: 'parado' }));
+    avancar(600);
+    const imovel = retrato('suhai');
+    avancar(20);
+    expect(retrato('suhai')).toBe(imovel);
+    calma.descartar();
+  });
+
   it('aba escondida para a animação e voltar retoma', () => {
     const cena = criar();
     cena.atualizar(poses());

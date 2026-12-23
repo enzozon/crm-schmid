@@ -35,6 +35,7 @@ export interface CartaoRoboProps {
   catalogo?: Catalogo;
   gestor?: boolean;
   modo?: 'lista' | 'detalhe' | 'ficha';
+  recem?: boolean;
   idTitulo?: string;
   acoesExtras?: ReactNode;
 }
@@ -70,6 +71,63 @@ function resumoUltimaRodada(cartao: Cartao, leitura?: LeituraRobo): string {
   return 'Ainda não rodou';
 }
 
+/** Falha atual (ou a última, marcada como resolvida) com o que fazer. */
+export function CaixaFalha({ cartao, catalogo }: { cartao: Cartao; catalogo: Catalogo }) {
+  const ehSeguradora = SEGURADORAS.includes(cartao.robo);
+  const ultimoErro = cartao.ultimo_erro;
+  const erroResolvido = Boolean(ultimoErro?.resolvida);
+  const guiaErro = ultimoErro ? orientacaoDoCodigo(ultimoErro.codigo, cartao.robo, catalogo) : null;
+  const quebrado = cartao.estado === 'parado' || cartao.estado === 'com_erro';
+
+  // Parado, ou com erro que não deixou código (cópia de segurança): não dá para chamar de "sem falha".
+  if (quebrado && (!ultimoErro || erroResolvido)) {
+    const parado = cartao.estado === 'parado';
+    return (
+      <div className="robot-fail-box fail-active">
+        <div className="robot-fail-title">{parado ? 'Parado' : 'Falhou'}</div>
+        <div className="robot-info-row">
+          <strong>Por quê:</strong>{' '}
+          {parado ? 'Parou de dar sinal.' : 'O robô registrou falha, sem o motivo.'}
+        </div>
+        <div className="robot-info-row">
+          <strong>O que fazer:</strong> Avise o suporte para conferir o serviço.
+        </div>
+      </div>
+    );
+  }
+  if (!ultimoErro || !guiaErro) {
+    return (
+      <div className="robot-fail-box">
+        <div className="robot-info-row">Sem falha registrada nos últimos 30 dias.</div>
+      </div>
+    );
+  }
+  return (
+    <div className={`robot-fail-box${!erroResolvido ? ' fail-active' : ''}`}>
+      <div className="robot-fail-title">
+        Última falha: {quando(ultimoErro.em)}
+        {erroResolvido ? ' (resolvida)' : ''}
+      </div>
+      {cartao.canario_falhas?.length ? (
+        <div className="robot-info-row">
+          <strong>Falhou em:</strong> {cartao.canario_falhas.map((r) => NOME[r]).join(', ')}
+        </div>
+      ) : null}
+      <div className="robot-info-row">
+        <strong>Por quê:</strong> {guiaErro.porque}
+      </div>
+      <div className="robot-info-row">
+        <strong>O que fazer:</strong>{' '}
+        {erroResolvido
+          ? ehSeguradora
+            ? 'Nada agora. O pedido já avançou depois.'
+            : 'A rotina rodou bem depois.'
+          : guiaErro.oQueFazer}
+      </div>
+    </div>
+  );
+}
+
 export function CartaoRobo({
   cartao,
   onDisparar,
@@ -78,12 +136,13 @@ export function CartaoRobo({
   catalogo = {},
   gestor = false,
   modo = 'lista',
+  recem,
   idTitulo,
   acoesExtras,
 }: CartaoRoboProps) {
   const nome = NOME[cartao.robo];
   const ehSeguradora = SEGURADORAS.includes(cartao.robo);
-  const situacao = situacaoDe(cartao, leitura, envio);
+  const situacao = situacaoDe(cartao, leitura, envio, recem);
   const detalhe = detalheSituacao(situacao, cartao, catalogo, leitura, envio);
   const impedimento = motivoIndisponivel(cartao, situacao, gestor, leitura?.fila);
   const versao = formatarVersaoRobo(cartao.versao);
@@ -91,10 +150,6 @@ export function CartaoRobo({
 
   const etapasValidas = ehEtapasValidas(cartao.etapas) ? cartao.etapas : null;
   const seteDias = ehSeteDiasValido(cartao.sete_dias) ? cartao.sete_dias : null;
-  const ultimoErro = cartao.ultimo_erro;
-  const erroResolvido = Boolean(ultimoErro?.resolvida);
-  const guiaErro = ultimoErro ? orientacaoDoCodigo(ultimoErro.codigo, cartao.robo, catalogo) : null;
-
   return (
     <article
       className={`robot-card ${classeTomCartao(cartao)}`}
@@ -176,43 +231,14 @@ export function CartaoRobo({
               ? `${contar(seteDias.preparados, 'preparado', 'preparados')} · ${contar(seteDias.enviados, 'enviado', 'enviados')} · ${contar(seteDias.falhas, 'falha', 'falhas')}`
               : 'dados indisponíveis no momento'}
           </div>
-        ) : (
-          <div className="robot-info-row">
-            <strong>Próxima vez:</strong> {proximaVez(cartao)}
-          </div>
-        )}
+        ) : null}
+        <div className="robot-info-row">
+          <strong>Próxima vez:</strong>{' '}
+          {ehSeguradora ? 'Sem horário fixo: roda quando um pedido é disparado' : proximaVez(cartao)}
+        </div>
       </div>
 
-      {ehSeguradora || ultimoErro ? (
-        ultimoErro && guiaErro ? (
-          <div className={`robot-fail-box${!erroResolvido ? ' fail-active' : ''}`}>
-            <div className="robot-fail-title">
-              Última falha: {quando(ultimoErro.em)}
-              {erroResolvido ? ' (resolvida)' : ''}
-            </div>
-            {cartao.canario_falhas?.length ? (
-              <div className="robot-info-row">
-                <strong>Falhou em:</strong> {cartao.canario_falhas.map((r) => NOME[r]).join(', ')}
-              </div>
-            ) : null}
-            <div className="robot-info-row">
-              <strong>Por quê:</strong> {guiaErro.porque}
-            </div>
-            <div className="robot-info-row">
-              <strong>O que fazer:</strong>{' '}
-              {erroResolvido
-                ? ehSeguradora
-                  ? 'Nada agora. O pedido já avançou depois.'
-                  : 'A rotina rodou bem depois.'
-                : guiaErro.oQueFazer}
-            </div>
-          </div>
-        ) : (
-          <div className="robot-fail-box">
-            <div className="robot-info-row">Sem falha registrada nos últimos 30 dias.</div>
-          </div>
-        )
-      ) : null}
+      <CaixaFalha cartao={cartao} catalogo={catalogo} />
 
       {detalhe && (envio?.mensagem || (envio?.recusados.length ?? 0) > 0) ? (
         <p className="robo-feedback-disparo" role={envio?.mensagem ? 'alert' : 'status'}>
