@@ -604,6 +604,7 @@ def _ler[T](
                 pagina.goto(tela_login, wait_until="domcontentloaded")
                 try:
                     senha = pagina.locator(CAMPO_SENHA).first
+                    # MAPFRE: a tela guarda a sessão morta e pede para sair ou avisa que expirou
                     fechar = (
                         pagina.locator(_MAPFRE_SAIR)
                         .filter(has_text=re.compile(r"^\s*Sair\s*$"))
