@@ -2682,8 +2682,7 @@ export interface paths {
         };
         /**
          * Ranking
-         * @description Corretoras da nossa base por prêmio emitido no mês, ou de janeiro até ele. O comercial
-         *     recebe só a própria carteira, com a posição dentro dela; a comissão é só do editor de Metas.
+         * @description Prêmio emitido no mês ou no ano e comparação das competências fechadas da Justos.
          */
         get: operations["ranking_justos_corretoras_get"];
         put?: never;
@@ -2706,6 +2705,26 @@ export interface paths {
          * @description CNPJs com produção e sem cadastro na nossa base, e a soma das corretoras pessoa física.
          */
         get: operations["nao_vinculadas_justos_corretoras_nao_vinculadas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/corretoras/{corretor_id}/meses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ficha
+         * @description Série mensal do prêmio emitido da Justos para uma corretora da carteira visível.
+         */
+        get: operations["ficha_justos_corretoras__corretor_id__meses_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5504,6 +5523,14 @@ export interface components {
         };
         /** CorretoraJustos */
         CorretoraJustos: {
+            /** Participacao Bp */
+            participacao_bp?: number | null;
+            /** Anterior Premio Centavos */
+            anterior_premio_centavos?: number | null;
+            /** Situacao */
+            situacao?: ("indisponivel" | "nova" | "parou" | "cresceu" | "caiu") | null;
+            /** Variacao Bp */
+            variacao_bp?: number | null;
             /** Posicao */
             posicao: number;
             /**
@@ -5519,6 +5546,16 @@ export interface components {
             quantidade: number;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+        };
+        /** CorretoraSemProducaoJustos */
+        CorretoraSemProducaoJustos: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
         };
         /** CorretorasSemProducao */
         CorretorasSemProducao: {
@@ -7085,6 +7122,16 @@ export interface components {
             /** Motivo */
             motivo?: string | null;
         };
+        /** InsightCorretorasJustos */
+        InsightCorretorasJustos: {
+            /**
+             * Regra
+             * @enum {string}
+             */
+            regra: "a" | "b" | "c" | "d" | "e";
+            /** Texto */
+            texto: string;
+        };
         /** InsightProducao */
         InsightProducao: {
             /** Codigo */
@@ -7869,6 +7916,27 @@ export interface components {
             situacao: "previa" | "ativo" | "substituido";
             /** Regras Falhas */
             regras_falhas: string[];
+        };
+        /** MesCorretoraJustos */
+        MesCorretoraJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Premio Centavos */
+            premio_centavos: number | null;
+            /** Quantidade */
+            quantidade: number | null;
+            /**
+             * Situacao Mes
+             * @enum {string}
+             */
+            situacao_mes: "ok" | "sem_detalhe";
+            /** Fechado */
+            fechado: boolean;
+            /** Comissao Centavos */
+            comissao_centavos?: number | null;
         };
         /** MesJustos */
         MesJustos: {
@@ -9166,6 +9234,22 @@ export interface components {
             comissao_vazia: components["schemas"]["ComissaoVaziaJustos"][];
             /** Itens */
             itens: components["schemas"]["CorretoraJustos"][];
+            /** Total Centavos */
+            total_centavos?: number | null;
+            /** Total Quantidade */
+            total_quantidade?: number | null;
+            /** Mes Atual */
+            mes_atual?: string | null;
+            /** Mes Base */
+            mes_base?: string | null;
+            /** Fechado */
+            fechado?: boolean | null;
+            /** Insights */
+            insights?: components["schemas"]["InsightCorretorasJustos"][] | null;
+            /** Sem Producao */
+            sem_producao?: components["schemas"]["CorretoraSemProducaoJustos"][] | null;
+            /** Sem Producao Meses Faltantes */
+            sem_producao_meses_faltantes?: string[] | null;
         };
         /**
          * RascunhoCriado
@@ -18663,6 +18747,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NaoVinculadasJustos"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ficha_justos_corretoras__corretor_id__meses_get: {
+        parameters: {
+            query: {
+                competencia: string;
+            };
+            header?: never;
+            path: {
+                corretor_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesCorretoraJustos"][];
                 };
             };
             /** @description Validation Error */

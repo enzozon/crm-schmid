@@ -9734,7 +9734,7 @@
           "renda-justos"
         ],
         "summary": "Ranking",
-        "description": "Corretoras da nossa base por pr\u00eamio emitido no m\u00eas, ou de janeiro at\u00e9 ele. O comercial\nrecebe s\u00f3 a pr\u00f3pria carteira, com a posi\u00e7\u00e3o dentro dela; a comiss\u00e3o \u00e9 s\u00f3 do editor de Metas.",
+        "description": "Pr\u00eamio emitido no m\u00eas ou no ano e compara\u00e7\u00e3o das compet\u00eancias fechadas da Justos.",
         "operationId": "ranking_justos_corretoras_get",
         "parameters": [
           {
@@ -9827,6 +9827,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NaoVinculadasJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/corretoras/{corretor_id}/meses": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Ficha",
+        "description": "S\u00e9rie mensal do pr\u00eamio emitido da Justos para uma corretora da carteira vis\u00edvel.",
+        "operationId": "ficha_justos_corretoras__corretor_id__meses_get",
+        "parameters": [
+          {
+            "name": "corretor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Corretor Id"
+            }
+          },
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MesCorretoraJustos"
+                  },
+                  "title": "Response Ficha Justos Corretoras  Corretor Id  Meses Get"
                 }
               }
             }
@@ -19224,6 +19282,57 @@
       },
       "CorretoraJustos": {
         "properties": {
+          "participacao_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participacao Bp"
+          },
+          "anterior_premio_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anterior Premio Centavos"
+          },
+          "situacao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "indisponivel",
+                  "nova",
+                  "parou",
+                  "cresceu",
+                  "caiu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Situacao"
+          },
+          "variacao_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variacao Bp"
+          },
           "posicao": {
             "type": "integer",
             "title": "Posicao"
@@ -19266,6 +19375,25 @@
           "quantidade"
         ],
         "title": "CorretoraJustos"
+      },
+      "CorretoraSemProducaoJustos": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome"
+        ],
+        "title": "CorretoraSemProducaoJustos"
       },
       "CorretorasSemProducao": {
         "properties": {
@@ -24379,6 +24507,31 @@
         ],
         "title": "InativacaoDecisao"
       },
+      "InsightCorretorasJustos": {
+        "properties": {
+          "regra": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e"
+            ],
+            "title": "Regra"
+          },
+          "texto": {
+            "type": "string",
+            "title": "Texto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "regra",
+          "texto"
+        ],
+        "title": "InsightCorretorasJustos"
+      },
       "InsightProducao": {
         "properties": {
           "codigo": {
@@ -26669,6 +26822,69 @@
           "regras_falhas"
         ],
         "title": "MesColetaYouse"
+      },
+      "MesCorretoraJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "premio_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premio Centavos"
+          },
+          "quantidade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantidade"
+          },
+          "situacao_mes": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "sem_detalhe"
+            ],
+            "title": "Situacao Mes"
+          },
+          "fechado": {
+            "type": "boolean",
+            "title": "Fechado"
+          },
+          "comissao_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comissao Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "premio_centavos",
+          "quantidade",
+          "situacao_mes",
+          "fechado"
+        ],
+        "title": "MesCorretoraJustos"
       },
       "MesJustos": {
         "properties": {
@@ -30661,6 +30877,106 @@
             },
             "type": "array",
             "title": "Itens"
+          },
+          "total_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Centavos"
+          },
+          "total_quantidade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Quantidade"
+          },
+          "mes_atual": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mes Atual"
+          },
+          "mes_base": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mes Base"
+          },
+          "fechado": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fechado"
+          },
+          "insights": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InsightCorretorasJustos"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insights"
+          },
+          "sem_producao": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CorretoraSemProducaoJustos"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sem Producao"
+          },
+          "sem_producao_meses_faltantes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sem Producao Meses Faltantes"
           }
         },
         "type": "object",

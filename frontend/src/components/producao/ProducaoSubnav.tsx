@@ -31,7 +31,8 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
   const canManageRamos = podeGerenciarRamosInternos(user?.papel);
 
   const path = location.pathname;
-  const justos = /^\/producao\/justos(?:\/(analise|configurar))?\/?$/.exec(path);
+  const justos = /^\/producao\/justos(?:\/(analise|configurar|corretoras))?\/?$/.exec(path)
+    ?? /^\/producao\/justos\/(corretoras)\/[^/]+\/?$/.exec(path);
 
   if (justos) {
     const aba = justos[1];
@@ -75,6 +76,14 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
             >
               {IconTrendingUp}
               <span>Análise</span>
+            </Link>
+            <Link
+              to="/producao/justos/corretoras"
+              className="producao-subnav-link"
+              aria-current={aba === 'corretoras' ? 'page' : undefined}
+            >
+              {IconUsers}
+              <span>Corretoras</span>
             </Link>
             {editorJustos ? (
               <Link
