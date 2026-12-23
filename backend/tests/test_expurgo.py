@@ -1,5 +1,6 @@
 """Spec 020 (T20-4): expurgo dos leads do funil (regra 11) na transação do expurgo manual.
-Só dados fictícios."""
+Só dados fictícios.
+E o prazo dos dados bancários dos pedidos (#514)."""
 
 import os
 import uuid
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.cadastros import expurgo
+from tests.conftest import criar_inquilino
 from tests.test_publico_pedido import CNPJ_B, pedido
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
@@ -126,3 +128,190 @@ def test_batimento_expurgo(owner_engine: Engine) -> None:
             )
             == "ok"
         )
+
+
+FINAIS = ("concluido", "recusado", "cancelado")
+
+
+def _sql(engine: Engine, sql: str, **p: object) -> None:
+    with engine.begin() as conn:
+        conn.execute(text(sql), p)
+
+
+def _trocar_inquilino(engine: Engine) -> None:
+    """O portal passa a atender um segundo inquilino, com a mesma configuração."""
+    outro = criar_inquilino(engine, "Outro")
+    _sql(
+        engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " SELECT :t, seguradora, requisitos FROM seguradora_config",
+        t=outro,
+    )
+    _sql(engine, "UPDATE portal_inquilino SET tenant_id = :t", t=outro)
+
+
+def _novo(portal: TestClient, engine: Engine) -> uuid.UUID:
+    r = portal.post("/publico/pedidos", json=pedido())
+    assert r.status_code == 201, r.text
+    with engine.connect() as conn:
+        return uuid.UUID(
+            str(
+                conn.scalar(text("SELECT id FROM pedidos_cadastro ORDER BY criado_em DESC LIMIT 1"))
+            )
+        )
+
+
+def _envelhecer(engine: Engine, pid: uuid.UUID, idade: str, status: str = "recusado") -> None:
+    """Todo o movimento do pedido passa a ter `idade`; sem documentos nem marcas de expurgo."""
+    quando = "now() - CAST(:i AS interval)"
+    p = {"p": pid, "i": idade}
+    _sql(engine, "DELETE FROM pedido_documentos WHERE pedido_id = :p", **p)
+    _sql(engine, "DELETE FROM auditoria_cadastro WHERE pedido_id = :p", **p)
+    _sql(
+        engine,
+        f"UPDATE pedidos_cadastro SET criado_em = {quando}, documentos_expurgados_em = NULL,"
+        " socios_expurgados_em = NULL WHERE id = :p",
+        **p,
+    )
+    _sql(
+        engine,
+        f"UPDATE pedido_seguradoras SET status = '{status}', atualizado_em = {quando}"
+        " WHERE pedido_id = :p",
+        **p,
+    )
+    _sql(
+        engine,
+        f"UPDATE pedido_historico SET criado_em = {quando} WHERE par_id IN"
+        " (SELECT id FROM pedido_seguradoras WHERE pedido_id = :p)",
+        **p,
+    )
+    _sql(engine, f"UPDATE pedido_socios SET atualizado_em = {quando} WHERE pedido_id = :p", **p)
+
+
+def _documento(engine: Engine, pid: uuid.UUID, idade: str) -> None:
+    _sql(
+        engine,
+        "INSERT INTO pedido_documentos (tenant_id, pedido_id, tipo, storage_chave, mime,"
+        " tamanho, sha256, situacao, criado_em) SELECT tenant_id, id, 'contrato_social',"
+        " tenant_id || '/' || gen_random_uuid(), 'application/pdf', 1, sha256('x'), 'ok',"
+        " now() - CAST(:i AS interval) FROM pedidos_cadastro WHERE id = :p",
+        p=pid,
+        i=idade,
+    )
+
+
+def _vence(engine: Engine) -> int:
+    return expurgo.executar(engine, dry_run=True).bancarios
+
+
+def _bancarios(engine: Engine) -> set[uuid.UUID]:
+    with engine.connect() as conn:
+        return set(conn.execute(text("SELECT pedido_id FROM pedido_dados_bancarios")).scalars())
+
+
+def test_prazo_dos_dados_bancarios(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    pid = _novo(portal, owner_engine)
+    antes, depois = "5 years -1 day", "5 years 1 day"
+    for idade, vence in ((antes, 0), (depois, 1)):
+        _envelhecer(owner_engine, pid, idade, "concluido")
+        assert _vence(owner_engine) == vence, idade
+    # concluído com par em andamento: nunca
+    um_par = (
+        "UPDATE pedido_seguradoras SET status = :s WHERE id ="
+        " (SELECT id FROM pedido_seguradoras WHERE pedido_id = :p LIMIT 1)"
+    )
+    _sql(owner_engine, um_par, p=pid, s="em_analise")
+    assert _vence(owner_engine) == 0
+
+    antes, depois = "12 months -1 day", "12 months 1 day"
+    for status in (*FINAIS[1:], "pendente"):
+        for idade, vence in ((antes, 0), (depois, 1)):
+            _envelhecer(owner_engine, pid, idade, status)
+            assert _vence(owner_engine) == vence, (status, idade)
+
+    # um movimento recente em qualquer fonte segura
+    recente = "now() - interval '11 months'"
+    fontes = (
+        f"UPDATE pedidos_cadastro SET criado_em = {recente} WHERE id = :p",
+        f"UPDATE pedido_seguradoras SET atualizado_em = {recente} WHERE pedido_id = :p",
+        f"UPDATE pedido_historico SET criado_em = {recente} WHERE par_id IN"
+        " (SELECT id FROM pedido_seguradoras WHERE pedido_id = :p)",
+        f"UPDATE pedido_socios SET atualizado_em = {recente} WHERE pedido_id = :p",
+        # sócio editado depois do encerramento e já expurgado: sobra a auditoria
+        "INSERT INTO auditoria_cadastro (tenant_id, acao, pedido_id, em) SELECT"
+        f" tenant_id, 'editar_complemento', id, {recente} FROM pedidos_cadastro WHERE id = :p",
+    )
+    for fonte in fontes:
+        _envelhecer(owner_engine, pid, "20 months")
+        _sql(owner_engine, fonte, p=pid)
+        assert _vence(owner_engine) == 0, fonte
+    _envelhecer(owner_engine, pid, "20 months")
+    _documento(owner_engine, pid, "11 months")
+    assert _vence(owner_engine) == 0
+
+    # sócios expurgados: a data da limpeza só limita o movimento de quem não está encerrado
+    marca = "UPDATE pedidos_cadastro SET socios_expurgados_em = now() WHERE id = :p"
+    for status, vence in (("pendente", 0), ("recusado", 1)):
+        _envelhecer(owner_engine, pid, "20 months", status)
+        _sql(owner_engine, "DELETE FROM pedido_socios WHERE pedido_id = :p", p=pid)
+        _sql(owner_engine, marca, p=pid)
+        assert _vence(owner_engine) == vence, status
+    _envelhecer(owner_engine, pid, "20 months", "pendente")
+    _sql(owner_engine, marca.replace("now()", "now() - interval '6 months 1 day'"), p=pid)
+    assert _vence(owner_engine) == 1
+
+    # dois inquilinos: o movimento recente de um não segura nem apaga o outro
+    _trocar_inquilino(owner_engine)
+    novo = _novo(portal, owner_engine)
+    _envelhecer(owner_engine, pid, "20 months")
+    assert _bancarios(owner_engine) == {pid, novo}
+    assert _vence(owner_engine) == 1
+    assert _bancarios(owner_engine) == {pid, novo}  # dry-run não apaga
+    assert expurgo.executar(owner_engine).bancarios == 1
+    assert _bancarios(owner_engine) == {novo}
+    assert expurgo.executar(owner_engine).bancarios == 0
+
+
+def test_bancarios_depois_do_expurgo_de_documentos(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reprodução da t054p: sem pares, documento de 9 meses fica e o de 15 sai."""
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    nove = _novo(portal, owner_engine)
+    _trocar_inquilino(owner_engine)
+    quinze = _novo(portal, owner_engine)
+    for pid, idade in ((nove, "9 months"), (quinze, "15 months")):
+        _envelhecer(owner_engine, pid, "20 months", "pendente")
+        _documento(owner_engine, pid, idade)
+        for sql in (
+            "DELETE FROM pedido_historico WHERE par_id IN"
+            " (SELECT id FROM pedido_seguradoras WHERE pedido_id = :p)",
+            "DELETE FROM pedido_seguradoras WHERE pedido_id = :p",
+            "DELETE FROM pedido_socios WHERE pedido_id = :p",
+        ):
+            _sql(owner_engine, sql, p=pid)
+
+    primeira = expurgo.executar(owner_engine)
+    assert (primeira.bancarios, primeira.documentos) == (1, 2)
+    assert _bancarios(owner_engine) == {nove}
+    assert expurgo.executar(owner_engine).bancarios == 0
+    assert _bancarios(owner_engine) == {nove}
+    # limpeza de documentos há 6 meses e 1 dia: vale como último movimento possível
+    _sql(
+        owner_engine,
+        "UPDATE pedidos_cadastro SET documentos_expurgados_em ="
+        " now() - interval '6 months 1 day' WHERE id = :p",
+        p=nove,
+    )
+    assert expurgo.executar(owner_engine).bancarios == 1

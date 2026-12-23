@@ -1,6 +1,8 @@
 """uv run python -m app.cadastros.expurgo  (spec 017g, regra 9; regra 16 da 017, D9)
 
 Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
+0. apaga pedido_dados_bancarios (#514): pedido com par concluído, 5 anos depois do último par,
+   com todos finais; sem par concluído, 12 meses depois do último movimento;
 1. cadastro_expurgar_documentos(6): apaga as linhas com excluir_em vencido e as de pedido
    abandonado há 6 meses; robo_expurgar_execucoes(12): prévias e finalizações do robô de pedido
    cujo último par ficou final há 12 meses (spec 017j); funil_expurgar_leads(90): leads do
@@ -36,6 +38,45 @@ MESES_ABANDONO = 6  # D9
 MESES_RETENCAO = 12  # regra 16
 IDADE_ORFAO = 3600.0  # upload em curso: entre o rename e o commit
 DIAS_LEADS = 90  # spec 020, regra 11
+ANOS_BANCARIOS = 5  # #514: pedido com par concluído
+
+# #514. Documentos e sócios já expurgados perderam a data do movimento: como a limpeza só
+# apaga abandonado há :abandono meses, o movimento é anterior a "data da limpeza - :abandono".
+# Nos sócios isso só vale com par não final: o outro caminho (pares finais há 12 meses) mantém
+# as datas dos pares, e a edição posterior fica na auditoria.
+EXPURGAR_BANCARIOS = text("""
+DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
+ WHERE c.tenant_id = b.tenant_id AND c.id = b.pedido_id AND CASE
+   WHEN EXISTS (SELECT 1 FROM pedido_seguradoras s WHERE s.tenant_id = c.tenant_id
+                   AND s.pedido_id = c.id AND s.status = 'concluido')
+   THEN (SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))
+                AND max(s.atualizado_em) < now() - make_interval(years => :anos)
+           FROM pedido_seguradoras s
+          WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id)
+   ELSE greatest(
+          c.criado_em,
+          (SELECT max(s.atualizado_em) FROM pedido_seguradoras s
+            WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id),
+          (SELECT max(h.criado_em) FROM pedido_historico h
+            WHERE h.tenant_id = c.tenant_id AND (h.pedido_id = c.id OR h.par_id IN (
+                  SELECT s.id FROM pedido_seguradoras s
+                   WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id))),
+          (SELECT max(d.criado_em) FROM pedido_documentos d
+            WHERE d.tenant_id = c.tenant_id AND d.pedido_id = c.id),
+          (SELECT max(x.atualizado_em) FROM pedido_socios x
+            WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id),
+          (SELECT max(a.em) FROM auditoria_cadastro a
+            WHERE a.tenant_id = c.tenant_id AND a.pedido_id = c.id
+              AND a.acao IN ('editar_complemento', 'remover_documento')),
+          c.documentos_expurgados_em - make_interval(months => :abandono),
+          CASE WHEN NOT coalesce((
+                 SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))
+                   FROM pedido_seguradoras s
+                  WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id), false)
+               THEN c.socios_expurgados_em - make_interval(months => :abandono) END
+        ) < now() - make_interval(months => :retencao)
+ END
+""")
 
 
 def expurgar(engine: Engine, agora: float | None = None) -> tuple[int, int]:
@@ -63,6 +104,7 @@ class Contagens:
     rodadas: int = 0
     pastas_prints: int = 0
     pastas_historico: int = 0
+    bancarios: int = 0
     falhas: int = 0
 
 
@@ -71,6 +113,11 @@ def executar(engine: Engine, agora: float | None = None, *, dry_run: bool = Fals
     agora = time.time() if agora is None else agora
     corte = agora - IDADE_ORFAO
     with engine.connect() as conn:
+        # Antes das outras limpezas: aqui as datas de documentos e sócios ainda existem.
+        r.bancarios = conn.execute(
+            EXPURGAR_BANCARIOS,
+            {"anos": ANOS_BANCARIOS, "abandono": MESES_ABANDONO, "retencao": MESES_RETENCAO},
+        ).rowcount
         chaves = list(
             conn.execute(
                 text("SELECT cadastro_expurgar_documentos(:m)"), {"m": MESES_ABANDONO}
