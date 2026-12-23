@@ -37,14 +37,14 @@ VIGENTE, CANCELADA = {APOLICE: "vigente"}, {APOLICE: "cancelada"}
 
 def coletar(
     engine: Engine, time: Time, portal: Any, parcelas: int, lista: Any = VIGENTE,
-    mes: date = FECHADA,
+    mes: date = FECHADA, linhas: Any = None,
 ) -> Any:  # fmt: skip
     """Coleta em um dia novo de uma anual de 100,00 por parcela; devolve a posição vigente."""
     outro_dia(engine)
     # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
     sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
     sql(engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
-    linhas = [linha_portal(APOLICE, "100.00", str(mes), (1, parcelas))]
+    linhas = linhas or [linha_portal(APOLICE, "100.00", str(mes), (1, parcelas))]
     portal(
         [
             extrato(m, bruto(f"{m:%Y-%m}", linhas if m == mes else [], provisorio=m == ABERTA))
@@ -199,6 +199,21 @@ def test_sem_o_segredo_no_mes_da_emissao_vale_o_que_o_portal_mostra(
     p = coletar(owner_engine, time_a, portal, 3, CANCELADA, mes=ABERTA)
     assert p.payload["months"][-1]["premium_cents"] == 30000
     assert realizado(time_a) == 30000
+
+
+def test_sem_o_segredo_a_mensal_devolvida_segue_descontada(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configurar(time_a)
+    linhas = [
+        linha_portal(APOLICE, "100.00", f"{ABERTA}T12:00:00-03:00"),
+        linha_portal(APOLICE, "-100.00", f"{ABERTA}T13:00:00-03:00"),
+    ]
+    publicar(time_a, coletar(owner_engine, time_a, portal, 0, {}, ABERTA, linhas))
+    assert realizado(time_a) == 0
+    monkeypatch.delenv(SEGREDO)
+    coletar(owner_engine, time_a, portal, 0, {}, ABERTA, linhas)
+    assert realizado(time_a) == 0
 
 
 def test_lista_fora_do_ar_mantem_os_originais_e_avisa(

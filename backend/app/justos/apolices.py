@@ -191,7 +191,7 @@ def aplicar(
             falha = str(erro)
         except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
             falha = "falha_nas_apolices"
-    # Sem os originais, o portal já encolheu a emissão dos meses abertos: só vale o desconto de
+    # Sem os originais, o portal já encolheu a anual dos meses abertos: dela só vale o desconto de
     # emissão de mês fechado, senão a mesma apólice sairia duas vezes.
     ajustes = _descontos(db, tenant, titular, abertura)
     dias, meses = somar(extratos, apuracao.emissoes, ajustes)
@@ -276,7 +276,8 @@ def _descontos(
     db: Session, tenant: UUID, titular: UUID, emitida_antes: date | None
 ) -> dict[date, int]:
     """O que sai das Metas em cada dia: cancelamento no mesmo mês da emissão, ou de apólice que já
-    contou para o titular em mês publicado. `emitida_antes` limita às emissões anteriores a ela.
+    contou para o titular em mês publicado. `emitida_antes` limita as anuais às emissões anteriores
+    a ela; a mensal devolvida sempre desconta, porque o portal mantém a primeira cobrança inteira.
 
     Posição sem `com_apolices` tem a emissão crua do portal: contou inteira só se foi lida antes do
     primeiro cancelamento; depois dele o portal já a encolheu. A primeira conferência do tenant
@@ -289,7 +290,7 @@ def _descontos(
               FROM justos_apolices_movimentos m
               JOIN justos_apolices a ON a.tenant_id=m.tenant_id AND a.codigo=m.codigo
              WHERE m.tenant_id=:t
-               AND (CAST(:x AS date) IS NULL OR a.emissao<CAST(:x AS date))
+               AND (CAST(:x AS date) IS NULL OR a.emissao<CAST(:x AS date) OR NOT a.anual)
                AND (date_trunc('month',a.emissao)=date_trunc('month',m.dia)
                         AND a.a_conferir IS DISTINCT FROM 'fora_do_extrato'
                     OR date_trunc('month',a.emissao)<>date_trunc('month',m.dia) AND EXISTS(
