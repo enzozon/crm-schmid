@@ -492,7 +492,7 @@ O schema do par ganha `sondagem_em` e `sondagem_resultado`. Escritas exigem
   endereço, protocolo junto com dado, nem conteúdo de página. Erros passam por
   `diagnostico._mascarar`.
 - **Retenção:** prints e `robo-anexos` 24 h (ou apagados logo depois de `enviado`); prévia 12
-  meses após o estado final (`robo_expurgar_execucoes`); `robo-falhas` 7 dias, 0700.
+  meses após o estado final (`robo_expurgar_execucoes`); `robo-falhas` 30 dias, 0700.
 - **Testes:** só dados fictícios (CNPJ e CPF gerados com DV, `@example.invalid`, PDFs
   sintéticos). Nenhum dado real entra no repositório, em fixture, em issue ou em prompt.
 
