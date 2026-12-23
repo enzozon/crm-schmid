@@ -18,6 +18,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 7. Mês publicado antes desta versão também conta como publicado. Se ele fechou por uma coleta sem conferência, feita depois do cancelamento, o valor da anual já estava encolhido e não desconta de novo; a mensal o portal nunca encolhe, e desconta.
 8. Apólice reativada devolve o desconto no dia em que a coleta a vê ativa.
 9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. A mensal devolvida em mês aberto continua descontando, lida do próprio extrato. Enquanto a conferência não volta, o mês não fecha (spec 045, regra 7): é isso que impede desconto ou crédito em dobro. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
+10. **A publicação do editor fecha um mês por vez, o mais antigo** (#505). O desconto é calculado na coleta: se o editor libera um mês depois dela e publica essa mesma leitura, o mês seguinte ainda está sem o desconto. Ele espera a próxima coleta, que recalcula e fecha; publicar a mesma leitura de novo não o fecha. Vale para a leitura que conferiu as apólices; a coleta automática segue fechando todos os meses pendentes.
 
 ## Modelo de dados (migração 0090, reversível)
 | Tabela | Conteúdo |
@@ -26,6 +27,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 | justos_apolices_movimentos | variação do cancelado por apólice e dia; a reativação entra com sinal contrário |
 | justos_renda_importacoes.com_apolices | se a posição usa a emitida original |
 | justos_apolices.nunca_contou (0091) | saiu do extrato com o mês da emissão aberto |
+| justos_fechamentos.importacao_id (0093) | a leitura que fechou o último mês |
 | justos_coleta_config.apolices_falha | código do motivo da última coleta sem conferência |
 
 No pacote v1, `premium_cents` é a emitida e `adjustment_cents` o desconto. Com apólice guardada a descida recusa, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: o portal não informa mais o original das canceladas.
@@ -51,6 +53,7 @@ Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessã
 ## Critérios de aceite
 - **Dado** uma anual de 10 parcelas publicada em mês fechado **quando** ela é cancelada com 3 cobradas **então** o mês fechado não muda e o mês corrente desconta 7 parcelas, uma vez só, mesmo repetindo a coleta.
 - **Dado** uma apólice que nunca contou em mês publicado **quando** é cancelada em outro mês **então** aparece na cancelada e não desconta das Metas.
+- **Dado** dezembro e janeiro pendentes e uma anual de 100 cancelada com 3 de 10 parcelas **quando** o editor libera dezembro e publica a última leitura **então** só dezembro fecha, e a coleta seguinte leva o total a 30.
 - **Dado** uma apólice à vista cancelada, ou já encolhida na primeira vista **então** fica a conferir, sem desconto.
 - **Dado** atraso, suspensão, fim natural ou mensal não renovada **então** nada desconta.
 - **Dado** a coleta sem o segredo **então** ela termina, avisa e não desconta duas vezes.
