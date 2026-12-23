@@ -14,6 +14,7 @@ import {
 import { useDisparo } from './disparo';
 import { PainelDisparo } from './PainelDisparo';
 import { caminhoPipeline } from './robosUtils';
+import { useRecemRodou } from './useRecemRodou';
 
 const lerTodos = (signal: AbortSignal, anterior: Visao | null) => lerVisao(ROBOS, signal, anterior);
 
@@ -40,6 +41,7 @@ export function useTelaRobos(aoVerPrevias?: (robo: NomeRobo) => void) {
   const { envios, disparar, limparEnvio } = useDisparo(onUnauthorized, recarregar);
 
   const cartoes = visao?.cartoes ?? null;
+  const recentes = useRecemRodou(visao);
   /** Seguradora abre a janela com os pedidos; rotina não tem pedidos e dispara direto. */
   function abrirDisparo(robo: NomeRobo) {
     if (!SEGURADORAS.includes(robo)) {
@@ -79,6 +81,7 @@ export function useTelaRobos(aoVerPrevias?: (robo: NomeRobo) => void) {
     catalogo,
     visao,
     cartoes,
+    recentes,
     semAtualizacao: visao !== null && (erroLeitura || visao.semAtualizacao),
     envios,
     recarregar,

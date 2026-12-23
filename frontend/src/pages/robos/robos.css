@@ -761,8 +761,26 @@
 }
 
 /* Próxima seguradora: cor pronta, distinta das atuais. */
-.robo-cor-youse {
+.robo-cor-youse,
+.robo-cor-leitura_youse {
   --cor-robo: #7e3fd0;
+}
+
+.robo-cor-coleta_justos,
+.robo-cor-leitura_justos {
+  --cor-robo: #5b6b00;
+}
+
+.robo-cor-leitura_suhai {
+  --cor-robo: #e8590c;
+}
+
+.robo-cor-leitura_ezze {
+  --cor-robo: #b0368c;
+}
+
+.robo-cor-leitura_zurich {
+  --cor-robo: #1b3a8c;
 }
 
 .robo-marca::before {
@@ -1127,6 +1145,13 @@
   opacity: 1;
 }
 
+.est-secao {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-top: 6px;
+}
+
 .est-grupo {
   font-size: 17px;
   font-weight: 750;
@@ -1332,6 +1357,12 @@
     transform: translateX(-50%);
     background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
     box-shadow: var(--shadow-md);
+  }
+
+  /* Grupo pequeno sem palco de trás (coleta e leitura): cena mais baixa. */
+  .est-com-etiquetas[data-seguradoras='2'],
+  .est-com-etiquetas[data-seguradoras='5']:not(:has(.est-rotinas)) {
+    height: 520px;
   }
 
   .est-com-etiquetas .est-rotinas .est-robo {

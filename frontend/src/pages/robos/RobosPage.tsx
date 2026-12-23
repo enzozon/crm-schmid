@@ -3,9 +3,9 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link } from '../../router';
-import { ROBOS, ROTINAS, SEGURADORAS, type Cartao, type LeituraRobo, type NomeRobo } from './api';
-import { CartaoRobo } from './CartaoRobo';
-import { LeiturasPortal } from './LeiturasPortal';
+import { ROBOS, SEGURADORAS, type Cartao, type Catalogo, type Fonte, type LeituraRobo, type NomeRobo } from './api';
+import { CartaoFonte } from './CartaoFonte';
+import { CaixaFalha, CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { situacaoDe } from './disparo';
 import { AlternadorVisao } from './NavegacaoRobos';
@@ -42,12 +42,16 @@ function textoUltimaRotina(cartao: Cartao, leitura?: LeituraRobo): string {
 function CartaoRotina({
   cartao,
   leitura,
+  catalogo,
+  recem,
 }: {
   cartao: Cartao;
   leitura?: LeituraRobo;
+  catalogo: Catalogo;
+  recem: boolean;
 }) {
   const nome = NOME[cartao.robo];
-  const situacao = situacaoDe(cartao, leitura);
+  const situacao = situacaoDe(cartao, leitura, undefined, recem);
   const versao = formatarVersaoRobo(cartao.versao);
 
   return (
@@ -68,6 +72,7 @@ function CartaoRotina({
       <p className="routine-text">
         <strong>Próxima:</strong> {proximaVez(cartao)}
       </p>
+      <CaixaFalha cartao={cartao} catalogo={catalogo} />
       <div className="routine-foot">
         <Link
           to={`/robos/${cartao.robo}`}
@@ -87,6 +92,7 @@ function RobosConteudo() {
     catalogo,
     visao,
     cartoes,
+    recentes,
     semAtualizacao,
     envios,
     recarregar,
@@ -98,7 +104,25 @@ function RobosConteudo() {
     grupo.flatMap((robo) => cartoes?.find((c) => c.robo === robo) ?? []);
 
   const seguradoras = porGrupo(SEGURADORAS);
-  const rotinas = porGrupo(ROTINAS);
+  const coleta = porGrupo(['bradesco']);
+  const apoio = porGrupo(['canario', 'backup']);
+  const fontesDe = (grupo: Fonte['grupo']) => (visao?.fontes ?? []).filter((f) => f.grupo === grupo);
+
+  const rotina = (cartao: Cartao) => (
+    <CartaoRotina
+      key={cartao.robo}
+      cartao={cartao}
+      leitura={visao?.robos[cartao.robo]}
+      catalogo={catalogo}
+      recem={recentes.has(cartao.robo)}
+    />
+  );
+  const fonte = (f: Fonte) => <CartaoFonte key={f.id} fonte={f} recem={recentes.has(f.id)} />;
+  const semFontes = (
+    <p className="surface-card robo-vazio" role="alert">
+      Não foi possível carregar estas leituras.
+    </p>
+  );
 
   return (
     <AppShell sectionTitle="Robôs" wide>
@@ -106,7 +130,7 @@ function RobosConteudo() {
         <div className="robos-conteudo">
           <div className="robo-cabecalho">
             <div>
-              <h1 className="page-title">Robôs de cadastro</h1>
+              <h1 className="page-title">Robôs</h1>
               <p className="robo-sub">
                 Os robôs preparam os cadastros e param na prévia. A Zurich faz a conferência documental e aguarda homologação do envio.
               </p>
@@ -138,7 +162,7 @@ function RobosConteudo() {
               <section className="robo-secao" aria-labelledby="sec-seguradoras">
                 <div className="robo-secao-topo">
                   <h2 id="sec-seguradoras" className="robo-titulo-secao">
-                    Robôs por seguradora
+                    Cadastro
                   </h2>
                   <span className="robo-sub">
                     Clique em qualquer número para ver os pedidos da etapa
@@ -155,12 +179,37 @@ function RobosConteudo() {
                         leitura={visao.robos[cartao.robo]}
                         envio={envios[cartao.robo]}
                         catalogo={catalogo}
+                        recem={recentes.has(cartao.robo)}
                         gestor={gestor}
                         onDisparar={abrirDisparo}
                       />
                     ))}
                   </div>
                 )}
+              </section>
+
+              <section className="robo-secao" aria-labelledby="sec-coleta">
+                <div className="robo-secao-topo">
+                  <h2 id="sec-coleta" className="robo-titulo-secao">
+                    Coleta de produção
+                  </h2>
+                  <span className="robo-sub">Produção baixada dos portais, no horário ou a pedido</span>
+                </div>
+                <div className="routines-grid">
+                  {coleta.map(rotina)}
+                  {fontesDe('coleta').map(fonte)}
+                </div>
+                {visao.fontes ? null : semFontes}
+              </section>
+
+              <section className="robo-secao" aria-labelledby="sec-leitura">
+                <div className="robo-secao-topo">
+                  <h2 id="sec-leitura" className="robo-titulo-secao">
+                    Leitura das corretoras
+                  </h2>
+                  <span className="robo-sub">Lista de cada seguradora lida para a base de corretores</span>
+                </div>
+                {visao.fontes ? <div className="routines-grid">{fontesDe('leitura').map(fonte)}</div> : semFontes}
               </section>
 
               <section className="robo-secao" aria-labelledby="sec-rotinas">
@@ -170,22 +219,12 @@ function RobosConteudo() {
                   </h2>
                   <span className="robo-sub">Tarefas automáticas de apoio</span>
                 </div>
-                {rotinas.length === 0 ? (
+                {apoio.length === 0 ? (
                   <p className="surface-card robo-vazio">Nenhuma rotina disponível.</p>
                 ) : (
-                  <div className="routines-grid">
-                    {rotinas.map((cartao) => (
-                      <CartaoRotina
-                        key={cartao.robo}
-                        cartao={cartao}
-                        leitura={visao.robos[cartao.robo]}
-                      />
-                    ))}
-                  </div>
+                  <div className="routines-grid">{apoio.map(rotina)}</div>
                 )}
               </section>
-
-              <LeiturasPortal />
             </>
           )}
         </div>

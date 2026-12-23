@@ -4046,6 +4046,8 @@ export interface components {
             acionavel: boolean;
             /** Pedido Pendente */
             pedido_pendente: boolean;
+            /** Rodando */
+            rodando: boolean;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
         };
         /** CelulaAcompanhamento */
@@ -6662,6 +6664,33 @@ export interface components {
              * @description MAPFRE: cada busca do Message-ID em Enviados (achado null = inconclusiva)
              */
             reconciliacao_busca?: components["schemas"]["BuscaEnviados"][] | null;
+        };
+        /** Fonte */
+        Fonte: {
+            /** Id */
+            id: string;
+            /**
+             * Grupo
+             * @enum {string}
+             */
+            grupo: "coleta" | "leitura";
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "rodando" | "ok" | "ressalva" | "falha" | "sem_registro" | "desligado" | "restrito";
+            /** Ultima Em */
+            ultima_em?: string | null;
+            /** Resultado */
+            resultado?: string | null;
+            /** Proxima Execucao */
+            proxima_execucao?: string | null;
+            /** Motivo */
+            motivo?: string | null;
+            /** Orientacao */
+            orientacao?: string | null;
         };
         /** ForaES */
         ForaES: {
@@ -10397,6 +10426,8 @@ export interface components {
             rodadas: {
                 [key: string]: components["schemas"]["Rodada"][];
             };
+            /** Fontes */
+            fontes?: components["schemas"]["Fonte"][] | null;
         };
     };
     responses: never;
