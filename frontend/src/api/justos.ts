@@ -16,3 +16,11 @@ export async function lerNaoVinculadasJustos(filtros: FiltrosJustos, signal: Abo
   const resposta = await apiFetch(`/justos/corretoras/nao-vinculadas?${new URLSearchParams(filtros)}`, { signal });
   return await resposta.json() as NaoVinculadasJustos;
 }
+
+export async function lerMesesCorretoraJustos(
+  corretorId: string, competencia: string, signal: AbortSignal,
+): Promise<MesCorretoraJustos[]> {
+  const query = new URLSearchParams({ competencia });
+  const resposta = await apiFetch(`/justos/corretoras/${encodeURIComponent(corretorId)}/meses?${query}`, { signal });
+  return await resposta.json() as MesCorretoraJustos[];
+}
