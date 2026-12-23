@@ -13,7 +13,7 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar cada 
 2. **Granularidade.** Total da assessoria por mês, sem quebra por corretora. O número publicado é o do indicador do portal; os relatórios servem para conferir.
 3. **O CRM não confia no pacote.** Confere nomes, tamanhos e SHA-256 e refaz a conferência de cada mês. Diferença recusa o pacote inteiro, sem gravar nada. Também recusa relatório fora do formato conhecido, que poderia trazer dado pessoal; mês fechado que não vai até o último dia; período posterior à coleta; e valor fora dos limites do banco.
 4. **Mês que confere** vira o ativo da competência e substitui o anterior, que fica no histórico. **Mês que não confere** entra como prévia, o ativo continua valendo e a tela mostra o motivo.
-5. **Ordem.** Coleta mais antiga que a ativa é catalogada, mas não substitui. Coleta com data futura é recusada.
+5. **Ordem.** Coleta mais antiga que a ativa é catalogada, mas não substitui. Coleta que vai até um dia anterior ao do mês ativo (parcial depois do fechado) também não substitui. Coleta com data futura é recusada.
 6. **Repetição.** O mesmo lote importado de novo não grava nada.
 7. **Conta errada.** Pacote de assessoria diferente da já importada é recusado.
 8. **Guarda.** O portal só devolve cerca de seis meses. Os relatórios originais ficam guardados por 5 anos a partir da coleta. Antes disso o banco recusa a exclusão, inclusive do dono. Depois, ela é permitida e registrada na própria linha: quando e quem, ou qual papel do banco, sem o conteúdo apagado. Indicadores e catálogo não têm prazo, e o banco recusa `DELETE` e `TRUNCATE` nas três tabelas. Nada é excluído sozinho: não há rotina de exclusão nesta entrega.

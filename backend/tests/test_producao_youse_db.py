@@ -96,6 +96,16 @@ def test_coleta_antiga_entra_no_catalogo_sem_substituir(time_a: Time) -> None:
     assert [m["premio_emitido"] for m in painel(gestor)["meses"]] == [700, 1500]
 
 
+def test_parcial_posterior_nao_substitui_o_mes_fechado(time_a: Time) -> None:
+    gestor = time_a.cliente("gestor")
+    fechado, vendas = mes(NOV, 1000)
+    parcial = fechado.model_copy(update={"periodo_fim": date(2026, 11, 20), "fechado": False})
+    importado(gestor, pacote((fechado, vendas), idade=60))
+    r = importado(gestor, pacote((parcial, vendas), idade=30))
+    assert r["meses"][0]["situacao"] == "substituido"
+    assert [m["periodo_fim"] for m in painel(gestor)["meses"]] == ["2026-11-30"]
+
+
 def test_mes_que_nao_confere_fica_em_previa(time_a: Time) -> None:
     gestor = time_a.cliente("gestor")
     importado(gestor, pacote(mes(NOV, 1000), idade=60))
