@@ -67,10 +67,10 @@ def lancar_manual(c: Cenario) -> None:
     )
 
 
-def despublicar(c: Cenario) -> None:
-    """Tira das Metas a leitura que está em dezembro."""
+def despublicar(c: Cenario, mes: date = DEZ) -> None:
+    """Tira das Metas a leitura que está no mês."""
     [(ident,)] = sql(
-        c.engine, "SELECT importacao_id FROM justos_renda_competencias WHERE competencia=:m", m=DEZ
+        c.engine, "SELECT importacao_id FROM justos_renda_competencias WHERE competencia=:m", m=mes
     )
     r = c.time.cliente("editor").post(f"/justos/renda/{ident}/despublicar")
     assert r.status_code == 200, r.text
@@ -192,3 +192,53 @@ def test_dezembro_liberado_depois_da_leitura_de_fevereiro(aberto: Cenario, preso
         assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (10100, 0, JAN)
     conferir(c, date(2027, 2, 2), encolhida, 3100, lista=CANCELADA)
     assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (10100, -7000, FEV)
+
+
+COM_ANUAL = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
+COM_CANCELADA = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+ida_e_volta = pytest.mark.parametrize(
+    ("do_antigo", "do_novo", "dezembro", "esperado"),
+    [(COM_ANUAL, [ANTES], 10100, 3100), ([ANTES], COM_ANUAL, 100, 100)],
+    ids=["contou", "nunca_contou"],
+)
+
+
+def _dezembro_do_antigo(c: Cenario, do_antigo: Any) -> None:
+    """Dezembro publicado para a titular antiga com `do_antigo`; a coleta passa ao novo."""
+    publicado(c, COM_ANUAL)
+    assert c.coletar(date(2026, 12, 31), do_antigo) is True
+    assert configurar(c.time, "davi").status_code == 200
+
+
+@ida_e_volta
+def test_titular_vai_e_volta_na_virada(
+    aberto: Cenario, do_antigo: Any, do_novo: Any, dezembro: int, esperado: int
+) -> None:
+    """Dezembro fecha com a leitura da antiga: o que o novo viu não muda se a apólice contou."""
+    c = aberto
+    _dezembro_do_antigo(c, do_antigo)
+    assert c.coletar(date(2027, 1, 2), COM_ANUAL) is True
+    assert c.publicar() == 200  # janeiro é do novo; dezembro fica com a antiga
+    assert c.coletar(UTIL, do_novo) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (dezembro, JAN)
+    assert configurar(c.time, "lia").status_code == 200
+    assert c.coletar(date(2027, 1, 5), COM_CANCELADA, CANCELADA) is True
+    despublicar(c, JAN)
+    assert c.publicar() == 200
+    assert (total(c), c.nas_metas(DEZ)) == (esperado, dezembro)
+    conferir(c, date(2027, 1, 6), COM_CANCELADA, esperado, lista=CANCELADA)
+
+
+@ida_e_volta
+def test_dezembro_passa_ao_novo_titular_depois_da_leitura(
+    aberto: Cenario, do_antigo: Any, do_novo: Any, dezembro: int, esperado: int
+) -> None:
+    """O editor troca dezembro para a leitura do novo: conta o que está nela, não na da antiga."""
+    c = aberto
+    _dezembro_do_antigo(c, do_novo)
+    assert c.coletar(UTIL, do_antigo) is True
+    assert c.aberta == DEZ
+    despublicar(c)
+    assert c.publicar() == 200
+    assert (c.nas_metas(DEZ), c.aberta) == (dezembro, JAN)
+    conferir(c, date(2027, 1, 5), COM_CANCELADA, esperado, lista=CANCELADA)
