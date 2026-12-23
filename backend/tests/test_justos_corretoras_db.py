@@ -527,8 +527,20 @@ def test_ranking_comercial_so_compara_e_lista_a_carteira(
     assert ranking["itens"][0]["anterior_premio_centavos"] == 10
     assert ranking["itens"][0]["variacao_bp"] == 10000
     assert [i["corretor_id"] for i in ranking["sem_producao"]] == [str(sem_producao)]
+    assert str(JAN) not in ranking["sem_producao_meses_faltantes"]
+    assert str(MAR) in ranking["sem_producao_meses_faltantes"]
     assert [i["regra"] for i in ranking["insights"]] == ["a"]
     assert str(alheia) not in comercial.text and "900000" not in comercial.text
+
+
+def test_ranking_sem_nenhum_detalhe_omite_a_lista_sem_producao(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, A)
+    for quem in ("davi", "lia"):
+        resposta = ler(time_a, quem, mes=FEV)
+        assert resposta.status_code == 200
+        assert "sem_producao" not in resposta.json()
 
 
 def test_ficha_mensal_com_lacuna_comissao_e_isolamento(

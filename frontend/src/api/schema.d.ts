@@ -9022,6 +9022,8 @@ export interface components {
             insights?: components["schemas"]["InsightCorretorasJustos"][] | null;
             /** Sem Producao */
             sem_producao?: components["schemas"]["CorretoraSemProducaoJustos"][] | null;
+            /** Sem Producao Meses Faltantes */
+            sem_producao_meses_faltantes?: string[] | null;
         };
         /**
          * RascunhoCriado

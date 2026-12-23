@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import type { RankingJustos } from '../../api/justos';
+import { JustosNaoVinculadas } from '../../components/producao/justos/JustosRanking';
 
 const ranking: RankingJustos = {
   inicio: '2026-02-01', fim: '2026-02-01', atualizado_em: null,
@@ -77,14 +78,26 @@ describe('ranking de corretoras Justos', () => {
     expect(screen.getByText('O detalhamento da competência selecionada está faltando.')).toBeInTheDocument();
   });
 
+  it('ressalva a lista sem produção com mês faltante fora do período consultado', async () => {
+    abrir({ comercial: true, dados: { ...ranking, sem_producao_meses_faltantes: ['2026-01-01'] } });
+    expect(await screen.findByText('Nos meses com detalhe (faltam jan/2026).')).toBeInTheDocument();
+    expect(screen.queryByText('jan/2026 faltando')).not.toBeInTheDocument();
+  });
+
+  it('não diz que faltou registro de não vinculadas quando o mês está sem detalhe', async () => {
+    render(<JustosNaoVinculadas dados={{ ...ranking, itens: [], competencias_sem_detalhe: ['2026-02-01'] }} />);
+    expect(screen.getByText('Nenhum registro nos meses com detalhe (fev/2026 faltando).')).toBeInTheDocument();
+  });
+
   it('restringe totais, contagem, participação, comissão e não vinculadas para comercial', async () => {
     const fetchMock = abrir({
       comercial: true,
       dados: { ...ranking, comissao_visivel: true, insights: [{ regra: 'b', texto: 'Contagem restrita' }] },
     });
     expect(await screen.findByText('1º na sua carteira')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Quantidade' })).toBeInTheDocument();
     expect(screen.getByText('Gama Seguros')).toBeInTheDocument();
-    for (const texto of ['Total do período', 'Quantidade', 'Participação', 'Comissão', 'Não vinculadas', 'Contagem restrita']) {
+    for (const texto of ['Total do período', 'Participação', 'Comissão', 'Não vinculadas', 'Contagem restrita']) {
       expect(screen.queryByText(texto)).not.toBeInTheDocument();
     }
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/nao-vinculadas'))).toBe(false);

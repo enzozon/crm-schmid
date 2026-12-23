@@ -252,6 +252,7 @@ class RankingJustos(PeriodoCorretorasJustos):
     fechado: bool | None = None
     insights: list[InsightCorretorasJustos] | None = None
     sem_producao: list[CorretoraSemProducaoJustos] | None = None
+    sem_producao_meses_faltantes: list[date] | None = None  # desde 01/2026, não só o período
 
 
 class MesCorretoraJustos(BaseModel):

@@ -35,6 +35,8 @@ SOMAS = """sum(j.premio_centavos)::bigint AS premio_centavos,
 # A ligação é feita na leitura: cadastro novo ou corrigido vale na consulta seguinte.
 LIGACAO = """corretores c ON c.tenant_id = j.tenant_id AND c.documento = j.documento
     AND c.anonimizado_em IS NULL"""
+# O papel decide a carteira do comercial, além da RLS.
+CARTEIRA = "(NOT :comercial OR c.responsavel_id = :usuario)"
 # Corretora só com parcelas antigas não produziu: aparece apenas para quem vê a comissão.
 PRODUZIU = "HAVING sum(j.quantidade) > 0 OR :editor"
 
@@ -71,7 +73,7 @@ def _periodo(ctx: Contexto, competencia: date, periodo: Periodo, editor: bool) -
 
 
 def _producao_mes(
-    ctx: Contexto, mes: date | None, gravados: set[date]
+    ctx: Contexto, mes: date | None, gravados: set[date], comercial: bool
 ) -> dict[UUID, tuple[str, int]] | None:
     if mes is None or mes not in gravados:
         return None
@@ -80,8 +82,10 @@ def _producao_mes(
         for r in ctx.sql(
             f"""SELECT c.id AS corretor_id,c.nome,j.premio_centavos
             FROM justos_corretoras j JOIN {LIGACAO}
-            WHERE j.competencia = :mes""",
+            WHERE j.competencia = :mes AND {CARTEIRA}""",
             mes=mes,
+            comercial=comercial,
+            usuario=ctx.usuario,
         )
     }
 
@@ -101,10 +105,10 @@ def _sem_producao(ctx: Contexto, comercial: bool, fim: date) -> list[CorretoraSe
     return [
         CorretoraSemProducaoJustos(corretor_id=r.id, nome=r.nome)
         for r in ctx.sql(
-            """SELECT c.id,c.nome FROM corretores c
+            f"""SELECT c.id,c.nome FROM corretores c
             WHERE c.tenant_id = :tenant AND c.anonimizado_em IS NULL
-              AND c.fim_parceria_em IS NULL AND c.documento ~ '^[0-9]{14}$'
-              AND (NOT :comercial OR c.responsavel_id = :usuario)
+              AND c.fim_parceria_em IS NULL AND c.documento ~ '^[0-9]{{14}}$'
+              AND {CARTEIRA}
               AND NOT EXISTS (
                 SELECT 1 FROM justos_corretoras j
                 WHERE j.tenant_id = c.tenant_id AND j.documento = c.documento
@@ -141,8 +145,8 @@ def ranking(
         ).scalars()
     )
     incompleto = periodo == "ano" and bool(p["competencias_sem_detalhe"])
-    producao = _producao_mes(ctx, atual, gravados) if not incompleto else None
-    anterior = _producao_mes(ctx, base, gravados) if not incompleto else None
+    producao = _producao_mes(ctx, atual, gravados, comercial) if not incompleto else None
+    anterior = _producao_mes(ctx, base, gravados, comercial) if not incompleto else None
     comparar = base is not None and producao is not None and (periodo == "ano" or fechado)
     juncao = "JOIN" if comercial else "LEFT JOIN"
     linhas = {
@@ -150,11 +154,13 @@ def ranking(
         for r in ctx.sql(
             f"""SELECT c.id AS corretor_id,c.nome,{SOMAS}
             FROM justos_corretoras j {juncao} {LIGACAO}
-            WHERE j.competencia BETWEEN :a AND :b
+            WHERE j.competencia BETWEEN :a AND :b AND {CARTEIRA}
             GROUP BY c.id,c.nome""",
             a=p["inicio"],
             b=fim,
             editor=editor,
+            comercial=comercial,
+            usuario=ctx.usuario,
         ).mappings()
     }
     total = quantidade = None
@@ -191,6 +197,7 @@ def ranking(
         itens.append(item)
 
     sem_producao = _sem_producao(ctx, comercial, fim_historico) if gravados else []
+    faltantes_serie = [m for m in _meses_da_serie(fim_historico) if m not in gravados]
     frases = []
     if not incompleto:
         total_mes = None
@@ -207,7 +214,7 @@ def ranking(
                 anterior,
                 total_mes,
                 len(sem_producao) if not comercial and gravados else None,
-                [m for m in _meses_da_serie(fim_historico) if m not in gravados],
+                faltantes_serie,
                 sorted(faltantes),
                 fim_historico,
             )
@@ -219,8 +226,10 @@ def ranking(
         mes_base=base,
         fechado=fechado,
         insights=frases,
-        sem_producao=sem_producao,
     )
+    if gravados:
+        resultado.sem_producao = sem_producao
+        resultado.sem_producao_meses_faltantes = faltantes_serie
     if not comercial:
         resultado.total_centavos = total
         resultado.total_quantidade = quantidade

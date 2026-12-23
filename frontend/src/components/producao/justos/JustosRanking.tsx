@@ -26,6 +26,7 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
   comercial: boolean;
 }) {
   const faltantes = dados.competencias_sem_detalhe;
+  const faltantesSerie = dados.sem_producao_meses_faltantes ?? [];
   const incompleto = filtros.periodo === 'ano' && faltantes.length > 0;
   const mesFaltando = filtros.periodo === 'mes' && faltantes.length > 0;
   const comparar = !incompleto && !mesFaltando && (filtros.periodo === 'ano' || dados.fechado !== false);
@@ -77,7 +78,7 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
                   <th scope="col">Posição</th>
                   <th scope="col">Corretora</th>
                   <th scope="col" className="num-col">Prêmio emitido</th>
-                  {!comercial && <th scope="col" className="num-col">Quantidade</th>}
+                  <th scope="col" className="num-col">Quantidade</th>
                   {participacao && <th scope="col" className="num-col">Participação</th>}
                   {situacao && <th scope="col">Situação</th>}
                   {comissao && <th scope="col" className="num-col">Comissão</th>}
@@ -97,11 +98,9 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
                     <td role="cell" className="num-col" data-rotulo={item.premio_centavos != null ? 'Prêmio emitido' : undefined}>
                       {item.premio_centavos != null && reais(item.premio_centavos)}
                     </td>
-                    {!comercial && (
-                      <td role="cell" className="num-col" data-rotulo={item.quantidade != null ? 'Quantidade' : undefined}>
-                        {item.quantidade != null && formatarInteiro(item.quantidade)}
-                      </td>
-                    )}
+                    <td role="cell" className="num-col" data-rotulo={item.quantidade != null ? 'Quantidade' : undefined}>
+                      {item.quantidade != null && formatarInteiro(item.quantidade)}
+                    </td>
                     {participacao && (
                       <td role="cell" className="num-col" data-rotulo={item.participacao_bp != null ? 'Participação' : undefined}>
                         {item.participacao_bp != null && formatarPctPontos(item.participacao_bp / 100)}
@@ -142,7 +141,7 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
           <h3 id="justos-sem-producao" className="surface-card-title">Corretoras sem produção desde janeiro de 2026</h3>
           {dados.sem_producao.length > 0 ? (
             <>
-              {faltantes.length > 0 && <p className="chart-note">Nos meses com detalhe (faltam {listaMeses(faltantes)}).</p>}
+              {faltantesSerie.length > 0 && <p className="chart-note">Nos meses com detalhe (faltam {listaMeses(faltantesSerie)}).</p>}
               <ul>
                 {dados.sem_producao.map((item) => (
                   <li key={item.corretor_id}>
@@ -167,7 +166,13 @@ export function JustosNaoVinculadas({ dados }: { dados: NaoVinculadasJustos }) {
   return (
     <section className="surface-card" aria-labelledby="justos-nao-vinculadas">
       <h3 id="justos-nao-vinculadas" className="surface-card-title">Não vinculadas</h3>
-      {dados.itens.length === 0 ? <p className="chart-note">Nenhum registro no período.</p> : (
+      {dados.itens.length === 0 ? (
+        <p className="chart-note">
+          {dados.competencias_sem_detalhe.length > 0
+            ? `Nenhum registro nos meses com detalhe (${listaMeses(dados.competencias_sem_detalhe)} faltando).`
+            : 'Nenhum registro no período.'}
+        </p>
+      ) : (
         <div className="table-wrap">
           <div className="table-scroll">
             <table role="table" className="data-table tabela-bloco-movel" style={{ minWidth: 0 }}>

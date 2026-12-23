@@ -67,7 +67,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                 <th scope="col">Competência</th>
                 <th scope="col">Situação do mês</th>
                 <th scope="col" className="num-col">Prêmio emitido</th>
-                {!comercial && <th scope="col" className="num-col">Quantidade</th>}
+                <th scope="col" className="num-col">Quantidade</th>
                 {comissao && <th scope="col" className="num-col">Comissão</th>}
               </tr>
             </thead>
@@ -81,11 +81,9 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                   <td role="cell" className="num-col" data-rotulo={mes.premio_centavos != null ? 'Prêmio emitido' : undefined}>
                     {mes.premio_centavos != null && reais(mes.premio_centavos)}
                   </td>
-                  {!comercial && (
-                    <td role="cell" className="num-col" data-rotulo={mes.quantidade != null ? 'Quantidade' : undefined}>
-                      {mes.quantidade != null && formatarInteiro(mes.quantidade)}
-                    </td>
-                  )}
+                  <td role="cell" className="num-col" data-rotulo={mes.quantidade != null ? 'Quantidade' : undefined}>
+                    {mes.quantidade != null && formatarInteiro(mes.quantidade)}
+                  </td>
                   {comissao && (
                     <td role="cell" className="num-col" data-rotulo={mes.comissao_centavos != null ? 'Comissão' : undefined}>
                       {mes.comissao_centavos != null && reais(mes.comissao_centavos)}
