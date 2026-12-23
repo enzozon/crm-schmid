@@ -108,7 +108,7 @@ Rename-Item "$HOME\.config\secrets\suhai-producao.env.txt" "suhai-producao.env"
 .venv\Scripts\python -m bot_suhai_producao coletar --desde 2026-06
 ```
 
-O portal não devolve meses muito antigos (veja `consulta_erro`, abaixo).
+O portal entregou todos os meses de 2026, desde janeiro. Meses anteriores não foram coletados.
 
 **Calibrar**, só quando for preciso medir o portal de novo (`--meses` é obrigatório):
 
@@ -241,7 +241,7 @@ Alguns motivos terminam com o mês, como `tempo_esgotado:2000-01`: vale o que ve
 | `conta_ausente` | O bot não leu o nome da conta no topo da tela. Tente de novo; se continuar, avise quem cuida do bot. |
 | `navegador_erro:abrir` | O navegador do bot não abriu. Feche o que ele tiver deixado aberto, confira a instalação (o passo do `playwright install`) e, se você os mudou, os ajustes `NAVEGADOR` e `PERFIL`. |
 | `navegador_erro` (outros) | O navegador falhou. Feche o que o bot tiver deixado aberto e rode de novo; se continuar, reinicie o computador. |
-| `consulta_erro` | O portal respondeu com erro (veja `http`). Com `http` 500 em mês antigo, o portal não tem aquele mês: comece mais tarde no `--desde` ou tire o mês de `--meses`. Em mês recente, tente mais tarde. |
+| `consulta_erro` | O portal respondeu com erro (veja `http`). Tente mais tarde. Se só um mês continuar com erro, tire-o de `--meses` para guardar os outros e envie a linha de resultado: não conclua que o portal não tem aquele mês. |
 | `tempo_esgotado` | O portal demorou demais. Confira a internet e tente mais tarde. |
 | `producao_mudando` | Saiu apólice enquanto o bot lia. Espere alguns minutos e rode de novo. |
 | `filtro_ausente`, `opcao_ausente`, `filtro_nao_confere`, `tabela_ilegivel` | A tela não está como o bot espera. Tente uma vez mais tarde; se continuar, o portal mudou: envie a linha de resultado. |

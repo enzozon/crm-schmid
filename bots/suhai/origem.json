@@ -1,13 +1,13 @@
 {
   "repositorio": "lucas-favero027/bot-suhai-producao",
-  "revisao": "ab813ba27b36bbbc652d8e765a91cb95e5aa07ae",
+  "revisao": "83f2f8eabb02892d605fab4bacea12565bfcda4b",
   "finalidade": "Coleta somente leitura da producao da Suhai no Painel de Negocios",
   "sha256": {
-    "README.md": "b4f5ca5bead4b525dba428267875d193cdc7de6dacc6b78fbaedd18f5cb3ba5b",
+    "README.md": "0a3a6bc80f596575a32777c98db15f1f2db1a09b0d77a8af3927d414d789113a",
     "pyproject.toml": "adc5a4be73c315ae764bfafa3543f37423218c23cb02217af1a2a8dd20fe2a2a",
     "src/bot_suhai_producao/__init__.py": "3f45bc841ea9fb0075e3e06d799d51ca2b13eb6e8fecc9ab0efbd68897d95a59",
     "src/bot_suhai_producao/__main__.py": "8abb1f2be08c68eeb97d7b46f82179e9813aa915e3123f371f64f970c224b589",
-    "src/bot_suhai_producao/calibracao.py": "c397fecf9068b8a5cf3de59c4a386353a9d3a9c4067fa0c47af0506273089072",
+    "src/bot_suhai_producao/calibracao.py": "a35eb2f0495e65dff3cdb18c3deae1bc8ba3bfcbedeff0b168868081db7740c7",
     "src/bot_suhai_producao/conferencia.py": "e70412368bad504a7d8fb462f40b646a725dfaa05dc30d92b2c10fe787d06e18",
     "src/bot_suhai_producao/config.py": "204e65ddca9d0e81d220f27a45f0579b00b33b3c5fa67c8573ea6a2798e4c0de",
     "src/bot_suhai_producao/contrato_crm.py": "16aa1dfef05f53e3580b96a76922ddbccadc9208edfdce57142d41ed8cfd3fa1",

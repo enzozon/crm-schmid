@@ -93,6 +93,7 @@ _SEM_DOWNLOAD = """
 """
 
 Mes = tuple[date, date]  # primeiro e último dia pedidos
+MAX_DIAS = 30  # a maior distância entre as duas datas que o portal aceita
 
 
 class ErroMeses(ValueError):
@@ -476,16 +477,20 @@ def resumir(
     status: dict[FimModo, Par], corretor: Par, fim: date, mudou: bool | None
 ) -> dict[str, object]:
     """O que se diz de um mês. Comparação que não prova nada sai `None`, nunca verdadeira:
-    mês sem produção, ou produção que mudou (`None`: não deu para saber) durante a leitura."""
+    mês sem produção, ou produção que mudou (`None`: não deu para saber) durante a leitura.
+    O modo dia seguinte falta nos meses de 31 dias."""
     vazio = all(_no_periodo(par, fim)[:2] == _ZERO for par in status.values())
     compara = not vazio and mudou is False
     sem_ultimo_dia = all(_dias(*par).get(fim, _ZERO) == _ZERO for par in status.values())
-    seguinte, hora_24 = status[FimModo.DIA_SEGUINTE], status[FimModo.HORA_24]
+    seguinte, hora_24 = status.get(FimModo.DIA_SEGUINTE), status[FimModo.HORA_24]
     return {
         "sem_producao": vazio,
         "mudou_durante": mudou,
-        **{modo.value: _modo(par, fim) for modo, par in status.items()},
-        "modos_iguais": _iguais(seguinte, hora_24, fim) if compara and not sem_ultimo_dia else None,
+        "dia_seguinte": None if seguinte is None else _modo(seguinte, fim),
+        "hora_24": _modo(hora_24, fim),
+        "modos_iguais": _iguais(seguinte, hora_24, fim)
+        if seguinte is not None and compara and not sem_ultimo_dia
+        else None,
         "ultimo_dia_sem_producao": sem_ultimo_dia,
         "casas_decimais": None
         if vazio
@@ -522,7 +527,9 @@ def _medir(page: Page, inicio: date, fim: date) -> tuple[dict[str, object], Exce
 
     def ler_status() -> dict[FimModo, Par]:
         # hora 24 por último: o relatório sai com a Data Final no último dia do mês
-        modos = (FimModo.DIA_SEGUINTE, FimModo.HORA_24)
+        modos = [FimModo.DIA_SEGUINTE, FimModo.HORA_24]
+        if (fim - inicio).days >= MAX_DIAS:  # com o dia seguinte, o portal responde erro 500
+            modos.remove(FimModo.DIA_SEGUINTE)
         return {modo: mapas(Agrupamento.STATUS, modo) for modo in modos}
 
     status = ler_status()
