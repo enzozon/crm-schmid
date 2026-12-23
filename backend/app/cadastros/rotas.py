@@ -9,7 +9,7 @@ from json import dumps
 from typing import Annotated, Any, get_args
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -107,17 +107,23 @@ def detalhe_pedido(id: UUID, db: DbDep, usuario: InternoDep) -> s.Pedido:
     return pedido
 
 
-@router.get("/pedidos/{id}/bancarios", dependencies=[Depends(_edita_par)], responses={404: {}})
-def bancarios(id: UUID, db: DbDep) -> s.Bancarios:
+def _ler_bancarios(db: DbDep, id: UUID) -> s.Bancarios | None:
     with erros_cadastro():
         linha = (
             db.execute(text("SELECT * FROM cadastro_ler_bancarios(:id)"), {"id": id})
             .mappings()
             .one_or_none()
         )
-    if linha is None:
+    return None if linha is None else s.Bancarios.model_validate(linha)
+
+
+@router.get("/pedidos/{id}/bancarios", dependencies=[Depends(_edita_par)], responses={404: {}})
+def bancarios(id: UUID, db: DbDep, response: Response) -> s.Bancarios:
+    dados = _ler_bancarios(db, id)
+    if dados is None:
         raise indisponivel()
-    return s.Bancarios.model_validate(linha)
+    response.headers["Cache-Control"] = "no-store"
+    return dados
 
 
 @contextmanager
@@ -173,6 +179,29 @@ def editar_pedido(id: UUID, dados: s.EditarPedido, db: DbDep) -> s.PedidoEditado
 def editar_bancarios(id: UUID, dados: Bancario, db: DbDep) -> s.PedidoEditado:
     """Spec 017m: substitui os bancários inteiros (conta completa ou PIX completo)."""
     return _editar(db, "cadastro_editar_bancarios", id, dados.model_dump())
+
+
+@router.patch(
+    "/pedidos/{id}/bancarios",
+    dependencies=[Depends(_edita_par)],
+    responses={404: {}, 409: {}, 422: {}},
+)
+def atualizar_bancarios(id: UUID, dados: s.EditarBancarios, db: DbDep) -> s.PedidoEditado:
+    """Altera apenas os campos enviados, preservando inclusive o PIX de pedidos antigos."""
+    # A edição vazia adquire a trava do pedido e dos pares antes da leitura, na mesma transação.
+    _editar(db, "cadastro_editar_pedido", id, {})
+    mudancas = dados.model_dump(exclude_unset=True)
+    if not mudancas:
+        return s.PedidoEditado(campos_alterados=[])
+    atuais = _ler_bancarios(db, id)
+    completos = atuais.model_dump() if atuais else {}
+    finais = completos | mudancas
+    obrigatorios = ("banco_codigo", "agencia", "conta", "digito")
+    # o PIX preservado satisfaz o CHECK do banco, então a conta pela metade é barrada aqui
+    if any(finais.get(c) for c in (*obrigatorios, "agencia_digito")):
+        if falta := next((c for c in obrigatorios if not finais.get(c)), None):
+            raise HTTPException(422, detail={"campo": falta})
+    return _editar(db, "cadastro_editar_bancarios", id, finais)
 
 
 @router.get("/pedidos/{id}/socios", dependencies=[Depends(_edita_par)], responses={404: {}})

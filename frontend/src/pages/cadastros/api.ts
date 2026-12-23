@@ -196,8 +196,8 @@ export async function anexarDocumento(
   return (await response.json()) as DocumentoAnexado;
 }
 
-export async function lerBancarios(pedidoId: string): Promise<Bancarios> {
-  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(pedidoId)}/bancarios`);
+export async function lerBancarios(pedidoId: string, signal?: AbortSignal): Promise<Bancarios> {
+  const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(pedidoId)}/bancarios`, { signal });
   return (await response.json()) as Bancarios;
 }
 
@@ -342,7 +342,7 @@ export async function alterarEnvioReal(
 
 // Spec 017m: editar dados do pedido (gestor e administrativo).
 export type EditarPedido = Schemas['EditarPedido'];
-export type BancarioEntrada = Schemas['Bancario'];
+export type EditarBancarios = Schemas['EditarBancarios'];
 export type CepSaida = Schemas['CepSaida'];
 
 export async function editarPedido(id: string, dados: EditarPedido): Promise<string[]> {
@@ -372,23 +372,12 @@ export async function editarComplemento(id: string, dados: EditarComplemento): P
   return ((await response.json()) as Schemas['PedidoEditado']).campos_alterados;
 }
 
-export async function editarBancarios(id: string, dados: BancarioEntrada): Promise<string[]> {
+export async function editarBancarios(id: string, dados: EditarBancarios): Promise<string[]> {
   const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}/bancarios`, {
-    method: 'PUT',
+    method: 'PATCH',
     body: dados,
   });
   return ((await response.json()) as Schemas['PedidoEditado']).campos_alterados;
-}
-
-export async function lerBancariosMascarados(
-  id: string,
-  signal?: AbortSignal,
-): Promise<Bancarios | null> {
-  const response = await apiFetch(
-    `/cadastros/pedidos/${encodeURIComponent(id)}/bancarios/mascarados`,
-    { signal },
-  );
-  return (await response.json()) as Bancarios | null;
 }
 
 export async function consultarCep(cep: string, signal?: AbortSignal): Promise<CepSaida> {

@@ -1786,7 +1786,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Atualizar Bancarios
+         * @description Altera apenas os campos enviados, preservando inclusive o PIX de pedidos antigos.
+         */
+        patch: operations["atualizar_bancarios_cadastros_pedidos__id__bancarios_patch"];
         trace?: never;
     };
     "/cadastros/pedidos/{id}/socios": {
@@ -6074,6 +6078,19 @@ export interface components {
             p90_horas: number | null;
             /** Seguradora */
             seguradora: string;
+        };
+        /** EditarBancarios */
+        EditarBancarios: {
+            /** Banco Codigo */
+            banco_codigo?: string;
+            /** Agencia */
+            agencia?: string;
+            /** Conta */
+            conta?: string;
+            /** Digito */
+            digito?: string;
+            /** Agencia Digito */
+            agencia_digito?: string | null;
         };
         /**
          * EditarComplemento
@@ -16228,6 +16245,67 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Bancario"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PedidoEditado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    atualizar_bancarios_cadastros_pedidos__id__bancarios_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditarBancarios"];
             };
         };
         responses: {

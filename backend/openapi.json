@@ -6914,6 +6914,63 @@
             "description": "Unprocessable Entity"
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Atualizar Bancarios",
+        "description": "Altera apenas os campos enviados, preservando inclusive o PIX de pedidos antigos.",
+        "operationId": "atualizar_bancarios_cadastros_pedidos__id__bancarios_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditarBancarios"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PedidoEditado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
       }
     },
     "/cadastros/pedidos/{id}/socios": {
@@ -21008,6 +21065,49 @@
           "seguradora"
         ],
         "title": "DuracaoEnvioSeguradora"
+      },
+      "EditarBancarios": {
+        "properties": {
+          "banco_codigo": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 1,
+            "title": "Banco Codigo"
+          },
+          "agencia": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Agencia"
+          },
+          "conta": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Conta"
+          },
+          "digito": {
+            "type": "string",
+            "maxLength": 5,
+            "minLength": 1,
+            "title": "Digito"
+          },
+          "agencia_digito": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9Xx]$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agencia Digito"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EditarBancarios"
       },
       "EditarComplemento": {
         "properties": {

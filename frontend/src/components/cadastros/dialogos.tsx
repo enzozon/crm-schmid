@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
 import {
@@ -10,7 +10,7 @@ import {
   type ParDetalhado,
   type StatusPar,
 } from '../../pages/cadastros/api';
-import { IconAlert, IconShield } from '../Icons';
+import { IconAlert } from '../Icons';
 import { ModalDialog } from '../ModalDialog';
 import { STATUS_LABEL, exigeObservacao, transicoes } from './status';
 
@@ -449,88 +449,60 @@ const ROTULOS_BANCARIOS: [keyof Bancarios, string][] = [
   ['pix_chave', 'Chave PIX'],
 ];
 
-export function BancariosDialog({
+export function ListaDadosBancarios({ dados }: { dados: Bancarios }) {
+  return (
+    <dl className="detail-grid" aria-label="Dados bancários atuais">
+      {ROTULOS_BANCARIOS.map(([chave, rotulo]) => (
+        <div key={chave} className="detail-field">
+          <dt>{rotulo}</dt>
+          <dd className="mono">{dados[chave] ?? '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function BancariosCard({
   pedidoId,
-  onClose,
   onUnauthorized,
 }: {
   pedidoId: string;
-  onClose: () => void;
   onUnauthorized: () => void;
 }) {
-  // Os dados ficam só neste estado: somem quando o diálogo fecha.
-  const [dados, setDados] = useState<Bancarios | null>(null);
+  const [dados, setDados] = useState<Bancarios | null>();
   const [erro, setErro] = useState<string | null>(null);
-  const [lendo, setLendo] = useState(false);
 
-  const ler = async () => {
-    setLendo(true);
-    setErro(null);
-    try {
-      setDados(await lerBancarios(pedidoId));
-    } catch (error: unknown) {
-      if (error instanceof ApiError && error.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      setErro(mensagemErro(error, 'ler os dados bancários'));
-    } finally {
-      setLendo(false);
-    }
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    lerBancarios(pedidoId, controller.signal)
+      .then((bancarios) => {
+        if (!controller.signal.aborted) setDados(bancarios);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) {
+          onUnauthorized();
+        } else if (error instanceof ApiError && error.status === 404) {
+          setDados(null);
+        } else {
+          setErro(mensagemErro(error, 'ler os dados bancários'));
+        }
+      });
+    return () => controller.abort();
+  }, [pedidoId, onUnauthorized]);
 
   return (
-    <ModalDialog
-      open
-      title="Dados bancários"
-      onClose={onClose}
-      footer={
-        dados ? (
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Fechar
-          </button>
-        ) : (
-          <>
-            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={lendo}>
-              Cancelar
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={ler}
-              disabled={lendo}
-              aria-busy={lendo}
-            >
-              {lendo ? 'Lendo…' : 'Ver dados e registrar leitura'}
-            </button>
-          </>
-        )
-      }
-    >
+    <section className="surface-card" aria-labelledby="sec-bancarios">
+      <h2 id="sec-bancarios" className="surface-card-title">Dados bancários</h2>
       {erro ? (
-        <div className="alert alert-error" role="alert">
-          {IconAlert}
-          <span>{erro}</span>
-        </div>
-      ) : null}
-      {dados ? (
-        <dl className="detail-grid">
-          {ROTULOS_BANCARIOS.map(([chave, rotulo]) => (
-            <div key={chave} className="detail-field">
-              <dt>{rotulo}</dt>
-              <dd className="mono">{dados[chave] ?? '—'}</dd>
-            </div>
-          ))}
-        </dl>
+        <p className="surface-card-desc">{erro}</p>
+      ) : dados === undefined ? (
+        <p className="surface-card-desc">Carregando dados bancários…</p>
+      ) : dados ? (
+        <ListaDadosBancarios dados={dados} />
       ) : (
-        <div className="alert alert-warn" role="note">
-          {IconShield}
-          <span>
-            Esta leitura fica registrada na auditoria com seu nome, a data e o pedido. Abra só
-            quando precisar dos dados para o cadastro.
-          </span>
-        </div>
+        <p className="surface-card-desc">Sem dados bancários registrados.</p>
       )}
-    </ModalDialog>
+    </section>
   );
 }
