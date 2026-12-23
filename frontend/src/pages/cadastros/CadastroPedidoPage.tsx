@@ -709,7 +709,7 @@ function DocumentosPedido({
       if (error instanceof ApiError && error.status === 409) {
         if (error.detail === 'par_liberado') {
           setErroRemocao(
-            'Este documento já valeu para uma seguradora liberada e não pode ser removido.',
+            'Este documento já valeu para uma seguradora liberada e não há outra cópia igual no pedido. Ele não pode ser removido.',
           );
           return;
         }
