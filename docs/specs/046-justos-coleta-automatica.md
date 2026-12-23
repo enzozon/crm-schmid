@@ -22,6 +22,8 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
 11. Valem as regras da spec 045: mês fechado não muda, uma publicação por competência, manual e publicação não convivem, comissão só para quem edita Metas.
 12. **Uma fonte por vez.** Com a coleta automática ligada, a importação do JSON do bot externo é recusada com o motivo.
 
+Desde a [spec 052](052-justos-cancelamentos.md), o número de parcelas da emissão é o original guardado, não o que o portal mostra depois de cancelar, e o cancelamento de apólice que já contou desconta das Metas.
+
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação |
 |---|---|---|---|---|
@@ -54,7 +56,7 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 
 ## Dados pessoais envolvidos
 - O extrato traz nome do segurado e placa. O coletor lê só os campos de valor, parcela, data e identificador da apólice; nome e placa são descartados na memória, nunca gravados, impressos ou enviados.
-- O identificador da apólice fica só na memória da coleta. O banco recebe apenas somas por dia e por mês.
+- O identificador da apólice fica só na memória da coleta. O banco recebe somas por dia e por mês e, desde a [spec 052](052-justos-cancelamentos.md), um código irreversível (HMAC) por apólice.
 
 ## Fonte de dados
 - Portal de assessorias da Justos, consulta `production` por mês, 100 linhas por página, pela sessão já aberta no Chrome dos robôs. Token lido dentro da página e nunca registrado.
@@ -77,4 +79,4 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 3. Atualização automática dos meses abertos, depois do ok do dono sobre os números.
 
 ## Fora do escopo
-- Produção da Justos por corretora, cancelamento descontado das Metas, alteração de meses já fechados e envio de mensagens.
+- Produção da Justos por corretora ([spec 051](051-justos-por-corretora.md)), alteração de meses já fechados e envio de mensagens.

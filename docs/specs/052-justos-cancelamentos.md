@@ -1,0 +1,60 @@
+# Spec 052 — Cancelamentos da Justos na produção e nas Metas
+
+- **Status:** regras decididas pelo dono em 23/12/2026; implementada, aguarda ok para o merge
+- **Issue:** #474 (continua as specs [045](045-renda-justos.md), [046](046-justos-coleta-automatica.md) e [051](051-justos-por-corretora.md))
+- **Tamanho (/maestro):** crítica (dinheiro, migração, RLS)
+- **Autor / data:** Claude — 2026-12-23
+
+## Objetivo
+Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das Metas a apólice cancelada que já tinha contado.
+
+## Regras de negócio
+1. **Emitida** = parcela 1 × número **original** de parcelas, no mês da emissão. Mensal = primeira cobrança.
+2. **Cancelada** = só a parte que não será cobrada. Vale para apólice inativa com fim antes do fim do contrato (menos de 355 dias de vigência). **Líquida** = emitida − cancelada.
+3. Atraso, suspensão, fim natural e mensal não renovada não descontam. Mensal desconta só se a primeira cobrança for devolvida.
+4. **O portal encolhe o número de parcelas ao cancelar.** Por isso o original é guardado na primeira vez que a apólice aparece vigente, e a emitida passa a usar o guardado, nunca o encolhido. É isso que impede o desconto em dobro.
+5. **A conferir, sem estimar valor:** já cancelada na primeira vista (original desconhecido), à vista cancelada, cancelada sem redução de parcelas, parcelas mudaram sem cancelamento, primeira cobrança mensal devolvida e cobrada de novo, apólice fora da lista ou do extrato.
+6. **Metas:** o cancelamento entra no mês em que a coleta o vê (na mensal já devolvida na primeira vista, no dia do estorno). Desconta se a emissão é do mesmo mês ou se já contou em mês publicado para o mesmo titular. Mês fechado não muda.
+7. Mês publicado antes desta versão também conta como publicado. Se ele fechou por uma coleta sem conferência, feita depois do cancelamento, o valor já estava encolhido e não desconta de novo.
+8. Apólice reativada devolve o desconto no dia em que a coleta a vê ativa.
+9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
+
+## Modelo de dados (migração 0090, reversível)
+| Tabela | Conteúdo |
+|---|---|
+| justos_apolices | código (HMAC), anual ou mensal, emissão, parcelas originais, emitido, primeira vista, última conferência, motivo a conferir |
+| justos_apolices_movimentos | variação do cancelado por apólice e dia; a reativação entra com sinal contrário |
+| justos_renda_importacoes.com_apolices | se a posição usa a emitida original |
+| justos_coleta_config.apolices_falha | código do motivo da última coleta sem conferência |
+
+No pacote v1, `premium_cents` é a emitida e `adjustment_cents` o desconto. Com apólice guardada a descida recusa, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: o portal não informa mais o original das canceladas.
+
+## Contrato da API
+| Método | Rota | Permissão | Response |
+|---|---|---|---|
+| GET | /justos/cancelamentos?ano= | gestor, administrativo, comercial, com acesso às Metas | emitida, cancelada, líquida e quantas a conferir, por mês e no ano |
+
+Só o editor de Metas e o titular da posição vigente recebem valores; os demais recebem a lista vazia. `/justos/coleta` ganha `apolices_falha`.
+
+## Tela
+Visão geral da Justos: tabela com emitida, cancelada e líquida do mês e do ano, a contagem a conferir e o aviso de falha ao editor.
+
+## Permissões e dados pessoais
+- RLS por tenant. `crm_app` só lê; grava a coleta, como `crm_owner`.
+- A apólice é guardada só como HMAC-SHA256 com o segredo `JUSTOS_APOLICE_SEGREDO` (mínimo de 32 caracteres). Nome, CPF, placa, número e uuid não vão para banco, log ou aviso.
+- **O segredo não pode ser trocado nem perdido:** com outro valor as apólices guardadas não são reconhecidas e o original das já canceladas não volta.
+
+## Fonte de dados
+Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessão da coleta, uma página por vez: identificador, tipo, situação, início e fim. O resto não sai da página.
+
+## Critérios de aceite
+- **Dado** uma anual de 10 parcelas publicada em mês fechado **quando** ela é cancelada com 3 cobradas **então** o mês fechado não muda e o mês corrente desconta 7 parcelas, uma vez só, mesmo repetindo a coleta.
+- **Dado** uma apólice que nunca contou em mês publicado **quando** é cancelada em outro mês **então** aparece na cancelada e não desconta das Metas.
+- **Dado** uma apólice à vista cancelada, ou já encolhida na primeira vista **então** fica a conferir, sem desconto.
+- **Dado** atraso, suspensão, fim natural ou mensal não renovada **então** nada desconta.
+- **Dado** a coleta sem o segredo **então** ela termina, avisa e não desconta duas vezes.
+- **Dado** dois tenants **então** um não vê o outro; comercial que não é o titular não vê valores.
+- **Dado** a coleta inteira **então** nenhum identificador de apólice aparece em banco, log ou aviso. A migração sobe e desce.
+
+## Fora do escopo
+- Cancelada por corretora (a spec 051 segue só com a emitida), valor das que estão a conferir e mudança em mês fechado.

@@ -93,6 +93,10 @@ O pacote possui `schema_version=1`, `insurer=justos`, `unit=BRL_cent`, `concept=
 
 Os valores são inteiros em centavos; o prêmio vai de zero a R$ 100 milhões por dia ou mês. Os dias precisam ser únicos, estar no intervalo e somar exatamente os meses, inclusive quantidade de documentos e ajustes. As competências devem cobrir todo o intervalo, sem repetição. Campos pessoais/extra são recusados. O arquivo é agregado: nenhum PDF, CPF, número de apólice, URL assinada, e-mail ou sessão do portal precisa entrar no CRM para esses indicadores.
 
+## Cancelamentos
+
+`GET /justos/cancelamentos?ano=2026` devolve emitida, cancelada, líquida e quantidade a conferir, por mês e no ano, em centavos. Só o editor de Metas e o titular da posição vigente recebem valores. `atualizado_em` nulo indica que nenhuma apólice foi conferida. Regras na [spec 052](../specs/052-justos-cancelamentos.md).
+
 ## Versões, Metas e isolamento
 
 `justos_renda_importacoes` mantém versões, hash semântico, titular e ator/data de importação. `justos_renda_competencias` diz qual posição vale em cada competência: uma por tenant, seja qual for o titular. Nova conferência não remove a oficial. A função de eventos para Metas devolve somente data/valor publicados, isolados por tenant. O pacote completo fica restrito ao titular/editor.

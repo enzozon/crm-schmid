@@ -23,6 +23,8 @@ Receber o artefato agregado do bot externo, mostrar o prêmio integral por emiss
 12. **Publicar é mês a mês.** Publicar grava os meses abertos sem conflito e pula os que têm lançamento manual ou estão publicados para outro titular. A resposta, a tela e a auditoria dizem quais ficaram de fora e por quê. Se nenhum mês servir, 409 citando cada mês e o motivo. A auditoria lista só os meses gravados naquela publicação. Publicar de novo depois de resolver o conflito completa os que faltavam.
 13. **O editor de Metas exclui lançamento manual Justos** (venda ou acumulado) de qualquer comercial do tenant, inclusive desativado, só em competência aberta. A tela lista os lançamentos dos meses abertos e pede confirmação com data, tipo, titular e valor. Se data ou valor mudaram desde a leitura, 409 e nada é apagado. Excluir um acumulado faz o total do mês voltar ao corte anterior, se houver. O registro antigo inteiro vai para `auditoria_metas`. As outras seguradoras não têm exclusão, e o `crm_app` continua sem DELETE nas tabelas.
 
+14. **Cancelamento** (posição do portal, [spec 052](052-justos-cancelamentos.md)): `premium_cents` é a emitida original e `adjustment_cents` o desconto, no mês em que o cancelamento aparece.
+
 ## Dados e API
 
 Migração 0082, reversível:

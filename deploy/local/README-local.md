@@ -93,6 +93,11 @@ Os avisos dos robôs saem do `crm-robo-avisos.timer` (a cada 2 min), não mais d
 Excelsior. Ele lê `~/.config/secrets/crm-robo.env`. No primeiro deploy, rode o `instalar.sh` e depois
 `systemctl --user start crm-robo-avisos.timer`; sem isso nenhum aviso de robô é enviado.
 
+A coleta da Justos (`crm-leitura-portais`) usa `JUSTOS_APOLICE_SEGREDO`, também no `crm-robo.env`:
+valor novo com 32 caracteres ou mais. Sem ele a coleta roda, mas não confere cancelamentos e avisa.
+**Guarde cópia e nunca troque:** com outro valor as apólices já guardadas deixam de ser reconhecidas
+(spec 052).
+
 Com a produção no ar, não use `pg-stop`: a `crm-postgres` sobe o mesmo cluster do `pg-start`.
 
 ## 5. Cloudflare: DNS, túnel e Access
