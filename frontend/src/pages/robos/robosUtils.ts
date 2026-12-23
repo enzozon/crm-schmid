@@ -34,6 +34,7 @@ export const NOME_FONTE: Record<string, string> = {
   leitura_justos: 'Leitura Justos',
   leitura_ezze: 'Leitura Ezze',
   leitura_zurich: 'Leitura Zurich',
+  leitura_mapfre: 'Leitura MAPFRE',
 };
 
 export function funcaoFonte(fonte: { id: string; grupo: string }): string {

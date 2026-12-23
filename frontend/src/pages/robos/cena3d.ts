@@ -49,6 +49,7 @@ export const VISUAL: Record<string, Visual> = {
   leitura_justos: { cor: '#5b6b00', sigla: 'JUS', enfeite: 'antena' },
   leitura_ezze: { cor: '#b0368c', sigla: 'EZZ', enfeite: 'fones' },
   leitura_zurich: { cor: '#1b3a8c', sigla: 'ZUR', enfeite: 'duas_antenas' },
+  leitura_mapfre: { cor: '#0f8a7e', sigla: 'MAP', enfeite: 'crista' },
 };
 
 const LUZ: Record<Pose, number> = {

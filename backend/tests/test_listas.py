@@ -736,6 +736,35 @@ def test_mapfre_sai_da_sessao_morta_antes_do_login(
     pg.close()
 
 
+@pytest.mark.parametrize("avisos", [1, 2])
+def test_mapfre_fecha_o_ultimo_aviso_visivel_antes_do_login(
+    navegador: Browser, monkeypatch: pytest.MonkeyPatch, avisos: int
+) -> None:
+    aviso = (
+        "<ion-modal class='session-expired-modal' style='position:fixed;inset:0;background:white'>"
+        "A sua sessão expirou! Por gentileza acesse novamente o portal."
+        "<ion-button>Entendido</ion-button></ion-modal>"
+    )
+    pg, _ = _portal_mapfre(
+        navegador,
+        aviso * avisos
+        + "<button>Entendido</button>"
+        + aviso.replace("position:fixed", "display:none;position:fixed")
+        + "<script>document.querySelectorAll('ion-modal ion-button')["
+        + str(avisos - 1)
+        + "].onclick=()=>setTimeout(()=>{document.body.innerHTML="
+        "'<form><input type=password></form>'},200)</script>",
+    )
+    entrar = MagicMock(side_effect=lambda p: p.goto("about:blank"))
+    monkeypatch.setattr(listas, "entrar", entrar)
+    leitor = MagicMock(side_effect=[listas.FalhaLista("navegador_sem_login"), ([], 7)])
+    reservar = MagicMock()
+    assert listas._ler(pg, leitor, reservar, listas._TELA_LOGIN["mapfre"]) == ([], 7)
+    reservar.assert_called_once_with()
+    entrar.assert_called_once_with(pg)
+    pg.close()
+
+
 @pytest.mark.parametrize(("usuario_ok", "senha_ok"), [(True, True), (False, True), (True, False)])
 def test_mapfre_entra_com_o_cpf_mascarado_so_se_o_chrome_pos_a_senha(
     usuario_ok: bool, senha_ok: bool
