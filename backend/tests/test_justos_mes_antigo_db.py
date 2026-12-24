@@ -3,7 +3,7 @@
 PostgreSQL com RLS."""
 
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -164,3 +164,46 @@ def test_estorno_anual_grava_e_nao_muda_as_metas(
     assert portal.avisos == []
     estado = time_a.cliente("editor").get("/justos/coleta").json()
     assert estado["pendencias"]["anuais_com_estorno"] == 1
+
+
+def test_parcela_em_mes_com_defeito_nao_comprova_o_pago(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    """O valor da linha pode estar errado: a cancelada fica a conferir até o portal corrigir."""
+    antiga = (FECHADA - timedelta(days=1)).replace(day=1)
+
+    def ler(parcelas: int, situacao: str, resumo: dict[str, str]) -> Any:
+        por_mes = {
+            m: [linha("velha", v, str(antiga), (n, parcelas))]
+            for m, n, v in ((antiga, 1, "100.00"), (FECHADA, 2, "150.00"))
+            if n <= parcelas and (n == 1 or situacao == "cancelada")
+        }
+        outro_dia(owner_engine)
+        sql(
+            owner_engine,
+            "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'",
+        )
+        sql(owner_engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
+        lidos = [
+            extrato(
+                m,
+                bruto(
+                    f"{m:%Y-%m}",
+                    por_mes.get(m, []),
+                    **({"provisorio": m == ABERTA} | (resumo if m == FECHADA else {})),
+                ),
+            )
+            for m in meses_ate(datetime.now(FUSO).date())
+        ]
+        portal(lidos, {"velha": situacao})
+        assert coleta.rodar(owner_engine, time_a.tenant) is True
+        [a] = sql(owner_engine, "SELECT a_conferir FROM justos_apolices")
+        cancelado = sql(
+            owner_engine, "SELECT coalesce(sum(centavos),0) FROM justos_apolices_movimentos"
+        )[0][0]
+        return a.a_conferir, int(cancelado)
+
+    configurar(time_a)
+    assert ler(10, "vigente", {}) == (None, 0)
+    assert ler(2, "cancelada", {"premio": "100.00"}) == ("pagamento_sem_prova", 0)
+    assert ler(2, "cancelada", {}) == (None, 75000)

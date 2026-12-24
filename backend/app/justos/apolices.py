@@ -230,9 +230,7 @@ def aplicar(
     if chave:
         try:
             with db.begin_nested():
-                emissoes = _conciliar(
-                    db, tenant, chave, extratos, apuracao.emissoes, lista, agora, abertura
-                )
+                emissoes = _conciliar(db, tenant, chave, extratos, apuracao, lista, agora, abertura)
                 ajustes = _descontos(db, tenant, titular, abertura)
                 dias, meses = somar(extratos, emissoes, ajustes)
                 if lista is not None:
@@ -264,7 +262,7 @@ def _contar_sem_linha(db: Session, tenant: UUID, extratos: list[Extrato], lista:
 
 
 def _conciliar(
-    db: Session, tenant: UUID, chave: bytes, extratos: list[Extrato], emissoes: Iterable[Emissao],
+    db: Session, tenant: UUID, chave: bytes, extratos: list[Extrato], apuracao: Apuracao,
     lista: Lista | None, agora: datetime, abertura: date,
 ) -> list[Emissao]:  # fmt: skip
     guardadas = {
@@ -289,19 +287,24 @@ def _conciliar(
             {"t": tenant, "ab": abertura},
         )
     }
-    atuais = {_codigo(chave, tenant, e.apolice): e for e in emissoes}
+    atuais = {_codigo(chave, tenant, e.apolice): e for e in apuracao.emissoes}
     if guardadas and atuais and not guardadas.keys() & atuais.keys():
         raise FalhaLista("segredo_mudou")
     hoje = agora.astimezone(FUSO).date()
     por_apolice: dict[str, list[Linha]] = defaultdict(list)
+    sem_prova: set[str] = set()  # tem linha em mês com defeito, que pode estar com valor errado
     for x in extratos:
         for li in x.linhas:
             por_apolice[li.apolice].append(li)
+            if x.mes in apuracao.defeitos:
+                sem_prova.add(li.apolice)
     saida, linhas, movimentos = [], [], []
     for codigo, e in atuais.items():
         antes = guardadas.get(codigo)
         situacao = (lista or {}).get(e.apolice)
-        pago = pago_comprovado(por_apolice[e.apolice], e.parcelas)
+        pago = (
+            None if e.apolice in sem_prova else pago_comprovado(por_apolice[e.apolice], e.parcelas)
+        )
         nova = situar(e, situacao, lista is not None, antes, pago)
         saida.append(replace(e, centavos=nova.emitido))
         linhas.append(
