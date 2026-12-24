@@ -82,7 +82,8 @@ DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
               -- Decisão de 23/12/2026: mexer no pedido reinicia o prazo; só ler não conta.
               AND a.acao IN ('editar_complemento', 'remover_documento', 'editar_pedido',
                              'editar_bancarios', 'pedido_gerar_link', 'disparar_robo',
-                             'confirmar_envio')),
+                             'confirmar_envio', 'conferir_divergencia',
+                             'revisar_extracao')),
           (SELECT max(m.em) FROM metlife_auditoria m JOIN pedido_seguradoras s
              ON (s.tenant_id, s.id) = (m.tenant_id, m.par_id)
             WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id
