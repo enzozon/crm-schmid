@@ -1129,7 +1129,9 @@ def ja_consta(page: Page, portal: str, cnpj: str) -> bool | None:
 
 def procurar(page: Page, portal: str, cnpj: str) -> str | None:
     """Id da corretora na lista "Corretoras", página a página (como a vistoria, spec 030). O CNPJ
-    estava livre antes do envio: se está lá, foi este envio que criou."""
+    estava livre antes do envio: se está lá, foi este envio que criou.
+
+    Não bate o ponto: o cadastro já saiu e esta busca é que o confirma (spec 047, regra 13)."""
     try:
         numero, paginas = 1, 1
         while numero <= paginas:

@@ -869,6 +869,7 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     situacao: str,
     motivo: str | None,
     consta: bool,
+    batidas: list[str],
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_ENVIO_MS", 1_000)
     falsa.criar, falsa.modos["paginas"] = resposta, 3
@@ -880,6 +881,8 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     assert depois.count("queryCnpjValidator") == 1
     assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
+    # a busca na carteira ainda é o trecho entre o clique e a confirmação: não bate o ponto
+    assert set(batidas) == {"youse"}
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
 
 

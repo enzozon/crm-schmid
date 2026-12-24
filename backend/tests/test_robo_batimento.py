@@ -1,5 +1,6 @@
 """Batimento durante a execução (spec 047, regra 13): só o próprio trabalho bate."""
 
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -70,6 +71,40 @@ def test_engine_por_posicao_ou_por_nome(engine: Engine, monkeypatch: pytest.Monk
     assert executar(engine, extra=2) == 2
     assert executar(engine=engine, extra=3) == 3
     assert usados == [engine] * 3
+
+
+def _passo_cronometrado(engine: Engine) -> float:
+    @batimento.durante("suhai")
+    def executar(_engine: Engine) -> str:
+        batimento.passo()
+        return "seguiu"
+
+    inicio = time.monotonic()
+    assert executar(engine) == "seguiu"
+    return time.monotonic() - inicio
+
+
+def test_batida_presa_na_trava_solta_o_robo(
+    owner_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    batimento.bater(owner_engine, "suhai", "ok")
+    with owner_engine.connect() as conn:
+        prazos = conn.execute(text("SHOW statement_timeout")).scalar_one()
+    with owner_engine.begin() as trava:
+        trava.execute(text("SELECT 1 FROM robo_batimentos WHERE robo = 'suhai' FOR UPDATE"))
+        assert 1 < _passo_cronometrado(owner_engine) < 5
+    assert "batimento falhou" in caplog.text
+    with owner_engine.connect() as conn:  # as consultas do robô ficam com o prazo de sempre
+        assert conn.execute(text("SHOW statement_timeout")).scalar_one() == prazos
+
+
+def test_banco_que_nao_responde_solta_o_robo(caplog: pytest.LogCaptureFixture) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as mudo:  # aceita a conexão e nunca responde
+        porta = mudo.getsockname()[1]
+        banco = create_engine(f"postgresql+psycopg://ninguem@127.0.0.1:{porta}/nada")
+        assert 1 < _passo_cronometrado(banco) < 5
+        banco.dispose()
+    assert "batimento falhou" in caplog.text
 
 
 def test_passo_so_atualiza_a_presenca(owner_engine: Engine) -> None:

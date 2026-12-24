@@ -250,16 +250,16 @@ def finalizar_pagina(
     page: Page,
     snap: dict[str, Any],
     barreira: Barreira,
-    passos: list[str] | None = None,
+    passos: batimento.Passos | None = None,
     recarregar: base.Recarregar | None = None,
 ) -> str:
-    passos = passos if passos is not None else []
+    passos = passos if passos is not None else batimento.Passos()
     previa = base.preencher_pagina(page, snap, passos, recarregar=recarregar)
     passos.append("barreira")
     barreira(previa)
-    passos.append("finalizar")
+    passos.anotar("finalizar")  # intenção gravada: daqui até o protocolo não bate o ponto
     page.click("#btnFinalizar")
-    passos.append("protocolo")
+    passos.anotar("protocolo")
     padrao = (snap["config"]["valores_fixos"] or {}).get("protocolo_regex") or PROTOCOLO_PADRAO
     return ler_protocolo(page, str(padrao))
 

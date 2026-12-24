@@ -7,13 +7,14 @@ import subprocess
 from collections.abc import Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
-from functools import wraps
+from functools import lru_cache, wraps
 from pathlib import Path
 from typing import cast
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.robos.catalogo import Robo
 
@@ -104,9 +105,32 @@ def registrar_batimento(
 # --- durante a execução (spec 047, regra 13) ---
 
 
+# prazos só da batida: banco fora ou linha travada não seguram o robô
+PRAZO_CONEXAO_S = 2
+PRAZO_TRAVA_MS = 2_000
+PRAZO_SQL_MS = 3_000
+
+
+@lru_cache(maxsize=1)  # um robô por processo; sem pool, não guarda conexão aberta
+def _conexao_curta(engine: Engine) -> Engine:
+    return create_engine(
+        engine.url,
+        poolclass=NullPool,
+        connect_args={"connect_timeout": PRAZO_CONEXAO_S},
+        hide_parameters=True,
+    )
+
+
 def presenca(engine: Engine, robo: str) -> None:
     """Diz que o robô está vivo sem mexer no resultado do ciclo (robo_bater troca o resultado)."""
-    with engine.begin() as conn:
+    with _conexao_curta(engine).begin() as conn:
+        conn.execute(
+            text(
+                "SELECT set_config('lock_timeout', :trava, true),"
+                " set_config('statement_timeout', :sql, true)"
+            ),
+            {"trava": str(PRAZO_TRAVA_MS), "sql": str(PRAZO_SQL_MS)},
+        )
         conn.execute(
             text(
                 "INSERT INTO robo_batimentos (robo, resultado, versao, resultado_desde)"
