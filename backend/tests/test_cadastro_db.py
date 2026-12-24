@@ -129,6 +129,7 @@ FUNCOES = (
     "cadastro_par_com_robo(uuid, uuid)",  # 0087 (#438)
     "cadastro_concluir_pela_base()",
     "cadastro_descartar_ja_cadastrado(uuid, text)",  # 0107 (#546)
+    "cadastro_cancelar_robo(uuid)",  # 0108 (#542)
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)

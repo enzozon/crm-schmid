@@ -224,6 +224,13 @@ CATALOGO = {
         "O envio real foi desligado.",
         "Confira com o gestor se o envio real está autorizado.",
     ),
+    "cancelada_pela_equipe": _item(
+        "excelsior",
+        "bloqueio",
+        "Cancelada pela equipe",
+        "Alguém da equipe tirou a execução da fila antes de o robô começar.",
+        "Prepare de novo ou confirme o envio outra vez quando quiser retomar.",
+    ),
     "canario_falhou": _item(
         "excelsior",
         "bloqueio",

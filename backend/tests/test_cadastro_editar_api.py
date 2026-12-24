@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from pathlib import Path
 from threading import Barrier, BrokenBarrierError
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,6 +17,7 @@ from tests.test_cadastro_api import CONTA, EMAIL, PIX
 from tests.test_cadastro_api import cadastro as cadastro
 from tests.test_cadastro_db import CNPJ_A
 from tests.test_carteira_db import inserir_corretor
+from tests.test_expurgo import _envelhecer, _vence
 from tests.test_logs import Captura
 from tests.test_logs import logs as logs
 from tests.test_producao_api import entrar
@@ -46,7 +48,7 @@ def pedido_db(owner_engine: Engine, pedido: UUID) -> dict[str, Any]:
         )
 
 
-def auditoria(owner_engine: Engine, pedido: UUID) -> list[tuple[str, list[str], UUID]]:
+def auditoria(owner_engine: Engine, pedido: UUID) -> list[tuple[str, list[str] | None, UUID]]:
     with owner_engine.connect() as conn:
         return [
             (linha.acao, linha.campos, linha.usuario_id)
@@ -264,8 +266,10 @@ def test_edita_so_a_conta_preservando_os_outros_dados(
         assert invalido.status_code == 422
         assert "valor-ficticio-invalido" not in invalido.text
     edicoes = auditoria(owner_engine, pedido)
-    assert len(edicoes) == 1
-    assert edicoes[-1][:2] == ("editar_bancarios", ["conta"])
+    assert [e[:2] for e in edicoes] == [
+        ("editar_bancarios", ["conta"]),
+        ("editar_bancarios", None),  # mesmos dados: reinicia o prazo de guarda (#514)
+    ]
     assert all(valor not in logs.texto for valor in ("99988001", NOVA_CONTA, PIX_UUID))
 
 
@@ -354,6 +358,30 @@ def test_patches_simultaneos_nao_perdem_campo(
         monkeypatch.undo()
         final = um.get(url).json()
     assert (final["conta"], final["agencia"]) == (NOVA_CONTA, "4321")
+
+
+@pytest.mark.parametrize("metodo", ["put", "patch"])
+def test_reinformar_os_mesmos_bancarios_reinicia_o_prazo(
+    cadastro: tuple[UUID, UUID],
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    metodo: str,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    pedido = cadastro[0]
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["administrativo"])
+        url = f"{BASE}/{pedido}/bancarios"
+        assert cliente.put(url, json=BANCO).status_code == 200
+        _envelhecer(owner_engine, pedido, "13 months")
+        assert _vence(owner_engine) == 1
+        igual = getattr(cliente, metodo)(url, json=BANCO)
+        assert (igual.status_code, igual.json()) == (200, {"campos_alterados": []})
+    registros = auditoria(owner_engine, pedido)
+    assert registros[-1] == ("editar_bancarios", None, equipe["administrativo"].id)
+    assert _vence(owner_engine) == 0
 
 
 def test_pedido_sem_bancarios(

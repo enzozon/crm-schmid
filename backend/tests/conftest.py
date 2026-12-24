@@ -383,6 +383,7 @@ TABELAS_AUTH = (
     "coletas_bradesco, "
     "auditoria_producao, vinculos_producao, ramos_internos, premio_aceito_corretor, "
     "premio_aceito_parcelas, producao_corretor, producao_grupo, importacoes_producao, "
+    "mapa_aberturas, corretor_localizacao, "
     "auditoria_dados_bancarios, interacoes_corretor, corretor_dados_bancarios, corretores, "
     "auth_tentativas_2fa, auth_desafios_2fa, auth_recuperacao, auth_totp, "
     "login_tentativas, auditoria_auth, convites, sessoes, usuarios, inquilinos"

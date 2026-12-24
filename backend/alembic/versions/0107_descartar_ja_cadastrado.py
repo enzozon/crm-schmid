@@ -9,7 +9,7 @@
 - auditoria_cadastro ganha a ação 'descartar_ja_cadastrado', com a marca em `campos`, sem o motivo.
 
 Revision ID: 0107
-Revises: 0093
+Revises: 0111
 """
 
 import os
@@ -20,7 +20,7 @@ from sqlalchemy import text
 from alembic import op, util
 
 revision = "0107"
-down_revision = "0093"
+down_revision = "0111"
 branch_labels = None
 depends_on = None
 

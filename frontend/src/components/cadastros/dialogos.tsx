@@ -33,6 +33,9 @@ export function mensagemErro(
       if (error.detail === 'divergencia_bloqueia') {
         return 'Bloqueado: há divergência de CNPJ ou situação na Receita que impede o preparo.';
       }
+      if (error.detail === 'documento_removido') {
+        return 'Um documento foi removido enquanto você liberava. Recarregamos o pedido; confira os documentos e libere de novo.';
+      }
       return 'O status mudou enquanto você decidia. Recarregamos o pedido; escolha de novo.';
     }
     if (error.status === 503 && error.detail === 'ocupado') {

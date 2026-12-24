@@ -242,14 +242,16 @@ def test_crm_edita_digito_da_agencia(
     assert gestor.put(url, json=CONTA | {"agencia_digito": "12"}).status_code == 422
 
 
-def _enviar(portal: TestClient, token: str, tipo: str, socio_: int | None = None) -> Any:
+def _enviar(
+    portal: TestClient, token: str, tipo: str, socio_: int | None = None, corpo: bytes = PDF
+) -> Any:
     params: dict[str, Any] = {"tipo": tipo, "extensao": "pdf"}
     if socio_ is not None:
         params["socio"] = socio_
     return portal.post(
         "/publico/documentos",
         params=params,
-        content=PDF,
+        content=corpo,
         headers={"X-Completar-Token": token, "Content-Type": "application/octet-stream"},
     )
 
@@ -266,9 +268,11 @@ def test_documentos_por_socio(
     assert _enviar(portal, token, "socio_rg", 3).json() == {"detail": {"campo": "socio"}}
     # o sócio 2 é sem SUSEP: não tem habilitação
     assert _enviar(portal, token, "socio_susep", 2).json() == {"detail": {"campo": "socio"}}
-    for _ in range(2):
-        assert _enviar(portal, token, "socio_rg", 1).status_code == 201
-    assert _enviar(portal, token, "socio_rg", 1).json() == {"detail": {"campo": "cota"}}
+    assert _enviar(portal, token, "socio_rg", 1).status_code == 201
+    assert _enviar(portal, token, "socio_rg", 1).json() == {"detail": {"campo": "duplicado"}}
+    assert _enviar(portal, token, "socio_rg", 1, PDF + b"%").status_code == 201
+    terceiro = _enviar(portal, token, "socio_rg", 1, PDF + b"%%")
+    assert terceiro.json() == {"detail": {"campo": "cota"}}
     assert _enviar(portal, token, "socio_susep", 1).status_code == 201
     assert _enviar(portal, token, "socio_cpf", 2).status_code == 201
     contagem = linha(
