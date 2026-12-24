@@ -166,11 +166,13 @@ def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
         return c.titular_id, c.atualizado_por, c.ativo
 
 
-def _emissoes_guardadas(db: Session, tenant: UUID, extratos: list[Extrato]) -> dict[str, date]:
-    """Emissão das apólices do extrato que o CRM já conhece; vazio sem o segredo."""
+def _emissoes_guardadas(
+    db: Session, tenant: UUID, extratos: list[Extrato]
+) -> dict[str, date] | None:
+    """Emissão das apólices do extrato que o CRM já conhece; None sem o segredo."""
     chave = apolices.segredo()
     if chave is None:
-        return {}
+        return None
     emissoes: dict[str, date] = {
         r.codigo: r.emissao
         for r in db.execute(

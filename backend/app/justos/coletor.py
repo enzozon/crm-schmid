@@ -311,7 +311,8 @@ def apurar(
     """Metas de 2026 em diante pelas regras 1 a 8. Defeito em mês aberto recusa tudo, nunca há
     resultado parcial. Em mês anterior a `abertura`, já fechado, vai para `defeitos` (regra 15), e
     quem grava mantém os números que o mês já tem. `guardadas` é a emissão das apólices que o CRM já
-    conhece: sem ela não dá para dizer se uma mensal é nova quando falta parte do histórico."""
+    conhece, e None sem o segredo: aí, quando falta parte do histórico, não dá para dizer se uma
+    mensal é nova."""
     if [e.mes for e in extratos] != meses_ate(hoje):
         raise FalhaLista("mes_faltando")
 
@@ -342,8 +343,25 @@ def apurar(
         try:
             if len({li.tipo for _, li in movimentos}) != 1:
                 raise FalhaLista("apolice_anual_e_mensal")
-            primeiro_mes = movimentos[0][0]  # os extratos vêm em ordem de mês
             anual = movimentos[0][1].tipo == "annual"
+            conhecida = (guardadas or {}).get(movimentos[0][1].apolice)
+            # Fora dos meses ilegíveis, a mensal só aparece em mês aberto: a linha antiga pode ser
+            # espúria, e quem diz se a venda é de agora é o que o CRM já guardou.
+            lidos = [(mes, li) for mes, li in movimentos if mes not in ilegiveis]
+            if (
+                not anual
+                and len(lidos) < len(movimentos)
+                and any(li.premio > 0 for _, li in lidos)
+                and not fechado(lidos[0][0])
+            ):
+                if guardadas is None:
+                    raise FalhaLista(defeitos[min(ilegiveis)])
+                if conhecida is None:
+                    a_conferir += 1
+                    continue
+                if not fechado(conhecida):
+                    movimentos = lidos
+            primeiro_mes = movimentos[0][0]  # os extratos vêm em ordem de mês
             depois: list[Linha] = []
             if anual:
                 primeiras = sorted(
@@ -392,21 +410,26 @@ def apurar(
                     raise FalhaLista(defeitos.get(mes_emissao) or defeitos[max(ilegiveis)])
                 continue
             if any(m < mes_emissao for m in ilegiveis):  # pode ter começado no que faltou ler
-                conhecida = (guardadas or {}).get(emissao.apolice)
                 if conhecida and conhecida.replace(day=1) != emissao.dia.replace(day=1):
                     if anual:
                         raise FalhaLista("parcela_1_repetida")
+                    a_conferir += not fechado(conhecida)  # contou em outro mês ainda aberto
                     continue
                 if conhecida is None and not anual:
                     if not fechado(emissao.dia):
-                        if not guardadas:
+                        if guardadas is None:
                             raise FalhaLista(defeitos[min(ilegiveis)])
                         a_conferir += 1
                     continue
         except FalhaLista as falha:
             # Só a cobrança mensal e a parcela 1 viram venda: o defeito é dos meses em que estão.
+            # Com o tipo trocado não se sabe qual linha está errada: valem todas.
             de_venda = [
-                (mes, li) for mes, li in movimentos if li.parcela is None or li.parcela[0] == 1
+                (mes, li)
+                for mes, li in movimentos
+                if li.parcela is None
+                or li.parcela[0] == 1
+                or str(falha) == "apolice_anual_e_mensal"
             ]
             if not all(fechado(mes) and fechado(li.dia) for mes, li in de_venda):
                 raise

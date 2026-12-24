@@ -531,14 +531,54 @@ def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
     }
     guardadas = {"velha": date(2026, 3, 9), "ja": date(2026, 6, 5)}
     a = isolar(por_mes, guardadas)
-    # só a que o CRM já tinha visto nascer em junho; a que ninguém conhece fica a conferir
+    # só a que o CRM já tinha visto nascer em junho; as que ninguém conhece ficam a conferir,
+    # também a lida em março, que não foi lido inteiro
     assert metas(a) == {"2026-06-05": 5000, "2026-06-10": 4000}
-    assert a.mensais_a_conferir == 1
+    assert a.mensais_a_conferir == 2
     with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
         isolar(por_mes)  # sem o que já foi guardado, não há como separar
     # a anual conhecida de outro mês não é venda nova
     with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
         isolar(por_mes, guardadas | {"nova": date(2026, 3, 1)})
+
+
+def test_mensal_lida_em_mes_ilegivel_usa_a_emissao_que_o_crm_conhece() -> None:
+    por_mes = {
+        "2026-03": [REPETIDA, REPETIDA, linha("m", "50.00", "2026-03-05")],
+        "2026-06": [NOVA, linha("m", "50.00", "2026-06-05", comissao=None)],
+    }
+    a = isolar(por_mes, {"m": date(2026, 6, 5)})  # nasceu em junho: a linha de março é espúria
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-05": 5000, "2026-06-10": 4000}, 0)
+    a = isolar(por_mes, {"m": date(2026, 3, 5)})  # nasceu em março: junho é só mais uma cobrança
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 0)
+    a = isolar(por_mes, {})  # ninguém a conhece: não some calada
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 1)
+    # um mês lido inteiro prova que ela é anterior a junho
+    por_mes["2026-05"] = [linha("m", "50.00", "2026-05-05")]
+    a = isolar(por_mes, {})
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 0)
+
+
+def test_segredo_valido_sem_apolice_conhecida_nao_derruba_a_anual() -> None:
+    por_mes = {
+        "2026-03": [REPETIDA] * 2,
+        "2026-06": [NOVA, linha("m", "50.00", "2026-06-05", comissao=None)],
+    }
+    a = isolar(por_mes, {})
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 1)
+    with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
+        isolar(por_mes, None)
+
+
+def test_mudanca_de_tipo_olha_todas_as_linhas_da_apolice() -> None:
+    mensal, anual = linha("a", "10.00", "2026-03-04"), linha("a", "10.00", "2026-06-04", (2, 3))
+    with pytest.raises(FalhaLista, match="^apolice_anual_e_mensal$"):
+        isolar({"2026-03": [mensal], "2026-06": [NOVA, anual | {"comissao": None}]})
+    em_maio = anual | {"movido_em": "2026-05-04T12:00:00-03:00"}
+    a = isolar({"2026-03": [mensal], "2026-05": [em_maio], "2026-06": [NOVA]})
+    motivo = "apolice_anual_e_mensal"
+    assert a.defeitos == {MARCO: motivo, date(2026, 5, 1): motivo}
+    assert metas(a) == {"2026-06-10": 4000}
 
 
 def test_estorno_sem_cobranca_lida_fica_a_conferir_e_nao_vale_como_estorno() -> None:

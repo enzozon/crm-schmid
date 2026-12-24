@@ -144,6 +144,19 @@ def test_sem_o_segredo_nao_adivinha_a_mensal(
     assert vigente(owner_engine, time_a).id == antes.id
 
 
+def test_segredo_sem_correspondencia_deixa_so_a_mensal_a_conferir(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    monkeypatch.setenv(SEGREDO, "outro-segredo-ficticio-" * 2)
+    assert coletar(owner_engine, time_a, portal, RUIM) is True
+    # as anuais do mês aberto entram: 20 x 2 e 50 x 3
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 19000)
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["pendencias"]["mensais_a_conferir"] == 2
+    assert "mudou" in estado["apolices_falha"]
+
+
 def test_numeros_mantidos_sao_do_proprio_tenant(
     time_a: Time, time_b: Time, owner_engine: Engine, portal: Any
 ) -> None:
