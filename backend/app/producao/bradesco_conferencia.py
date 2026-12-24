@@ -172,6 +172,9 @@ def _metas(
     elif leitura["situacao"] in ("pendente", "ignorada"):
         conhecido = leitura["motivo"] in get_args(MotivoLeitura)
         motivo = leitura["motivo"] if conhecido else "leitura_pendente"
+    elif leitura["acumulado"] is not None and leitura["acumulado_manual"]:
+        # O comercial regravou o dia à mão: o número das Metas já não vem desta importação.
+        motivo = "manual_existente"
 
     def reais(produtos: Mapping[str, Any] | None, nome: str) -> Decimal | None:
         centavos = (produtos or {}).get(nome)
@@ -186,10 +189,18 @@ def _metas(
             continue
         lido = reais(leitura["produtos"], nome)
         if leitura["situacao"] == "conferencia":
-            # Modo conferência: a leitura não vai para o acumulado, então essa ponta não existe.
-            medidas.append({**base, **comparar(lido, refeito, None)})
-            if medidas[-1]["situacao"] == "parcial":
-                medidas[-1]["motivo"] = "metas_em_conferencia"
+            # Modo conferência: a leitura não vai para o acumulado, então nada foi publicado.
+            situacao = comparar(lido, refeito, None)["situacao"]
+            motivos = {"parcial": "metas_em_conferencia", "diverge": "guardado_diferente"}
+            medidas.append(
+                {
+                    **base,
+                    "refeito": refeito,
+                    "guardado": lido,
+                    "situacao": situacao,
+                    "motivo": motivos.get(situacao, "sem_dado"),
+                }
+            )
             continue
         medida = {**base, **comparar(reais(leitura["acumulado"], nome), refeito, lido)}
         if medida["publicado"] is None and refeito is not None:
@@ -258,7 +269,8 @@ SELECT importacao_id, periodo::text AS periodo, produto::text AS produto,
  ORDER BY importacao_id, periodo, produto
 """
 LEITURAS = """
-SELECT l.importacao_producao_id, l.situacao, l.motivo, l.produtos, a.produtos AS acumulado
+SELECT l.importacao_producao_id, l.situacao, l.motivo, l.produtos, a.produtos AS acumulado,
+       a.importacao_producao_id IS DISTINCT FROM l.importacao_producao_id AS acumulado_manual
   FROM metas_leituras_coleta l
   LEFT JOIN metas_acumulados a
     ON (a.tenant_id, a.usuario_id, a.seguradora_codigo, a.data)

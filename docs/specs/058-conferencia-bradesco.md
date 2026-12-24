@@ -29,7 +29,8 @@ Dar ao gestor um segundo cálculo dos números do Bradesco, refeito das linhas g
    - `confere`: as três pontas existem e batem.
    - `diverge`: passou da folga. Motivos: `diferente` (refeito × publicado), `guardado_diferente` (só a terceira ponta difere) e `dentro_da_tolerancia_da_importacao` (passou da folga, mas a importação aceitaria; só em `producao`).
    - `parcial`: as duas pontas que existem batem e a terceira não existe: `resumo_nao_cobre` (mês e segmentos), `resumo_ausente` (resumo antigo, sem a soma) ou `metas_em_conferencia` (a leitura das Metas está em modo conferência e não vai para o acumulado).
-   - `sem_prova`: `sem_dado`, `fora_do_arquivo`, `sem_acesso_metas`, `leitura_ausente`, `acumulado_ausente`, ou o motivo com que a leitura das Metas ficou pendente ou foi ignorada (migração 0044, mais `falha`; motivo desconhecido vira `leitura_pendente`).
+   - Em modo conferência nada foi publicado: `publicado` vem nulo, o valor lido vem em `guardado`, e a divergência sai como `guardado_diferente`, sem as diferenças calculadas.
+   - `sem_prova`: `sem_dado`, `fora_do_arquivo`, `sem_acesso_metas`, `leitura_ausente`, `acumulado_ausente`, ou o motivo com que a leitura das Metas ficou pendente ou foi ignorada (migração 0044, mais `falha`; motivo desconhecido vira `leitura_pendente`). `manual_existente` também vale quando o comercial regrava à mão, depois da leitura, o acumulado do mesmo dia.
 
 ## Limites conhecidos
 - **Segmento preenchido pela importação:** no BI de 9 colunas, o segmento que falta no grupo é preenchido com a soma das corretoras (`completar_segmentos`). O banco não marca essas linhas, então nelas `producao` compara a soma com ela mesma e bate sempre.

@@ -283,11 +283,62 @@ def test_leitura_das_metas_que_nao_foi_aplicada(time_a: Time, owner_engine: Engi
     vigencia(owner_engine, time_a)
     assert vincular(time_a) == 0  # modo conferência: não conta no acumulado
     assert sinc(owner_engine, time_a, ident, "2027-03-10") == "conferencia"
-    assert estado(ver(time_a, ident)[METAS_AUTO]) == ("parcial", "metas_em_conferencia")
+    medida = ver(time_a, ident)[METAS_AUTO]
+    assert estado(medida) == ("parcial", "metas_em_conferencia")
+    # nada foi publicado nas Metas: o valor lido sai como guardado
+    assert (medida["publicado"], medida["refeito"], medida["guardado"]) == (
+        None,
+        "100.10",
+        "100.1",
+    )
+    mudar = "UPDATE producao_grupo SET realizado = realizado + :v WHERE importacao_id = :i"
+    sql(owner_engine, mudar, i=ident, v=1)
+    medida = ver(time_a, ident)[METAS_AUTO]
+    assert estado(medida) == ("diverge", "guardado_diferente")
+    assert medida["publicado"] is None
+    sql(owner_engine, mudar, i=ident, v=-1)
     assert sinc(owner_engine, time_a, ident, "2027-05-10") == "pendente"
     medida = ver(time_a, ident)[METAS_AUTO]
     assert estado(medida) == ("sem_prova", "competencia_fechada")
     assert (medida["publicado"], medida["refeito"]) == (None, "100.10")
+
+
+def test_acumulado_manual_nao_vale_como_prova(
+    time_a: Time, owner_engine: Engine, aplicada: uuid.UUID
+) -> None:
+    # como metas/importar.py regrava o dia quando o comercial envia o acumulado à mão
+    sql(
+        owner_engine,
+        """UPDATE metas_acumulados SET produtos = produtos || '{"auto": 12000}',
+        origem = 'manual', importacao_producao_id = NULL, confirmado_em_origem = NULL
+        WHERE importacao_producao_id = :i""",
+        i=aplicada,
+    )
+    medidas = ver(time_a, aplicada)
+    for produto in ("auto", "residencial", "demais_re"):
+        medida = medidas["metas", "mes", produto]
+        assert estado(medida) == ("sem_prova", "manual_existente")
+        assert medida["publicado"] is None
+
+
+def test_acumulado_de_outra_pessoa_ou_dia_nao_entra(
+    time_a: Time, owner_engine: Engine, aplicada: uuid.UUID
+) -> None:
+    for quem, dia in (("davi", REF), ("lia", date(2027, 3, 9)), ("lia", date(2027, 3, 11))):
+        sql(
+            owner_engine,
+            """INSERT INTO metas_acumulados
+            SELECT (jsonb_populate_record(a, jsonb_build_object('id', gen_random_uuid(),
+                    'usuario_id', CAST(:u AS uuid), 'data', CAST(:d AS date),
+                    'produtos', a.produtos || '{"auto": 999}'))).*
+              FROM metas_acumulados a WHERE a.data = :r AND a.usuario_id = :lia""",
+            u=time_a.ids[quem],
+            d=dia,
+            r=REF,
+            lia=time_a.ids["lia"],
+        )
+    assert sql(owner_engine, "SELECT count(*) AS n FROM metas_acumulados")[0].n == 4
+    assert estado(ver(time_a, aplicada)[METAS_AUTO]) == ("confere", None)
 
 
 def test_gestor_sem_metas_nao_sabe_se_a_leitura_existe(
@@ -318,6 +369,7 @@ def test_outros_papeis_e_outro_tenant(
     time_a: Time, time_b: Time, owner_engine: Engine, app_engine: Engine
 ) -> None:
     ident = premio(owner_engine, time_a)
+    premio(owner_engine, time_a, situacao="substituido")  # a função também tem de ignorar
     bi(owner_engine, time_a)
     assert time_a.cliente("davi").get(ROTA).status_code == 403
     adm = criar_usuario(owner_engine, time_a.tenant, "adm@exemplo.test", "administrativo")
