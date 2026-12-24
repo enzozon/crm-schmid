@@ -27,8 +27,7 @@ from tests.test_justos_coleta_db import (
     outro_dia,
     portal,  # noqa: F401
 )
-from tests.test_justos_coletor import bruto
-from tests.test_justos_coletor import linha as linha_portal
+from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, importar, montar, sql
 from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
 
@@ -70,7 +69,8 @@ class Cenario:
         emissoes: Emissoes | list[dict[str, Any]] | Exception,
         lista: Any = "vigentes",
     ) -> bool:
-        """`emissoes` também aceita as linhas cruas do extrato (cobrança e estorno da mensal)."""
+        """`emissoes` também aceita as linhas cruas do extrato (cobrança e estorno). A anual do
+        dicionário tem só a parcela 1 cobrada, ou todas se `lista` a traz cancelada."""
         if not isinstance(quando, datetime):
             quando = datetime(quando.year, quando.month, quando.day, 8, tzinfo=FUSO)
         agora = quando
@@ -89,8 +89,11 @@ class Cenario:
                 emissoes
                 if isinstance(emissoes, list)
                 else [
-                    linha_portal(a, valor, str(dia), (1, n), "7.77")
+                    li
                     for a, (dia, valor, n) in emissoes.items()
+                    for li in pagas(a, valor, str(dia), n, comissao="7.77")[
+                        : n if isinstance(lista, dict) and lista.get(a) == "cancelada" else 1
+                    ]
                 ]
             )
             self.portal(
@@ -494,7 +497,11 @@ def alembic(*args: str) -> None:
     assert r.returncode == 0, r.stderr
 
 
-def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
+def test_0093_preserva_mes_fechado_e_permissoes(
+    dezembro: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a descida passa pela 0096, que recusa quando há corretora guardada
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     c = dezembro
     assert c.coletar(UTIL, UMA) is True
     assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)

@@ -23,6 +23,7 @@ const PENDENCIA = {
   anuais_com_estorno: 'Anuais com parcela devolvida, a conferir (a comissão caiu, as Metas não)',
   meses_com_defeito: 'Meses fechados com defeito no portal, mantidos com os números que já tinham',
   mensais_a_conferir: 'Mensais que podem ter começado em um mês com defeito (fora das Metas)',
+  anuais_sem_linha: 'Anuais ativas sem nenhuma linha no extrato (fora da produção)',
 } satisfies Record<keyof Pendencias, string>;
 
 const SUSPENSA = {

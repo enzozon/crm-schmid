@@ -8,6 +8,7 @@ import { NomeCorretora } from '../../components/producao/NomeCorretora';
 import { ProducaoErro, ProducaoSkeleton, ProducaoVazio } from '../../components/producao/ProducaoStates';
 import { buildAxisStyle, buildTooltipStyle, getChartPalette } from '../../components/producao/chartTheme';
 import { JustosCorretorasLayout } from '../../components/producao/justos/JustosCorretorasLayout';
+import { CabecalhoApolices, CelulasApolices, NOTA_APOLICES } from '../../components/producao/justos/JustosRanking';
 import { mesAno } from '../../components/producao/justos/contas';
 import {
   CAMINHO_CORRETORAS_JUSTOS, competenciasJustos, filtrosJustos, PREMIO_EMITIDO,
@@ -29,6 +30,9 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
   const axis = buildAxisStyle(palette);
   const faltantes = meses.filter((mes) => mes.situacao_mes === 'sem_detalhe').map((mes) => mes.competencia);
   const comissao = !comercial && meses.some((mes) => mes.comissao_centavos != null);
+
+  const apolices = !comercial && meses.some((mes) => mes.apolices != null);
+  const ultimo = meses[meses.length - 1];
 
   if (meses.length === 0) return <p className="chart-note">Nenhuma competência disponível.</p>;
 
@@ -58,6 +62,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
         }}
       />
       {faltantes.length > 0 && <p className="chart-note">Meses com detalhe faltando no gráfico: {listaMeses(faltantes)}.</p>}
+      {apolices && <p className="chart-note">{NOTA_APOLICES}</p>}
       <div className="table-wrap">
         <div className="table-scroll">
           <table role="table" className="data-table tabela-bloco-movel" style={{ minWidth: 0 }}>
@@ -68,6 +73,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                 <th scope="col">Situação do mês</th>
                 <th scope="col" className="num-col">Prêmio emitido</th>
                 <th scope="col" className="num-col">Quantidade</th>
+                {apolices && <CabecalhoApolices />}
                 {comissao && <th scope="col" className="num-col">Comissão</th>}
               </tr>
             </thead>
@@ -84,6 +90,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                   <td role="cell" className="num-col" data-rotulo={mes.quantidade != null ? 'Quantidade' : undefined}>
                     {mes.quantidade != null && formatarInteiro(mes.quantidade)}
                   </td>
+                  {apolices && <CelulasApolices valores={mes.apolices} />}
                   {comissao && (
                     <td role="cell" className="num-col" data-rotulo={mes.comissao_centavos != null ? 'Comissão' : undefined}>
                       {mes.comissao_centavos != null && reais(mes.comissao_centavos)}
@@ -91,6 +98,13 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                   )}
                 </tr>
               ))}
+              {apolices && ultimo && (
+                <tr role="row">
+                  <td role="cell" colSpan={4} data-rotulo="Competência">Ano até {mesAno(ultimo.competencia)}</td>
+                  <CelulasApolices valores={ultimo.apolices_ano} />
+                  {comissao && <td role="cell" className="num-col" />}
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

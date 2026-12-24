@@ -1,7 +1,7 @@
 """Justos: índice dos arquivos de prova da coleta (spec 053, #506)
 
 Revision ID: 0102
-Revises: 0093
+Revises: 0101
 Create Date: 2026-12-24
 
 - justos_provas: uma linha por coleta aceita e mês lido, com a posição que ela gravou e o SHA-256 e
@@ -19,7 +19,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0102"
-down_revision = "0093"
+down_revision = "0101"
 branch_labels = None
 depends_on = None
 

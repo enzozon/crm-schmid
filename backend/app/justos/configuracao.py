@@ -161,7 +161,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
         ctx.sql(
             """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
             publicar_automatico,suspensa_por,meses_pulados,corretoras_falha,
-            apolices_falha
+            apolices_falha,anuais_sem_linha
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -172,6 +172,8 @@ def ler(ctx: Ctx) -> ColetaJustos:
     return ColetaJustos.model_validate(
         dict(r)
         | {
+            "pendencias": r["pendencias"]
+            and r["pendencias"] | {"anuais_sem_linha": r["anuais_sem_linha"]},
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
             "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
             "meses_pulados": pulados(r["meses_pulados"]),

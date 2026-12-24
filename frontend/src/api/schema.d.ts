@@ -5555,6 +5555,7 @@ export interface components {
             quantidade: number;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+            apolices?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
         /** CorretoraSemProducaoJustos */
         CorretoraSemProducaoJustos: {
@@ -7150,7 +7151,7 @@ export interface components {
              * Regra
              * @enum {string}
              */
-            regra: "a" | "b" | "c" | "d" | "e";
+            regra: "a" | "b" | "c" | "d" | "e" | "f" | "g";
             /** Texto */
             texto: string;
         };
@@ -7969,6 +7970,8 @@ export interface components {
             fechado: boolean;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+            apolices?: components["schemas"]["ValoresApolicesJustos"] | null;
+            apolices_ano?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
         /** MesJustos */
         MesJustos: {
@@ -8973,6 +8976,8 @@ export interface components {
              * @default 0
              */
             mensais_a_conferir: number;
+            /** Anuais Sem Linha */
+            anuais_sem_linha?: number | null;
         };
         /** PessoaMetas */
         PessoaMetas: {
@@ -9297,6 +9302,8 @@ export interface components {
             sem_producao?: components["schemas"]["CorretoraSemProducaoJustos"][] | null;
             /** Sem Producao Meses Faltantes */
             sem_producao_meses_faltantes?: string[] | null;
+            apolices_sem_corretora?: components["schemas"]["ValoresApolicesJustos"] | null;
+            apolices_total?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
         /**
          * RascunhoCriado
@@ -10620,6 +10627,20 @@ export interface components {
             trecho?: string | null;
             /** Pagina */
             pagina?: number | null;
+        };
+        /**
+         * ValoresApolicesJustos
+         * @description Conta das apólices (spec 052). Não é o prêmio do ranking, que congela no mês fechado.
+         */
+        ValoresApolicesJustos: {
+            /** Emitida Centavos */
+            emitida_centavos: number;
+            /** Cancelada Centavos */
+            cancelada_centavos: number;
+            /** Liquida Centavos */
+            liquida_centavos: number;
+            /** Cancelado Bp */
+            cancelado_bp: number | null;
         };
         /** VerificarIn */
         VerificarIn: {
