@@ -605,6 +605,13 @@ CATALOGO_MAPFRE = {
         "Peça ao administrador do domínio para conferir o app e o escopo da caixa; o e-mail"
         " não foi enviado.",
     ),
+    "mapfre.transporte_senha_nao_ascii": _item(
+        "mapfre",
+        "tecnico",
+        "Senha incompatível com a caixa de e-mail",
+        "A senha configurada contém caracteres acentuados e a caixa não os aceita neste login.",
+        "Peça ao administrador do domínio para trocar a senha da caixa por uma senha sem acentos.",
+    ),
     "mapfre.transporte_fora": _item(
         "mapfre",
         "tecnico",
