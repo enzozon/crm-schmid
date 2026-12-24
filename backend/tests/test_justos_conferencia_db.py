@@ -102,14 +102,16 @@ def mudar_arquivo(monkeypatch: Any, mudar: Callable[[dict[str, Any]], None]) -> 
     monkeypatch.setattr(prova, "conteudo", conteudo)
 
 
-def depois_de_guardar(monkeypatch: Any, fazer: Callable[[Path], object]) -> None:
+def depois_de_guardar(
+    monkeypatch: Any, fazer: Callable[[Path], object], mes: date = FECHADA
+) -> None:
     original = prova.guardar
 
     def guardar(db: Any, tenant: Any, importacao: Any, *resto: Any) -> list[str]:
         falhas = original(db, tenant, importacao, *resto)
         sha256 = db.scalar(
             text("SELECT sha256 FROM justos_provas WHERE mes=:m ORDER BY lida_em DESC LIMIT 1"),
-            {"m": FECHADA},
+            {"m": mes},
         )
         fazer(prova.raiz_provas() / str(tenant) / f"{sha256}.json")
         return falhas
@@ -442,6 +444,32 @@ def test_emissao_em_extrato_de_outro_mes_que_faltou_ler_e_parcial(
     assert emitida(owner_engine, time_a, antes) == ("parcial", "so_o_crm_prova", 3010, 103010)
     r = conferido(owner_engine, time_a, antes)
     assert r["emissoes"] == ("parcial", "so_o_crm_prova")
+
+
+@pytest.mark.parametrize("falta_um_mes", [False, True])
+@pytest.mark.parametrize("meses_antes", [1, 10])
+def test_dia_errado_no_crm_diverge_mesmo_com_outro_mes_sem_ler(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any,
+    meses_antes: int, falta_um_mes: bool,
+) -> None:  # fmt: skip
+    """A prova diz que a anual saiu em outro mês: ela não falta, então o CRM não a completa."""
+    real = FECHADA
+    for _ in range(meses_antes):
+        real = (real - timedelta(days=1)).replace(day=1)
+
+    def mudar(doc: dict[str, Any]) -> None:
+        [li] = [li for li in doc["linhas"] if li["premio"] == "100"]
+        li["movido_em"] = f"{real}T12:00:00-03:00"
+
+    mudar_arquivo(monkeypatch, mudar)
+    if falta_um_mes:
+        depois_de_guardar(monkeypatch, Path.unlink, conferencia.HISTORICO)
+    configurar(time_a)
+    p = coletar(owner_engine, time_a, portal)
+    assert emitida(owner_engine, time_a) == ("diverge", "calculo", 3010, 103010)
+    assert conferido(owner_engine, time_a, FECHADA)["emissoes"] == ("diverge", "calculo")
+    if str(real) in {m["month"] for m in p.payload["months"]}:
+        assert emitida(owner_engine, time_a, real) == ("diverge", "calculo", 100000, 0)
 
 
 def test_falha_ao_montar_as_ativas_nao_derruba_a_coleta(
