@@ -118,15 +118,30 @@ $$;
 
 -- Devolve só números e só das corretoras da sessão: nem total, nem valor, nem id das vizinhas.
 -- Sem produção positiva não há posição: ela revelaria quantas corretoras produzem.
+-- "dados" e "linhas" repetem producao_vigente (0004 e 0007) só para linha com corretor: a view
+-- calcula todas as referências antes de filtrar. Mudou a view, mude aqui (há teste de paridade).
 CREATE FUNCTION public.producao_posicoes(p_ref date, p_periodo text, p_produto text)
 RETURNS TABLE (corretor_id uuid, geral integer, micro integer, intermediaria integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-    WITH linhas AS (
-        SELECT v.corretor_id, v.realizado, v.produto::text AS produto,
-               bool_or(v.produto::text = 'total') OVER (PARTITION BY v.corretor_id) AS tem_total
-          FROM producao_vigente v
-         WHERE v.tenant_id = (SELECT app_current_tenant()) AND v.referencia = p_ref
-           AND v.periodo::text = p_periodo AND v.corretor_id IS NOT NULL
+    WITH dados AS (
+        SELECT c.corretor_id, c.produto, c.realizado, i.fonte, i.seguradora,
+               count(*) OVER (PARTITION BY c.importacao_id, c.produto, c.corretor_id) AS ocorrencias
+          FROM producao_corretor c
+          JOIN importacoes_producao_ativas i
+            ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+         WHERE i.tenant_id = (SELECT app_current_tenant()) AND i.referencia = p_ref
+           AND i.fonte IN ('mapa_pdf', 'bi_xlsx')
+           AND c.periodo::text = p_periodo AND c.corretor_id IS NOT NULL
+    ), linhas AS (
+        SELECT v.*, bool_or(v.produto = 'total') OVER (PARTITION BY v.corretor_id) AS tem_total
+          FROM (SELECT coalesce(m.corretor_id, b.corretor_id) AS corretor_id,
+                       coalesce(m.realizado, b.realizado) AS realizado,
+                       coalesce(m.produto, b.produto)::text AS produto
+                  FROM (SELECT * FROM dados WHERE fonte = 'mapa_pdf') m
+                  FULL JOIN (SELECT * FROM dados WHERE fonte = 'bi_xlsx') b
+                    ON m.corretor_id = b.corretor_id AND m.produto = b.produto
+                   AND m.seguradora = b.seguradora
+                   AND m.ocorrencias = 1 AND b.ocorrencias = 1) v
     ), valores AS (
         SELECT l.corretor_id, sum(l.realizado) AS valor FROM linhas l
          WHERE CASE WHEN p_produto IS NOT NULL THEN l.produto = p_produto

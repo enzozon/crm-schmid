@@ -1,7 +1,9 @@
 """Localização, posições e contador do mapa (spec 049), só com dados fictícios."""
 
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from threading import Barrier
 from uuid import UUID
@@ -13,7 +15,7 @@ from app.producao.regioes.municipios import normalizar_cidade
 from tests import test_producao_db as d
 from tests.conftest import db_url
 from tests.producao.test_regioes_calculo import dados as dados
-from tests.test_carteira_db import gerar_cnpj
+from tests.test_carteira_db import gerar_cnpj, inserir_corretor
 from tests.test_producao_db import corretores as corretores
 from tests.test_producao_db import equipe as equipe
 
@@ -48,7 +50,9 @@ MUDANCAS = (
     "bairro = 'Outro'",
     "cidade = 'Serra'",
     "uf = 'RJ'",
+    "bairro_receita = 'Outro'",
     "municipio_receita = 'Serra'",
+    "uf_receita = 'RJ'",
     "tipo = 'pj', documento = :cnpj",
     "anonimizado_em = now()",
 )
@@ -176,6 +180,109 @@ def test_posicoes_so_da_carteira(app_engine: Engine, dados: dict[str, d.Pessoa])
     assert posicoes("gestor_t2") == []
 
 
+MASSA = (
+    """INSERT INTO importacoes_producao
+ (tenant_id, fonte, referencia, situacao, seguradora, importado_por, confirmado_em)
+ SELECT :t, f.fonte, r::date, f.situacao::situacao_importacao, f.seguradora, :u, now()
+ FROM generate_series(CAST(:ini AS date), CAST(:fim AS date), '1 day') r,
+ (VALUES ('mapa_pdf'::fonte_producao, 'ativo', 'bradesco'), ('bi_xlsx', 'ativo', 'bradesco'),
+ ('bi_xlsx', 'ativo', 'suhai'), ('bi_xlsx', 'substituido', 'bradesco'))
+ AS f(fonte, situacao, seguradora)""",
+    # valores e falhas (nulo, sem vínculo, repetida, ausente) variam pelo hash, sempre iguais
+    """INSERT INTO producao_corretor
+ (tenant_id, importacao_id, linha_origem, corretor_id, nome_origem, produto, periodo, realizado)
+ SELECT i.tenant_id, i.id, c.n * 2 + copia, CASE WHEN h % 11 <> 0 THEN c.id END, 'Ficticia ' || c.n,
+ p.produto, m.periodo, CASE WHEN h % 7 <> 0 THEN h % 40 * 10 - 50 END
+ FROM importacoes_producao i
+ JOIN (SELECT id, tenant_id, row_number() OVER (PARTITION BY tenant_id ORDER BY documento)::int AS n
+ FROM corretores) c USING (tenant_id)
+ CROSS JOIN unnest(enum_range(NULL::produto_producao)) AS p(produto)
+ CROSS JOIN unnest(enum_range(NULL::periodo_producao)) AS m(periodo)
+ CROSS JOIN generate_series(0, 1) AS copia
+ CROSS JOIN LATERAL (SELECT abs(hashtext(concat_ws('/', i.referencia, i.fonte, i.situacao,
+ i.seguradora, c.n, p.produto, m.periodo, copia))) AS h) x
+ WHERE i.tenant_id = :t AND (copia = 0 OR h % 9 = 0) AND h % 13 <> 0
+ AND (p.produto <> 'total' OR c.n % 3 = 0)""",
+)
+
+
+def massa(
+    c: Connection, equipe: dict[str, d.Pessoa], corretoras: int, ini: date, fim: date
+) -> None:
+    """Mapa e BI fictícios por dia, em duas seguradoras e dois inquilinos."""
+    cidades = [
+        ("Vitória", "ES"),
+        ("Colatina", "ES"),
+        ("Serra/ES", "ES"),
+        ("Rio", "RJ"),
+        ("?", "ES"),
+    ]
+    for gestor, donos in (
+        ("gestor", ("comercial", "comercial_b")),
+        ("gestor_t2", ("comercial_t2",)),
+    ):
+        g = equipe[gestor]
+        for n in range(corretoras):
+            cidade, uf = cidades[n % 5]
+            dono = equipe[donos[n % len(donos)]].id
+            inserir_corretor(c, g.tenant, dono, f"{n + 500_000_000}", cidade=cidade, uf=uf)
+        for sql in MASSA:
+            valores = {"t": g.tenant, "u": g.id, "ini": ini, "fim": fim}
+            c.execute(text(sql), {k: v for k, v in valores.items() if f":{k}" in sql})
+
+
+# o primeiro passo anterior, sobre a view, que calcula todas as referências antes de filtrar
+PELA_VIEW = """WITH linhas AS (
+        SELECT v.corretor_id, v.realizado, v.produto::text AS produto,
+               bool_or(v.produto::text = 'total') OVER (PARTITION BY v.corretor_id) AS tem_total
+          FROM producao_vigente v
+         WHERE v.tenant_id = (SELECT app_current_tenant()) AND v.referencia = p_ref
+           AND v.periodo::text = p_periodo AND v.corretor_id IS NOT NULL
+    ), valores AS ("""
+
+
+def test_posicoes_iguais_as_da_view(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, d.Pessoa]
+) -> None:
+    ini, fim = date(2026, 11, 1), date(2026, 11, 3)
+    outro = equipe["gestor_t2"].tenant
+    equipe["comercial_t2"] = d.Pessoa(owner_engine, outro, "comercial2@exemplo.test", "comercial")
+    with owner_engine.begin() as c:
+        massa(c, equipe, 40, ini, fim)
+        # sem estatística, a consulta pela view leva quase um minuto
+        c.execute(text("ANALYZE producao_corretor, importacoes_producao, corretores"))
+        atual = str(c.scalar(text("SELECT pg_get_functiondef('producao_posicoes'::regproc)")))
+        assert "producao_vigente" not in atual
+        pela_view = re.sub(r"WITH .*?\), valores AS \(", PELA_VIEW, atual, count=1, flags=re.S)
+        assert pela_view != atual
+        c.exec_driver_sql(pela_view.replace("producao_posicoes", "posicoes_pela_view"))
+        c.execute(text("GRANT EXECUTE ON FUNCTION posicoes_pela_view TO crm_app"))
+    vistos: dict[str, set[UUID]] = {}
+    try:
+        for papel in ("gestor", "administrativo", "comercial", "comercial_b", "gestor_t2"):
+            with app_engine.begin() as c:
+                d.entrar(c, equipe[papel])
+                for ref in (ini, fim, date(2026, 11, 4), None):
+                    for periodo in ("mes", "ano"):
+                        for produto in ("auto", "residencial", "demais_re", "total", None):
+                            nova, antiga = (
+                                c.execute(
+                                    text(f"SELECT * FROM {f}(:r, :pe, :pr) ORDER BY 2, 1"),
+                                    {"r": ref, "pe": periodo, "pr": produto},
+                                ).all()
+                                for f in ("producao_posicoes", "posicoes_pela_view")
+                            )
+                            assert nova == antiga, (papel, ref, periodo, produto)
+                            assert bool(nova) is (ref in (ini, fim))
+                            vistos.setdefault(papel, set()).update(r.corretor_id for r in nova)
+    finally:
+        with owner_engine.begin() as c:
+            c.execute(text("DROP FUNCTION posicoes_pela_view"))
+    assert not vistos["comercial"] & vistos["comercial_b"]
+    assert vistos["comercial"] | vistos["comercial_b"] == vistos["gestor"]
+    assert not vistos["gestor"] & vistos["gestor_t2"]
+
+
 def abrir(engine: Engine, pessoa: d.Pessoa, barreira: Barrier | None = None) -> bool:
     with engine.begin() as c:
         d.entrar(c, pessoa)
@@ -205,6 +312,21 @@ def test_limite_com_aberturas_simultaneas(
         assert c.scalar(text("SELECT total FROM mapa_aberturas")) == 300
     assert not abrir(app_engine, equipe["gestor"])
     assert abrir(app_engine, equipe["gestor_t2"])  # contador por inquilino
+
+
+def test_contador_recomeca_no_dia_seguinte(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, d.Pessoa]
+) -> None:
+    assert abrir(app_engine, equipe["gestor"])
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE mapa_aberturas SET total = 300"))
+    assert not abrir(app_engine, equipe["gestor"])
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE mapa_aberturas SET dia = dia - 1"))
+    assert abrir(app_engine, equipe["gestor"])
+    with owner_engine.connect() as c:
+        totais = c.execute(text("SELECT total FROM mapa_aberturas ORDER BY dia")).scalars()
+        assert list(totais) == [300, 1]
 
 
 def test_desce_e_sobe_com_dados(
