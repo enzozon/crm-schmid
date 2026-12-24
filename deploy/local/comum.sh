@@ -167,22 +167,25 @@ copia_documentos_fora() {
     na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
     falha "documentos: a cópia para o Google Drive falhou (Drive aberto? pasta existe?)"
   fi
-  if ! conferido=$(na_pasta_externa "$destino" conferir "$parcial") || [[ "$conferido" != "$esperado" ]]; then
+  if ! conferido=$(na_pasta_externa "$destino" conferir "$parcial"); then
+    na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
+    falha "documentos: não consegui conferir a cópia no Google Drive (Drive aberto?)"
+  fi
+  if [[ "$conferido" != "$esperado" ]]; then
     na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
     falha "documentos: a cópia no Google Drive não confere com o original (tamanho ou SHA-256)"
   fi
-  if ! na_pasta_externa "$destino" renomear "$parcial" "$nome" > /dev/null; then
-    na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
-    falha "documentos: a cópia conferida não pôde ser renomeada no Google Drive"
-  fi
+  # o .parcial já conferido fica: a troca pode ter apagado a cópia anterior do dia antes de falhar
+  na_pasta_externa "$destino" renomear "$parcial" "$nome" > /dev/null \
+    || falha "documentos: a cópia conferida não pôde ser renomeada no Google Drive; ficou como .parcial"
 
   lista=$(na_pasta_externa "$destino" listar) && grep -qxF "$nome" <<< "$lista" \
     || falha "documentos: a cópia nova não aparece no Google Drive; nenhuma antiga foi apagada"
-  # além das 7 mais novas, saem os .parcial que uma queda de energia tenha deixado
+  # ficam a de hoje (mesmo com o relógio errado) e as 6 mais novas; saem também os .parcial que uma queda de energia tenha deixado
   while IFS= read -r velho; do
     na_pasta_externa "$destino" apagar "$velho" > /dev/null \
       || falha "documentos: cópia nova enviada, mas não consegui apagar as antigas no Google Drive"
-  done < <(grep -E "$padrao$" <<< "$lista" | sort -r | tail -n +8
+  done < <(grep -E "$padrao$" <<< "$lista" | grep -vxF "$nome" | sort -r | tail -n +7
     grep -E "$padrao\.parcial$" <<< "$lista")
   info "documentos cifrados copiados para o Google Drive e conferidos (guarda 7)"
 }

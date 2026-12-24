@@ -283,6 +283,8 @@ Leva só o `AAAA-MM-DD.uploads.tar.age`, já cifrado, e guarda 7 cópias lá (sp
    Deve aparecer "documentos cifrados copiados para o Google Drive e conferidos". Isso prova a cópia
    na pasta do notebook; veja em drive.google.com se o arquivo do dia terminou de subir.
    Se falhar, o backup local e a cópia do dump continuam valendo e o serviço marca falha no journal.
+   Na primeira vez, rode duas vezes no mesmo dia (exercita a troca da cópia do dia) e veja se ficou um
+   arquivo só. No 8º dia, confira se há 7 cópias: é a primeira vez que a limpeza apaga alguma.
 3. **Desligar:** `rm ~/.config/crm/backup-documentos-destino-windows`. As cópias já enviadas ficam no
    Drive e param de vencer: apague os `*.uploads.tar.age` da pasta e esvazie a lixeira do Drive.
 4. **Restaurar da cópia externa:** baixe o arquivo do Drive e use a chave do pendrive, sempre num

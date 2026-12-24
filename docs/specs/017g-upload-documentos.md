@@ -67,9 +67,11 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
     - **cifra:** só sai arquivo com o cabeçalho `age-encryption.org/v1`; a chave privada nunca vai
       para o Drive;
     - **integridade:** a cópia entra como `.parcial`, tem tamanho e SHA-256 comparados com o original
-      e só então é renomeada. Se falhar, o `.parcial` é apagado e as cópias antigas ficam;
+      e só então é renomeada. Se a cópia ou a conferência falhar, o `.parcial` é apagado. Se só a
+      troca de nome falhar, ele fica, já conferido, até a próxima cópia que der certo. Nos dois
+      casos as cópias de outros dias ficam;
     - **retenção:** 7 cópias, igual à local, para o prazo de exclusão valer também fora. Depois de a
-      cópia nova ser conferida, saem as excedentes e os `.parcial` esquecidos, só com o padrão exato
+      cópia nova ser conferida, ela e as 6 mais novas ficam e saem as excedentes e os `.parcial` esquecidos, só com o padrão exato
       de nome. A lixeira do Drive ainda guarda o que foi apagado por até 30 dias;
     - **falha:** não impede o backup local nem a cópia do dump; o serviço termina com erro. O log não
       mostra o caminho do destino nem nome de arquivo de cliente.

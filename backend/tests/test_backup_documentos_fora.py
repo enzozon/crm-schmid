@@ -194,10 +194,9 @@ def test_retencao_externa_so_apaga_o_padrao_exato(cenario: Cenario) -> None:
     [
         {"FALHAR": "copiar"},
         {"FALHAR": "conferir"},
-        {"FALHAR": "renomear"},
         {"CORROMPER": "1"},
     ],
-    ids=["copiar", "conferir", "renomear", "corromper"],
+    ids=["copiar", "conferir", "corromper"],
 )
 def test_falha_no_meio_nao_deixa_parcial_nem_apaga_antigas(
     cenario: Cenario, defeito: dict[str, str]
@@ -210,6 +209,38 @@ def test_falha_no_meio_nao_deixa_parcial_nem_apaga_antigas(
     [dump] = cenario.fora() - antigas  # a cópia do dump saiu mesmo assim
     assert dump.endswith(".dump.age")
     assert antigas <= cenario.fora()
+
+
+def test_falha_ao_renomear_guarda_a_copia_conferida(cenario: Cenario) -> None:
+    cenario.ligar(DOCUMENTOS)
+    antigas = cenario.antigas(9)
+    feito = cenario.backup(FALHAR="renomear")
+    assert feito.returncode == 1 and "ficou como .parcial" in feito.stderr
+    [parcial] = cenario.fora() - antigas
+    [local] = (cenario.raiz / "backup").glob("*.uploads.tar.age")
+    assert parcial == f"{local.name}.parcial"
+    assert (cenario.drive / parcial).read_bytes() == local.read_bytes()
+    assert antigas <= cenario.fora()
+    # a próxima cópia que der certo limpa o .parcial
+    assert cenario.backup().returncode == 0
+    assert parcial not in cenario.fora() and local.name in cenario.fora()
+
+
+def test_relogio_errado_nao_apaga_a_copia_de_hoje(cenario: Cenario) -> None:
+    cenario.ligar(DOCUMENTOS)
+    futuras = {f"2099-01-{dia:02}.uploads.tar.age" for dia in range(1, 8)}
+    for nome in futuras:
+        (cenario.drive / nome).write_bytes(b"futura")
+    feito = cenario.backup()
+    assert feito.returncode == 0, feito.stderr
+    [nova] = [p.name for p in (cenario.raiz / "backup").glob("*.uploads.tar.age")]
+    assert cenario.fora() == {nova} | futuras - {"2099-01-01.uploads.tar.age"}
+
+
+def test_falha_ao_conferir_tem_mensagem_propria(cenario: Cenario) -> None:
+    cenario.ligar(DOCUMENTOS)
+    assert "não consegui conferir" in cenario.backup(FALHAR="conferir").stderr
+    assert "não confere com o original" in cenario.backup(CORROMPER="1").stderr
 
 
 def test_falha_ao_listar_nao_apaga_antigas(cenario: Cenario) -> None:
