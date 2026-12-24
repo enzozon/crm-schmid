@@ -47,17 +47,30 @@ mantem_ultimos 7 '????-??-??.provas.tar.age'
 
 # Cópia fora do notebook (opcional): pasta do Google Drive para computador, caminho Windows numa
 # linha em ~/.config/crm/backup-destino-windows (ex.: G:\Meu Drive\backups_schmid). Vai cifrada.
+# Uma cópia externa que falha não impede a outra; o erro sai no fim.
+falhas=()
 destino_win_cfg=${CRM_BACKUP_DESTINO_WIN:-$HOME/.config/crm/backup-destino-windows}
 if [[ -r "$destino_win_cfg" ]]; then
   # Caminho do destino fora do journal: pode conter o nome do usuário do Windows.
-  ORIGEM=$(wslpath -w "$arquivo") DESTINO=$(head -n1 "$destino_win_cfg" | tr -d '\r') \
-    WSLENV=ORIGEM:DESTINO /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
+  if ORIGEM=$(wslpath -w "$arquivo") DESTINO=$(head -n1 "$destino_win_cfg" | tr -d '\r') \
+    WSLENV=ORIGEM:DESTINO "$POWERSHELL" \
     -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"
       if (-not (Test-Path -LiteralPath $env:DESTINO -PathType Container)) { exit 3 }
       Copy-Item -LiteralPath $env:ORIGEM -Destination $env:DESTINO -Force
       Get-ChildItem -LiteralPath $env:DESTINO -File |
         Where-Object { $_.Name -match "^\d{4}-\d{2}-\d{2}\.dump\.age$" } |
-        Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Force' > /dev/null 2>&1 \
-    || falha "backup local ok, mas a cópia para o Google Drive falhou (Drive aberto? pasta existe?)"
-  info "cópia enviada para o Google Drive (guarda 30)"
+        Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Force' > /dev/null 2>&1; then
+    info "cópia enviada para o Google Drive (guarda 30)"
+  else
+    falhas+=("a cópia para o Google Drive falhou (Drive aberto? pasta existe?)")
+  fi
 fi
+
+# Documentos do cadastro fora do notebook (spec 017g, regra 11): só com configuração própria. A do
+# dump não liga este envio. As provas da Justos não saem do notebook.
+documentos_cfg=$HOME/.config/crm/backup-documentos-destino-windows
+if [[ -e "$documentos_cfg" ]]; then
+  (copia_documentos_fora "$uploads" "$documentos_cfg") || falhas+=("a cópia dos documentos para fora falhou")
+fi
+
+((${#falhas[@]} == 0)) || falha "backup local ok, mas $(printf '%s; ' "${falhas[@]}" | sed 's/; $//')"

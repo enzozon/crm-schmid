@@ -16,6 +16,7 @@ readonly ENV_MIGRACAO=${CRM_ENV_MIGRACAO:-$HOME/.config/secrets/crm-producao-mig
 # Chave pública age (não é segredo, mas fica fora do git porque é do ambiente).
 readonly AGE_PUB=${CRM_AGE_PUB:-$HOME/.config/crm/backup.age.pub}
 readonly PGBIN=/usr/lib/postgresql/16/bin
+readonly POWERSHELL=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 readonly PGDATA_LOCAL=$HOME/.local/share/postgresql/16/data
 # sempre o cluster local (o mesmo do pg-start e do wt-db), como superusuário via socket
 export PGHOST="$HOME/.local/run/postgresql" PGPORT=5432
@@ -117,6 +118,73 @@ mantem_ultimos() {
   local n=$1 padrao=$2
   find "$BACKUPS" -maxdepth 1 -type f -name "$padrao" -print | sort -r | tail -n +$((n + 1)) \
     | while IFS= read -r velho; do info "removendo $(basename "$velho")"; rm -f "$velho"; done
+}
+
+# Uma operação na pasta do Google Drive, que só o Windows enxerga. stdin fechado para não engolir o
+# laço de quem chama; erros descartados porque trazem o caminho do destino.
+#   na_pasta_externa <destino> copiar <nome> <origem> | conferir <nome> | renomear <nome> <novo>
+#                              | listar | apagar <nome>
+na_pasta_externa() {
+  local origem=
+  [[ $2 != copiar ]] || origem=$(wslpath -w "$4" 2>/dev/null) || return 1
+  DESTINO=$1 OPERACAO=$2 ARQUIVO=${3:-} NOVO=${4:-} ORIGEM=$origem \
+    WSLENV=DESTINO:OPERACAO:ARQUIVO:NOVO:ORIGEM "$POWERSHELL" \
+    -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"
+      if (-not (Test-Path -LiteralPath $env:DESTINO -PathType Container)) { exit 3 }
+      if ($env:OPERACAO -eq "listar") {
+        Get-ChildItem -LiteralPath $env:DESTINO -File | ForEach-Object { $_.Name }
+        exit 0
+      }
+      $alvo = Join-Path $env:DESTINO $env:ARQUIVO
+      switch ($env:OPERACAO) {
+        "copiar" { Copy-Item -LiteralPath $env:ORIGEM -Destination $alvo -Force }
+        "conferir" {
+          (Get-Item -LiteralPath $alvo).Length
+          (Get-FileHash -LiteralPath $alvo -Algorithm SHA256).Hash.ToLower()
+        }
+        "renomear" { Move-Item -LiteralPath $alvo -Destination (Join-Path $env:DESTINO $env:NOVO) -Force }
+        "apagar" { Remove-Item -LiteralPath $alvo -Force }
+        default { exit 4 }
+      }' < /dev/null 2>/dev/null | tr -d '\r'
+}
+
+# Copia o tar cifrado dos documentos para fora do notebook (spec 017g, regra 11) e guarda 7 lá.
+# Rode em subshell: sai no primeiro erro. As mensagens nunca citam o destino.
+copia_documentos_fora() {
+  local arquivo=$1 config=$2 destino nome parcial esperado conferido lista velho
+  local padrao='^[0-9]{4}-[0-9]{2}-[0-9]{2}\.uploads\.tar\.age'
+  nome=$(basename "$arquivo")
+  parcial=$nome.parcial
+  [[ "$nome" =~ $padrao$ ]] || falha "documentos: nome de arquivo inesperado; nada foi copiado"
+  printf 'age-encryption.org/v1\n' | cmp -s -n 22 - "$arquivo" \
+    || falha "documentos: o arquivo não está cifrado com age; nada foi copiado"
+  destino=$(head -n1 "$config" 2>/dev/null | tr -d '\r') || falha "documentos: não consigo ler a configuração do destino"
+  [[ "$destino" =~ ^[A-Za-z]:\\ ]] || falha "documentos: a configuração não tem um caminho completo do Windows"
+
+  esperado=$(stat -c %s "$arquivo" && sha256sum < "$arquivo" | cut -d' ' -f1) \
+    || falha "documentos: não consigo ler o backup local"
+  if ! na_pasta_externa "$destino" copiar "$parcial" "$arquivo" > /dev/null; then
+    na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
+    falha "documentos: a cópia para o Google Drive falhou (Drive aberto? pasta existe?)"
+  fi
+  if ! conferido=$(na_pasta_externa "$destino" conferir "$parcial") || [[ "$conferido" != "$esperado" ]]; then
+    na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
+    falha "documentos: a cópia no Google Drive não confere com o original (tamanho ou SHA-256)"
+  fi
+  if ! na_pasta_externa "$destino" renomear "$parcial" "$nome" > /dev/null; then
+    na_pasta_externa "$destino" apagar "$parcial" > /dev/null || :
+    falha "documentos: a cópia conferida não pôde ser renomeada no Google Drive"
+  fi
+
+  lista=$(na_pasta_externa "$destino" listar) && grep -qxF "$nome" <<< "$lista" \
+    || falha "documentos: a cópia nova não aparece no Google Drive; nenhuma antiga foi apagada"
+  # além das 7 mais novas, saem os .parcial que uma queda de energia tenha deixado
+  while IFS= read -r velho; do
+    na_pasta_externa "$destino" apagar "$velho" > /dev/null \
+      || falha "documentos: cópia nova enviada, mas não consegui apagar as antigas no Google Drive"
+  done < <(grep -E "$padrao$" <<< "$lista" | sort -r | tail -n +8
+    grep -E "$padrao\.parcial$" <<< "$lista")
+  info "documentos cifrados copiados para o Google Drive e conferidos (guarda 7)"
 }
 
 # carrega as credenciais de migração (use só dentro de subshell) e confere que apontam para $BANCO

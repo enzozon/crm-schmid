@@ -57,6 +57,22 @@ auditado. Pedidos abandonados perdem os documentos em 6 meses (D9).
 10. **Backup cifrado próprio:** `backup.sh` gera, além do dump, `AAAA-MM-DD.uploads.tar.age`
     (tar de `uploads/`, sem quarentena, cifrado com a mesma chave pública age). `restaurar.sh --uploads` restaura
     num diretório novo. Depois de restaurar um backup, rodar o expurgo de novo (regra 16).
+11. **Cópia externa dos documentos (#525), opcional e desligada por padrão:**
+    - **o que vai:** só o `AAAA-MM-DD.uploads.tar.age` do dia, para uma pasta do Google Drive para
+      computador. As provas da Justos (spec 053) não saem do notebook;
+    - **ligar e desligar:** existir ou não o arquivo
+      `~/.config/crm/backup-documentos-destino-windows`, com o caminho Windows da pasta. É separado
+      da configuração do dump: ter a do dump não envia documento algum. Desligar não apaga o que já
+      foi enviado; isso é manual (README-local.md);
+    - **cifra:** só sai arquivo com o cabeçalho `age-encryption.org/v1`; a chave privada nunca vai
+      para o Drive;
+    - **integridade:** a cópia entra como `.parcial`, tem tamanho e SHA-256 comparados com o original
+      e só então é renomeada. Se falhar, o `.parcial` é apagado e as cópias antigas ficam;
+    - **retenção:** 7 cópias, igual à local, para o prazo de exclusão valer também fora. Depois de a
+      cópia nova ser conferida, saem as excedentes e os `.parcial` esquecidos, só com o padrão exato
+      de nome. A lixeira do Drive ainda guarda o que foi apagado por até 30 dias;
+    - **falha:** não impede o backup local nem a cópia do dump; o serviço termina com erro. O log não
+      mostra o caminho do destino nem nome de arquivo de cliente.
 
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação |
@@ -118,12 +134,15 @@ nome, conteúdo ou hash do arquivo.
   arquivos somem, e rodar de novo não muda nada.
 - **Dado** um backup dos uploads **quando** restaurado num diretório novo **então** os arquivos são
   idênticos aos originais.
+- **Dado** que só a configuração do dump existe **quando** o backup roda **então** nenhum documento sai.
+- **Dado** um arquivo sem cifra ou uma cópia que não confere **quando** o backup roda **então** nada fica
+  pela metade no destino, as cópias antigas permanecem e o serviço termina com erro.
 
 ## Desvios e pendências
 - O `main.py` (corte de 8 KB no `/publico`) e o `Caddyfile` (16 KB) precisam liberar só
   `/publico/documentos` para o streaming de 10 MB; ficam fora da lista da tarefa e vão num commit
   separado. O CORS do portal (`main.py`) também passa a liberar o cabeçalho `X-Completar-Token`.
-- A cópia para o Google Drive leva só o dump; os uploads ficam no backup local e no HD externo.
+- A cópia dos documentos para o Google Drive (regra 11) só começa quando o dono criar a configuração.
 - Os links internos ficam em memória (1 processo uvicorn), como os limites da 017e.
 - A tela interna com o botão de download e o cálculo de `excluir_em` (12 meses após o último par
   final) ficam para a fase que mexer no detalhe do pedido.
