@@ -139,11 +139,13 @@ class Guardada:
 def pago_comprovado(linhas: Iterable[Linha], parcelas: int) -> int | None:
     """Soma das parcelas da anual que o extrato prova como pagas, já com os estornos. Cada linha
     positiva é uma cobrança paga: a parcela em atraso não aparece no extrato. None quando falta
-    alguma das `parcelas` que o portal mostra, quando uma aparece cobrada duas vezes sem o
-    estorno inteiro ou quando o estorno não tem a cobrança."""
+    alguma das `parcelas` que o portal mostra, quando alguma linha traz outro total, quando uma
+    aparece cobrada duas vezes sem o estorno inteiro ou quando o estorno não tem a cobrança."""
     por_parcela: dict[int, list[Decimal]] = defaultdict(list)
     for li in linhas:
         if li.parcela:
+            if li.parcela[1] != parcelas:
+                return None
             por_parcela[li.parcela[0]].append(li.premio)
     if not por_parcela.keys() >= set(range(1, parcelas + 1)):
         return None

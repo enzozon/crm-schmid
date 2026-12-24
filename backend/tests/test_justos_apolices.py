@@ -150,6 +150,14 @@ def test_parcela_nao_vale_mais_que_a_maior_cobranca_dela(
 
 
 @pytest.mark.parametrize(
+    "parcelas", [[(1, 3), (2, 10), (3, 10)], [(1, 3), (2, 3), (3, 3), (4, 10)]]
+)
+def test_totais_de_parcelas_diferentes_nao_provam_o_pago(parcelas: list[tuple[int, int]]) -> None:
+    linhas = [_linha(linha("a", "100.00", "2026-03-02", p)) for p in parcelas]
+    assert pago_comprovado(linhas, 3) is None
+
+
+@pytest.mark.parametrize(
     ("pago", "antes", "esperado"),
     [
         (40000, VISTA, Guardada(10, 100000, 60000, None)),
