@@ -35,10 +35,31 @@ Todas com `ENABLE` e `FORCE` RLS por tenant. Migração 0092, reversível; a des
 |---|---|---|---|---|
 | GET | `/producao/youse` | gestor | meses ativos, acumulado por ano, prévias pendentes | — |
 | POST | `/producao/youse/coletas` | gestor | resultado por mês | 409 assessoria diferente; 413; 422 pacote inválido |
+| GET | `/producao/youse/conferencia` | gestor | segundo cálculo, por mês ativo e medida | — |
 | GET | `/producao/youse/coletas` | gestor | catálogo de coletas | — |
 | GET | `/producao/youse/meses/{id}/{tipo}.csv` | gestor | relatório original; auditado | 404 inexistente ou já excluído |
 
 Operador: `python -m app.cli importar-youse PACOTE.zip --tenant T`. Sai 0 (publicado), 5 (repetido), 6 (algum mês em prévia), 1 (recusado) ou 2 (configuração).
+
+## Segundo cálculo
+`GET /producao/youse/conferencia` refaz os indicadores de cada mês ativo a partir dos CSVs guardados e compara com o número publicado. O código (`producao/youse_conferencia.py`) não usa nada do bot nem do leitor de pacote. Nada é gravado, e a resposta traz só números, situação e código do motivo.
+
+| Medida | O que soma |
+|---|---|
+| Vendas novas (R$) | `Valor da parcela` das linhas `Venda nova` |
+| Prêmio emitido | `Valor total` das linhas `Venda nova` |
+| Prêmio líquido | `Prêmio líquido` das linhas `Venda nova` |
+| Vendas realizadas | número de linhas `Venda nova` |
+| Renovações | número de linhas `Renovação` |
+| Cancelamento (R$) | `Valor total` dos cancelamentos |
+| Cancelamentos (qtde) | número de linhas de cancelamentos |
+| Apólices ativas, Cotações realizadas | **não dá para refazer**: nenhum dos dois relatórios traz o dado. Sempre `sem_prova` |
+
+- **Confere:** diferença de até 1 centavo por linha somada em dinheiro e zero em quantidade. A folga cresce com o mês: 100 linhas aceitam R$ 1,00. A resposta sempre traz a diferença. Quando a contagem não bate, a folga é zero.
+- **Parcial:** o relatório tem linhas que o indicador não conta, e tirar linhas inteiras explica a diferença exata, em quantidade e em valor. Em vendas só pode sair apólice cancelada no mesmo período, e as mesmas linhas têm que explicar as quatro medidas. Em cancelamentos pode sair qualquer linha. Em renovações, nenhuma. Medida com diferença zero continua `confere`.
+- **Diverge:** qualquer outra diferença, inclusive a que exigiria testar mais de 10 mil combinações de linhas.
+- **Sem prova:** relatório ausente, excluído, com SHA-256 diferente, ilegível ou com linha fora do período do mês.
+- **Limite:** prova que o CRM reproduz o relatório guardado, não que o portal está completo nem que o relatório está certo.
 
 ## Telas
 - **Produção → Youse:** indicadores do ano, gráfico mensal, tabela por mês e data dos dados. Traz também a importação do pacote, os relatórios, o catálogo e os meses que não conferem. Os outros papéis não veem o link e recebem "Acesso restrito".
