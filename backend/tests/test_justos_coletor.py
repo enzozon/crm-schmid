@@ -257,6 +257,83 @@ def test_parcela_1_em_outro_mes_que_nao_e_estorno(meses: tuple[str, ...]) -> Non
         )
 
 
+def test_segundo_estorno_da_mesma_parcela_em_outro_mes_fica_a_conferir() -> None:
+    maio = [
+        linha("a", "20.00", "2026-05-02", (1, 3), "2.00"),
+        linha("a", "20.00", "2026-05-03", (2, 3), "2.00"),
+        linha("a", "-20.00", "2026-05-04", (2, 3), "-2.00"),
+    ]
+    a = calcular(
+        {
+            "2026-05": maio,
+            "2026-06": [linha("a", "-20.00", "2026-06-04", (2, 3), None)],
+        }
+    )
+    assert metas(a) == {"2026-05-02": 6000}
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (1, 1)
+    # cada devolução com a própria cobrança, uma em cada mês
+    a = calcular(
+        {
+            "2026-04": [linha("a", "20.00", "2026-04-03", (2, 3), "2.00")],
+            "2026-05": maio,
+            "2026-06": [linha("a", "-20.00", "2026-06-04", (2, 3), None)],
+        }
+    )
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (1, 0)
+
+
+def test_estorno_da_parcela_2_vale_em_mes_seguinte_mesmo_com_outro_total() -> None:
+    a = calcular(
+        {
+            "2026-01": [linha("a", "20.00", "2026-01-10", (1, 10))],
+            "2026-02": [linha("a", "20.00", "2026-01-10", (2, 10))],
+            "2026-04": [linha("a", "-20.00", "2026-01-10", (2, 2), "-1.00")],
+        }
+    )
+    assert metas(a) == {"2026-01-10": 20000}
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "devolucao",
+    [
+        ("-19.99", "2026-04", "2026-04-01", 2),  # valor diferente
+        ("-20.00", "2026-04", "2026-04-01", 3),  # outra parcela
+        ("-20.00", "2026-04", "2026-01-31", 2),  # instante anterior ao da cobrança
+        ("-20.00", "2026-01", "2026-02-20", 2),  # extrato anterior ao da cobrança
+    ],
+)
+def test_devolucao_sem_cobranca_propria_fica_a_conferir(
+    devolucao: tuple[str, str, str, int],
+) -> None:
+    valor, mes, dia, parcela = devolucao
+    por_mes = {
+        "2026-01": [linha("a", "20.00", "2026-01-10", (1, 10))],
+        "2026-02": [linha("a", "20.00", "2026-02-10", (2, 10))],
+    }
+    por_mes[mes] = [*por_mes.get(mes, []), linha("a", valor, dia, (parcela, 10), "-1.00")]
+    a = calcular(por_mes)
+    assert metas(a) == {"2026-01-10": 20000}
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (0, 1)
+
+
+def test_devolucao_da_parcela_1_anterior_a_cobranca_recusa() -> None:
+    linhas = [
+        linha("a", "-20.00", "2026-06-01", (1, 3), None),
+        linha("a", "20.00", "2026-06-09", (1, 3), None),
+    ]
+    for ordem in (linhas, linhas[::-1]):
+        with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+            calcular({"2026-06": ordem})
+    # no mesmo dia, o que vale é a hora, com o fuso
+    linhas = [
+        linha("a", "-20.00", "2026-06-09T12:00:00Z", (1, 3), None),
+        linha("a", "20.00", "2026-06-09T10:00:00-03:00", (1, 3), None),
+    ]
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        calcular({"2026-06": linhas})
+
+
 @pytest.mark.parametrize(
     ("linhas", "motivo"),
     [
@@ -446,8 +523,27 @@ def test_sem_defeito_o_mes_fechado_nao_muda_a_conta() -> None:
         "2026-03": [linha("a", "10.00", "2026-03-04", (1, 10)), linha("m", "5.00", "2026-03-05")],
         "2026-06": [NOVA, linha("m", "5.00", "2026-06-05", comissao=None)],
     }
-    assert isolar(por_mes) == calcular(por_mes)
-    assert calcular(por_mes).defeitos == {}
+    for a in (calcular(por_mes), isolar(por_mes), isolar(por_mes, {})):
+        # 10,00 x 10 e a mensal de 5,00 em março; 20,00 x 2 em junho
+        assert metas(a) == {"2026-03-04": 10000, "2026-03-05": 500, "2026-06-10": 4000}
+        assert [
+            (
+                m.month.month,
+                m.premium_cents,
+                m.documents,
+                m.movement_cents,
+                m.commission_panel_cents,
+            )
+            for m in a.meses
+        ] == [
+            (1, 0, 0, 0, 0),
+            (2, 0, 0, 0, 0),
+            (3, 10500, 2, 1500, 200),
+            (4, 0, 0, 0, 0),
+            (5, 0, 0, 0, 0),
+            (6, 4000, 1, 2500, 0),
+        ]
+        assert (a.defeitos, a.mensais_a_conferir) == ({}, 0)
 
 
 def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
@@ -459,9 +555,10 @@ def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
     }
     guardadas = {"velha": date(2026, 3, 9), "ja": date(2026, 6, 5)}
     a = isolar(por_mes, guardadas)
-    # só a que o CRM já tinha visto nascer em junho; a que ninguém conhece fica a conferir
+    # só a que o CRM já tinha visto nascer em junho; as que ninguém conhece ficam a conferir,
+    # também a lida em março, que não foi lido inteiro
     assert metas(a) == {"2026-06-05": 5000, "2026-06-10": 4000}
-    assert a.mensais_a_conferir == 1
+    assert a.mensais_a_conferir == 2
     with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
         isolar(por_mes)  # sem o que já foi guardado, não há como separar
     # a anual conhecida de outro mês não é venda nova
@@ -469,10 +566,73 @@ def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
         isolar(por_mes, guardadas | {"nova": date(2026, 3, 1)})
 
 
-def test_estorno_com_a_cobranca_em_mes_ilegivel_nao_recusa_o_atual() -> None:
+def test_mensal_lida_em_mes_ilegivel_usa_a_emissao_que_o_crm_conhece() -> None:
+    por_mes = {
+        "2026-03": [REPETIDA, REPETIDA, linha("m", "50.00", "2026-03-05")],
+        "2026-06": [NOVA, linha("m", "50.00", "2026-06-05", comissao=None)],
+    }
+    a = isolar(por_mes, {"m": date(2026, 6, 5)})  # nasceu em junho: a linha de março é espúria
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-05": 5000, "2026-06-10": 4000}, 0)
+    a = isolar(por_mes, {"m": date(2026, 3, 5)})  # nasceu em março: junho é só mais uma cobrança
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 0)
+    a = isolar(por_mes, {})  # ninguém a conhece: não some calada
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 1)
+    # um mês lido inteiro prova que ela é anterior a junho
+    por_mes["2026-05"] = [linha("m", "50.00", "2026-05-05")]
+    a = isolar(por_mes, {})
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 0)
+
+
+def test_segredo_valido_sem_apolice_conhecida_nao_derruba_a_anual() -> None:
+    por_mes = {
+        "2026-03": [REPETIDA] * 2,
+        "2026-06": [NOVA, linha("m", "50.00", "2026-06-05", comissao=None)],
+    }
+    a = isolar(por_mes, {})
+    assert (metas(a), a.mensais_a_conferir) == ({"2026-06-10": 4000}, 1)
+    with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
+        isolar(por_mes, None)
+
+
+@pytest.mark.parametrize(
+    ("linhas", "resumo", "motivo"),
+    [
+        # resumo absurdo, que não bate com as linhas
+        ([REPETIDA], {"premio": "999999999.00"}, "premio_diverge_do_resumo 2026-03"),
+        ([REPETIDA], {"comissao": "999999999.00"}, "comissao_diverge_do_resumo 2026-03"),
+        # tudo bate, mas a emissão passa do teto: 99.999.999 x 12
+        ([linha("x", "99999999.00", "2026-03-04", (1, 12))], {}, "valor_fora_do_limite"),
+    ],
+)
+def test_total_fora_do_limite_em_mes_fechado_fica_no_mes(
+    linhas: list[dict[str, Any]], resumo: dict[str, str], motivo: str
+) -> None:
+    abril = linha("b", "10.00", "2026-04-04", (1, 2))
+    a = isolar({"2026-03": linhas, "2026-04": [abril], "2026-06": [NOVA]}, resumo=resumo)
+    assert a.defeitos == {MARCO: motivo}
+    assert metas(a) == {"2026-04-04": 2000, "2026-06-10": 4000}
+    with pytest.raises(FalhaLista, match="^valor_fora_do_limite$"):
+        isolar({"2026-06": [linha("x", "99999999.00", "2026-06-04", (1, 12), None)]})
+
+
+def test_mudanca_de_tipo_olha_todas_as_linhas_da_apolice() -> None:
+    mensal, anual = linha("a", "10.00", "2026-03-04"), linha("a", "10.00", "2026-06-04", (2, 3))
+    with pytest.raises(FalhaLista, match="^apolice_anual_e_mensal$"):
+        isolar({"2026-03": [mensal], "2026-06": [NOVA, anual | {"comissao": None}]})
+    em_maio = anual | {"movido_em": "2026-05-04T12:00:00-03:00"}
+    a = isolar({"2026-03": [mensal], "2026-05": [em_maio], "2026-06": [NOVA]})
+    motivo = "apolice_anual_e_mensal"
+    assert a.defeitos == {MARCO: motivo, date(2026, 5, 1): motivo}
+    assert metas(a) == {"2026-06-10": 4000}
+
+
+def test_estorno_sem_cobranca_lida_fica_a_conferir_e_nao_vale_como_estorno() -> None:
     estorno = linha("a", "-9.00", "2026-06-04", (1, 2), None)
+    # a repetida é de outra apólice: março ilegível não prova que a "a" foi cobrada nele
     a = isolar({"2026-03": [REPETIDA] * 2, "2026-06": [estorno, NOVA]})
     assert metas(a) == {"2026-06-10": 4000}
+    assert (a.estornos_sem_cobranca, a.anuais_com_estorno) == (1, 0)
+    assert a.anuais_sem_parcela_1 == 1  # a "x"
     with pytest.raises(FalhaLista, match="^parcela_1_sem_premio$"):
         isolar({"2026-06": [estorno, NOVA]})
 
@@ -539,6 +699,7 @@ class Api:
         self.cortar_pagina_2 = False
         self.total_pagina_2: int | None = None
         self.sem_resumo = False
+        self.corpo: str | None = None  # resposta 200 que não é o JSON esperado
         self.quedas = 0  # quantas consultas a rede ainda derruba
         self.pedidos: list[tuple[str, str | None]] = []
 
@@ -556,6 +717,9 @@ class Api:
         if self.quedas:
             self.quedas -= 1
             rota.abort("connectionreset")
+            return
+        if self.corpo is not None:
+            rota.fulfill(headers={"access-control-allow-origin": "*"}, body=self.corpo)
             return
         n = int(q["page"])
         dados = self.itens[(n - 1) * 100 : n * 100]
@@ -703,6 +867,20 @@ def test_resposta_de_erro_nao_repete_na_hora(
     with pytest.raises(FalhaLista, match=f"^{motivo}$"):
         coletor.ler_extratos(pagina, date(2025, 5, 1), date(2025, 5, 1))
     assert len(api.pedidos) == 1
+
+
+@pytest.mark.parametrize("corpo", ["<html>manutenção</html>", '{"data": [', "", "null"])
+def test_resposta_200_que_nao_e_json_valido_nao_e_queda_de_rede(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch, corpo: str
+) -> None:
+    monkeypatch.setattr(pagina, "wait_for_timeout", lambda _: pytest.fail("não deveria esperar"))
+    api.corpo = corpo
+    abril, maio = date(2025, 4, 1), date(2025, 5, 1)
+    with pytest.raises(FalhaLista, match="^formato_novo resposta$"):
+        coletor.ler_extratos(pagina, abril, abril)  # mês aberto
+    assert len(api.pedidos) == 1
+    [e] = coletor.ler_extratos(pagina, abril, maio)  # mês fechado
+    assert (e.defeito, len(api.pedidos)) == ("formato_novo resposta", 2)
 
 
 def test_queda_de_rede_nao_faz_login(

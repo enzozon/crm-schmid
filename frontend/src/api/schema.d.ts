@@ -4344,6 +4344,11 @@ export interface components {
              */
             meses_com_defeito: components["schemas"]["MesComDefeitoJustos"][];
             /**
+             * Meses A Conferir
+             * @default []
+             */
+            meses_a_conferir: components["schemas"]["MesAConferirJustos"][];
+            /**
              * Publicar Automatico
              * @default false
              */
@@ -7904,6 +7909,16 @@ export interface components {
              */
             mfa_dispensado: boolean;
         };
+        /** MesAConferirJustos */
+        MesAConferirJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Quantidade */
+            quantidade: number;
+        };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {
             /**
@@ -8966,6 +8981,11 @@ export interface components {
              * @default 0
              */
             anuais_com_estorno: number;
+            /**
+             * Estornos Sem Cobranca
+             * @default 0
+             */
+            estornos_sem_cobranca: number;
             /**
              * Meses Com Defeito
              * @default 0

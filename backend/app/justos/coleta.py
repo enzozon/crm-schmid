@@ -83,6 +83,7 @@ def pendencias(apuracao: Apuracao, hoje: date) -> PendenciasJustos:
         mensais_sem_cobranca=apuracao.mensais_sem_cobranca,
         mensais_com_duas_cobrancas=apuracao.mensais_com_duas_cobrancas,
         anuais_com_estorno=apuracao.anuais_com_estorno,
+        estornos_sem_cobranca=apuracao.estornos_sem_cobranca,
         dia_fora_do_extrato=apuracao.dia_fora_do_extrato,
         provisorios_antigos=sum(
             m.commission_provisional and m.month < mes_passado for m in apuracao.meses
@@ -165,11 +166,14 @@ def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
         return c.titular_id, c.atualizado_por, c.ativo
 
 
-def _emissoes_guardadas(db: Session, tenant: UUID, extratos: list[Extrato]) -> dict[str, date]:
-    """Emissão das apólices do extrato que o CRM já conhece; vazio sem o segredo."""
+def _emissoes_guardadas(
+    db: Session, tenant: UUID, extratos: list[Extrato]
+) -> tuple[dict[str, date] | None, bool]:
+    """Emissão das apólices do extrato que o CRM já conhece (None sem o segredo) e se nenhuma foi
+    reconhecida, havendo apólices guardadas e no extrato: sinal de segredo trocado."""
     chave = apolices.segredo()
     if chave is None:
-        return {}
+        return None, False
     emissoes: dict[str, date] = {
         r.codigo: r.emissao
         for r in db.execute(
@@ -179,16 +183,47 @@ def _emissoes_guardadas(db: Session, tenant: UUID, extratos: list[Extrato]) -> d
     codigos = {
         li.apolice: apolices._codigo(chave, tenant, li.apolice) for e in extratos for li in e.linhas
     }
-    return {a: emissoes[codigo] for a, codigo in codigos.items() if codigo in emissoes}
+    conhecidas = {a: emissoes[codigo] for a, codigo in codigos.items() if codigo in emissoes}
+    return conhecidas, bool(emissoes and codigos and not conhecidas)
+
+
+def _a_conferir(
+    db: Session, tenant: UUID, extratos: list[Extrato], apuracao: Apuracao, abertura: date
+) -> dict[str, list[str]]:
+    """Código das mensais em conferência, por competência. Nos meses abertos vale esta leitura. No
+    mês que fechou sem a venda ela continua registrada, mesmo com o portal corrigido, até um mês
+    lido inteiro mostrar que a apólice é mais antiga; até lá não entra em outro mês."""
+    guardado: dict[str, list[str]] = (
+        db.scalar(
+            text("SELECT pendencias->'a_conferir' FROM justos_coleta_config WHERE tenant_id=:t"),
+            {"t": tenant},
+        )
+        or {}
+    )
+    por_mes = {mes: set(c) for mes, c in guardado.items() if mes < str(abertura)}
+    if chave := apolices.segredo():
+        for mes, codigos in por_mes.items():
+            codigos -= {
+                apolices._codigo(chave, tenant, li.apolice)
+                for e in extratos
+                for li in e.linhas
+                if str(e.mes) < mes and e.mes not in apuracao.defeitos and li.premio > 0
+            }
+        ja_fechados = set().union(*por_mes.values())
+        for apolice, dia in apuracao.a_conferir.items():
+            codigo = apolices._codigo(chave, tenant, apolice)
+            if codigo not in ja_fechados:
+                por_mes.setdefault(str(dia), set()).add(codigo)
+    return {mes: sorted(codigos) for mes, codigos in sorted(por_mes.items()) if codigos}
 
 
 def _manter_fechados(
     db: Session, tenant: UUID, apuracao: Apuracao, fechados: set[date]
 ) -> Apuracao:
-    """Troca os meses fechados pelos números que já estão no banco: os oficiais ou, sem publicação,
-    os da posição vigente do portal. Sem nenhum dos dois não há o que manter, e a coleta recusa."""
-    dias = [d for d in apuracao.dias if d.date.replace(day=1) not in fechados]
-    meses = [m for m in apuracao.meses if m.month not in fechados]
+    """Junta à apuração, que só tem os meses abertos, os fechados com os números que já estão no
+    banco: os oficiais ou, sem publicação, os da posição vigente do portal. Sem nenhum dos dois não
+    há o que manter, e a coleta recusa."""
+    dias, meses = list(apuracao.dias), list(apuracao.meses)
     for mes in sorted(fechados):
         payload = db.scalar(
             text("""
@@ -213,7 +248,8 @@ def _manter_fechados(
 
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
-    apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos, agora: datetime,
+    apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos,
+    a_conferir: dict[str, list[str]], agora: datetime,
 ) -> tuple[int, str | None, str | None, list[str]]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
     se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
@@ -225,27 +261,14 @@ def _gravar(
         )
         abertura = abertura_justos(db, tenant)
         # Com defeito em mês antigo, nenhum mês fechado sai desta leitura (regra 15).
-        fechados = {m.month for m in apuracao.meses if apuracao.defeitos and m.month < abertura}
-        motivos = db.execute(
-            text(
-                "SELECT codigo AS c,a_conferir AS m FROM justos_apolices WHERE tenant_id=:t"
-                " AND emissao<:a AND a_conferir IS DISTINCT FROM 'fora_do_extrato'"
-            ),
-            {"t": tenant, "a": abertura},
-        ).mappings().all() if fechados else []  # fmt: skip
+        fechados = {
+            e.mes for e in extratos if apuracao.defeitos and METAS_DESDE <= e.mes < abertura
+        }
+        abertos = [e for e in extratos if e.mes not in fechados]
         apuracao, falha_apolices, conferida = apolices.aplicar(
-            db, tenant, titular, extratos, apuracao, lista, agora, abertura
+            db, tenant, titular, extratos, apuracao, lista, agora, abertura, fechados
         )
-        if motivos:  # a apólice que faltou ler não saiu do extrato: a emitida dela não zera
-            db.execute(
-                text(
-                    "UPDATE justos_apolices SET a_conferir=:m WHERE tenant_id=:t AND codigo=:c"
-                    " AND a_conferir='fora_do_extrato'"
-                ),
-                [{"t": tenant, **m} for m in motivos],
-            )
-        abertos = [m for m in apuracao.meses if m.month not in fechados]
-        detalhes = _detalhar(extratos, replace(apuracao, meses=abertos))
+        detalhes = _detalhar(abertos, apuracao)
         if fechados:
             apuracao = _manter_fechados(db, tenant, apuracao, fechados)
         pacote = montar_pacote(apuracao, hoje, agora)
@@ -265,7 +288,9 @@ def _gravar(
                 {"t": tenant, "i": ident},
             )
         # Antes de publicar: a prova é o que o segundo cálculo lê. Nenhum dos dois muda valor.
-        falhas_prova = prova.guardar(db, tenant, ident, extratos, apuracao.defeitos, agora)
+        falhas_prova = prova.guardar(
+            db, tenant, ident, extratos, apuracao.defeitos, agora, falha_apolices
+        )
         falhas_prova += conferencia.conferir(
             db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista)
         )
@@ -299,6 +324,7 @@ def _gravar(
                 "p": json.dumps(
                     contagens.model_dump()
                     | {"defeitos": {str(m): c for m, c in apuracao.defeitos.items()}}
+                    | {"a_conferir": a_conferir}
                 ),
                 "d": falha_detalhe,
                 "a": falha_apolices,
@@ -364,9 +390,21 @@ def _avisar_defeitos(engine: Engine, tenant: UUID, defeitos: dict[str, str]) -> 
     )  # fmt: skip
 
 
+def _avisar_a_conferir(engine: Engine, tenant: UUID, a_conferir: dict[str, int]) -> None:
+    """A venda fica fora das Metas até alguém decidir: um aviso só por conjunto de meses."""
+    avisar(
+        engine, tenant, ROBO, "justos_a_conferir",
+        "\n".join(f"{date.fromisoformat(mes):%m/%Y}: {n}" for mes, n in a_conferir.items()),
+        chave=" ".join(f"{mes[:7]}:{n}" for mes, n in a_conferir.items()),
+        desde=datetime.min.replace(tzinfo=UTC),
+    )  # fmt: skip
+
+
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
-) -> tuple[PendenciasJustos, dict[str, str], int, str | None, str | None, list[str]]:
+) -> tuple[
+    PendenciasJustos, dict[str, str], dict[str, int], int, str | None, str | None, list[str]
+]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db:
@@ -375,14 +413,24 @@ def _coletar(
         engine, tenant, hoje, com_lista=apolices.segredo() is not None, abertura=abertura
     )
     with Session(engine) as db:
-        guardadas = _emissoes_guardadas(db, tenant, extratos)
-    apuracao = apurar(extratos, hoje, abertura, guardadas)
-    contagens = pendencias(apuracao, hoje)
+        guardadas, nenhuma_conhecida = _emissoes_guardadas(db, tenant, extratos)
+        apuracao = apurar(extratos, hoje, abertura, guardadas)
+        # Com alguma emissão lida, `apolices.aplicar` percebe a troca e não deixa o mês fechar.
+        if nenhuma_conhecida and apuracao.a_conferir and not apuracao.emissoes:
+            raise FalhaLista("segredo_mudou")
+        a_conferir = _a_conferir(db, tenant, extratos, apuracao, abertura)
+    quantas = {mes: len(codigos) for mes, codigos in a_conferir.items()}
+    contagens = pendencias(apuracao, hoje).model_copy(
+        update={"mensais_a_conferir": sum(quantas.values())}
+    )
     defeitos = {str(mes): codigo for mes, codigo in apuracao.defeitos.items()}
     return (
         contagens,
         defeitos,
-        *_gravar(engine, tenant, titular, por, extratos, apuracao, lista, contagens, agora),
+        quantas,
+        *_gravar(
+            engine, tenant, titular, por, extratos, apuracao, lista, contagens, a_conferir, agora
+        ),
     )
 
 
@@ -398,8 +446,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens, defeitos, pulados, sem_detalhe, sem_apolices, sem_prova = _coletar(
-                engine, tenant, titular, por
+            contagens, defeitos, a_conferir, pulados, sem_detalhe, sem_apolices, sem_prova = (
+                _coletar(engine, tenant, titular, por)
             )
         except FalhaLista as erro:
             falha = str(erro)
@@ -411,6 +459,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             print(f"justos_renda: concluida {contagens.model_dump_json()}")
             if defeitos:
                 _avisar_defeitos(engine, tenant, defeitos)
+            if a_conferir:
+                _avisar_a_conferir(engine, tenant, a_conferir)
             if pulados:
                 print(f"justos_renda: meses pulados na publicação {pulados}")
             if sem_detalhe:

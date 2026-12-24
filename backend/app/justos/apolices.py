@@ -8,7 +8,7 @@ daqui vai para log ou aviso além do código do motivo.
 import hmac
 import os
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -221,18 +221,23 @@ def _codigo(chave: bytes, tenant: UUID, apolice: str) -> str:
 
 def aplicar(
     db: Session, tenant: UUID, titular: UUID, extratos: list[Extrato], apuracao: Apuracao,
-    lista: Lista | None, agora: datetime, abertura: date,
+    lista: Lista | None, agora: datetime, abertura: date, fechados: Collection[date] = (),
 ) -> tuple[Apuracao, str | None, bool]:  # fmt: skip
     """Apuração com a emitida original e os descontos das Metas, o motivo de não ter conferido e
-    se as emissões saíram do que está guardado. Falha aqui nunca derruba a coleta."""
+    se as emissões saíram do que está guardado. Falha aqui nunca derruba a coleta.
+    `fechados`: meses que não saem desta leitura, porque há defeito em algum mês antigo (spec 046,
+    regra 15). Ficam fora da soma, mas as linhas deles ainda dizem o que foi pago."""
+    abertos = [e for e in extratos if e.mes not in fechados]
     chave = segredo()
     falha = "segredo_ausente"
     if chave:
         try:
             with db.begin_nested():
-                emissoes = _conciliar(db, tenant, chave, extratos, apuracao, lista, agora, abertura)
+                emissoes = _conciliar(
+                    db, tenant, chave, extratos, apuracao, lista, agora, abertura, bool(fechados)
+                )
                 ajustes = _descontos(db, tenant, titular, abertura)
-                dias, meses = somar(extratos, emissoes, ajustes)
+                dias, meses = somar(abertos, emissoes, ajustes)
                 if lista is not None:
                     _contar_sem_linha(db, tenant, extratos, lista)
             conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
@@ -247,7 +252,7 @@ def aplicar(
     for e in apuracao.emissoes:  # a mensal devolvida em mês aberto se prova pelo próprio extrato
         if e.dia >= abertura and e.devolvida_em and not e.cobrada_de_novo:
             ajustes[e.devolvida_em] = ajustes.get(e.devolvida_em, 0) - e.centavos
-    dias, meses = somar(extratos, apuracao.emissoes, ajustes)
+    dias, meses = somar(abertos, apuracao.emissoes, ajustes)
     return replace(apuracao, dias=dias, meses=meses), falha, False
 
 
@@ -263,10 +268,28 @@ def _contar_sem_linha(db: Session, tenant: UUID, extratos: list[Extrato], lista:
 
 def _conciliar(
     db: Session, tenant: UUID, chave: bytes, extratos: list[Extrato], apuracao: Apuracao,
-    lista: Lista | None, agora: datetime, abertura: date,
+    lista: Lista | None, agora: datetime, abertura: date, manter_fechadas: bool,
 ) -> list[Emissao]:  # fmt: skip
-    guardadas = {
-        r.codigo: Guardada(
+    """Com `manter_fechadas`, o registro de emissão de mês fechado fica como está, e a apólice nova
+    desse mês espera; só o cancelamento comprovado ainda vira movimento, sobre o valor guardado, e
+    com ele fica a `diferenca_regra`, para a virada do mês não o tomar por desconto da regra antiga.
+    """
+    dia_guardado: dict[str, date] = {}
+    guardadas = {}
+    for r in db.execute(
+        text("""
+            SELECT a.codigo,a.emissao,a.parcelas_originais,a.emitido_centavos,a.a_conferir,
+                   a.diferenca_regra,coalesce(m.cancelado,0)::bigint AS cancelado,
+                   coalesce(m.fechado,0)::bigint AS fechado
+              FROM justos_apolices a LEFT JOIN LATERAL (
+                  SELECT sum(centavos) AS cancelado,sum(centavos) FILTER (WHERE dia<:ab) AS fechado
+                    FROM justos_apolices_movimentos
+                   WHERE tenant_id=a.tenant_id AND codigo=a.codigo) m ON true
+             WHERE a.tenant_id=:t"""),
+        {"t": tenant, "ab": abertura},
+    ):
+        dia_guardado[r.codigo] = r.emissao
+        guardadas[r.codigo] = Guardada(
             r.parcelas_originais,
             r.emitido_centavos,
             r.cancelado,
@@ -274,19 +297,8 @@ def _conciliar(
             r.diferenca_regra,
             r.fechado != 0,
         )
-        for r in db.execute(
-            text("""
-            SELECT a.codigo,a.parcelas_originais,a.emitido_centavos,a.a_conferir,a.diferenca_regra,
-                   coalesce(m.cancelado,0)::bigint AS cancelado,
-                   coalesce(m.fechado,0)::bigint AS fechado
-              FROM justos_apolices a LEFT JOIN LATERAL (
-                  SELECT sum(centavos) AS cancelado,sum(centavos) FILTER (WHERE dia<:ab) AS fechado
-                    FROM justos_apolices_movimentos
-                   WHERE tenant_id=a.tenant_id AND codigo=a.codigo) m ON true
-             WHERE a.tenant_id=:t"""),
-            {"t": tenant, "ab": abertura},
-        )
-    }
+    # Na primeira conferência ainda não há o que manter.
+    corte = abertura if manter_fechadas and guardadas else date.min
     atuais = {_codigo(chave, tenant, e.apolice): e for e in apuracao.emissoes}
     if guardadas and atuais and not guardadas.keys() & atuais.keys():
         raise FalhaLista("segredo_mudou")
@@ -301,34 +313,43 @@ def _conciliar(
     saida, linhas, movimentos = [], [], []
     for codigo, e in atuais.items():
         antes = guardadas.get(codigo)
+        fixa = min(e.dia, dia_guardado.get(codigo, e.dia)) < corte
+        if fixa and antes is None:
+            saida.append(e)
+            continue
+        if fixa and antes and not e.anual:
+            e = replace(e, centavos=antes.emitido)
         situacao = (lista or {}).get(e.apolice)
         pago = (
             None if e.apolice in sem_prova else pago_comprovado(por_apolice[e.apolice], e.parcelas)
         )
         nova = situar(e, situacao, lista is not None, antes, pago)
         saida.append(replace(e, centavos=nova.emitido))
-        linhas.append(
-            {
-                "t": tenant,
-                "c": codigo,
-                "n": e.anual,
-                "d": e.dia,
-                "p": nova.parcelas,
-                "e": nova.emitido,
-                "v": agora,
-                "f": agora if lista is not None else None,
-                "a": nova.a_conferir,
-                "dr": nova.diferenca,
-                "co": e.corretora,
-                "ab": abertura,
-            }
-        )
+        if not fixa:
+            linhas.append(
+                {
+                    "t": tenant,
+                    "c": codigo,
+                    "n": e.anual,
+                    "d": e.dia,
+                    "p": nova.parcelas,
+                    "e": nova.emitido,
+                    "v": agora,
+                    "f": agora if lista is not None else None,
+                    "a": nova.a_conferir,
+                    "dr": nova.diferenca,
+                    "co": e.corretora,
+                    "ab": abertura,
+                }
+            )
         delta = nova.cancelado - (antes.cancelado if antes else 0)
-        if delta:
+        if delta and not (fixa and nova.a_conferir):
             # Vale o dia do estorno, que o extrato informa; se o mês dele já fechou, o dia de hoje.
             estorno = e.devolvida_em if delta > 0 else None
             dia = estorno if estorno and (antes is None or estorno >= abertura) else hoje
-            movimentos.append({"t": tenant, "c": codigo, "d": dia, "v": delta})
+            movimentos.append(
+                {"t": tenant, "c": codigo, "d": dia, "v": delta, "dr": nova.diferenca}
+            )
     if linhas:
         db.execute(
             text("""
@@ -354,13 +375,20 @@ def _conciliar(
             """),
             movimentos,
         )
+        db.execute(
+            text(
+                "UPDATE justos_apolices SET diferenca_regra=:dr"
+                " WHERE tenant_id=:t AND codigo=:c AND diferenca_regra IS NULL"
+            ),
+            movimentos,
+        )
     db.execute(
         text(
             # Se contou no mês da emissão (`nunca_contou`), quem diz é a publicação (justos_fechar).
             "UPDATE justos_apolices SET a_conferir='fora_do_extrato'"
-            " WHERE tenant_id=:t AND codigo<>ALL(:c)"
+            " WHERE tenant_id=:t AND codigo<>ALL(:c) AND emissao>=:d"
         ),
-        {"t": tenant, "c": list(atuais)},
+        {"t": tenant, "c": list(atuais), "d": corte},
     )
     return saida
 

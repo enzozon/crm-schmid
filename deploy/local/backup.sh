@@ -39,11 +39,16 @@ uploads_cifrados "$uploads"
 info "uploads cifrados: $uploads ($(stat -c %s "$uploads") bytes)"
 mantem_ultimos 7 '????-??-??.uploads.tar.age'
 
-# provas de coleta da Justos (spec 053): depois do dump, para o tar ter tudo o que o índice cita
+# provas de coleta da Justos (spec 053): depois do dump, para o tar ter tudo o que o índice cita.
+# Falha aqui não segura a cópia do dump para o Google Drive: o erro sai no fim.
 provas="$BACKUPS/$(date +%F).provas.tar.age"
-provas_cifradas "$provas"
-info "provas cifradas: $provas ($(stat -c %s "$provas") bytes)"
-mantem_ultimos 7 '????-??-??.provas.tar.age'
+falha_provas=
+if ! (provas_cifradas "$provas" &&
+  info "provas cifradas: $provas ($(stat -c %s "$provas") bytes)" &&
+  mantem_ultimos 7 '????-??-??.provas.tar.age'); then
+  falha_provas=1
+  echo "$NOME: o backup das provas da Justos falhou" >&2
+fi
 
 # Cópia fora do notebook (opcional): pasta do Google Drive para computador, caminho Windows numa
 # linha em ~/.config/crm/backup-destino-windows (ex.: G:\Meu Drive\backups_schmid). Vai cifrada.
@@ -61,3 +66,4 @@ if [[ -r "$destino_win_cfg" ]]; then
     || falha "backup local ok, mas a cópia para o Google Drive falhou (Drive aberto? pasta existe?)"
   info "cópia enviada para o Google Drive (guarda 30)"
 fi
+[[ -z "$falha_provas" ]] || falha "dump e documentos salvos, mas sem o backup das provas da Justos"
