@@ -7,9 +7,11 @@ Create Date: 2026-12-24
 - cadastro_cancelar_robo(uuid): gestor/administrativo; só a execução 'pendente' do par. O status do
   par não muda, como numa falha de preparo. Grava histórico e auditoria 'cancelar_robo'.
 - Na Youse, a execução que já criou o cadastro volta a 'faltam_documentos', de onde o disparo a
-  tirou: virar 'cancelada' liberaria um segundo cadastro.
+  tirou: virar 'cancelada' liberaria um segundo cadastro. Volta com o motivo e a hora da falha
+  original, que cadastro_disparar_robo guarda em falha_anterior_* antes de zerar.
 - robos_erros e robos_sete_dias: o cancelamento da equipe não é falha do robô.
-- A descida só apaga a auditoria 'cancelar_robo'; as execuções seguem 'cancelada' (0030).
+- A descida apaga a auditoria 'cancelar_robo' e as colunas falha_anterior_*; as execuções seguem
+  'cancelada' (0030).
 """
 
 import os
@@ -37,6 +39,12 @@ CONTAGENS = (
         "e.situacao NOT IN ('pendente','rodando')"
         " AND e.motivo IS DISTINCT FROM 'cancelada_pela_equipe'",
     ),
+)
+DISPARO = (
+    "public.cadastro_disparar_robo(uuid)",
+    "SET situacao = 'pendente', motivo = NULL, concluido_em = NULL\n",
+    "SET situacao = 'pendente', motivo = NULL, concluido_em = NULL,\n"
+    "           falha_anterior_motivo = motivo, falha_anterior_em = concluido_em\n",
 )
 CANCELAR = """
 CREATE FUNCTION public.cadastro_cancelar_robo(p_par uuid)
@@ -71,7 +79,11 @@ BEGIN
     UPDATE public.robo_execucoes e
        SET situacao = CASE WHEN e.intencao_clique_em IS NULL THEN 'cancelada'
                            ELSE 'faltam_documentos' END,
-           motivo = 'cancelada_pela_equipe', concluido_em = now()
+           -- sem falha guardada (pausa logo depois de criar o cadastro), vale o cancelamento
+           motivo = CASE WHEN e.intencao_clique_em IS NULL OR e.falha_anterior_em IS NULL
+                         THEN 'cancelada_pela_equipe' ELSE e.falha_anterior_motivo END,
+           concluido_em = CASE WHEN e.intencao_clique_em IS NULL THEN now()
+                               ELSE coalesce(e.falha_anterior_em, now()) END
      WHERE e.tenant_id = v_tenant AND e.par_id = p_par AND e.situacao = 'pendente'
     RETURNING e.* INTO v_exec;
     IF NOT FOUND THEN
@@ -123,7 +135,7 @@ def _acoes(de: str, para: str) -> None:
     )
 
 
-def _contagem(funcao: str, de: str, para: str) -> None:
+def _funcao(funcao: str, de: str, para: str) -> None:
     corpo = str(
         op.get_bind().scalar(text("SELECT pg_get_functiondef(to_regprocedure(:f))"), {"f": funcao})
     )
@@ -133,8 +145,12 @@ def _contagem(funcao: str, de: str, para: str) -> None:
 
 def upgrade() -> None:
     _acoes(*ACOES)
-    for funcao, antes, depois in CONTAGENS:
-        _contagem(funcao, antes, depois)
+    op.execute(
+        "ALTER TABLE public.robo_execucoes ADD COLUMN falha_anterior_motivo text,"
+        " ADD COLUMN falha_anterior_em timestamptz"
+    )
+    for funcao, antes, depois in (*CONTAGENS, DISPARO):
+        _funcao(funcao, antes, depois)
     op.execute(CANCELAR)
 
 
@@ -148,7 +164,11 @@ def downgrade() -> None:
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     op.execute("DROP FUNCTION public.cadastro_cancelar_robo(uuid)")
-    for funcao, antes, depois in CONTAGENS:
-        _contagem(funcao, depois, antes)
+    for funcao, antes, depois in (*CONTAGENS, DISPARO):
+        _funcao(funcao, depois, antes)
+    op.execute(
+        "ALTER TABLE public.robo_execucoes DROP COLUMN falha_anterior_motivo,"
+        " DROP COLUMN falha_anterior_em"
+    )
     op.execute("DELETE FROM auditoria_cadastro WHERE acao = 'cancelar_robo'")
     _acoes(ACOES[1], ACOES[0])
