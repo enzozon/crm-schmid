@@ -89,6 +89,13 @@ Endereço e posição de corretora. CPF nunca com ponto exato. Acesso pela RLS d
 2. **b:** tela com Google Maps, calor, pinos e reserva 3D.
 3. **c:** CSP, termos e política. Publica junto com a b.
 
+## Notas da entrega b e c (24/12/2026)
+- Mapa em modo raster, sem Map ID: a API só entrega a chave. O calor e os pinos usam a deck.gl em canvas próprio.
+- `'unsafe-eval'` não foi preciso: o script real do Google, sem chave, abriu com a CSP do Caddyfile e sem violação. Repetir com a chave.
+- Em script, a CSP libera só `maps.googleapis.com` e `maps.gstatic.com`, mais estreito que a lista do Google.
+- Sem placa gráfica, o 3D também não abre: a tela mostra o motivo e fica o ranking.
+- Os termos do CRM ficam em `/termos`, sem login.
+
 ## Fora do escopo
 - Rotas, Street View, busca de lugares e localização do usuário.
 - Produção da Justos por corretora (F7).

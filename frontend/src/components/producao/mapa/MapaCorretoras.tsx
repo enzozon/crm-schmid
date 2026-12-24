@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
+import { Link } from '../../../router';
 import { MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
 import './google.css';
 
@@ -42,8 +43,8 @@ export function MapaCorretoras({
       {motivo && (
         <div className="google-motivo" role="status">
           <span>
-            {motivo === 'sem_placa' ? 'O Google Maps não abriu' : 'Mapa 3D no lugar do Google Maps'}:{' '}
-            {MOTIVOS[motivo]}.
+            {motivo === 'sem_placa' ? 'O Google Maps não abriu' : 'Mapa 3D no lugar do Google Maps'}
+            : {MOTIVOS[motivo]}.
           </span>
           {TENTAR_DE_NOVO.includes(motivo) && (
             <button
@@ -80,6 +81,9 @@ export function MapaCorretoras({
               falhou={setMotivo}
             />
           </Suspense>
+          <p className="google-termos">
+            <Link to="/termos">Termos e privacidade do mapa</Link>
+          </p>
         </section>
       )}
     </div>

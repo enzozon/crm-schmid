@@ -80,3 +80,10 @@
     height: 340px;
   }
 }
+.google-termos {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.google-termos a {
+  color: var(--text-secondary);
+}

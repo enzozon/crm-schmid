@@ -116,6 +116,9 @@ const ProducaoRamosInternosPage = lazyPage(() =>
     (m) => m.ProducaoRamosInternosPage,
   ),
 );
+const TermosPage = lazyPage(() =>
+  import('./pages/TermosPage').then((m) => m.TermosPage),
+);
 const ProducaoRegioesPage = lazyPage(() =>
   import('./pages/producao/ProducaoRegioesPage').then((m) => m.ProducaoRegioesPage),
 );
@@ -161,6 +164,8 @@ function AppRoutes() {
   if (location.pathname === '/convite') {
     return <InvitePage />;
   }
+
+  if (location.pathname === '/termos') return <TermosPage />;
 
   if (status === 'loading') {
     return (
