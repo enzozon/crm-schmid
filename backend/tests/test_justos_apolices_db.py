@@ -217,11 +217,8 @@ def test_sem_o_segredo_a_coleta_segue_sem_descontar_duas_vezes(
     assert realizado(time_a) == -70000  # o desconto já provado continua
     aviso = estado(time_a)["apolices_falha"]
     assert "segredo" in aviso and portal.avisos[0] == ("justos_apolices", aviso)
-    # com outro segredo ainda há prova, só que com outros códigos
-    assert [m for m, _ in portal.avisos] == [
-        "justos_apolices",
-        *([] if valor else ["justos_prova"]),
-    ]
+    # com outro segredo também não há prova: os códigos não cruzariam com os guardados
+    assert [m for m, _ in portal.avisos] == ["justos_apolices", "justos_prova"]
     assert estado(time_a)["falha"] is None
     assert len(sql(owner_engine, "SELECT 1 FROM justos_apolices")) == 1
 
