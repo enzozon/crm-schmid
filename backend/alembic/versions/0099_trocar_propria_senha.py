@@ -85,7 +85,8 @@ BEGIN
 END;
 $$;
 
--- Quem chama já passou pelo limite de tentativas (auth_registrar_tentativa), que é o teto daqui.
+-- Quem chama já passou pelo limite de tentativas (auth_registrar_tentativa), que é o teto daqui só
+-- para quem não sabe a senha: o acerto zera o contador.
 CREATE FUNCTION public.auth_senha_errada(p_email text, p_evento text, p_ip text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN

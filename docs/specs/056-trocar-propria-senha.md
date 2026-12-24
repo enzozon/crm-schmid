@@ -23,15 +23,19 @@ registro para o gestor.
    segurança no painel.
 6. E-mail que não existe não gera registro: a auditoria é por inquilino e não há inquilino a quem
    mostrar. A conta desativada ou com convite pendente gera; a conta de sistema, não.
-7. Tentativa bloqueada (429) não gera registro. O teto é o do limite que já existe: em 15 minutos,
-   5 por e-mail e IP, 20 por e-mail e 30 por IP.
+7. Tentativa bloqueada (429) não gera registro. Para quem não sabe a senha, o teto é o do limite que
+   já existe: em 15 minutos, 5 por e-mail e IP, 20 por e-mail e 30 por IP. Não há teto para quem sabe
+   a própria senha: o acerto zera o contador, e alternar erros e acertos continua gerando registros,
+   só da própria conta e no próprio inquilino.
 
 ## Decisões
 - **Resposta e tempo iguais com ou sem conta.** O login chama a mesma função do banco nos dois
   casos, depois do Argon2. A gravação usa `synchronous_commit = off` só nessa transação: sem isso, a
   espera pelo disco só existiria para conta real e denunciaria o e-mail. Custo: uma queda do servidor
   pode perder os registros da última fração de segundo. Resta a diferença de um INSERT, bem menor que
-  a variação do Argon2.
+  a variação do Argon2. A medição de tempo foi feita sem espera de disco (o banco local roda com
+  `fsync` e `synchronous_commit` desligados): ela não mostra o ganho do `off`. Os testes provam só que
+  o `off` vale na gravação da falha e não passa para o resto da sessão.
 - **A troca no banco exige a versão da credencial** lida junto com o hash conferido. Se a credencial
   mudou no meio (redefinição pelo gestor, outra troca), nada é gravado.
 - **Só `crm_auth` executa as funções novas** (spec 009). `crm_app` não troca senha nem grava falha.

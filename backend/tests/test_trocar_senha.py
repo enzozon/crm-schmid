@@ -10,20 +10,23 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.auth import seguranca
 from app.auth.deps import nome_cookie
+from app.auth.seguranca import hash_token
 from tests.conftest import (
     SENHA,
     criar_inquilino,
     criar_sessao,
     criar_usuario,
     logar,
+    logar_2fa,
     novo_cliente,
 )
 from tests.test_auth_api import EspiaoHasher, espiao  # noqa: F401 (fixture)
+from tests.test_auth_db import com_gestor, corrida, engine_concorrente  # noqa: F401 (fixture)
 from tests.test_painel_gestor_db import LISTAR, LISTAR_PADRAO, RESUMO, consultar
 from tests.test_portal_db import Mundo, _restaura_termo, mundo, termo_original  # noqa: F401
 
@@ -101,6 +104,18 @@ def test_login_em_andamento_com_a_senha_antiga_deixa_de_valer(gestor_logado: Tes
     assert meio.post("/auth/2fa/adiar").status_code == 401
 
 
+def test_login_parado_no_codigo_deixa_de_valer(cliente: TestClient, gestor: uuid.UUID) -> None:
+    _, codigos = logar_2fa(cliente, GESTORA)
+    meio = novo_cliente()
+    r = meio.post("/auth/login", json={"email": GESTORA, "senha": SENHA})
+    assert r.json()["etapa"] == "verificar"
+    assert trocar(cliente).status_code == 204
+    # código de recuperação ainda válido: só a troca da senha explica a recusa
+    r = meio.post("/auth/2fa/verificar", json={"tipo": "recuperacao", "codigo": codigos[0]})
+    assert r.status_code == 401
+    assert meio.get("/auth/me").status_code == 401
+
+
 def test_senha_atual_errada_nao_muda_nada_e_conta_no_limite(
     gestor_logado: TestClient, owner_engine: Engine, gestor: uuid.UUID, espiao: EspiaoHasher
 ) -> None:
@@ -115,7 +130,8 @@ def test_senha_atual_errada_nao_muda_nada_e_conta_no_limite(
     assert len(espiao.hashes) == 5
     assert outra.get("/auth/me").status_code == 200
     assert eventos(owner_engine, "senha_trocada") == []
-    # o bloqueio não gera registro: o volume tem o teto do limite de tentativas
+    # o bloqueio não gera registro; o acerto zera o contador, então isto não é teto de volume para
+    # quem sabe a própria senha (spec 056, regra 7)
     falhas = eventos(owner_engine, "senha_falha")
     assert [f["usuario_id"] for f in falhas] == [gestor] * 5
     assert {f["email_mascarado"] for f in falhas} == {"g***@e***.test"}
@@ -182,6 +198,64 @@ def test_mudanca_durante_a_troca_nao_grava(
     assert entra(GESTORA, SENHA) == 202
 
 
+def trocar_no_banco(token: str, senha_hash: str) -> Any:
+    return lambda conn: conn.execute(
+        text("SELECT auth_trocar_senha(:s, 0, :h, NULL)"),
+        {"s": hash_token(token), "h": senha_hash},
+    ).all()
+
+
+def acesso(owner_engine: Engine, usuario: uuid.UUID) -> tuple[str | None, list[bytes]]:
+    with owner_engine.connect() as conn:
+        senha_hash = conn.execute(
+            text("SELECT senha_hash FROM usuarios WHERE id = :u"), {"u": usuario}
+        ).scalar_one()
+        sessoes = conn.execute(
+            text("SELECT token_hash FROM sessoes WHERE usuario_id = :u"), {"u": usuario}
+        ).scalars()
+        return senha_hash, [bytes(s) for s in sessoes]
+
+
+def test_sessao_emitida_durante_a_troca_nao_sobrevive(
+    engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    token = criar_sessao(owner_engine, tenant, gestor)
+    with engine_concorrente.begin() as conn:
+        etapa = conn.execute(
+            text("SELECT etapa FROM auth_2fa_iniciar(:u, 0, '\\x0d', NULL, '\\x0e')"), {"u": gestor}
+        ).scalar_one()
+    assert etapa == "cadastrar"
+
+    def entrar(conn: Connection) -> Any:
+        return conn.execute(
+            text("SELECT auth_2fa_adiar('\\x0d', '\\x05', NULL, NULL, NULL)")
+        ).scalar_one()
+
+    emitida, troca = corrida(engine_concorrente, entrar, trocar_no_banco(token, "hash-novo"))
+    assert emitida is not None
+    assert not isinstance(troca, DBAPIError)
+    assert acesso(owner_engine, gestor) == ("hash-novo", [hash_token(token)])
+
+
+def test_redefinicao_do_gestor_vence_a_troca_que_esperava(
+    engine_concorrente: Engine, owner_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    """Sem o FOR UPDATE, a troca confere tudo antes de esperar e devolve uma senha à conta."""
+    usuario = criar_usuario(owner_engine, tenant, "colega@exemplo.test")
+    token = criar_sessao(owner_engine, tenant, usuario)
+    token_gestor = criar_sessao(owner_engine, tenant, gestor)
+
+    def redefinir(conn: Connection) -> None:
+        com_gestor(conn, tenant, token_gestor)
+        conn.execute(text("SELECT auth_redefinir_acesso(:u, '\\x01', NULL)"), {"u": usuario})
+
+    _, troca = corrida(engine_concorrente, redefinir, trocar_no_banco(token, "hash-novo"))
+    assert isinstance(troca, DBAPIError)
+    assert getattr(troca.orig, "sqlstate", None) == "CR401"
+    assert acesso(owner_engine, usuario) == (None, [])
+    assert eventos(owner_engine, "senha_trocada") == []
+
+
 # --- senha errada no login ---
 
 
@@ -190,17 +264,35 @@ def test_login_errado_registra_so_conta_real_com_a_mesma_resposta(
 ) -> None:
     ativa = criar_usuario(owner_engine, tenant, "ativa@exemplo.test")
     inativa = criar_usuario(owner_engine, tenant, "inativa@exemplo.test", ativo=False)
+    pendente = criar_usuario(owner_engine, tenant, "pendente@exemplo.test", senha=None)
     respostas = [
         cliente.post("/auth/login", json={"email": e, "senha": ERRADA})
-        for e in (" Ativa@Exemplo.TEST ", "ninguem@exemplo.test", "inativa@exemplo.test")
+        for e in (
+            " Ativa@Exemplo.TEST ",
+            "ninguem@exemplo.test",
+            "inativa@exemplo.test",
+            "pendente@exemplo.test",
+        )
     ]
     assert {(r.status_code, r.text) for r in respostas} == {(401, respostas[0].text)}
-    assert len(espiao.hashes) == 3
+    assert len(espiao.hashes) == 4
     falhas = eventos(owner_engine, "login_falha")
     assert [(f["tenant_id"], f["usuario_id"], f["email_mascarado"]) for f in falhas] == [
         (tenant, ativa, "a***@e***.test"),
         (tenant, inativa, "i***@e***.test"),
+        (tenant, pendente, "p***@e***.test"),
     ]
+
+
+def test_conta_de_sistema_nao_registra_falha(
+    cliente: TestClient, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    sistema = criar_usuario(owner_engine, tenant, "sistema@exemplo.test", senha=None)
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE usuarios SET sistema = true WHERE id = :u"), {"u": sistema})
+    r = cliente.post("/auth/login", json={"email": "sistema@exemplo.test", "senha": ERRADA})
+    assert r.status_code == 401
+    assert eventos(owner_engine, "login_falha") == []
 
 
 def test_login_bloqueado_nao_aumenta_a_auditoria(
@@ -249,6 +341,27 @@ def test_registros_isolados_por_inquilino_e_visiveis_ao_gestor(
     assert resumo["eventos_seguranca"] == 2
     [resumo] = consultar(app_engine, outro, token_b, RESUMO, d=7)
     assert resumo["eventos_seguranca"] == 0
+
+
+@pytest.mark.parametrize("email", [GESTORA, "ninguem@exemplo.test"], ids=["conta", "sem-conta"])
+def test_falha_nao_espera_o_disco_so_na_propria_transacao(
+    auth_engine: Engine, gestor: uuid.UUID, email: str
+) -> None:
+    def valor(conn: Connection) -> Any:
+        return conn.execute(text("SHOW synchronous_commit")).scalar_one()
+
+    with auth_engine.connect() as conn:
+        try:
+            # o cluster de teste pode já rodar com off
+            conn.execute(text("SET synchronous_commit = on"))
+            conn.commit()
+            assert valor(conn) == "on"
+            conn.execute(text("SELECT auth_senha_errada(:e, 'login_falha', NULL)"), {"e": email})
+            assert valor(conn) == "off"  # é o valor que o COMMIT usa
+            conn.commit()
+            assert valor(conn) == "on"
+        finally:
+            conn.invalidate()  # o SET não volta para o pool
 
 
 def test_so_aceita_os_eventos_de_falha(auth_engine: Engine, gestor: uuid.UUID) -> None:
