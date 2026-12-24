@@ -6,6 +6,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
@@ -103,7 +104,9 @@ def ler_documento(
         raise pdf.SemTexto
     resumo = db.execute(
         text("SELECT sha256 FROM pedido_documentos WHERE id = :id"), {"id": documento}
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if resumo is None:  # removido por outra pessoa depois da leitura auditada
+        return None
     db.commit()  # a auditoria vale e a conexão volta ao pool durante a leitura
     lidos: list[pdf.Lido] = []
     leitura, falha = "lido", None
@@ -157,10 +160,20 @@ def _lidos(
     return saida
 
 
+def _documentos(db: Session, pedido: UUID) -> set[UUID]:
+    return set(
+        db.execute(
+            text("SELECT id FROM pedido_documentos WHERE pedido_id = :p AND situacao = 'ok'"),
+            {"p": pedido},
+        ).scalars()
+    )
+
+
 def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> None:
     """Antes de liberar um par da equipe, lê o que ninguém leu: a trava do banco usa o resultado.
 
-    O que foi lido já sai confirmado: a recusa da liberação não o desfaz."""
+    O que foi lido já sai confirmado: a recusa da liberação não o desfaz. Se um documento saiu
+    enquanto isso, 409 `documento_removido`: quem liberou contava com ele."""
     pedido = db.execute(
         text("""
             SELECT p.id, p.cnpj FROM pedido_seguradoras s
@@ -170,8 +183,11 @@ def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> None:
         {"par": par},
     ).one_or_none()
     if pedido is not None:
+        antes = _documentos(db, pedido.id)
         _lidos(db, pedido.id, pedido.cnpj, identidade, so_novos=True)
         identidade()
+        if antes - _documentos(db, pedido.id):
+            raise HTTPException(409, detail="documento_removido")
 
 
 def _hash(campo: str, valores: list[s.ValorFonte]) -> bytes:
