@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from pathlib import Path
-from typing import Concatenate
+from typing import cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, text
@@ -121,25 +121,22 @@ class Passos(list[str]):
         passo()
 
 
-def durante[**P, R](
-    robo: Robo,
-) -> Callable[[Callable[Concatenate[Engine, P], R]], Callable[Concatenate[Engine, P], R]]:
-    """Dentro da função decorada, cada passo() bate o ponto do robô."""
+def durante[**P, R](robo: Robo) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Dentro da função decorada, cada passo() bate o ponto do robô. A função recebe a engine como
+    primeiro argumento ou pelo nome `engine`."""
 
-    def decorar(
-        funcao: Callable[Concatenate[Engine, P], R],
-    ) -> Callable[Concatenate[Engine, P], R]:
+    def decorar(funcao: Callable[P, R]) -> Callable[P, R]:
         @wraps(funcao)
-        def executar(engine: Engine, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        def executar(*args: P.args, **kwargs: P.kwargs) -> R:
             def f() -> None:
                 try:
-                    bater(engine, robo, "ok")
+                    bater(cast(Engine, args[0] if args else kwargs["engine"]), robo, "ok")
                 except Exception as erro:  # noqa: BLE001 — o ponto nunca muda o preparo nem o envio
                     log.warning("robô %s: batimento falhou (%s)", robo, type(erro).__name__)
 
             marca = _BATER.set(f)
             try:
-                return funcao(engine, *args, **kwargs)
+                return funcao(*args, **kwargs)
             finally:
                 _BATER.reset(marca)
 

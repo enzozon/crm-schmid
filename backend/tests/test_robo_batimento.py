@@ -55,3 +55,18 @@ def test_batimento_que_falha_nao_muda_a_execucao(
 
     assert executar(engine) == "enviado"
     assert "RuntimeError" in caplog.text and "detalhe do banco" not in caplog.text
+
+
+def test_engine_por_posicao_ou_por_nome(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    usados: list[Engine] = []
+    monkeypatch.setattr(batimento, "bater", lambda e, _robo, _r: usados.append(e))
+
+    @batimento.durante("excelsior")
+    def executar(engine: Engine, extra: int) -> int:
+        batimento.passo()
+        return extra
+
+    assert executar(engine, 1) == 1
+    assert executar(engine, extra=2) == 2
+    assert executar(engine=engine, extra=3) == 3
+    assert usados == [engine] * 3
