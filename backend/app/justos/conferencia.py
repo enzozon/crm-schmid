@@ -198,24 +198,26 @@ def _anteriores(db: Session, tenant: UUID, mes: date, antes: datetime) -> Iterat
 
 def _provadas(
     db: Session, tenant: UUID, vendas: list[_Venda], crm: dict[str, _NoCrm], agora: datetime
-) -> dict[str, _Lancamento]:
+) -> tuple[dict[str, _Lancamento], set[str]]:
     """O portal encolhe as parcelas quando cancela, e a emitida é pelo número original (spec 052).
-    A parcela 1 das anuais que um arquivo de coleta passada mostra com mais parcelas do que hoje:
-    vale a maior, e a procura não depende do original que o CRM guardou. Se elas mudaram sem
-    cancelamento, o arquivo antigo não prova nada."""
+    A parcela 1 das anuais que os arquivos de coletas passadas mostram com mais parcelas do que
+    hoje; a procura não depende do original que o CRM guardou. Se elas mudaram sem cancelamento, o
+    arquivo antigo não prova nada. Também não prova quando os antigos mostram mais de um número
+    acima do de hoje, porque não se sabe qual vale: essas voltam à parte."""
     vistas: dict[date, dict[str, int]] = defaultdict(dict)
     for v in vendas:
         if v.anual and not (v.apolice in crm and crm[v.apolice].mudaram):
             vistas[v.extrato][v.apolice] = v.parcelas
     provadas: dict[str, _Lancamento] = {}
+    incertas: set[str] = set()
     for mes, parcelas in vistas.items():
         for velho in _anteriores(db, tenant, mes, agora):
             for li in velho.lancamentos:
                 maior = li.parcelas > parcelas.get(li.apolice, li.parcelas)
                 if maior and li.parcela == 1 and li.premio > 0:
-                    parcelas[li.apolice] = li.parcelas
-                    provadas[li.apolice] = li
-    return provadas
+                    if provadas.setdefault(li.apolice, li).parcelas != li.parcelas:
+                        incertas.add(li.apolice)
+    return {a: li for a, li in provadas.items() if a not in incertas}, incertas
 
 
 def _somar_vendas(
@@ -370,6 +372,7 @@ def _calcular(
     vendas = _vendas(meses)
     crm: dict[str, _NoCrm] = {}
     provadas: dict[str, _Lancamento] = {}
+    incertas: set[str] = set()
     if conferida:  # senão o CRM publica o que o portal mostra hoje, sem o número original
         crm = {
             r.codigo: _NoCrm(
@@ -387,7 +390,7 @@ def _calcular(
                 {"t": tenant},
             )
         }
-        provadas = _provadas(
+        provadas, incertas = _provadas(
             db, tenant, [v for v in vendas if v.dia.replace(day=1) in do_banco], crm, agora
         )
 
@@ -408,6 +411,8 @@ def _calcular(
             for v in do_mes
             if v.anual
         }
+        if any(v.apolice in incertas for v in do_mes):
+            originais.add("parcelas_mudaram")
         resultados += _medir_mes(
             mes, meses[mes], banco, pela_prova, pelo_crm, len(do_mes),
             any(v.apolice in duvidas for v in do_mes),

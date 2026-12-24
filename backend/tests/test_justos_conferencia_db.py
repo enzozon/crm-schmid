@@ -392,6 +392,25 @@ def test_parcelas_que_mudaram_sem_cancelar_sao_parciais(
         )  # fmt: skip
 
 
+@pytest.mark.parametrize("meio", [7, 12, 5])
+def test_cancelada_com_mais_de_um_numero_anterior_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any, meio: int
+) -> None:
+    """10, depois outro número, depois 3: nenhum arquivo diz qual dos dois vale."""
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    mudou = BOA | {FECHADA: [linha("anual", "100.00", str(FECHADA), (1, meio), "7.77"), MENSAL]}
+    coletar(owner_engine, time_a, portal, mudou)
+    for _ in range(2):
+        coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+        assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 33010, 103010)
+    # nem quando o CRM guarda como original o número de hoje
+    sql(owner_engine, "UPDATE justos_apolices SET parcelas_originais=3,emitido_centavos=30000"
+        " WHERE anual AND emitido_centavos=100000")  # fmt: skip
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+    assert emitida(owner_engine, time_a) == ("parcial", "parcelas_mudaram", 33010, 33010)
+
+
 def test_parcelas_mudaram_ainda_a_conferir_e_parcial(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:
