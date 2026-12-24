@@ -366,6 +366,21 @@ class ItemJaCadastrado(BaseModel):
     detectado_em: datetime
 
 
+class DescartarJaCadastrado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=5, max_length=300, pattern=r"^[^\u0000]*$"
+        ),
+    ]
+
+
+class DescarteRecusado(BaseModel):
+    detail: Literal["sem_marca_ja_cadastrado", "execucao_em_andamento"]
+
+
 class Acompanhamento(BaseModel):
     itens: list[LinhaAcompanhamento]
     total: int

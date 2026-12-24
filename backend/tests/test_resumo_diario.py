@@ -101,6 +101,27 @@ def test_texto_completo(
 
 
 @pytest.mark.usefixtures("dados")
+def test_marca_descartada_sai_da_contagem(
+    app_engine: Engine,
+    owner_engine: Engine,
+    tenant: UUID,
+    gestor: UUID,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO cadastro_marcas_descartadas
+                    (tenant_id, par_id, sondagem_em, usuario_id, motivo)
+                SELECT tenant_id, id, sondagem_em, :u, 'motivo ficticio' FROM pedido_seguradoras
+            """),
+            {"u": gestor},
+        )
+    resumo_diario.enviar_resumo(app_engine, owner_engine, tenant, hoje=DIA, dry_run=True)
+    assert "aguardando conclusão no Bradesco: 0" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("dados")
 def test_texto_omite_dados_do_cliente(
     app_engine: Engine, owner_engine: Engine, tenant: UUID, capsys: pytest.CaptureFixture[str]
 ) -> None:

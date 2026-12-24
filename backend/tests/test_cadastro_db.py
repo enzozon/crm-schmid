@@ -39,6 +39,7 @@ NOVAS = (
     "auditoria_cadastro",
     "pedido_socios",  # 0053 (spec 026)
     "pedido_divergencias_conferidas",  # 0074 (spec 044)
+    "cadastro_marcas_descartadas",  # 0107 (#546)
 )
 # D4: o que o crm_app lê sob RLS (o resto só por função ou só o crm_owner)
 LEITURA_TODOS = (
@@ -50,7 +51,12 @@ LEITURA_TODOS = (
     "eventos_portal",
 )
 LEITURA_GESTAO = ("pedido_aceites", "pedido_documentos")
-SEM_LEITURA = ("pedido_dados_bancarios", "auditoria_cadastro", "portal_inquilino")
+SEM_LEITURA = (
+    "pedido_dados_bancarios",
+    "auditoria_cadastro",
+    "portal_inquilino",
+    "cadastro_marcas_descartadas",
+)
 FUNCOES = (
     "cadastro_mudar_status(uuid, status_pedido_seguradora, text, text, text)",
     "cadastro_dashboard_ia(date, date, numeric)",
@@ -122,6 +128,7 @@ FUNCOES = (
     "cadastro_ler_conferencia_robo(uuid, uuid, boolean)",
     "cadastro_par_com_robo(uuid, uuid)",  # 0087 (#438)
     "cadastro_concluir_pela_base()",
+    "cadastro_descartar_ja_cadastrado(uuid, text)",  # 0107 (#546)
 )
 PROTOCOLO = re.compile(r"^[0-9A-F]{10}$")
 # regra 14: códigos dos itens obrigatórios do aceite (spec 017a)

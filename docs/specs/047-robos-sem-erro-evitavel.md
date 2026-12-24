@@ -36,7 +36,7 @@ Nenhum disparo com dado faltando, nova tentativa automática quando o site falha
 - Rodar um preparo de ensaio: lento, usa navegador e consome consultas do portal.
 
 ## Modelo de dados
-Nenhuma tabela nova. A espera usa a execução existente. Se a situação `espera_humana` exigir mudança de restrição no banco, a migração é reversível e espera o ok do Enzo.
+A espera usa a execução existente. Se a situação `espera_humana` exigir mudança de restrição no banco, a migração é reversível e espera o ok do Enzo.
 
 A conferência usa `cadastro_ler_conferencia_robo` (migração 0086), com `SECURITY
 DEFINER`, `search_path` fixo e execução concedida só a `crm_app`. A função
@@ -46,11 +46,16 @@ memória na API. A leitura devolve tipo, vínculo e tamanho gravados no banco pa
 a conferência dos documentos. Em pedidos da equipe, o estado de leitura
 gravado sinaliza os PDFs que ainda aguardam conferência de divergências. A API devolve apenas código, rótulo e local da falta.
 
+O descarte da marca "já cadastrado" (#546, migração 0107) fica em
+`cadastro_marcas_descartadas`, preso à execução ou à sondagem que gerou a marca. Só
+`cadastro_pares_ja_cadastrado()` decide se há marca ativa; um resultado posterior volta a bloquear.
+
 ## Contrato da API
 | Método | Rota | Permissão | Response | Erros |
 |---|---|---|---|---|
 | GET | `/cadastros/pares/{id}/robo/conferencia` | a mesma do disparo | `{pronto, faltas: [{codigo, rotulo, onde}]}` | 404 fora do RLS, 403 sem permissão, 503 conferência indisponível |
 | POST | disparo atual, individual e em lote | a atual | acrescenta `faltas` nos ignorados com motivo `falta_dado` | os atuais |
+| POST | `/cadastros/pares/{id}/ja-cadastrado/descartar` | gestor e administrativo | 204, corpo `{motivo}` | 404, 403, 422, 409 `sem_marca_ja_cadastrado` ou `execucao_em_andamento` |
 
 As faltas nunca trazem o valor do campo. `onde` indica a seção e, quando
 disponível, o campo ou tipo de documento, como `pedido.cep` ou

@@ -2076,6 +2076,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/ja-cadastrado/descartar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descartar Ja Cadastrado
+         * @description Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo.
+         */
+        post: operations["descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/previa": {
         parameters: {
             query?: never;
@@ -5874,6 +5894,19 @@ export interface components {
             ends_on?: string | null;
             /** Alvo */
             alvo?: number | null;
+        };
+        /** DescartarJaCadastrado */
+        DescartarJaCadastrado: {
+            /** Motivo */
+            motivo: string;
+        };
+        /** DescarteRecusado */
+        DescarteRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "sem_marca_ja_cadastrado" | "execucao_em_andamento";
         };
         /** DetalheErro */
         DetalheErro: {
@@ -17236,6 +17269,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisparoRecusado"];
+                };
+            };
+        };
+    };
+    descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescartarJaCadastrado"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescarteRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
