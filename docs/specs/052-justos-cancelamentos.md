@@ -13,7 +13,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 2. **Cancelada** = emitida guardada − o que o extrato comprova que foi pago (#491, decisão do dono em 23/12). Vale para apólice inativa com fim antes do fim do contrato (menos de 355 dias de vigência). **Líquida** = emitida − cancelada.
    - **Pago** = soma das linhas da apólice em todos os extratos, com os estornos. Cada linha positiva é uma parcela paga, também em mês provisório: a parcela em atraso não aparece no extrato ([auditoria](../auditorias/justos-robo-producao.md), seção 3).
    - **Comprovado** só com uma cobrança para cada parcela que o portal mostra, da 1 à última. Falta de parcela, parcela com valor zero, cobrança repetida sem estorno ou estorno sem a cobrança deixam a apólice a conferir, sem descontar nada, até o extrato provar. Se pagou mais que a emitida, o cancelado é zero.
-   - **Desconto já feito em mês fechado** não muda pela troca da regra nem por falta de prova. O estorno que aparecer depois entra no mês em que a coleta o vê.
+   - **Desconto já feito em mês fechado** não muda pela troca da regra nem por falta de prova. O estorno que aparecer depois entra no mês em que a coleta o vê. O cancelado nunca passa da emitida, e o estorno só desconta quando o pago deixa de cobri-la.
 3. Atraso, suspensão, fim natural e mensal não renovada não descontam. Mensal desconta só se a primeira cobrança for devolvida.
 4. **O portal encolhe o número de parcelas ao cancelar.** Por isso o original é guardado na primeira vez que a apólice aparece vigente, e a emitida passa a usar o guardado, nunca o encolhido. É isso que impede o desconto em dobro.
 5. **A conferir, sem estimar valor:** já cancelada na primeira vista (original desconhecido), à vista cancelada, cancelada sem redução de parcelas, cancelada com pagamento sem prova (regra 2), parcelas mudaram sem cancelamento, primeira cobrança mensal devolvida e cobrada de novo, apólice fora da lista ou do extrato.
@@ -64,6 +64,7 @@ Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessã
 - **Dado** uma anual de 10 parcelas publicada em mês fechado **quando** ela é cancelada com 3 cobradas **então** o mês fechado não muda e o mês corrente desconta 7 parcelas, uma vez só, mesmo repetindo a coleta.
 - **Dado** uma anual de 10 × 100 cancelada com parcelas pagas de 100, 150 e 150 **então** desconta 600; com 100, 80 e 80, desconta 740; sem a linha da terceira, nada, e fica a conferir.
 - **Dado** um desconto de mês fechado feito pela regra anterior **quando** a coleta roda com a regra nova **então** nada muda, e um estorno posterior desconta só o valor dele.
+- **Dado** emitida de 1.000 com 700 descontados em mês fechado **quando** o pago cai de 460 para 100 **então** o cancelado é 1.000, não 1.060; **quando** cai de 1.200 para 1.100 **então** segue 700.
 - **Dado** uma apólice que nunca contou em mês publicado **quando** é cancelada em outro mês **então** aparece na cancelada e não desconta das Metas.
 - **Dado** dezembro e janeiro pendentes e uma anual de 100 cancelada com 3 de 10 parcelas **quando** o editor libera dezembro e publica a última leitura **então** só dezembro fecha, e a coleta seguinte leva o total a 30.
 - **Dado** uma anual ativa na lista e sem nenhuma linha no extrato **então** aparece como pendência e nada soma.

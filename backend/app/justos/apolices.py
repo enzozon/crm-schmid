@@ -201,9 +201,11 @@ def situar(
         diferenca = antes.diferenca
         if pago is None:
             return Guardada(original, emitido, fechado, "pagamento_sem_prova", diferenca)
+        devido = max(0, emitido - pago)
         if diferenca is None:
-            diferenca = fechado - (emitido - pago) if fechado else 0
-        return Guardada(original, emitido, max(0, emitido - pago + diferenca), None, diferenca)
+            diferenca = fechado - devido if fechado else 0
+        cancelado = min(emitido, max(0, devido + diferenca))
+        return Guardada(original, emitido, cancelado, None, diferenca)
     motivo = "sem_reducao" if e.parcelas == original else "parcelas_mudaram"
     return Guardada(original, emitido, 0, motivo)
 

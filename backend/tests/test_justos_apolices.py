@@ -166,6 +166,23 @@ def test_cancelado_e_o_emitido_menos_o_pago(
     assert situar(TRES, "cancelada", True, antes, pago) == esperado
 
 
+@pytest.mark.parametrize(
+    ("primeiro", "depois", "cancelado"),
+    [(46000, 10000, 100000), (120000, 110000, 70000)],
+    ids=["nunca_passa_do_emitido", "pago_ainda_cobre_o_emitido"],
+)
+def test_estorno_depois_do_mes_fechado_respeita_o_emitido(
+    primeiro: int, depois: int, cancelado: int
+) -> None:
+    """Emitido 1.000,00 e 700,00 já descontados em mês fechado pela regra anterior."""
+    antes = Guardada(10, 100000, 70000, None, None, True)
+    comparada = situar(TRES, "cancelada", True, antes, primeiro)
+    assert comparada.cancelado == 70000
+    for _ in range(2):  # repetir a coleta não muda
+        comparada = situar(TRES, "cancelada", True, replace(comparada, em_mes_fechado=True), depois)
+        assert (comparada.cancelado, comparada.a_conferir) == (cancelado, None)
+
+
 def test_sem_lista_mantem_o_que_ja_se_sabia() -> None:
     cancelada = Guardada(10, 100000, 70000, None)
     assert situar(TRES, None, False, cancelada, None) == cancelada
