@@ -217,6 +217,32 @@ def test_renovar_ativa_que_vira_baixada_gera_um_item_so(
     assert depois.situacao_receita == "BAIXADA" and depois.etapa == antes.etapa
 
 
+def test_renovar_comeca_por_quem_foi_consultado_ha_mais_tempo(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    rodar(owner_engine, tenant, tmp_path, {})
+    pedidos: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        pedidos.append(req.url.path.rstrip("/").split("/")[-1])
+        return httpx.Response(404)
+
+    for antigo in (ALFA, GAMA):  # os dois lados: a ordem do id não basta para passar
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE corretores SET receita_consultada_em ="
+                    " now() - CASE WHEN documento = :d THEN interval '9 days'"
+                    " ELSE interval '1 day' END"
+                ),
+                {"d": antigo},
+            )
+        pedidos.clear()
+        cliente = httpx.Client(transport=httpx.MockTransport(handler))
+        enriquecer(owner_engine, tenant, tmp_path, cliente, lambda s: None, renovar=True)
+        assert pedidos[0] == antigo
+
+
 @pytest.mark.parametrize(
     ("contagem", "saida"),
     [({"nao_consultado": 2}, 1), ({"nao_consultado": 1, "consultado": 1}, 0), ({}, 0)],

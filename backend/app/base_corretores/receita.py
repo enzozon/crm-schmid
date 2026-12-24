@@ -192,11 +192,12 @@ def enriquecer(
     fixar = text("SELECT set_config('app.tenant', :s, true)")
     with engine.begin() as conn:
         conn.execute(fixar, {"s": str(tenant)})
+        # os mais antigos primeiro: rodada interrompida não deixa o fim da lista para trás
         corretores = conn.execute(
             text(
                 "SELECT id, documento, nome, cidade, bairro FROM corretores WHERE tenant_id = :t"
                 " AND tipo = 'pj' AND documento IS NOT NULL AND anonimizado_em IS NULL"
-                " ORDER BY id"
+                " ORDER BY receita_consultada_em NULLS FIRST, id"
             ),
             {"t": tenant},
         ).all()
