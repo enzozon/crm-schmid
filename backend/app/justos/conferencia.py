@@ -120,21 +120,28 @@ class _Crm:
     publicadas: dict[date, _Publicada]  # do titular da posição conferida
     de_outros: set[date]  # meses publicados para outro titular
     manuais: set[date]
+    ausentes: set[str] = field(default_factory=set)  # os arquivos confirmam que saiu do extrato
 
-    def conta(self, apolice: str, emissao: date, mes: date) -> bool:
-        """Se o cancelamento visto em `mes` sai das Metas (spec 052, regras 6 e 7)."""
+    def conta(self, apolice: str, emissao: date, mes: date) -> bool | None:
+        """Se o cancelamento visto em `mes` sai das Metas (spec 052, regras 6 e 7). None quando não
+        sai só por uma marca do CRM, que nenhum arquivo confirma."""
         a = self.apolices.get(apolice)
         emissao = a.emissao if a else emissao
         da_emissao = emissao.replace(day=1)
-        if da_emissao == mes:
-            return not (a and a.fora)
-        if da_emissao >= self.abertura:
-            return not (a and a.fora) and da_emissao not in self.de_outros | self.manuais
+        aberta = da_emissao >= self.abertura
+        if da_emissao != mes and aberta and da_emissao in self.de_outros | self.manuais:
+            return False
+        if da_emissao == mes or aberta:
+            if a and a.fora:
+                return False if apolice in self.ausentes else None
+            return True
         p = self.publicadas.get(da_emissao)
-        if p is None or p.fim < emissao or (a and a.nunca_contou):
+        if p is None or p.fim < emissao:
             return False
         if a is None:
             return True
+        if a.nunca_contou:
+            return None
         desconto = self.primeiro_desconto.get(apolice)
         inteira = (
             p.com_apolices
@@ -143,7 +150,8 @@ class _Crm:
             or p.gerada_em.astimezone(_SAO_PAULO).date() < desconto
         )
         primeira = min(x.vista_em for x in self.apolices.values())
-        return inteira and (p.gerada_em >= a.vista_em or a.vista_em == primeira)
+        contou = inteira and (p.gerada_em >= a.vista_em or a.vista_em == primeira)
+        return True if contou else None
 
 
 @dataclass
@@ -520,14 +528,24 @@ def _cancelamentos(
         return {mes: x for mes, x in lida.items() if x}
 
     def provar(apolice: str, mes: date, centavos: int) -> None:
-        if centavos and crm.conta(apolice, emissoes.get(apolice, mes), mes):
+        conta = crm.conta(apolice, emissoes.get(apolice, mes), mes)
+        if centavos and conta is None:
+            # O arquivo mostra o valor; o CRM diz que ele não sai das Metas, e só ele sabe por quê.
+            saida[mes].provado += centavos
+            saida[mes].so_no_crm -= centavos
+            saida[mes].quantas += 1
+            saida[mes].motivos.add("so_o_crm_exclui")
+        elif centavos and conta:
             saida[mes].provado += centavos
             contado[apolice, mes] += centavos
             saida[mes].quantas += 1
 
     def duvidar(apolice: str, do_crm: dict[date, int], motivo: str) -> None:
         for mes, centavos in do_crm.items():
-            if crm.conta(apolice, emissoes.get(apolice, mes), mes):
+            conta = crm.conta(apolice, emissoes.get(apolice, mes), mes)
+            if conta is None:
+                saida[mes].motivos.add("so_o_crm_exclui")
+            elif conta:
                 # O CRM soma o mês inteiro: aqui entra só o que ainda não foi contado nele.
                 saida[mes].so_no_crm += centavos - contado[apolice, mes] if centavos else 0
                 contado[apolice, mes] = centavos or contado[apolice, mes]
@@ -876,6 +894,9 @@ def _calcular(
         vistas = _historico(db, tenant, do_periodo, meses, agora)
         provadas, incertas = _provadas(do_periodo, vistas, crm, agora)
         if not sem_lista:
+            if not ruins:
+                no_portal = {li.apolice for m in meses.values() for li in m.lancamentos}
+                do_crm.ausentes = do_crm.apolices.keys() - no_portal
             cancelados = _cancelamentos(
                 db, tenant, vendas, meses, vistas, do_crm, min(do_banco), agora
             )

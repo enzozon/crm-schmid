@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
@@ -163,8 +163,9 @@ def test_desconto_so_do_crm_no_mes_da_primeira_coleta_e_parcial(c: Cenario) -> N
         assert c.coletar(date(2026, 12, dia), [*ENCOLHIDA, *ilegivel], CANCELADA)
         situacao, _, arquivo, banco = ver(c, DEZ)
         assert (situacao, arquivo, banco) == ("parcial", 7000, 7000)
-    assert c.coletar(date(2026, 12, 31), [], {})  # e some no mesmo mês
-    assert ver(c, DEZ) == ("parcial", "historico_incompleto", 0, 0)
+    # e some; na mesma hora a prova não é regravada: o arquivo a mostra e só o CRM a exclui
+    assert c.coletar(date(2026, 12, 31), [], {})
+    assert ver(c, DEZ) == ("parcial", "so_o_crm_exclui", 7000, 0)
 
 
 def test_sem_a_lista_nada_confere_e_a_proxima_retoma(c: Cenario) -> None:
@@ -299,3 +300,76 @@ def test_o_publicado_e_igual_com_e_sem_a_conferencia(
         )
         vistos.append((posicoes, c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta))
     assert vistos[0] == vistos[1] and vistos[0][1:] == (10000, -7000, JAN)
+
+
+def marcar(monkeypatch: pytest.MonkeyPatch, *comandos: str) -> None:
+    """O CRM guarda uma marca errada e publica com ela."""
+    original = apolices._descontos
+
+    def descontos(db: Any, tenant: Any, *args: Any, **k: Any) -> Any:
+        for comando in comandos:
+            db.execute(text(comando), {"t": tenant})
+        return original(db, tenant, *args, **k)
+
+    monkeypatch.setattr(apolices, "_descontos", descontos)
+
+
+def somar_ao_publicado(monkeypatch: pytest.MonkeyPatch, mes: date, erro: int) -> None:
+    original = coleta.montar_pacote
+
+    def mudar(x: Any) -> Any:
+        return x.model_copy(update={"adjustment_cents": x.adjustment_cents + erro})
+
+    def errado(apuracao: Any, *resto: Any) -> Any:
+        ultimo = max(d.date for d in apuracao.dias if d.date.replace(day=1) == mes)
+        dias = [mudar(d) if d.date == ultimo else d for d in apuracao.dias]
+        meses = [mudar(m) if m.month == mes else m for m in apuracao.meses]
+        return original(replace(apuracao, dias=dias, meses=meses), *resto)
+
+    monkeypatch.setattr(coleta, "montar_pacote", errado)
+
+
+MOVIMENTO = (
+    "INSERT INTO justos_apolices_movimentos(tenant_id,codigo,dia,centavos)"
+    " SELECT tenant_id,codigo,'{}',{} FROM justos_apolices WHERE tenant_id=:t"
+)
+MARCAS = {
+    "nunca_contou": ["UPDATE justos_apolices SET nunca_contou=true WHERE tenant_id=:t"],
+    "vista_em": [
+        "UPDATE justos_apolices SET vista_em='2027-01-05'"
+        " WHERE tenant_id=:t AND parcelas_originais=10",
+    ],
+    "fora": ["UPDATE justos_apolices SET a_conferir='fora_do_extrato' WHERE tenant_id=:t"],
+    "primeiro_desconto": [
+        "UPDATE justos_renda_importacoes SET com_apolices=false WHERE tenant_id=:t AND id IN"
+        " (SELECT importacao_id FROM justos_renda_competencias WHERE tenant_id=:t)",
+        MOVIMENTO.format("2027-01-02", 1),
+        MOVIMENTO.format("2027-01-03", -1),
+    ],
+}
+
+
+@pytest.mark.parametrize("erro", [0, -100], ids=["so_a_marca", "e_valor_errado"])
+@pytest.mark.parametrize("marca", MARCAS)
+def test_valor_provado_que_so_uma_marca_do_crm_exclui_e_parcial(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, marca: str, erro: int
+) -> None:
+    outra = [linha("b", "50.00", "2026-12-11", (1, 12))]  # a marca de uma não depende da outra
+    lista = {"b": "ativa"}
+    mes, dia = (DEZ, date(2026, 12, 30)) if marca == "fora" else (JAN, date(2027, 1, 5))
+    if mes == JAN:
+        assert c.coletar(UTIL, [*INTEIRA, *outra], ATIVA | lista) and c.aberta == JAN
+    marcar(monkeypatch, *MARCAS[marca])
+    if erro:
+        somar_ao_publicado(monkeypatch, mes, erro)
+    venda = [linha("m", "30.00", str(dia))]  # dá ao mês um dia com valor
+    assert c.coletar(dia, [*ENCOLHIDA, *outra, *venda], CANCELADA | lista)
+    esperado = ("diverge", "calculo") if erro else ("parcial", "so_o_crm_exclui")
+    assert ver(c, mes) == (*esperado, 7000, -erro)
+    assert ver(c, mes, "liquida")[0] == esperado[0]
+
+
+def test_apolice_que_o_extrato_mostra_fora_nao_depende_da_marca(c: Cenario) -> None:
+    assert c.coletar(date(2026, 12, 30), ENCOLHIDA, CANCELADA)
+    assert c.coletar(UTIL, [], {})
+    assert ver(c, DEZ) == certo(0)
