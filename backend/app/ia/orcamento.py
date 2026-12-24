@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-Uso = Literal["extracao", "recuperacao"]
+Uso = Literal["extracao", "diagnostico"]
 
 
 def reservar(

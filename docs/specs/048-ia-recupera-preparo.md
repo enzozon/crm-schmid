@@ -29,7 +29,7 @@ Quando o preparo parar porque a página mudou, o aviso de erro diz qual campo ou
 | orcamento_ia | uso | text, padrão `extracao` | entra na chave única com tenant e mês |
 | robo_execucoes | diagnostico (existente) | jsonb | ganha `elemento_provavel`: nome, tipo e alerta de envio, ou nulo |
 
-Migração 0098, reversível, com RLS como hoje. A coluna `recuperacoes` da versão anterior deixa de existir.
+Migração 0098, reversível, com RLS como hoje.
 
 ## Telas
 No aviso de erro da execução (pedido e tela de robôs), junto da análise automática. Quem vê o diagnóstico vê a indicação.

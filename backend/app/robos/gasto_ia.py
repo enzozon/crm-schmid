@@ -1,4 +1,4 @@
-"""Gasto da IA dos robôs (spec 048, regra 9): um teto mensal para a recuperação e o diagnóstico.
+"""Gasto da IA dos robôs (spec 048, regra 9): o teto mensal do diagnóstico.
 
 Reserva pelo pior caso antes da chamada e acerta pelo uso real. Aos 80% já gastos, um aviso por
 mês; se o uso passar da reserva, o excedente entra inteiro no gasto e sai outro aviso.
@@ -25,7 +25,6 @@ AVISO = Decimal("0.8")
 # O preço do Haiku vale até 100 mil tokens de entrada; o retrato dos robôs não chega a 30 mil.
 PRECOS = {
     "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
-    "claude-sonnet-5-6": (Decimal("2"), Decimal("10")),
 }
 FOLGA_ENTRADA = 1000  # esquema e marcação que a API soma ao texto enviado
 
@@ -49,12 +48,12 @@ def pior_caso(modelo: str, textos: str, max_saida: int) -> Decimal:
 
 
 def reservar(db: Session, tenant: UUID, valor: Decimal) -> Reserva | None:
-    mes = orcamento.reservar(db, tenant, valor, TETO, "recuperacao")
+    mes = orcamento.reservar(db, tenant, valor, TETO, "diagnostico")
     return Reserva(tenant, mes, valor) if mes else None
 
 
 def acertar(db: Session, reserva: Reserva, real: Decimal) -> None:
-    orcamento.acertar(db, reserva.tenant, reserva.mes, reserva.valor, real, "recuperacao")
+    orcamento.acertar(db, reserva.tenant, reserva.mes, reserva.valor, real, "diagnostico")
 
 
 def avisar_acerto(
@@ -76,7 +75,7 @@ def avisar_limite(
         with Session(engine) as db:
             passou = db.execute(
                 text(
-                    "SELECT mes FROM orcamento_ia WHERE tenant_id = :t AND uso = 'recuperacao'"
+                    "SELECT mes FROM orcamento_ia WHERE tenant_id = :t AND uso = 'diagnostico'"
                     " AND mes = coalesce(CAST(:mes AS date), date_trunc('month', now())::date)"
                     " AND liquidado >= teto * :parte"
                 ),

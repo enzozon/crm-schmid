@@ -563,7 +563,7 @@ def test_dashboard_importado_parados_e_pares_no_periodo(
         assert [i["seguradora"] for i in depois["parados"]["itens"]] == ["excelsior"]
 
 
-def test_painel_de_gasto_ignora_a_recuperacao(
+def test_painel_de_gasto_ignora_o_diagnostico(
     painel: UUID, equipe: dict[str, Pessoa], owner_engine: Engine
 ) -> None:
     gestor = equipe["gestor"]
@@ -571,7 +571,7 @@ def test_painel_de_gasto_ignora_a_recuperacao(
         entrar(cliente, gestor)
         antes = cliente.get(URL).json()
         with Session(owner_engine) as s, s.begin():
-            assert orcamento.reservar(s, gestor.tenant, Decimal(5), Decimal(100), "recuperacao")
+            assert orcamento.reservar(s, gestor.tenant, Decimal(5), Decimal(100), "diagnostico")
         resposta = cliente.get(URL)
         assert resposta.status_code == 200, resposta.text
         assert resposta.json() == antes

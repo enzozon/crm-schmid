@@ -1,5 +1,5 @@
 """Retrato saneado da página para o diagnóstico por IA (spec 022, regra 4) e a lista fixa de
-palavras que ele divide com a recuperação (spec 048, regra 3).
+palavras que podem sair daqui (#526).
 
 Entra só a estrutura: tag, id, name, classes, role, type, rótulos (aria-label, placeholder,
 title) e o texto de títulos, botões e labels. De tudo isso só passa palavra do VOCABULARIO, como
@@ -41,19 +41,16 @@ LIGACOES = {"das", "dos"}  # "Maria dos Santos" não pode apagar "Dados da empre
 
 # --- lista fixa de palavras ---
 
-AVANCO = {"avancar", "continuar", "proximo", "proxima", "prosseguir", "seguinte", "next"}
-LIGACAO = {"para", "a", "o", "ir", "etapa", "passo", "pagina", "tela", "step"}
-# Vocabulário da recuperação. Palavras que também são nomes ou sobrenomes ficam de fora.
-# As recusas de envio e consentimento leem a página crua.
-VOCABULARIO_BASE = frozenset(
-    AVANCO
-    | LIGACAO
-    | set(
-        # botões; os de envio seguem recusados
-        "enviar envio finalizar confirmar concluir salvar gravar voltar anterior cancelar limpar"
+# Palavras que também são nomes ou sobrenomes ficam de fora.
+VOCABULARIO = frozenset(
+    (
+        # botões
+        "avancar continuar proximo proxima prosseguir seguinte next enviar envio finalizar"
+        " confirmar concluir salvar gravar voltar anterior cancelar limpar"
         " fechar sair adicionar remover incluir buscar pesquisar consultar cadastro proposta dados"
         # ligação
-        " e de do da dos das no na em ou por pelo pela com sem os as um uma que se nao sim"
+        " para a o ir etapa passo pagina tela step e de do da dos das no na em ou por pelo pela"
+        " com sem os as um uma que se nao sim"
         # empresa
         " razao social nome fantasia empresa corretora corretor cnpj cpf rg susep inscricao inscr"
         " municipal estadual registro data fundacao abertura capital ramo atividade cnae juridica"
@@ -71,23 +68,19 @@ VOCABULARIO_BASE = frozenset(
         " expedicao emissao validade estado civil sexo quota participacao percentual"
         # passos dos robôs e nomes de campo
         " fiscal previa formulario anexo anexos arquivo validar campo input txt btn select"
-        " receber novidades comunicacao".split()
-    )
-)
-# Os termos de estrutura do diagnóstico não distinguem candidatos na recuperação.
-VOCABULARIO = VOCABULARIO_BASE | frozenset(
-    "documentos"
-    # estrutura de página e de formulário (HTML, ARIA, classes e seletores comuns)
-    " form button text checkbox radio option label field fieldset password submit reset search"
-    " file upload date month number tel url hidden visible enabled disabled selected checked"
-    " active required invalid error alert modal dialog menu header footer container wrapper"
-    " content body row col list listbox combobox textbox switch autocomplete dropdown table"
-    " panel tab tabpanel item group control primary secondary icon spinner loading status name"
-    " value type title id class role placeholder has not first nth css xpath app mat bs media"
-    " expansion expanded flag segmento attachment attachments testid"
-    # estado da tela, para reconhecer login, captcha, erro e site fora
-    " captcha recaptcha hcaptcha login senha usuario entrar acesso sessao expirada erro alerta"
-    " invalido invalida obrigatorio obrigatoria tente novamente indisponivel manutencao".split()
+        " receber novidades comunicacao documentos"
+        # estrutura de página e de formulário (HTML, ARIA, classes e seletores comuns)
+        " form button text checkbox radio option label field fieldset password submit reset search"
+        " file upload date month number tel url hidden visible enabled disabled selected checked"
+        " active required invalid error alert modal dialog menu header footer container wrapper"
+        " content body row col list listbox combobox textbox switch autocomplete dropdown table"
+        " panel tab tabpanel item group control primary secondary icon spinner loading status name"
+        " value type title id class role placeholder has not first nth css xpath app mat bs media"
+        " expansion expanded flag segmento attachment attachments testid"
+        # estado da tela, para reconhecer login, captcha, erro e site fora
+        " captcha recaptcha hcaptcha login senha usuario entrar acesso sessao expirada erro alerta"
+        " invalido invalida obrigatorio obrigatoria tente novamente indisponivel manutencao"
+    ).split()
 )
 VOCABULARIO_ID = VOCABULARIO | {"public", "short", "numeric", "document"}
 PASSO = re.compile(r"[a-z]+(?:_[a-z]+)*\d?")
@@ -232,9 +225,9 @@ def nome_ok(valor: str, proibido: Iterable[str]) -> bool:
     )
 
 
-def passo_ok(passo: str, vocabulario: frozenset[str] = VOCABULARIO_BASE) -> str:
+def passo_ok(passo: str) -> str:
     """O passo, se for um identificador fixo de palavras conhecidas (vai para a IA e o banco)."""
-    conhecido = PASSO.fullmatch(passo) and set(re.findall("[a-z]+", passo)) <= vocabulario
+    conhecido = PASSO.fullmatch(passo) and set(re.findall("[a-z]+", passo)) <= VOCABULARIO
     return passo if conhecido else "desconhecido"
 
 

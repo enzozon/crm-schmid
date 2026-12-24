@@ -6,7 +6,7 @@ demais passam pelo filtro de palavras do saneador. A IA só explica e sugere. O 
 seletor sugerido, sem aplicação automática.
 
 Custo: 1 chamada por execução que falhou (diagnostico IS NULL) e no máximo TETO_DIA por dia
-(fuso de São Paulo), contadas no banco, dentro do teto mensal que divide com a recuperação
+(fuso de São Paulo), contadas no banco, dentro do teto mensal
 (app.robos.gasto_ia). Sem ANTHROPIC_API_KEY, sem saldo ou com erro da API, devolve None e o robô
 segue igual. O prompt e a resposta nunca vão para o log.
 
@@ -31,7 +31,6 @@ from sqlalchemy.orm import Session
 from app.robos import gasto_ia
 from app.robos.catalogo import CATALOGO
 from app.robos.saneador import (
-    VOCABULARIO,
     nome_ok,
     passo_ok,
     proibidos,
@@ -148,7 +147,7 @@ def _interpretar(corpo: dict[str, object]) -> Diagnostico | None:
 
 def _passo(falha: Falha) -> str:
     """O passo que vai para a IA e o banco: um dos nossos ou só com palavras conhecidas."""
-    return falha.passo if falha.passo in PASSOS else passo_ok(falha.passo, VOCABULARIO)
+    return falha.passo if falha.passo in PASSOS else passo_ok(falha.passo)
 
 
 def _pedido(falha: Falha) -> str:

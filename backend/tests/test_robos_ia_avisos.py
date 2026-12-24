@@ -431,7 +431,7 @@ def _gasto(owner_engine: Engine) -> Decimal:
         return Decimal(
             conn.execute(
                 text(
-                    "SELECT coalesce(sum(reservado), 0) FROM orcamento_ia WHERE uso = 'recuperacao'"
+                    "SELECT coalesce(sum(reservado), 0) FROM orcamento_ia WHERE uso = 'diagnostico'"
                 )
             ).scalar_one()
         )
@@ -446,7 +446,7 @@ def _gasto(owner_engine: Engine) -> Decimal:
         ({}, 503, None),
     ],
 )
-def test_diagnostico_gasta_do_teto_da_recuperacao(
+def test_diagnostico_gasta_do_teto_dos_robos(
     corpo: dict[str, Any],
     status: int,
     custo: str | None,
@@ -479,7 +479,7 @@ def test_diagnostico_sem_saldo_no_mes_grava_so_o_passo(
         conn.execute(
             text(
                 "INSERT INTO orcamento_ia (tenant_id, mes, uso, teto, reservado) VALUES"
-                " (:t, date_trunc('month', now())::date, 'recuperacao', 20, 20)"
+                " (:t, date_trunc('month', now())::date, 'diagnostico', 20, 20)"
             ),
             {"t": tenant_id},
         )
