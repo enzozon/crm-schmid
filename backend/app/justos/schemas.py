@@ -310,6 +310,10 @@ class TitularJustos(BaseModel):
     ativo: bool
 
 
+class LembreteJustos(BaseModel):
+    pendentes: int
+
+
 class ConsultaJustos(BaseModel):
     comissao_visivel: bool
     vigente: PosicaoJustos | None

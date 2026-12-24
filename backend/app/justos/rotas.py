@@ -5,6 +5,7 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
@@ -12,12 +13,14 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import erros_de_negocio, exige_papel
 from app.justos.configuracao import pulados
+from app.justos.lembrete import pendentes
 from app.justos.schemas import (
     CompetenciaOficial,
     ConferenciaJustos,
     ConsultaJustos,
     ImportarJustos,
     LancamentoManualJustos,
+    LembreteJustos,
     MesJustos,
     PacoteJustos,
     PacoteLido,
@@ -36,6 +39,10 @@ router = APIRouter(
 CAMPOS = "id,usuario_id,origem,importado_em,ativa,payload AS pacote"
 TOLERANCIA_RELOGIO = timedelta(minutes=5)
 CONFIGURACAO_MUDOU = "A configuração da coleta mudou"
+
+
+def hoje_sp() -> date:
+    return datetime.now(ZoneInfo("America/Sao_Paulo")).date()
 
 
 def abertura_justos(db: Session, tenant: UUID) -> date:
@@ -103,6 +110,14 @@ def titulares(ctx: Ctx) -> list[TitularJustos]:
             ORDER BY u.nome,u.id"""
         ).mappings()
     ]
+
+
+@router.get("/lembrete")
+def lembrete(ctx: Ctx) -> LembreteJustos:
+    """Titulares com o mês corrente sem publicar, nos 3 últimos dias úteis. Zero para quem não
+    publica: a tela inicial consulta sem saber o papel nas Metas."""
+    achados = pendentes(ctx.db, hoje_sp(), ctx.tenant) if ctx.editor else []
+    return LembreteJustos(pendentes=len(achados))
 
 
 @router.get("")
