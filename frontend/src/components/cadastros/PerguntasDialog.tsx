@@ -61,8 +61,11 @@ export function PerguntasDialog({
   onClose,
   onRecarregar,
   onUnauthorized,
+  focar,
 }: {
   pedido: Pedido;
+  /** Pergunta a focar ao abrir. */
+  focar?: string;
   onClose: () => void;
   onRecarregar: () => void;
   onUnauthorized: () => void;
@@ -93,7 +96,7 @@ export function PerguntasDialog({
   const [ocupado, setOcupado] = useState(false);
   const formId = useId();
   const prefixo = useId();
-  const focarCampoRef = useRef<string | null>(null);
+  const focarCampoRef = useRef<string | null>(focar ?? null);
 
   useEffect(() => {
     if (ocupado || !focarCampoRef.current) return;

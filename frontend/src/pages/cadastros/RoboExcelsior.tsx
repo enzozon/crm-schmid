@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
+import { FaltasRobo, useConferenciaRobo, type Correcao } from './FaltasRobo';
 import { PreviaMapfre } from './PreviaMapfre';
 import { PreviaSuhai } from './PreviaSuhai';
 import { PrintsPrevia } from './PrintsPrevia';
@@ -286,6 +287,8 @@ export function RoboExcelsior({
   onRecarregarResumo,
   onUnauthorized,
   onRecarregar,
+  revisao = 0,
+  onCorrigir,
 }: {
   seguradora?: SeguradoraRobo;
   parId: string;
@@ -299,6 +302,10 @@ export function RoboExcelsior({
   onRecarregarResumo?: () => void;
   onUnauthorized: () => void;
   onRecarregar?: () => void;
+  /** Muda quando o pedido é recarregado: refaz a conferência. */
+  revisao?: number;
+  /** Só a tela do pedido sabe levar ao lugar da correção; sem ele não há conferência. */
+  onCorrigir?: (correcao: Correcao) => void;
 }) {
   const { user } = useAuth();
   const catalogo = useCatalogo();
@@ -374,6 +381,23 @@ export function RoboExcelsior({
 
   const erro = erroPrevia ?? (erroResumoEfetivo ? 'Não foi possível carregar a prévia do robô.' : null);
 
+  // Retomada da Youse (só anexa) e robô trabalhando não são conferidos.
+  const faltasId = useId();
+  const conferencia = useConferenciaRobo(
+    parId,
+    Boolean(onCorrigir) &&
+      (user?.papel === 'gestor' || user?.papel === 'administrativo') &&
+      status === 'pronto_para_envio' &&
+      !carregandoEfetivo &&
+      envio?.situacao !== 'pendente' &&
+      envio?.situacao !== 'rodando' &&
+      !(envio?.situacao === 'faltam_documentos' && !envio.reconciliada_em) &&
+      resumoPrevia?.situacao !== 'pendente' &&
+      resumoPrevia?.situacao !== 'rodando',
+    revisao,
+    onUnauthorized,
+  );
+
   async function disparar() {
     setDisparando(true);
     setErroPrevia(null);
@@ -391,6 +415,7 @@ export function RoboExcelsior({
       }
       const codigo = error instanceof ApiError ? (error.detail as keyof typeof RECUSA | undefined) : undefined;
       if (error instanceof ApiError && error.detail === 'falta_dado' && error.faltas?.length) {
+        conferencia.refazer();
         setErroPrevia(`Falta completar ou conferir: ${[...new Set(error.faltas)].join(', ')}.`);
         return;
       }
@@ -498,12 +523,23 @@ export function RoboExcelsior({
           Carregando prévia…
         </p>
       ) : null}
+      {onCorrigir ? (
+        <FaltasRobo
+          id={faltasId}
+          nome={nome}
+          faltas={conferencia.faltas}
+          erro={conferencia.erro}
+          onTentar={conferencia.refazer}
+          onCorrigir={onCorrigir}
+        />
+      ) : null}
       <div className="cad-acoes-form">
         {status === 'pronto_para_envio' && !faltamDocumentos && !ativo && !enviando ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={disparando}
+            disabled={disparando || conferencia.faltas.length > 0}
+            aria-describedby={conferencia.faltas.length > 0 ? faltasId : undefined}
             onClick={() => void disparar()}
           >
             {disparando

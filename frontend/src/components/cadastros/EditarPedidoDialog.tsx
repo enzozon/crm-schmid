@@ -116,8 +116,11 @@ export function EditarPedidoDialog({
   onClose,
   onRecarregar,
   onUnauthorized,
+  focar,
 }: {
   pedido: Pedido;
+  /** Campo a focar ao abrir. */
+  focar?: string;
   onClose: () => void;
   /** Recarrega o pedido depois de salvar. */
   onRecarregar: () => void;
@@ -133,7 +136,9 @@ export function EditarPedidoDialog({
   );
   const [bancarios, setBancarios] = useState<Bancarios | null | undefined>(undefined);
   const [erroBanco, setErroBanco] = useState<string | null>(null);
-  const [trocarBanco, setTrocarBanco] = useState(false);
+  const [trocarBanco, setTrocarBanco] = useState(() =>
+    CAMPOS_CONTA.some((c) => c === focar),
+  );
   const [banco, setBanco] = useState<Partial<Record<CampoBanco, string>>>({});
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
@@ -173,6 +178,15 @@ export function EditarPedidoDialog({
   }, [pedido.id, onUnauthorized]);
 
   const idDe = (campo: string) => `${prefixo}-${campo}`;
+
+  useEffect(() => {
+    if (!focar) return;
+    // A alíquota só aparece com Simples "Sim": sem ela, o foco vai para o Simples.
+    (document.getElementById(idDe(focar)) ??
+      (focar === 'aliquota_iss' ? document.getElementById(idDe('simples')) : null))?.focus();
+    // Só na abertura do diálogo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const buscarCep = async (cep: string) => {
     setAvisoCep(null);

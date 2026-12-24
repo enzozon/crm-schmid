@@ -36,6 +36,7 @@ import {
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
 import { ConferenciaIA } from './ConferenciaIA';
+import type { Correcao } from './FaltasRobo';
 import { MetlifeFluxo } from './MetlifeFluxo';
 import { RoboExcelsior, useRobosPedido, type SeguradoraRobo } from './RoboExcelsior';
 
@@ -117,7 +118,7 @@ function texto(valor: string | null | undefined): string {
 
 type Dialogo =
   | { tipo: 'status' | 'aviso'; parId: string }
-  | { tipo: 'editar' | 'perguntas' | 'socios' }
+  | { tipo: 'editar' | 'perguntas' | 'socios'; campo?: string }
   | null;
 
 export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
@@ -201,6 +202,17 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
       controller.abort();
     };
   }, [pedidoId, reloadKey, handleUnauthorized]);
+
+  const corrigir = useCallback((correcao: Correcao) => {
+    if (correcao.tipo !== 'secao') {
+      setDialogo(correcao);
+      return;
+    }
+    const titulo = document.getElementById(correcao.id);
+    titulo?.setAttribute('tabindex', '-1');
+    titulo?.focus();
+    titulo?.scrollIntoView?.({ block: 'start' });
+  }, []);
 
   const voltar = (
     <Link to="/cadastros/pedidos" className="back-link">
@@ -325,6 +337,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
               onRecarregar={recarregar}
+              onCorrigir={corrigir}
             />
           ))}
           {podeEditar ? (
@@ -546,6 +559,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
       {podeEditar && dialogo?.tipo === 'editar' ? (
         <EditarPedidoDialog
           pedido={pedido}
+          focar={dialogo.campo}
           onClose={() => setDialogo(null)}
           onRecarregar={recarregarTudo}
           onUnauthorized={handleUnauthorized}
@@ -553,6 +567,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
       ) : null}
       {dialogo?.tipo === 'perguntas' ? (
         <PerguntasDialog
+          focar={dialogo.campo}
           pedido={pedido}
           onClose={() => setDialogo(null)}
           onRecarregar={recarregarTudo}
@@ -996,6 +1011,7 @@ function ParCard({
   onStatus,
   onAviso,
   onRecarregar,
+  onCorrigir,
 }: {
   par: ParDetalhado;
   origem: Pedido['origem'];
@@ -1012,6 +1028,7 @@ function ParCard({
   onStatus: () => void;
   onAviso: () => void;
   onRecarregar: () => void;
+  onCorrigir: (correcao: Correcao) => void;
 }) {
   const marca = obterMarcaSeguradora(par.seguradora);
   const tituloId = `par-${par.id}`;
@@ -1115,6 +1132,8 @@ function ParCard({
           onRecarregarResumo={onRecarregarResumo}
           onUnauthorized={onUnauthorized}
           onRecarregar={onRecarregar}
+          revisao={revisao}
+          onCorrigir={onCorrigir}
         />
       ) : null}
 
