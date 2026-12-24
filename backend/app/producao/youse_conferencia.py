@@ -56,6 +56,8 @@ VENDAS: dict[MedidaYouse, str] = {
 CANCELAMENTOS: dict[MedidaYouse, str] = {"cancelamento_valor": "Valor total"}
 SEM_RELATORIO: tuple[MedidaYouse, ...] = ("apolices_ativas", "cotacoes_realizadas")
 APOLICE = "Número da apólice"
+TIPO = "Tipo"  # só o relatório de vendas tem
+INICIO = "Data de início da vigência"
 ZERO = Decimal("0.00")
 # Com mais combinações que isso, uma coincidência de valor deixa de ser improvável (spec 055).
 MAX_COMBINACOES = 10_000
@@ -105,6 +107,9 @@ def _ler(
     try:
         topo, *corpo = csv.reader(io.StringIO(conteudo.decode("utf-8-sig"), newline=""))
         nomes = [c.strip() for c in topo]
+        exigidas = {APOLICE, coluna_data, *colunas} | ({TIPO} if coluna_data == INICIO else set())
+        if len(set(nomes)) != len(nomes) or not exigidas <= set(nomes):
+            raise ValueError
         for campos in corpo:
             if not "".join(campos).strip():
                 continue
@@ -113,8 +118,8 @@ def _ler(
             if not inicio <= dia <= fim:
                 raise SemProva("relatorio_de_outro_periodo")
             valores = tuple(_reais(linha[c]) for c in colunas)
-            linhas.append(Linha(linha[APOLICE].strip(), linha.get("Tipo", "").strip(), valores))
-        if not {APOLICE, coluna_data, *colunas} <= set(nomes):
+            linhas.append(Linha(linha[APOLICE].strip(), linha.get(TIPO, "").strip(), valores))
+        if len({li.apolice for li in linhas}) != len(linhas):
             raise ValueError
     except (ValueError, KeyError, csv.Error):
         raise SemProva("relatorio_ilegivel") from None  # o erro original cita o conteúdo
@@ -221,7 +226,7 @@ def conferir_mes(mes: Mapping[str, Any]) -> list[MedidaConferida]:
         vendas = _ler(
             _original(mes, "vendas"),
             [*VENDAS.values()],
-            "Data de início da vigência",
+            INICIO,
             inicio,
             fim,
         )

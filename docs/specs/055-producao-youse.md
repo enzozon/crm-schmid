@@ -58,7 +58,7 @@ Operador: `python -m app.cli importar-youse PACOTE.zip --tenant T`. Sai 0 (publi
 - **Confere:** diferença zero, em dinheiro e em quantidade. É mais rígido que o centavo por linha da spec 053: os valores da Youse têm 2 casas e a importação já exige igualdade exata.
 - **Parcial:** o relatório tem linhas que o indicador não conta, e tirar linhas inteiras explica a diferença exata, em quantidade e em valor. Em vendas só pode sair apólice cancelada no mesmo período, e as mesmas linhas têm que explicar as quatro medidas. Em cancelamentos pode sair qualquer linha. Em renovações, nenhuma. Medida com diferença zero continua `confere`.
 - **Diverge:** qualquer outra diferença, inclusive a que exigiria testar mais de 10 mil combinações de linhas.
-- **Sem prova:** relatório ausente, excluído, com SHA-256 diferente, ilegível ou com linha fora do período do mês.
+- **Sem prova:** relatório ausente, excluído, com SHA-256 diferente, ilegível (inclusive coluna repetida ou faltando e apólice repetida) ou com linha fora do período do mês.
 - **Limite:** prova que o CRM reproduz o relatório guardado, não que o portal está completo nem que o relatório está certo.
 
 ## Telas

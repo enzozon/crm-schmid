@@ -197,7 +197,12 @@ def test_muitas_linhas(contados: int, valor: str, situacao: str) -> None:
         ({"vendas": ""}, "relatorio_ilegivel"),
         ({"vendas": VENDAS.replace("2.002,00", "2002.00")}, "relatorio_ilegivel"),
         ({"vendas": VENDAS + "auto,9005\n"}, "relatorio_ilegivel"),
+        # coluna repetida: valeria só a última
+        ({"vendas": VENDAS.replace("Custos de impostos", "Valor total")}, "relatorio_ilegivel"),
+        ({"vendas": VENDAS.replace("Tipo,", "Outro,")}, "relatorio_ilegivel"),
+        ({"vendas": VENDAS + VENDAS.splitlines(True)[-1]}, "relatorio_ilegivel"),
         ({"vendas": VENDAS.replace("03/11/2026", "31/10/2026")}, "relatorio_de_outro_periodo"),
+        ({"vendas": VENDAS.replace("30/11/2026", "01/12/2026")}, "relatorio_de_outro_periodo"),
     ],
 )
 def test_sem_o_relatorio_de_vendas_nao_ha_prova(mudar: dict[str, Any], motivo: str) -> None:
@@ -205,6 +210,34 @@ def test_sem_o_relatorio_de_vendas_nao_ha_prova(mudar: dict[str, Any], motivo: s
     assert so(r, "sem_prova") == VENDA | {"renovacoes"} | NUNCA
     assert {r[m] for m in VENDA | {"renovacoes"}} == {("sem_prova", motivo, None)}
     assert so(r, "confere") == CANCELAMENTO
+
+
+@pytest.mark.parametrize(
+    ("canc", "motivo"),
+    [
+        (CANC + CANC.splitlines(True)[-1], "relatorio_ilegivel"),
+        (CANC.replace("12/11/2026", "01/12/2026"), "relatorio_de_outro_periodo"),
+    ],
+    ids=["apolice_repetida", "depois_do_fim"],
+)
+def test_sem_o_relatorio_de_cancelamentos_nao_ha_prova(canc: str, motivo: str) -> None:
+    r = situacoes(linha(canc=canc))
+    assert {r[m] for m in CANCELAMENTO} == {("sem_prova", motivo, None)}
+    assert so(r, "confere") == VENDA | {"renovacoes"}
+
+
+@pytest.mark.parametrize(
+    ("valor", "situacao"),
+    # cancelamentos de 1, 2, 5 e 9 (soma 17), dois fora do indicador
+    [("14.00", "parcial"), ("15.00", "diverge")],  # 1 + 2 explica 3; só 1 + 1 daria 2
+)
+def test_a_mesma_linha_nao_explica_duas_vezes(valor: str, situacao: str) -> None:
+    canc = TOPO_CANC + "".join(
+        f'{7000 + i},Pedido,12/11/2026,12/08/2026,3,"{i},00","0,00","{i},00"\n'
+        for i in (1, 2, 5, 9)
+    )
+    r = situacoes(linha(canc=canc, cancelamentos_qtd=2, cancelamento_valor=Decimal(valor)))
+    assert r["cancelamento_valor"][0] == situacao
 
 
 def test_sem_cancelamentos_a_venda_fora_fica_sem_prova() -> None:
