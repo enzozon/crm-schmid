@@ -6186,6 +6186,16 @@ dialog.crm-dialog:not([open]) {
   border-top: 2px dashed;
 }
 
+.data-table.just-densa td,
+.data-table.just-densa th {
+  padding-inline: 7px;
+  font-size: 12.5px;
+}
+
+.just-realizado {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
 .just-total {
   margin: 0;
   font-size: 20px;

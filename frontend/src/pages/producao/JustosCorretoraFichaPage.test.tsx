@@ -31,6 +31,9 @@ function abrir(statusJustos = 200, comApolices = false) {
         },
       ]);
     }
+    if (url.pathname.endsWith('/producao/evolucao')) {
+      return json({ serie: [{ competencia: '2026-03-01', auto: 40, re: 5 }] });
+    }
     if (url.pathname.endsWith('/producao/corretoras/alfa')) {
       return json({ nome: 'Alfa Seguros', referencia: '2026-04-01', kpis: { realizado_mes: 300, realizado_ano: null } });
     }
@@ -60,6 +63,9 @@ it('mostra a série da Justos com lacunas e o realizado Bradesco em blocos separ
   expect(within(justos).getByText('fev/2026').closest('tr')).not.toHaveTextContent('0,00');
   expect(within(justos).getByText('mar/2026').closest('tr')).toHaveTextContent('0,00');
   expect(within(justos).getByRole('img')).toHaveAttribute('data-series', expect.stringContaining('"data":[12345,null,0]'));
+  expect(within(justos).getByRole('img')).not.toHaveAttribute('data-series', expect.stringContaining('Cancelada'));
+  expect(await within(bradesco).findByRole('img', { name: /mar\/26: Auto .*40,00.*RE .*5,00/i })).toBeInTheDocument();
+  expect(within(justos).queryByRole('img', { name: /Bradesco/ })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: /voltar para corretoras/i })).toHaveAttribute(
     'href', '/producao/justos/corretoras?competencia=2026-03-01&periodo=ano',
   );
@@ -71,6 +77,8 @@ it('mostra emitida, cancelada e líquida por mês e no ano só quando a API devo
   const marco = (await screen.findByText('mar/2026')).closest('tr');
   expect(marco).toHaveTextContent(/70,00/);
   expect(marco).not.toHaveTextContent('%');
+  expect(screen.getByRole('img', { name: /emitido da Justos/ }))
+    .toHaveAttribute('data-series', expect.stringContaining('"data":[null,null,-7000]'));
   expect(screen.getByText('Ano até mar/2026').closest('tr')).toHaveTextContent(/200,00.*70,00.*130,00.*35,0%/);
   cleanup();
   abrir();

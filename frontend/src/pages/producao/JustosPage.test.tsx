@@ -406,6 +406,15 @@ describe('página da Justos', () => {
 
   const DO_PORTAL: Posicao = { ...homologada, origem: 'portal' };
 
+  it('desenha a evolução com líquida negativa, mês aberto e sem cancelamento', async () => {
+    abrir(false, { vigente: DO_PORTAL, cancelamentos: { ano: 2026, atualizado_em: '2026-02-01T12:00:00Z',
+      meses: [{ competencia: '2026-01-01', emitida_centavos: 0, cancelada_centavos: 7000, liquida_centavos: -7000, a_conferir: 0 },
+        { competencia: '2026-02-01', emitida_centavos: 5000, cancelada_centavos: 0, liquida_centavos: 5000, a_conferir: 0 }],
+      emitida_centavos: 5000, cancelada_centavos: 7000, liquida_centavos: -2000, a_conferir: 0 } });
+    const bloco = await screen.findByRole('region', { name: 'Emitida, cancelada e líquida' });
+    expect(within(bloco).getByRole('img', { name: /jan\/2026: emitida .*0,00, cancelada .*70,00, líquida -.*70,00/ })).toBeInTheDocument();
+  });
+
   it('mostra emitida, cancelada e líquida do mês e do ano, com o que falta conferir', async () => {
     abrir(false, { vigente: DO_PORTAL, cancelamentos: { ano: 2026, atualizado_em: '2026-02-01T12:00:00Z',
       meses: [{ competencia: '2026-01-01', emitida_centavos: 100000, cancelada_centavos: 70000, liquida_centavos: 30000, a_conferir: 2 }],
