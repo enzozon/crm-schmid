@@ -450,12 +450,23 @@ _JUSTOS_TROCOU = f"""anterior => {{
 }}"""
 
 
+_JUSTOS_API = re.compile(r"https://api\.justos\.com\.br/")
+
+
 def ler_justos(pagina: Page) -> Coleta:
     _sessao(pagina)
-    # a coleta da produção usa a mesma aba e pode deixá-la em outra tabela
-    if urlsplit(pagina.url).path.rstrip("/") != urlsplit(_JUSTOS_LISTA).path:
-        pagina.goto(_JUSTOS_LISTA, wait_until="domcontentloaded")
-    pagina.wait_for_function(_JUSTOS_TROCOU, arg=None)
+    recusadas: list[str] = []
+    pagina.on("response", lambda r: recusadas.append(r.url) if r.status == 401 else None)
+    # sempre abre de novo: a coleta da produção usa a mesma aba e pode deixá-la em outra tabela
+    pagina.goto(_JUSTOS_LISTA, wait_until="domcontentloaded")
+    try:
+        pagina.wait_for_function(_JUSTOS_TROCOU, arg=None)
+    except PlaywrightError:
+        _sessao(pagina)
+        # sessão vencida no servidor: a tela abre, o 401 só chega à consulta e a tabela não carrega
+        if any(_JUSTOS_API.match(url) for url in recusadas):
+            raise FalhaLista("navegador_sem_login") from None
+        raise
     total = _total_texto(
         pagina,
         re.compile(
