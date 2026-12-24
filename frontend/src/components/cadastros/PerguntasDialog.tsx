@@ -102,7 +102,11 @@ export function PerguntasDialog({
     if (ocupado || !focarCampoRef.current) return;
     const alvo = focarCampoRef.current;
     focarCampoRef.current = null;
-    document.getElementById(`${prefixo}-${alvo}`)?.focus();
+    // Os detalhes do relacionamento só existem com "Sim": sem eles, vai para a pergunta principal.
+    (
+      document.getElementById(`${prefixo}-${alvo}`) ??
+      (alvo.startsWith('relacao_youse_') ? document.getElementById(`${prefixo}-relacao_youse`) : null)
+    )?.focus();
   }, [ocupado, erros, prefixo]);
 
   const marcar = (campos: string[]) => {

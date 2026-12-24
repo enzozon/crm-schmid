@@ -28,20 +28,42 @@ const APELIDOS: Record<string, string> = {
   produto: 'linha_negocio_zurich',
 };
 const SOCIOS =
-  /^(socios?|responsavel)([_.]|$)|^(cpf|rg|rg_orgao|rg_uf|rg_emissao|nascimento|data_fundacao|capital_social|nome_fantasia|outra_corretora|outras_corretoras_cnpj)$|^retem_inss/;
+  /^(socios?|responsavel)([_.]|$)|^(tipo|quota|cpf|rg|rg_orgao|rg_uf|rg_emissao|nascimento|data_fundacao|capital_social|nome_fantasia|outra_corretora|outras_corretoras_cnpj)$|^retem_inss/;
 
 export type Correcao =
   | { tipo: 'editar' | 'perguntas'; campo: string }
   | { tipo: 'socios' }
-  | { tipo: 'secao'; id: 'sec-documentos' | 'sec-aceite' };
+  | { tipo: 'aceite' }
+  /** `socio`: posição (a partir de 1) ou o responsável. Sem `doc`, vai para a seção. */
+  | { tipo: 'documento'; doc?: string; socio?: number | 'responsavel'; ausente?: boolean };
 
-function correcao(onde: string): Correcao | null {
+const DOCUMENTOS = new Set([
+  'cartao_cnpj', 'comprovante_susep', 'contrato_social', 'inscricao_municipal', 'comprovante_bancario',
+  'comprovante_endereco', 'declaracao_simples', 'declaracao_isencoes', 'documento_socios',
+  'socio_rg', 'socio_cpf', 'socio_susep',
+]);
+
+function documento(nome: string, ausente: boolean): Correcao {
+  // Bradesco: `socio_2.rg`; Suhai: `rg_socio` (sempre o responsável).
+  const porPosicao = /^socio_(\d+)\.(rg|cpf|susep)$/.exec(nome);
+  if (porPosicao) {
+    return { tipo: 'documento', doc: `socio_${porPosicao[2]}`, socio: Number(porPosicao[1]), ausente };
+  }
+  const doResponsavel = /^(rg|cpf)_socio$/.exec(nome);
+  if (doResponsavel) {
+    return { tipo: 'documento', doc: `socio_${doResponsavel[1]}`, socio: 'responsavel', ausente };
+  }
+  return { tipo: 'documento', doc: DOCUMENTOS.has(nome) ? nome : undefined, ausente };
+}
+
+function correcao({ onde, codigo }: Falta): Correcao | null {
   const [secao, ...resto] = onde.split('.');
-  // o domicílio fiscal da Zurich sai da inscrição municipal anexada
-  if (secao === 'documentos' || onde === 'pedido.domicilio_fiscal') return { tipo: 'secao', id: 'sec-documentos' };
-  if (secao !== 'pedido') return null;
   const nome = resto.join('.');
-  if (nome === 'aceite') return { tipo: 'secao', id: 'sec-aceite' };
+  if (secao === 'documentos') return documento(nome, codigo === 'documento_ausente');
+  // o domicílio fiscal da Zurich sai da inscrição municipal anexada
+  if (onde === 'pedido.domicilio_fiscal') return documento('inscricao_municipal', false);
+  if (secao !== 'pedido') return null;
+  if (nome === 'aceite') return { tipo: 'aceite' };
   const campo = APELIDOS[nome] ?? nome;
   if (EDITAR.has(campo)) return { tipo: 'editar', campo };
   if (PERGUNTAS.has(campo)) return { tipo: 'perguntas', campo };
@@ -52,7 +74,8 @@ const ACAO: Record<Correcao['tipo'], string> = {
   editar: 'Corrigir',
   perguntas: 'Responder',
   socios: 'Abrir sócios',
-  secao: 'Ir para a seção',
+  aceite: 'Ir para a seção',
+  documento: 'Ir para o anexo',
 };
 
 /** Faltas do par antes do disparo; `revisao`/`versao` mudam quando o pedido muda. */
@@ -62,7 +85,8 @@ export function useConferenciaRobo(
   revisao: number,
   onUnauthorized: () => void,
 ) {
-  const [estado, setEstado] = useState<{ faltas: Falta[]; erro: boolean }>({ faltas: [], erro: false });
+  // null enquanto a consulta da revisão atual não termina: falta antiga não bloqueia o preparo.
+  const [resposta, setResposta] = useState<{ faltas: Falta[]; erro: boolean; falhou?: boolean } | null>(null);
   const [versao, setVersao] = useState(0);
 
   useEffect(() => {
@@ -70,19 +94,25 @@ export function useConferenciaRobo(
     const controller = new AbortController();
     lerConferencia(parId, controller.signal)
       .then((c) => {
-        if (!controller.signal.aborted) setEstado({ faltas: c.faltas, erro: false });
+        if (!controller.signal.aborted) setResposta({ faltas: c.faltas, erro: false });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) onUnauthorized();
-        else setEstado({ faltas: [], erro: true });
+        // `falhou`: erro inesperado, diferente do 503 "conferência indisponível"
+        else setResposta({ faltas: [], erro: true, falhou: !(error instanceof ApiError && error.status === 503) });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setResposta(null);
+    };
   }, [parId, ativo, revisao, versao, onUnauthorized]);
 
   return {
-    faltas: ativo ? estado.faltas : [],
-    erro: ativo && estado.erro,
+    resposta,
+    conferindo: ativo && resposta === null,
+    faltas: (ativo && resposta?.faltas) || [],
+    erro: ativo && Boolean(resposta?.erro),
     refazer: () => setVersao((n) => n + 1),
   };
 }
@@ -90,39 +120,57 @@ export function useConferenciaRobo(
 export function FaltasRobo({
   id,
   nome,
-  faltas,
-  erro,
+  resposta,
+  conferindo,
+  podeConfigurar,
   onTentar,
   onCorrigir,
 }: {
   id: string;
   nome: string;
-  faltas: Falta[];
-  erro: boolean;
+  resposta: { faltas: Falta[]; erro: boolean } | null;
+  conferindo: boolean;
+  podeConfigurar: boolean;
   onTentar: () => void;
   onCorrigir: (correcao: Correcao) => void;
 }) {
-  if (erro) {
-    return (
-      <div className="alert alert-warn" role="status">
-        {IconWarning}
-        <span style={{ flex: 1 }}>Não consegui conferir</span>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onTentar}>
-          Tentar de novo
-        </button>
-      </div>
-    );
-  }
-  if (faltas.length === 0) return null;
+  // Durante uma nova consulta o anúncio fica como está: só muda (e é lido) se o resultado mudar.
+  const [anuncio, setAnuncio] = useState('');
+  const novo = !resposta
+    ? null
+    : resposta.erro
+      ? `Não consegui conferir o que falta para a ${nome}.`
+      : resposta.faltas.length === 0
+        ? `Nada falta para a ${nome}.`
+        : `Falta para a ${nome}: ${resposta.faltas.map((f) => f.rotulo).join(', ')}.`;
+  if (novo !== null && novo !== anuncio) setAnuncio(novo);
+
   return (
+    <>
+      <p className="sr-only" role="status" data-testid="faltas-anuncio">
+        {anuncio}
+      </p>
+      {conferindo ? <p className="cad-sub">Conferindo o que falta…</p> : null}
+      {resposta?.erro ? (
+        <div className="alert alert-warn">
+          {IconWarning}
+          <span style={{ flex: 1 }}>Não consegui conferir</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onTentar}>
+            Tentar de novo
+          </button>
+        </div>
+      ) : null}
+      {resposta && resposta.faltas.length > 0 ? (
     <section id={id} className="cad-robo-falha" aria-label={`Falta para a ${nome}`}>
       <p>
         <strong>Falta para a {nome}</strong>
         <span className="cad-sub"> · o preparo fica desativado até resolver.</span>
       </p>
       <ul className="cad-docs">
-        {faltas.map((f) => {
-          const destino = correcao(f.onde);
+        {resposta.faltas.map((f) => {
+          const destino = correcao(f);
+          const acao =
+            destino?.tipo === 'documento' && destino.ausente && destino.doc ? 'Anexar' : destino && ACAO[destino.tipo];
           const sabido = f.codigo === 'ja_cadastrado';
           return (
             <li key={`${f.codigo}:${f.onde}`}>
@@ -136,6 +184,8 @@ export function FaltasRobo({
                 <Link className="btn btn-secondary btn-sm" to="/cadastros/acompanhamento">
                   Rever no Acompanhamento
                 </Link>
+              ) : f.onde.split('.')[0] === 'configuracao' && !podeConfigurar ? (
+                <span className="cad-sub">Só o gestor altera as configurações: o gestor corrige.</span>
               ) : f.onde.split('.')[0] === 'configuracao' ? (
                 <Link
                   className="btn btn-secondary btn-sm"
@@ -148,10 +198,10 @@ export function FaltasRobo({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  aria-label={`${ACAO[destino.tipo]}: ${f.rotulo}`}
+                  aria-label={`${acao}: ${f.rotulo}`}
                   onClick={() => onCorrigir(destino)}
                 >
-                  {ACAO[destino.tipo]}
+                  {acao}
                 </button>
               ) : null}
             </li>
@@ -159,5 +209,7 @@ export function FaltasRobo({
         })}
       </ul>
     </section>
+      ) : null}
+    </>
   );
 }

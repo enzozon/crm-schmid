@@ -345,6 +345,8 @@ export function RoboExcelsior({
   } | null>(null);
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const [disparando, setDisparando] = useState(false);
+  // Recusa `falta_dado` do disparo: vale até a conferência seguinte terminar.
+  const [recusaFalta, setRecusaFalta] = useState<{ texto: string; na: unknown } | null>(null);
   const [dialogo, setDialogo] = useState<'confirmar' | 'reconciliar' | null>(null);
 
   useEffect(() => {
@@ -379,7 +381,6 @@ export function RoboExcelsior({
             ? null
             : undefined;
 
-  const erro = erroPrevia ?? (erroResumoEfetivo ? 'Não foi possível carregar a prévia do robô.' : null);
 
   // Retomada da Youse (só anexa) e robô trabalhando não são conferidos.
   const faltasId = useId();
@@ -389,6 +390,8 @@ export function RoboExcelsior({
       (user?.papel === 'gestor' || user?.papel === 'administrativo') &&
       status === 'pronto_para_envio' &&
       !carregandoEfetivo &&
+      // sem o resumo não se sabe se há execução ou retomada
+      !(erroResumoEfetivo && !resumoEfetivo) &&
       envio?.situacao !== 'pendente' &&
       envio?.situacao !== 'rodando' &&
       !(envio?.situacao === 'faltam_documentos' && !envio.reconciliada_em) &&
@@ -401,6 +404,7 @@ export function RoboExcelsior({
   async function disparar() {
     setDisparando(true);
     setErroPrevia(null);
+    setRecusaFalta(null);
     try {
       await dispararRobo(parId);
       recarregarResumoEfetivo();
@@ -415,8 +419,11 @@ export function RoboExcelsior({
       }
       const codigo = error instanceof ApiError ? (error.detail as keyof typeof RECUSA | undefined) : undefined;
       if (error instanceof ApiError && error.detail === 'falta_dado' && error.faltas?.length) {
+        setRecusaFalta({
+          texto: `Falta completar ou conferir: ${[...new Set(error.faltas)].join(', ')}.`,
+          na: conferencia.resposta,
+        });
         conferencia.refazer();
-        setErroPrevia(`Falta completar ou conferir: ${[...new Set(error.faltas)].join(', ')}.`);
         return;
       }
       if (error instanceof ApiError && error.detail === 'conferencia_indisponivel') {
@@ -434,6 +441,15 @@ export function RoboExcelsior({
       setDisparando(false);
     }
   }
+
+  const recusa =
+    // num erro inesperado a recusa do servidor é a única pista do que falta: fica
+    recusaFalta &&
+    (!conferencia.resposta || conferencia.resposta === recusaFalta.na || conferencia.resposta.falhou)
+      ? recusaFalta.texto
+      : null;
+  const erro =
+    erroPrevia ?? recusa ?? (erroResumoEfetivo ? 'Não foi possível carregar a prévia do robô.' : null);
 
   const ativo = execucao?.situacao === 'pendente' || execucao?.situacao === 'rodando';
   const enviando = envio?.situacao === 'pendente' || envio?.situacao === 'rodando';
@@ -516,6 +532,11 @@ export function RoboExcelsior({
       {erro ? (
         <div className="alert alert-error" role="alert">
           {erro}
+          {erroResumoEfetivo ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={recarregarResumoEfetivo}>
+              Ler o resumo do robô de novo
+            </button>
+          ) : null}
         </div>
       ) : null}
       {execucao === undefined && !erro ? (
@@ -527,8 +548,9 @@ export function RoboExcelsior({
         <FaltasRobo
           id={faltasId}
           nome={nome}
-          faltas={conferencia.faltas}
-          erro={conferencia.erro}
+          resposta={conferencia.resposta}
+          conferindo={conferencia.conferindo}
+          podeConfigurar={gestor}
           onTentar={conferencia.refazer}
           onCorrigir={onCorrigir}
         />

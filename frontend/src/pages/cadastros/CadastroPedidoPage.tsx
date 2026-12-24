@@ -116,6 +116,8 @@ function texto(valor: string | null | undefined): string {
   return valor?.trim() ? valor : '—';
 }
 
+type AnexarPreset = { tipo?: string; socioId?: string };
+
 type Dialogo =
   | { tipo: 'status' | 'aviso'; parId: string }
   | { tipo: 'editar' | 'perguntas' | 'socios'; campo?: string }
@@ -134,6 +136,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   // Última recarga falhou com o pedido já na tela.
   const [falhou, setFalhou] = useState(false);
   const [dialogo, setDialogo] = useState<Dialogo>(null);
+  const [anexarPreset, setAnexarPreset] = useState<AnexarPreset | null>(null);
 
   useDocumentTitle(pedido ? `Pedido ${pedido.protocolo}` : 'Pedido de cadastro');
 
@@ -203,16 +206,45 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
     };
   }, [pedidoId, reloadKey, handleUnauthorized]);
 
-  const corrigir = useCallback((correcao: Correcao) => {
-    if (correcao.tipo !== 'secao') {
-      setDialogo(correcao);
-      return;
-    }
-    const titulo = document.getElementById(correcao.id);
-    titulo?.setAttribute('tabindex', '-1');
-    titulo?.focus();
-    titulo?.scrollIntoView?.({ block: 'start' });
-  }, []);
+  const corrigir = useCallback(
+    (correcao: Correcao) => {
+      if (correcao.tipo !== 'aceite' && correcao.tipo !== 'documento') {
+        setDialogo(correcao);
+        return;
+      }
+      if (correcao.tipo === 'documento' && correcao.doc) {
+        const socios = pedido?.socios ?? [];
+        const socio =
+          correcao.socio === 'responsavel'
+            ? socios.find((s) => s.responsavel)
+            : correcao.socio
+              ? socios[correcao.socio - 1]
+              : undefined;
+        // o robô aceita o RG no lugar do CPF e vice-versa
+        const troca: Record<string, string> = { socio_rg: 'socio_cpf', socio_cpf: 'socio_rg' };
+        const anexo = [correcao.doc, troca[correcao.doc]]
+          .map((tipo) =>
+            pedido?.documentos?.find(
+              (d) => d.tipo === tipo && (!socio || d.socio_id === socio.id),
+            ),
+          )
+          .find(Boolean);
+        if (!correcao.ausente && anexo) {
+          document.getElementById(`doc-${anexo.id}`)?.focus();
+          return;
+        }
+        setAnexarPreset({ tipo: correcao.doc, socioId: socio?.id });
+        return;
+      }
+      const titulo = document.getElementById(
+        correcao.tipo === 'aceite' ? 'sec-aceite' : 'sec-documentos',
+      );
+      titulo?.setAttribute('tabindex', '-1');
+      titulo?.focus();
+      titulo?.scrollIntoView?.({ block: 'start' });
+    },
+    [pedido],
+  );
 
   const voltar = (
     <Link to="/cadastros/pedidos" className="back-link">
@@ -418,6 +450,8 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
                 podeEditar={podeEditar}
                 documentos={pedido.documentos ?? []}
                 socios={pedido.socios ?? SEM_SOCIOS}
+                anexarPreset={anexarPreset}
+                setAnexarPreset={setAnexarPreset}
                 onAbrirSocios={() => setDialogo({ tipo: 'socios' })}
                 onRecarregar={recarregarTudo}
                 onUnauthorized={handleUnauthorized}
@@ -667,6 +701,8 @@ function DocumentosPedido({
   podeEditar,
   documentos,
   socios,
+  anexarPreset,
+  setAnexarPreset,
   onAbrirSocios,
   onRecarregar,
   onUnauthorized,
@@ -675,6 +711,8 @@ function DocumentosPedido({
   podeEditar: boolean;
   documentos: Documento[];
   socios: SocioResumo[];
+  anexarPreset: AnexarPreset | null;
+  setAnexarPreset: (preset: AnexarPreset | null) => void;
   onAbrirSocios: () => void;
   onRecarregar: () => void;
   onUnauthorized: () => void;
@@ -682,9 +720,6 @@ function DocumentosPedido({
   const nomeSocio = new Map(socios.map((s) => [s.id, s.nome]));
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [anexarPreset, setAnexarPreset] = useState<{ tipo?: string; socioId?: string } | null>(
-    null,
-  );
   const [lendoDoc, setLendoDoc] = useState<Documento | null>(null);
   const [removendoDoc, setRemovendoDoc] = useState<Documento | null>(null);
   const [removendo, setRemovendo] = useState(false);
@@ -877,7 +912,7 @@ function DocumentosPedido({
               doc.mime === 'application/pdf' &&
               TIPOS_PDF_LEGIVEIS.has(doc.tipo);
             return (
-              <li key={doc.id}>
+              <li key={doc.id} id={`doc-${doc.id}`} tabIndex={-1}>
                 <span>
                   {rotuloTipoDocumento(doc.tipo)}
                   {doc.socio_id ? ` de ${nomeSocio.get(doc.socio_id) ?? 'sócio'}` : ''}

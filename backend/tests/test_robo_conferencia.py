@@ -328,3 +328,23 @@ def test_cadastro_ja_conhecido_nao_foi_para_a_fila(
     assert gestor.post(url).json()["detail"] == "falta_dado"
     with owner_engine.connect() as db:
         assert not db.scalar(text("SELECT count(*) FROM robo_execucoes"))
+
+
+@pytest.mark.parametrize(
+    "campo",
+    [
+        "agencia_cadastro",
+        "assessoria_nome",
+        "assessoria_documento",
+        "descricao_solicitacao",
+        "deseja_email_contato",
+    ],
+)
+def test_mapfre_falta_da_configuracao_sai_uma_vez(campo: str) -> None:
+    snap = _snap("mapfre")
+    snap["config"]["valores_fixos"].pop(campo)
+    resultado = conferencia.conferir_snapshot("mapfre", snap, PRONTO)
+    assert not resultado.pronto
+    assert [(f.codigo, f.onde) for f in resultado.faltas] == [
+        ("config_incompleta", f"configuracao.{campo}")
+    ]
