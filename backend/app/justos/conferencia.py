@@ -11,7 +11,7 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
@@ -115,8 +115,7 @@ class _Crm:
 
     abertura: date
     apolices: dict[str, _NoCrm]
-    descontos: dict[str, dict[date, int]] = field(repr=False)  # apólice e mês
-    primeiro_desconto: dict[str, date]
+    descontos: dict[str, dict[date, int]] = field(repr=False)  # apólice e dia
     publicadas: dict[date, _Publicada]  # do titular da posição conferida
     de_outros: set[date]  # meses publicados para outro titular
     manuais: set[date]
@@ -142,7 +141,7 @@ class _Crm:
             return True
         if a.nunca_contou:
             return None
-        desconto = self.primeiro_desconto.get(apolice)
+        desconto = min(self.descontos.get(apolice, {}), default=None)
         inteira = (
             p.com_apolices
             or not a.anual
@@ -517,15 +516,20 @@ def _cancelamentos(
     não provam, e aí o mês não passa de "parcial"."""
     saida: dict[date, _Cancelado] = defaultdict(_Cancelado)
     emissoes = {v.apolice: v.dia for v in vendas}
-    contado: dict[tuple[str, date], int] = defaultdict(int)
-    faltam = {(a, mes) for a, por_mes in crm.descontos.items() for mes in por_mes}
+    faltam = {(a, dia) for a, por_dia in crm.descontos.items() for dia in por_dia}
+
+    def por_mes(apolice: str, dias: Iterable[date]) -> dict[date, int]:
+        soma: dict[date, int] = defaultdict(int)
+        for dia in dias:
+            soma[dia.replace(day=1)] += crm.descontos[apolice][dia]
+        return {mes: x for mes, x in soma.items() if x}
 
     def janela(apolice: str, de: date, ate: date) -> dict[date, int]:
-        no_crm = crm.descontos.get(apolice, {})
-        # A primeira coleta com a lista e a última podem ser do mesmo mês: ele entra nas duas.
-        lida = {mes: x for mes, x in no_crm.items() if de < mes <= ate or mes == ate}
-        faltam.difference_update((apolice, mes) for mes in lida)
-        return {mes: x for mes, x in lida.items() if x}
+        """O que o CRM descontou depois do dia `de` até o dia `ate`, por mês. A coleta lê o portal
+        uma vez por dia: o movimento do dia é dela."""
+        dias = [dia for dia in crm.descontos.get(apolice, {}) if de < dia <= ate]
+        faltam.difference_update((apolice, dia) for dia in dias)
+        return por_mes(apolice, dias)
 
     def provar(apolice: str, mes: date, centavos: int) -> None:
         conta = crm.conta(apolice, emissoes.get(apolice, mes), mes)
@@ -537,7 +541,6 @@ def _cancelamentos(
             saida[mes].motivos.add("so_o_crm_exclui")
         elif centavos and conta:
             saida[mes].provado += centavos
-            contado[apolice, mes] += centavos
             saida[mes].quantas += 1
 
     def duvidar(apolice: str, do_crm: dict[date, int], motivo: str) -> None:
@@ -546,19 +549,19 @@ def _cancelamentos(
             if conta is None:
                 saida[mes].motivos.add("so_o_crm_exclui")
             elif conta:
-                # O CRM soma o mês inteiro: aqui entra só o que ainda não foi contado nele.
-                saida[mes].so_no_crm += centavos - contado[apolice, mes] if centavos else 0
-                contado[apolice, mes] = centavos or contado[apolice, mes]
+                saida[mes].so_no_crm += centavos
                 saida[mes].motivos.add(motivo)
 
     # Anual: entra no mês em que a coleta a vê cancelada.
     antes: dict[str, _Estado] = {}
-    mes_antes, completa = date.min, None  # None: ainda não há coleta anterior
+    dia_antes, completa = date.min, None  # None: ainda não há coleta anterior
     for mes, quando, da_coleta in _coletas(db, tenant, meses, agora):
         estados = _estados(da_coleta, desde, vistas, crm, quando)
+        dia = quando.astimezone(_SAO_PAULO).date()
         for apolice in antes.keys() - estados.keys():  # saiu do extrato
             descontou = any(
-                mes_antes < m <= mes or m == mes for m in crm.descontos.get(apolice, {})
+                dia_antes < d <= dia or d.replace(day=1) == mes
+                for d in crm.descontos.get(apolice, {})
             )
             zerada = antes[apolice] == (0, None) and not descontou
             estados[apolice] = (0, None) if zerada else (None, "fora_do_extrato")
@@ -568,18 +571,16 @@ def _cancelamentos(
                 base = antes[apolice][0]
             elif completa:
                 base = 0
-            do_crm = janela(apolice, mes_antes, mes)
+            # A que não estava na coleta anterior pode ter desconto deste mês de antes dela.
+            de = dia_antes if apolice in antes else min(dia_antes, mes - timedelta(days=1))
+            do_crm = janela(apolice, de, dia)
             if valor is None:
                 # Só o mês em que a dúvida aparece fica marcado, e os que o CRM descontou nela.
                 nova = apolice not in antes or base is not None
                 duvidar(apolice, ({mes: 0} if nova else {}) | do_crm, motivo or "sem_prova")
                 continue
             if base is None:
-                descontado = sum(
-                    x
-                    for m, x in crm.descontos.get(apolice, {}).items()
-                    if m <= mes_antes and m != mes
-                )
+                descontado = sum(x for d, x in crm.descontos.get(apolice, {}).items() if d <= de)
                 delta, seguro = valor - descontado, False
             else:
                 delta, seguro = valor - base, not do_crm.keys() - {mes}
@@ -587,7 +588,7 @@ def _cancelamentos(
                 duvidar(apolice, do_crm, "historico_incompleto")
             else:
                 provar(apolice, mes, delta)
-        antes, mes_antes = estados, mes
+        antes, dia_antes = estados, dia
         completa = all(m.premio_certo for m in da_coleta.values())
 
     # Mensal: só a primeira cobrança devolvida, no dia do estorno, que o extrato mostra.
@@ -625,9 +626,11 @@ def _cancelamentos(
         else:
             provar(v.apolice, mes, centavos)
 
-    for apolice, mes in faltam:
-        if centavos := crm.descontos[apolice][mes]:
-            duvidar(apolice, {mes: centavos}, "so_o_crm_prova")
+    dias_que_faltam: dict[str, list[date]] = defaultdict(list)
+    for apolice, dia in faltam:
+        dias_que_faltam[apolice].append(dia)
+    for apolice, dias in dias_que_faltam.items():
+        duvidar(apolice, por_mes(apolice, dias), "so_o_crm_prova")
     if ruins:  # a devolução pode estar no que faltou ler
         for mes in meses:
             if mes >= min(ruins):
@@ -638,16 +641,10 @@ def _cancelamentos(
 def _ler_crm(db: Session, tenant: UUID, titular: UUID) -> _Crm:
     t = {"t": tenant, "u": titular}
     descontos: dict[str, dict[date, int]] = defaultdict(dict)
-    primeiro: dict[str, date] = {}
     for r in db.execute(
-        text(
-            "SELECT codigo,date_trunc('month',dia)::date AS mes,sum(centavos)::bigint AS centavos,"
-            " min(dia) AS dia FROM justos_apolices_movimentos WHERE tenant_id=:t GROUP BY 1,2"
-        ),
-        t,
+        text("SELECT codigo,dia,centavos FROM justos_apolices_movimentos WHERE tenant_id=:t"), t
     ):
-        descontos[r.codigo][r.mes] = r.centavos
-        primeiro[r.codigo] = min(r.dia, primeiro.get(r.codigo, r.dia))
+        descontos[r.codigo][r.dia] = r.centavos
     publicadas: dict[date, _Publicada] = {}
     de_outros: set[date] = set()
     for r in db.execute(
@@ -685,7 +682,6 @@ def _ler_crm(db: Session, tenant: UUID, titular: UUID) -> _Crm:
             )
         },
         descontos=descontos,
-        primeiro_desconto=primeiro,
         publicadas=publicadas,
         de_outros=de_outros,
         manuais=set(

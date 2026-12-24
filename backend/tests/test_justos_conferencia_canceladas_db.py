@@ -373,3 +373,32 @@ def test_apolice_que_o_extrato_mostra_fora_nao_depende_da_marca(c: Cenario) -> N
     assert c.coletar(date(2026, 12, 30), ENCOLHIDA, CANCELADA)
     assert c.coletar(UTIL, [], {})
     assert ver(c, DEZ) == certo(0)
+
+
+ESTORNADA = [*ENCOLHIDA, linha("a", "-10.00", "2027-02-10", (3, 3))]
+
+
+@pytest.mark.parametrize("caso", ["estorno", "reativada", "erro_do_crm"])
+def test_o_que_muda_depois_da_primeira_coleta_com_a_lista_confere(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    with monkeypatch.context() as mp:
+        antigo(mp)
+        c = publicado(owner_engine, time_a, portal, monkeypatch)
+        assert c.coletar(UTIL, INTEIRA, ATIVA) and c.aberta == JAN
+        assert c.coletar(date(2027, 1, 5), ENCOLHIDA, CANCELADA)
+        assert c.coletar(date(2027, 2, 1), ENCOLHIDA, CANCELADA) and c.aberta == FEV
+    assert c.coletar(date(2027, 2, 2), ENCOLHIDA, CANCELADA)
+    antes = ("parcial", "historico_incompleto", 0, 7000)
+    assert (ver(c, JAN), ver(c, FEV)) == (antes, certo(0))
+    if caso == "erro_do_crm":
+        monkeypatch.setattr(apolices, "pago_comprovado", lambda *_: 2900)
+    linhas, lista = (INTEIRA, ATIVA) if caso == "reativada" else (ESTORNADA, CANCELADA)
+    fevereiro = {
+        "estorno": certo(1000),
+        "reativada": certo(-7000),
+        "erro_do_crm": ("diverge", "calculo", 1000, 100),
+    }[caso]
+    for dia in (date(2027, 2, 10), date(2027, 2, 11), date(2027, 3, 2)):
+        assert c.coletar(dia, linhas, lista)
+        assert (ver(c, JAN), ver(c, FEV)) == (antes, fevereiro)
