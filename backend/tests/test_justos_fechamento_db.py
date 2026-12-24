@@ -19,6 +19,7 @@ from app.base_corretores.dias_uteis import feriados_nacionais
 from app.cadastros.listas import FalhaLista
 from app.justos import apolices, coleta
 from app.justos.coletor import FUSO, extrato, meses_ate
+from app.robos import avisos
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
 from tests.test_justos_coleta_db import (
@@ -294,6 +295,43 @@ def test_automatica_suspensa_espera_o_editor(dezembro: Cenario) -> None:
     assert (c.nas_metas(DEZ), c.aberta) == (30000, JAN)
 
 
+def test_mes_preso_com_a_coleta_concluida_avisa_uma_vez(dezembro: Cenario) -> None:
+    c = dezembro
+    enviados: list[str] = []
+
+    def enviar(texto: str, _: Any = None) -> bool:
+        if "sem fechar" in texto:  # fevereiro também avisa a comissão provisória de dezembro
+            enviados.append(texto)
+        return True
+
+    c.mp.setattr(coleta, "avisar", avisos.avisar)
+    c.mp.setattr(avisos, "configuracao", lambda: ("ficticio", "ficticio"))
+    c.mp.setattr(avisos, "enviar", enviar)
+    configurar(c.time, ligada=False)
+    configurar(c.time)  # suspensa: a coleta conclui, mas só o editor publica
+    assert c.coletar(DOMINGO, DUAS) is True
+    assert enviados == []  # antes do primeiro dia útil é o normal
+    for dia in (UTIL, date(2027, 1, 5), date(2027, 1, 6)):
+        assert c.coletar(dia, DUAS) is True
+        sql(c.engine, "UPDATE robo_avisos SET enviado_em=enviado_em-interval '2 days'")
+    [aviso] = enviados
+    assert "o mês 12/2026 passou do primeiro dia útil sem fechar" in aviso
+    # janeiro preso é outra situação
+    assert c.publicar() == 200
+    assert (c.aberta, len(enviados)) == (JAN, 1)
+    configurar(c.time, ligada=False)
+    configurar(c.time)
+    for dia in (date(2027, 2, 1), date(2027, 2, 2)):
+        assert c.coletar(dia, DUAS) is True
+        sql(c.engine, "UPDATE robo_avisos SET enviado_em=enviado_em-interval '2 days'")
+    assert len(enviados) == 2 and "o mês 01/2027 passou" in enviados[1]
+
+
+def test_coleta_que_fecha_nao_avisa(dezembro: Cenario) -> None:
+    assert dezembro.coletar(UTIL, DUAS) is True
+    assert (dezembro.aberta, dezembro.portal.avisos) == (JAN, [])
+
+
 def test_mes_sem_publicacao_nao_fecha_na_coleta(dezembro: Cenario) -> None:
     """Titular trocado e a leitura do antigo despublicada: dezembro espera a do novo."""
     c = dezembro
@@ -450,11 +488,32 @@ def test_primeira_posicao_guarda_a_abertura_do_calendario(
     assert (tenant, sem_linha, guardada) == (time_a.tenant, esperada, esperada)
 
 
-def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) -> None:
-    def alembic(*args: str) -> None:
-        r = subprocess.run(["alembic", *args], cwd=ALEMBIC, capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
+def alembic(*args: str) -> None:
+    r = subprocess.run(["alembic", *args], cwd=ALEMBIC, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
+
+def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
+    c = dezembro
+    assert c.coletar(UTIL, UMA) is True
+    assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
+    permissoes = """SELECT proowner, prosecdef, proacl::text, proconfig FROM pg_proc
+        WHERE oid='public.justos_fechar(uuid,uuid,text)'::regprocedure"""
+    antes = sql(c.engine, permissoes)
+    funcoes = sql(c.engine, FUNCOES)
+    try:
+        alembic("downgrade", "0092")
+        assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
+        assert sql(c.engine, permissoes) == antes
+    finally:
+        alembic("upgrade", "0093")
+    assert sql(c.engine, FUNCOES) == funcoes
+    assert sql(c.engine, permissoes) == antes
+    assert c.coletar(date(2027, 2, 1), UMA) is True
+    assert (c.aberta, c.nas_metas(DEZ)) == (date(2027, 2, 1), 10000)
+
+
+def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) -> None:
     assert importar(time_a.cliente("editor"), time_a, montar({ABERTA: 100})).status_code == 200
     novas = sql(owner_engine, FUNCOES)
     try:
