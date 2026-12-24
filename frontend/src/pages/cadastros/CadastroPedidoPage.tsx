@@ -713,6 +713,12 @@ function DocumentosPedido({
           );
           return;
         }
+        if (error.detail === 'youse_aguarda_documentos') {
+          setErroRemocao(
+            'O cadastro da Youse parou por falta de documentos e vai continuar com a lista já aprovada. Conclua ou reconcilie a Youse antes de remover este documento.',
+          );
+          return;
+        }
         if (error.detail === 'robo_em_execucao') {
           setErroRemocao('O robô está usando o pedido. Tente quando ele terminar.');
           return;

@@ -39,6 +39,7 @@ from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
 
 PAR_LIBERADO = (409, {"detail": "par_liberado"})
+YOUSE_AGUARDA = (409, {"detail": "youse_aguarda_documentos"})
 DUPLICADO = (422, {"detail": {"campo": "duplicado"}})
 
 
@@ -139,7 +140,7 @@ def test_so_copia_que_vale_libera_a_remocao(
 
 
 @pytest.mark.parametrize(
-    "situacao, esperado", [("faltam_documentos", PAR_LIBERADO), ("revisao_manual", (204, None))]
+    "situacao, esperado", [("faltam_documentos", YOUSE_AGUARDA), ("revisao_manual", (204, None))]
 )
 def test_copia_fica_enquanto_o_cadastro_espera_retomada(
     adm: TestClient,
@@ -163,6 +164,35 @@ def test_copia_fica_enquanto_o_cadastro_espera_retomada(
         p=par,
     )
     assert remover(adm, pedido_id, um) == esperado
+
+
+@pytest.mark.parametrize(
+    "depois_da_previa, esperado", [(False, YOUSE_AGUARDA), (True, (204, None))]
+)
+def test_copia_anexada_depois_da_liberacao_e_espera_da_youse(
+    adm: TestClient,
+    portal: TestClient,
+    pedido_id: str,
+    owner_engine: Engine,
+    raiz: Path,
+    depois_da_previa: bool,
+    esperado: tuple[int, Any],
+) -> None:
+    """Anexada entre a liberação e a prévia aprovada, está na lista; depois da prévia, não."""
+    um = anexar(adm, owner_engine, pedido_id, cartao())
+    par = liberar(adm, portal, pedido_id)
+    dois = copiar(owner_engine, um, raiz)
+    sql(
+        owner_engine,
+        "INSERT INTO robo_execucoes (tenant_id, par_id, pedido_por, situacao, aprovada_em)"
+        " SELECT s.tenant_id, s.id, (SELECT id FROM usuarios LIMIT 1), 'faltam_documentos',"
+        " d.criado_em + CASE WHEN :depois THEN -1 ELSE 1 END * interval '1 microsecond'"
+        " FROM pedido_seguradoras s, pedido_documentos d WHERE s.id = :p AND d.id = :d",
+        depois=depois_da_previa,
+        p=par,
+        d=dois,
+    )
+    assert remover(adm, pedido_id, dois) == esperado
 
 
 def test_mesmo_arquivo_de_outro_socio_nao_e_copia(

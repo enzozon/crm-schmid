@@ -3,8 +3,8 @@
 - cadastro_remover_documento: o documento que já valeu para um par liberado pode sair se sobrar
   outro do mesmo tipo (e do mesmo sócio) com o mesmo sha256. A cópia que fica herda a data e a
   marca da equipe: sem isso, uma cópia anexada depois da liberação sairia em seguida e o pedido
-  ficaria sem o documento. Com par em faltam_documentos (Youse) a cópia não sai: a retomada
-  compararia outra lista.
+  ficaria sem o documento. Com par em faltam_documentos (Youse), documento da lista aprovada não
+  sai (`youse_aguarda_documentos`): a retomada compararia outra lista.
 - cadastro_anexar_documento e publico_registrar_documento recusam o mesmo arquivo no mesmo tipo e
   sócio (pedido_invalido, DETAIL `duplicado`).
 
@@ -41,6 +41,20 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
                 "    SELECT d.* INTO v_doc FROM public.pedido_documentos d\n",
             ),
             (
+                "    -- anexado depois da liberação não valeu para ela:",
+                """\
+    -- Youse à espera de retomada: ela só anexa se a lista for a mesma que foi aprovada
+    IF EXISTS (
+        SELECT 1 FROM public.robo_execucoes e
+          JOIN public.pedido_seguradoras s ON s.tenant_id = e.tenant_id AND s.id = e.par_id
+         WHERE s.tenant_id = v_tenant AND s.pedido_id = p_pedido
+           AND e.situacao = 'faltam_documentos' AND e.reconciliada_em IS NULL
+           AND v_doc.criado_em <= coalesce(e.aprovada_em, 'infinity')) THEN
+        RAISE EXCEPTION 'youse_aguarda_documentos' USING ERRCODE = 'P0001';
+    END IF;
+    -- anexado depois da liberação não valeu para ela:""",
+            ),
+            (
                 "        RAISE EXCEPTION 'par_liberado' USING ERRCODE = 'P0001';\n",
                 f"""\
         SELECT d.id INTO v_copia FROM public.pedido_documentos d
@@ -49,12 +63,7 @@ TROCAS: list[tuple[str, list[tuple[str, str]]]] = [
            AND d.socio_id IS NOT DISTINCT FROM v_doc.socio_id
            AND {_VIGENTE}
          ORDER BY d.criado_em, d.id LIMIT 1;
-        -- Youse à espera de retomada: ela só anexa se a lista for a mesma que foi aprovada
-        IF v_copia IS NULL OR EXISTS (
-            SELECT 1 FROM public.robo_execucoes e
-              JOIN public.pedido_seguradoras s ON s.tenant_id = e.tenant_id AND s.id = e.par_id
-             WHERE s.tenant_id = v_tenant AND s.pedido_id = p_pedido
-               AND e.situacao = 'faltam_documentos' AND e.reconciliada_em IS NULL) THEN
+        IF v_copia IS NULL THEN
             RAISE EXCEPTION 'par_liberado' USING ERRCODE = 'P0001';
         END IF;
         -- a cópia que fica passa a ser a que valeu para a liberação, com a mesma proteção
