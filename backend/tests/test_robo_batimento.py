@@ -118,6 +118,8 @@ def test_passo_so_atualiza_a_presenca(owner_engine: Engine) -> None:
     def executar(_engine: Engine) -> None:
         batimento.passo()
 
+    with owner_engine.begin() as conn:  # o teste se repete no mesmo banco
+        conn.execute(text("DELETE FROM robo_batimentos WHERE robo = 'excelsior'"))
     executar(owner_engine)  # o primeiro ponto da história do robô
     primeira = linha()
     assert primeira is not None and primeira.resultado == "ok"
