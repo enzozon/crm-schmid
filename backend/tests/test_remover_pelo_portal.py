@@ -1,4 +1,4 @@
-"""Portal: remoção de documento com o robô usando a lista (#522, #529). Só dados fictícios."""
+"""Portal: remoção com o robô usando a lista (#522, #529) ou pedido liberado (#538). Fictício."""
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -14,8 +14,8 @@ from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto
 from tests.test_documento_repetido import ids
 from tests.test_documento_repetido import pedido_id as pedido_id
+from tests.test_pedido_equipe import aceitar, anexar, cartao, link, pares, preparar, sql
 from tests.test_pedido_equipe import adm as adm
-from tests.test_pedido_equipe import anexar, cartao, link, sql
 from tests.test_pedido_equipe import corretor as corretor
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -179,6 +179,9 @@ def test_portal_espera_o_robo_terminar(
         f" concluido_em = now(){previa if fim == 'previa_pronta' else ''}",
         s=fim,
     )
+    # parado, mas ainda liberado: só remove quando o par sai da fila (#538)
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+    sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'em_analise'")
     assert remover(portal, token, documento).status_code == 204
     assert ids(owner_engine) == set() and arquivos(raiz) == []
 
@@ -256,13 +259,16 @@ def test_disparo_espera_a_remocao_aberta(
     publico_engine: Engine,
     equipe: dict[str, Pessoa],
 ) -> None:
-    """Remoção ainda sem commit: a execução só nasce depois, já com a lista nova."""
+    """Remoção ainda sem commit: liberação e execução só vêm depois, já com a lista nova."""
     documento = enviar(portal, token, cartao()).json()["id"]
-    par = _par_na_fila(owner_engine)
+    [(par,)] = sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'em_analise' RETURNING id")
 
     def disparar() -> None:
         with app_engine.begin() as conn:
             contexto(conn, equipe["gestor"].tenant, equipe["gestor"].token)
+            conn.execute(
+                text("SELECT cadastro_mudar_status(:p, 'pronto_para_envio', NULL)"), {"p": par}
+            )
             conn.execute(text("SELECT cadastro_disparar_robo(:p)"), {"p": par})
 
     with ThreadPoolExecutor(1) as grupo:
@@ -290,6 +296,106 @@ def test_migracao_0106_sobe_desce_e_sobe(
         [antiga] = sql(owner_engine, FUNCAO)
         assert "metlife_acoes" in nova[0] and "metlife_acoes" not in antiga[0]
         assert "remocao_indisponivel" in antiga[0]
+        # dono, permissões e cabeçalho (SECURITY DEFINER, search_path) são os de antes
+        assert antiga[1:] == nova[1:]
+        assert antiga[0].split("$function$")[0] == nova[0].split("$function$")[0]
+    finally:
+        sobe = _alembic("upgrade", "head")
+    assert sobe.returncode == 0, sobe.stderr
+    assert sql(owner_engine, FUNCAO) == [nova]
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+
+
+def _status(owner: Engine, seguradora: str, status: str) -> None:
+    sql(
+        owner,
+        "UPDATE pedido_seguradoras SET status = CAST(:s AS status_pedido_seguradora)"
+        " WHERE seguradora = :g",
+        s=status,
+        g=seguradora,
+    )
+
+
+def test_portal_nao_remove_de_pedido_liberado(
+    portal: TestClient, token: str, owner_engine: Engine, raiz: Path
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, "excelsior", "pronto_para_envio")
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+    assert ids(owner_engine) == {documento} and len(arquivos(raiz)) == 1
+    removidos = "SELECT count(*) FROM pedido_historico WHERE observacao LIKE 'documento rem%'"
+    assert sql(owner_engine, removidos) == [(0,)]
+    # documento que não existe continua com a resposta dele
+    inexistente = resposta(remover(portal, token, str(uuid.uuid4())))
+    assert inexistente == (422, {"detail": {"campo": "documento"}})
+
+
+@pytest.mark.parametrize("status", ["solicitado", "em_analise", "pendente"])
+def test_portal_remove_com_o_par_em_outro_estado_aberto(
+    portal: TestClient, token: str, owner_engine: Engine, raiz: Path, status: str
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, "excelsior", status)
+    assert remover(portal, token, documento).status_code == 204
+    assert ids(owner_engine) == set() and arquivos(raiz) == []
+
+
+@pytest.mark.parametrize("liberado", ["excelsior", "mapfre"])
+def test_um_par_liberado_basta_para_recusar(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    raiz: Path,
+    liberado: str,
+) -> None:
+    token = criar_no_portal(portal, ("excelsior", "mapfre"))
+    documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, liberado, "pronto_para_envio")
+    assert sql(owner_engine, "SELECT count(*), count(DISTINCT status) FROM pedido_seguradoras") == [
+        (2, 2)
+    ]
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+    assert ids(owner_engine) == {documento} and len(arquivos(raiz)) == 1
+
+
+def test_liberado_de_outra_corretora_nao_interfere(
+    portal: TestClient, token: str, owner_engine: Engine
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, "excelsior", "pronto_para_envio")
+    vizinho = portal.post("/publico/pedidos", json=pedido(cnpj=CNPJ_B)).json()["token"]
+    dele = enviar(portal, vizinho, cartao()).json()["id"]
+    # de fora, dos dois lados, responde como inexistente
+    alheio = (422, {"detail": {"campo": "documento"}})
+    assert resposta(remover(portal, vizinho, documento)) == alheio
+    assert resposta(remover(portal, token, dele)) == alheio
+    assert remover(portal, vizinho, dele).status_code == 204
+    assert ids(owner_engine) == {documento}
+
+
+def test_documento_da_equipe_nao_revela_a_liberacao(
+    adm: TestClient, portal: TestClient, pedido_id: str, owner_engine: Engine
+) -> None:
+    documento = anexar(adm, owner_engine, pedido_id, cartao())
+    token = link(adm, pedido_id)
+    aceitar(portal, token, ["excelsior", "mapfre"])
+    assert preparar(adm, str(pares(adm, pedido_id)["excelsior"]["id"])).status_code == 200
+    r = remover(portal, token, documento)
+    assert resposta(r) == (422, {"detail": {"campo": "documento"}})
+
+
+def test_migracao_0109_sobe_desce_e_sobe(
+    portal: TestClient, token: str, owner_engine: Engine, raiz: Path
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, "excelsior", "pronto_para_envio")
+    [nova] = sql(owner_engine, FUNCAO)
+    try:
+        assert _alembic("downgrade", "0106").returncode == 0
+        [antiga] = sql(owner_engine, FUNCAO)
+        assert "pronto_para_envio" in nova[0] and "pronto_para_envio" not in antiga[0]
+        assert "metlife_acoes" in antiga[0]
         # dono, permissões e cabeçalho (SECURITY DEFINER, search_path) são os de antes
         assert antiga[1:] == nova[1:]
         assert antiga[0].split("$function$")[0] == nova[0].split("$function$")[0]
