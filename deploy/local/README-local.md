@@ -258,8 +258,8 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
   nesse horário, ele roda no próximo boot. O backup vai para
   `~/.local/state/crm/backup/AAAA-MM-DD.dump.age` (guarda 7 cópias).
 - Os documentos do cadastro (`~/.local/state/crm/uploads`, spec 017g) vão num backup cifrado
-  próprio, com a mesma chave: `backup/AAAA-MM-DD.uploads.tar.age` (guarda 7). A cópia para o
-  Google Drive leva só o dump; os uploads vão para o HD externo junto com a pasta `backup/`.
+  próprio, com a mesma chave: `backup/AAAA-MM-DD.uploads.tar.age` (guarda 7). Vai para o
+  HD externo junto com a pasta `backup/`; para o Google Drive, só se você ligar (veja abaixo).
 - As provas de coleta da Justos (`~/.local/state/crm/justos-prova`, spec 053) vão em outro, do mesmo
   jeito: `backup/AAAA-MM-DD.provas.tar.age` (guarda 7), também sem cópia no Google Drive.
   Se só elas falharem, o dump segue para o Google Drive e o serviço marca falha no fim.
@@ -269,7 +269,36 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
   Windows em uma linha e o backup diário copia o arquivo cifrado para lá (guarda 30):
   `echo 'G:\Meu Drive\backups_schmid' > ~/.config/crm/backup-destino-windows`.
   Se o Drive estiver fechado, o backup local fica feito e o serviço marca falha no journal.
+  Esta configuração leva só o dump; a dos documentos é outra.
 - Copie também para o HD externo com o `backup-hd.sh` de sempre.
+
+### Documentos do cadastro no Google Drive (opcional, desligado de fábrica)
+
+Leva só o `AAAA-MM-DD.uploads.tar.age`, já cifrado, e guarda 7 cópias lá (spec 017g, regra 11).
+
+1. **Ligar:** rode o `instalar.sh` para atualizar os scripts. Com o Google Drive para computador
+   aberto, crie uma pasta **sem compartilhamento** e grave o caminho dela:
+   `echo 'G:\Meu Drive\backups_documentos' > ~/.config/crm/backup-documentos-destino-windows`.
+   Nunca guarde a chave privada do age no Drive.
+2. **Conferir:** `systemctl --user start crm-backup.service` e `journalctl --user -u crm-backup -n 20`.
+   Deve aparecer "documentos cifrados copiados para o Google Drive e conferidos". Isso prova a cópia
+   na pasta do notebook; veja em drive.google.com se o arquivo do dia terminou de subir.
+   Se falhar, o backup local e a cópia do dump continuam valendo e o serviço marca falha no journal.
+   Na primeira vez, rode duas vezes no mesmo dia (exercita a troca da cópia do dia) e veja se ficou um
+   arquivo só. No 8º dia, confira se há 7 cópias: é a primeira vez que a limpeza apaga alguma.
+3. **Desligar:** `rm ~/.config/crm/backup-documentos-destino-windows`. As cópias já enviadas ficam no
+   Drive e param de vencer: apague os `*.uploads.tar.age` da pasta e esvazie a lixeira do Drive.
+4. **Restaurar da cópia externa:** baixe o arquivo do Drive e use a chave do pendrive, sempre num
+   diretório novo. Depois siga o passo dos uploads abaixo (inclusive o expurgo) e apague o download:
+
+```bash
+~/.local/state/crm/deploy/restaurar.sh --uploads \
+  /mnt/c/Users/SEU_USUARIO/Downloads/AAAA-MM-DD.uploads.tar.age \
+  /caminho/no/pendrive/crm-backup.key /tmp/uploads-restaurados
+```
+
+O que a retenção apaga vai para a lixeira do Drive, que o Google esvazia em 30 dias. Para uma exclusão
+pedida pelo titular valer antes disso, apague também as cópias antigas e esvazie a lixeira.
 
 O timer opcional `crm-teste-restauracao.timer` agenda o ensaio para domingo às 13h30,
 com recuperação do horário perdido e limite de 30 minutos. O ensaio usa as travas

@@ -178,13 +178,18 @@ def test_backup_de_ponta_a_ponta(tmp_path: Path, caso: str) -> None:
     python.chmod(0o700)
     # cópia dos scripts sem nenhum caminho real: Postgres, PowerShell e segredos são falsos
     comum = (DEPLOY / "comum.sh").read_text()
-    pgbin = "readonly PGBIN=/usr/lib/postgresql/16/bin"
-    assert comum.count(pgbin) == 1
-    (scripts / "comum.sh").write_text(comum.replace(pgbin, f"readonly PGBIN={bins}"))
-    backup = (DEPLOY / "backup.sh").read_text()
-    powershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-    assert backup.count(powershell) == 1
-    (scripts / "backup.sh").write_text(backup.replace(powershell, str(bins / "powershell.exe")))
+    for real, falso in (
+        ("PGBIN=/usr/lib/postgresql/16/bin", f"PGBIN={bins}"),
+        (
+            "POWERSHELL=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+            f"POWERSHELL={bins / 'powershell.exe'}",
+        ),
+    ):
+        assert comum.count(f"readonly {real}\n") == 1
+        comum = comum.replace(real, falso)
+    (scripts / "comum.sh").write_text(comum)
+    shutil.copy(DEPLOY / "backup.sh", scripts)
+    assert "powershell.exe" not in (scripts / "backup.sh").read_text()
     destino = tmp_path / "destino-windows"
     destino.write_text(f"{drive}\n")
     env, chave = _ambiente(tmp_path, raiz)
