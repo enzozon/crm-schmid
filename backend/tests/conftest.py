@@ -353,6 +353,7 @@ def publico_engine() -> Iterator[Engine]:
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "cadastro_marcas_descartadas, "
     "metlife_acoes, metlife_dados, metlife_auditoria, "
     "justos_apolices_movimentos, justos_fechamentos, justos_apolices, "
     "justos_corretoras, justos_corretoras_meses, "
