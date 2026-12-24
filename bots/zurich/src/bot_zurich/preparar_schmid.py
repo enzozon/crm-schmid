@@ -4,12 +4,10 @@ import json
 import time
 from datetime import date
 from importlib import import_module
-from uuid import UUID
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, text
 
 from .extracao import ExtratorAnthropic
-from .modelos import Documento, Evidencia
 from .orcamento_crm import ExtracaoOrcada, OrcamentoSchmid
 from .preparo_crm import preparar_um
 from .runtime_schmid import RuntimeSchmid
@@ -60,10 +58,9 @@ def main() -> int:
             extrator = ExtratorAnthropic(cliente, orcamento.cfg.modelo)
             orcada = ExtracaoOrcada(extrator.extrair, orcamento)
 
-            def extrair(tenant: UUID, documento: Documento) -> dict[str, Evidencia]:
-                # Três leituras lentas passariam dos 5 minutos do robo_parado.
-                batimento.bater(engine, "zurich", "ok")
-                return orcada(tenant, documento)
+            @batimento.durante("zurich")
+            def preparar(_engine: Engine) -> str | None:
+                return preparar_um(runtime, orcada, date.today())
 
             ultima_batida = float("-inf")
             while True:
@@ -75,7 +72,7 @@ def main() -> int:
                 if agenda.devido(time.monotonic()) and dia_util(date.today()):
                     ok = canario.verificar_canario(engine, pagina)
                     agenda.registrar(ok, time.monotonic(), date.today())
-                situacao = preparar_um(runtime, extrair, date.today())
+                situacao = preparar(engine)
                 if situacao is not None:
                     print(json.dumps({"situacao": situacao}), flush=True)
                     continue
