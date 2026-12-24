@@ -402,3 +402,22 @@ def test_o_que_muda_depois_da_primeira_coleta_com_a_lista_confere(
     for dia in (date(2027, 2, 10), date(2027, 2, 11), date(2027, 3, 2)):
         assert c.coletar(dia, linhas, lista)
         assert (ver(c, JAN), ver(c, FEV)) == (antes, fevereiro)
+
+
+@pytest.mark.parametrize("erro_do_crm", [False, True])
+def test_cancelada_vista_na_ultima_coleta_do_mes_sem_prova_e_parcial(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, erro_do_crm: bool
+) -> None:
+    if erro_do_crm:
+        monkeypatch.setattr(apolices, "pago_comprovado", lambda *_: 2900)
+    with monkeypatch.context() as mp:
+        mp.setattr(prova, "conteudo", lambda *_: 1 / 0)
+        assert c.coletar(date(2026, 12, 31), ENCOLHIDA, CANCELADA)
+        assert ver(c, DEZ)[0] == "sem_prova"
+    for dia in (UTIL, date(2027, 1, 5), date(2027, 2, 2)):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA)
+        if erro_do_crm:
+            assert (ver(c, DEZ)[0], ver(c, JAN)[0]) == ("diverge", "diverge")
+        else:
+            esperado = ("parcial", "historico_incompleto")
+            assert (ver(c, DEZ), ver(c, JAN)) == ((*esperado, 0, 7000), (*esperado, 0, 0))

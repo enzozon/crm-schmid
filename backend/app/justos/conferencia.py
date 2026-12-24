@@ -585,7 +585,9 @@ def _cancelamentos(
             else:
                 delta, seguro = valor - base, not do_crm.keys() - {mes}
             if not seguro and sum(do_crm.values()) == delta:
-                duvidar(apolice, do_crm, "historico_incompleto")
+                # Descontada depois da última coleta com prova do mês: nem ele nem este têm prova.
+                visto = {} if base is None else {mes: 0}
+                duvidar(apolice, visto | do_crm, "historico_incompleto")
             else:
                 provar(apolice, mes, delta)
         antes, dia_antes = estados, dia
