@@ -387,10 +387,11 @@ def rodar_comando(
     *segs: str,
     dry: bool = False,
     batidas: list[str] | None = None,
+    trava: Any = nullcontext,
 ) -> int:
     from app.robos import batimento
 
-    monkeypatch.setattr(listas, "trava_chrome", nullcontext)
+    monkeypatch.setattr(listas, "trava_chrome", trava)
     guardar = [] if batidas is None else batidas
     monkeypatch.setattr(batimento, "bater", lambda _e, _r, situacao, _p: guardar.append(situacao))
     monkeypatch.setattr(lt, "Consultas", lambda _http: None)
@@ -463,6 +464,49 @@ def test_excesso_de_consultas_tem_texto_proprio_e_conta_uma_tentativa(
     assert time_a.cliente("editor").get("/justos/coleta").json()["falha"] == texto
     [c] = sql(owner_engine, "SELECT tentativas_dia FROM justos_coleta_config")
     assert c.tentativas_dia == 1
+
+
+def test_chrome_ocupado_bate_e_avisa_uma_vez_no_dia(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.robos import avisos
+
+    def ocupado() -> Any:
+        raise FalhaLista("chrome_ocupado")
+
+    monkeypatch.delenv(lt.CHAVE, raising=False)
+    enviados: list[str] = []
+    monkeypatch.setattr(avisos, "configuracao", lambda: ("token-ficticio", "1"))
+
+    def enviar(texto: str, _cliente: Any = None) -> bool:
+        enviados.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    configurar(time_a)
+    portal(extratos())
+    batidas: list[str] = []
+    for _ in range(2):
+        assert rodar_comando(monkeypatch, time_a, batidas=batidas, trava=ocupado) == 1
+        # fora do silêncio de uma hora, ainda no mesmo dia
+        sql(
+            owner_engine,
+            "UPDATE robo_avisos SET enviado_em=greatest(enviado_em-interval '2 hours',"
+            " date_trunc('day',now() AT TIME ZONE 'America/Sao_Paulo')"
+            " AT TIME ZONE 'America/Sao_Paulo')",
+        )
+    assert batidas == ["falha", "falha"]
+    [texto] = enviados
+    assert "Chrome dos robôs ficou ocupado" in texto
+    assert rodar_comando(monkeypatch, time_a, dry=True, batidas=batidas, trava=ocupado) == 0
+    # nenhuma tentativa do dia foi gasta, e a rodada seguinte coleta
+    assert sql(owner_engine, "SELECT tentativas_dia FROM justos_coleta_config")[0][0] == 0
+    assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 0
+    assert batidas == ["falha", "falha", "ok"]
+    # no dia seguinte volta a avisar
+    sql(owner_engine, "UPDATE robo_avisos SET enviado_em=enviado_em-interval '1 day'")
+    assert rodar_comando(monkeypatch, time_a, trava=ocupado) == 1
+    assert len(enviados) == 2
 
 
 def test_seguradora_justos_so_depende_da_chave_na_tela(

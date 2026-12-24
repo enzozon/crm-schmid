@@ -58,6 +58,7 @@ MOTIVOS = {
     "leitura_falha": "falhou duas vezes hoje",
     "leitura_freio": "freio: novos demais, todos foram à revisão",
     "leitura_cadastros": "cadastros novos criados",
+    "chrome_ocupado": "o Chrome dos robôs ficou ocupado e a leitura não rodou",
     # spec 046: só o motivo e contagens
     "justos_login": "a coleta da renda Justos precisa de login no portal",
     "justos_falha": "a coleta da renda Justos falhou e nada foi gravado",
