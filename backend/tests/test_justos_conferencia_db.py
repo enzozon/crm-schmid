@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,7 @@ BOA = {FECHADA: [ANUAL, MENSAL], ABERTA: [NOVA, linha("mensal", "30.10", str(ABE
 VIGENTES = "vigentes"
 SEM_SITUACAO = ("sem_prova", "falta_situacao_da_apolice")
 CERTO = ("confere", None)
+NAO_INTEGRO = ("diverge", "arquivo_diverge_do_portal")
 MES_CERTO = dict.fromkeys(("comissao", "emissoes", "emitida", "linhas", "movimento"), CERTO) | {
     "cancelada": SEM_SITUACAO,
     "liquida": SEM_SITUACAO,
@@ -239,6 +240,7 @@ def test_erro_do_primeiro_calculo_diverge_so_na_medida(
         ("sha_trocado", "arquivo_alterado"),
         ("sem_resumo", "sem_resumo"),
         ("invalido", "arquivo_invalido"),
+        ("de_outro_mes", "arquivo_invalido"),
     ],
 )
 def test_sem_prova_nunca_confere(
@@ -253,6 +255,8 @@ def test_sem_prova_nunca_confere(
         )
     elif caso == "sem_resumo":
         mudar_arquivo(monkeypatch, lambda doc: doc.update(resumo=None))
+    elif caso == "de_outro_mes":
+        mudar_arquivo(monkeypatch, lambda doc: doc.update(mes="2025-04"))
     else:
         mudar_arquivo(monkeypatch, lambda doc: doc["linhas"][0].update(premio="abc"))
     configurar(time_a)
@@ -434,6 +438,138 @@ def test_falha_ao_montar_as_ativas_nao_derruba_a_coleta(
     assert set(r.values()) == {("sem_prova", "conferencia_falhou")}
     saida = capsys.readouterr().out
     assert "prova falha conferencia_falhou" in saida and "apolice anual" not in saida
+
+
+def linha_repetida(doc: dict[str, Any]) -> None:
+    """A parcela 2 duas vezes e a 3 nenhuma: total, somas e emitida continuam certos."""
+    [segunda] = [li for li in doc["linhas"] if li["parcela"] == [2, 3]]
+    [terceira] = [li for li in doc["linhas"] if li["parcela"] == [3, 3]]
+    terceira["parcela"] = segunda["parcela"]
+
+
+def sem_comissao(doc: dict[str, Any]) -> None:
+    doc["linhas"][0]["comissao"] = None
+
+
+def em_utc(doc: dict[str, Any]) -> None:
+    for li in doc["linhas"]:
+        li["movido_em"] = datetime.fromisoformat(li["movido_em"]).astimezone(UTC).isoformat()
+
+
+@pytest.mark.parametrize(
+    ("mudar", "muda"),
+    [
+        (linha_repetida, dict.fromkeys(("emitida", "emissoes"), NAO_INTEGRO)),
+        (sem_comissao, {"comissao": ("parcial", "comissao_vazia")}),
+    ],
+)
+def test_arquivo_com_somas_certas_e_linhas_erradas_nao_confere(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any,
+    mudar: Callable[[dict[str, Any]], None], muda: dict[str, Any],
+) -> None:  # fmt: skip
+    mudar_arquivo(monkeypatch, mudar)
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, ENCOLHIDA)
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO | muda
+
+
+ULTIMO_DIA = (FECHADA + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+ESTORNO = linha("mensal", "-30.10", str(FECHADA), None, "-3.00")
+SEGUNDA = linha("mensal", "45.00", str(FECHADA + timedelta(days=1)), None, "4.00")
+
+
+@pytest.mark.parametrize(
+    ("de_fechada", "emitida_centavos"),
+    [
+        pytest.param([ANUAL, ESTORNO], 100000, id="mensal_so_com_estorno_no_primeiro_mes"),
+        pytest.param([ANUAL, MENSAL, ESTORNO], 103010, id="estorno_nao_e_venda"),
+        pytest.param([ANUAL, MENSAL, SEGUNDA], 103010, id="primeira_cobranca"),
+        pytest.param(
+            [linha("anual", "100.00", f"{ULTIMO_DIA}T23:30:00-03:00", (1, 10), "7.77"), MENSAL],
+            103010,
+            id="dia_de_sao_paulo",
+        ),
+        pytest.param(
+            [linha("anual", "100.00", str(ABERTA), (1, 10), "7.77"), MENSAL],
+            3010,
+            id="mes_do_dia_e_nao_do_extrato",
+        ),
+        pytest.param(
+            [linha("anual", "33.335", str(FECHADA), (1, 1), "7.777"), MENSAL],
+            6344,
+            id="meio_centavo_arredonda_para_cima",
+        ),
+    ],
+)
+def test_regras_da_emitida(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any,
+    de_fechada: list[dict[str, Any]], emitida_centavos: int,
+) -> None:  # fmt: skip
+    mudar_arquivo(monkeypatch, em_utc)
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, BOA | {FECHADA: de_fechada})
+    esperado = ("confere", None, emitida_centavos, emitida_centavos)
+    assert emitida(owner_engine, time_a) == esperado
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO
+    assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
+
+
+def test_arquivo_anterior_que_nao_bate_com_o_portal_nao_e_prova(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    configurar(time_a)
+    with monkeypatch.context() as mp:
+        mudar_arquivo(mp, lambda doc: doc["resumo"].update(linhas=9))
+        coletar(owner_engine, time_a, portal)
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+    assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 33010, 103010)
+
+
+def test_indice_de_outro_inquilino_nao_entra(
+    time_a: Time, time_b: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    """A ficou sem o índice de FECHADA; B tem o dele, lido na mesma hora."""
+    for time in (time_b, time_a):
+        configurar(time)
+    coletar(owner_engine, time_b, portal)
+    original = prova.guardar
+
+    def guardar(db: Any, *resto: Any) -> list[str]:
+        falhas = original(db, *resto)
+        db.execute(
+            text(
+                "UPDATE justos_provas SET lida_em=(SELECT max(lida_em) FROM justos_provas"
+                " WHERE tenant_id=:a) WHERE tenant_id=:b"
+            ),
+            {"a": time_a.tenant, "b": time_b.tenant},
+        )
+        db.execute(
+            text("DELETE FROM justos_provas WHERE tenant_id=:a AND mes=:m"),
+            {"a": time_a.tenant, "m": FECHADA},
+        )
+        return falhas
+
+    monkeypatch.setattr(prova, "guardar", guardar)
+    coletar(owner_engine, time_a, portal)
+    linhas = sql(
+        owner_engine,
+        "SELECT DISTINCT motivo,sha256 FROM conferencias WHERE tenant_id=:t AND mes=:m",
+        t=time_a.tenant,
+        m=FECHADA,
+    )
+    assert [tuple(li) for li in linhas] == [("sem_arquivo", None)]
+
+
+def test_erro_de_banco_no_calculo_nao_derruba_a_coleta(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(
+        conferencia, "_calcular", lambda db, *_: db.execute(text("SELECT 1/0")).all()
+    )
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert set(r.values()) == {("sem_prova", "conferencia_falhou")}
 
 
 def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
