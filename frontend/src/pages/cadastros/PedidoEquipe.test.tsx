@@ -270,6 +270,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
     ['sem_aceite', /aguarda o aceite da corretora/],
     ['enviado_por_fora', /enviado por fora/],
     ['divergencia_bloqueia', /divergência de CNPJ ou situação/],
+    ['documento_removido', /documento foi removido enquanto você liberava/],
   ] as const)('409 %s na mudança de status exibe mensagem clara', async (codigo, padrao) => {
     window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -283,7 +284,7 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/extracoes`)) return json([]);
       if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`)) return json(resumoRobosPedido());
       if (url.endsWith(`/cadastros/pares/${PAR_AGUARDANDO}/status`) && method === 'POST') {
-        return json({ codigo }, 409);
+        return json(codigo === 'documento_removido' ? { detail: codigo } : { codigo }, 409);
       }
       return new Response(null, { status: 404 });
     });

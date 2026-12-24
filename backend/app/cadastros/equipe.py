@@ -6,6 +6,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
@@ -103,7 +104,9 @@ def ler_documento(
         raise pdf.SemTexto
     resumo = db.execute(
         text("SELECT sha256 FROM pedido_documentos WHERE id = :id"), {"id": documento}
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if resumo is None:  # removido por outra pessoa depois da leitura auditada
+        return None
     db.commit()  # a auditoria vale e a conexão volta ao pool durante a leitura
     lidos: list[pdf.Lido] = []
     leitura, falha = "lido", None
@@ -157,10 +160,20 @@ def _lidos(
     return saida
 
 
-def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> None:
+def _documentos(db: Session, pedido: UUID) -> set[UUID]:
+    return set(
+        db.execute(
+            text("SELECT id FROM pedido_documentos WHERE pedido_id = :p AND situacao = 'ok'"),
+            {"p": pedido},
+        ).scalars()
+    )
+
+
+def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> tuple[UUID, set[UUID]] | None:
     """Antes de liberar um par da equipe, lê o que ninguém leu: a trava do banco usa o resultado.
 
-    O que foi lido já sai confirmado: a recusa da liberação não o desfaz."""
+    O que foi lido já sai confirmado: a recusa da liberação não o desfaz. Devolve o pedido e os
+    documentos com que quem liberou contava, para `conferir_documentos`."""
     pedido = db.execute(
         text("""
             SELECT p.id, p.cnpj FROM pedido_seguradoras s
@@ -169,9 +182,19 @@ def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> None:
         """),
         {"par": par},
     ).one_or_none()
-    if pedido is not None:
-        _lidos(db, pedido.id, pedido.cnpj, identidade, so_novos=True)
-        identidade()
+    if pedido is None:
+        return None
+    antes = _documentos(db, pedido.id)
+    _lidos(db, pedido.id, pedido.cnpj, identidade, so_novos=True)
+    identidade()
+    return pedido.id, antes
+
+
+def conferir_documentos(db: Session, lidos: tuple[UUID, set[UUID]] | None) -> None:
+    """Chamar depois de `cadastro_mudar_status`, na mesma transação: só as travas dela impedem
+    uma remoção entre a conferência e o commit. O 409 desfaz a liberação."""
+    if lidos is not None and lidos[1] - _documentos(db, lidos[0]):
+        raise HTTPException(409, detail="documento_removido")
 
 
 def _hash(campo: str, valores: list[s.ValorFonte]) -> bytes:

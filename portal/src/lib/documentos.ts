@@ -100,6 +100,7 @@ export async function listarDocumentos(token: string): Promise<DocumentoRecebido
 export function mensagemDaRemocao(erro: unknown): string {
   if (erro instanceof ErroPublico) {
     if (erro.campo === "pedido_fechado") return "O pedido já foi enviado à seguradora e não aceita mais remoção. Fale com a equipe da Schmid.";
+    if (erro.campo === "remocao_indisponivel") return "Este documento não pode ser removido agora. Fale com a equipe da Schmid.";
     if (erro.campo === "documento") return "Este arquivo já não está no cadastro. Atualize a página.";
     if (erro.campo === "token") return "O link do cadastro não vale mais. Fale com a equipe da Schmid.";
     if (erro.status === 403) return "A verificação de segurança falhou. Faça a verificação de novo e tente outra vez.";
