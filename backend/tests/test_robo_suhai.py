@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
+from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy import Engine, text
 
 from app.publico.documentos import raiz_uploads
@@ -1112,6 +1113,29 @@ def test_upload_falhou_aborta_e_marca_orfaos(
     exe = execucao(owner_engine, "finalizar")
     assert exe["motivo"] == "upload_falhou" and exe["diagnostico"]["anexos_orfaos"] is True
     assert falsa.submetidos == []
+
+
+@pytest.mark.navegador
+def test_falha_no_preenchimento_do_envio_grava_o_passo_preencher(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    batidas: list[str],
+) -> None:
+    assert preparar(owner_engine, falsa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    batidas.clear()
+
+    def cai(*_: Any) -> None:
+        raise PlaywrightError("campo fictício não respondeu")
+
+    monkeypatch.setattr(robo, "ler_previa", cai)  # depois da última seção
+    assert enviar(owner_engine, falsa) == "abortada"
+    assert execucao(owner_engine, "finalizar")["passo"] == "preencher"
+    assert len(batidas) > 3  # as seções continuam batendo
 
 
 @pytest.mark.navegador

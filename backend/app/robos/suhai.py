@@ -1332,7 +1332,8 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
                         schema = abrir(page, url)
                         conferir_schema(schema, valores)
                         passos.append("preencher")
-                        conferir(preencher_pagina(page, valores, passos))
+                        # as seções batem o ponto numa lista à parte: a falha grava "preencher"
+                        conferir(preencher_pagina(page, valores, batimento.Passos()))
                         passos.append("anexos")
                         anexar(page, anexos, envio)
                         passos.append("enviar")
