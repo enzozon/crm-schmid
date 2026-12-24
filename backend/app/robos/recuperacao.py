@@ -29,7 +29,10 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.robos import gasto_ia
-from app.robos.saneador import AVANCO, LIGACAO, VOCABULARIO, nome_ok, passo_ok, proibidos
+from app.robos.saneador import AVANCO, LIGACAO, VOCABULARIO_BASE, nome_ok, proibidos
+from app.robos.saneador import passo_ok as passo_ok
+
+VOCABULARIO = VOCABULARIO_BASE
 
 log = logging.getLogger(__name__)
 # Em DEBUG o SDK registra o pedido inteiro. Filtro, não nível: vale com ANTHROPIC_LOG=debug.

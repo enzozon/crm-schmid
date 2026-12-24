@@ -295,6 +295,21 @@ def test_elementos_iguais_sao_ambiguos(
     assert itens(owner_engine, execucao)[0]["motivo"] == "ambiguo"
 
 
+def test_nomes_distintos_so_no_vocabulario_do_diagnostico_sao_ambiguos(navegador: Page) -> None:
+    navegador.set_content(
+        '<label>Nome <input name="nome_text"></label><label>Nome <input name="nome_value"></label>'
+    )
+    candidatos = rec.coletar(navegador, CAMPO.tipo, SNAP)
+    assert rec.validar(
+        navegador,
+        CAMPO,
+        candidatos,
+        rec.Indicacao(elemento=1, confianca=0.9),
+        SNAP,
+        rec._contexto(navegador),
+    ) == (None, "ambiguo")
+
+
 IGUAL = "<label>Razão social da corretora <input></label>"
 OUTROS = f"<label>{'Telefone comercial da empresa ' * 4}<input></label>"
 

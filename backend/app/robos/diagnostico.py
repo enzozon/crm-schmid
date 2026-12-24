@@ -1,9 +1,9 @@
 """Diagnóstico por IA da falha final de um robô (spec 022, regras 4–6).
 
 Só o retrato saneado (app.robos.saneador), o passo, o código do erro e o seletor esperado vão
-para a API da Anthropic; passo e código só se forem do nosso código, e do seletor só as palavras
-da lista fixa do saneador. A IA só explica e sugere: nunca clica nem decide nada; o seletor
-sugerido aparece para o gestor e nunca é aplicado.
+para a API da Anthropic. Seletores fixos dos robôs passam inteiros por igualdade exata. Os
+demais passam pelo filtro de palavras do saneador. A IA só explica e sugere. O gestor recebe o
+seletor sugerido, sem aplicação automática.
 
 Custo: 1 chamada por execução que falhou (diagnostico IS NULL) e no máximo TETO_DIA por dia
 (fuso de São Paulo), contadas no banco, dentro do teto mensal que divide com a recuperação
@@ -30,7 +30,14 @@ from sqlalchemy.orm import Session
 
 from app.robos import gasto_ia
 from app.robos.catalogo import CATALOGO
-from app.robos.saneador import nome_ok, passo_ok, proibidos, so_vocabulario
+from app.robos.saneador import (
+    VOCABULARIO,
+    nome_ok,
+    passo_ok,
+    proibidos,
+    seletores_fixos,
+    so_vocabulario,
+)
 
 log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # o log do httpx não leva URL nem corpo
@@ -113,11 +120,13 @@ SISTEMA = (
 
 def seletor_do_erro(erro: BaseException, snapshot: Any = None) -> str | None:
     """Seletor citado na mensagem do Playwright (só o seletor; a mensagem não sai daqui), com o
-    mesmo filtro do saneador: sem "@", sem 3+ dígitos e sem nada de nome/string do snapshot."""
+    filtro de dados do snapshot para seletores que não são constantes dos robôs."""
     achado = re.search(r"""locator\((["'])(.{1,200}?)\1\)|selector "(.{1,200}?)\"""", str(erro))
     if not achado:
         return None
     seletor = achado.group(2) or achado.group(3)
+    if seletor in seletores_fixos():
+        return seletor
     return seletor if nome_ok(seletor, proibidos(snapshot)) else None
 
 
@@ -139,14 +148,17 @@ def _interpretar(corpo: dict[str, object]) -> Diagnostico | None:
 
 def _passo(falha: Falha) -> str:
     """O passo que vai para a IA e o banco: um dos nossos ou só com palavras conhecidas."""
-    return falha.passo if falha.passo in PASSOS else passo_ok(falha.passo)
+    return falha.passo if falha.passo in PASSOS else passo_ok(falha.passo, VOCABULARIO)
 
 
 def _pedido(falha: Falha) -> str:
     codigo = falha.codigo if falha.codigo in CODIGOS else "desconhecido"
+    seletor = falha.seletor_esperado or ""
+    if seletor not in seletores_fixos():
+        seletor = so_vocabulario(seletor)
     return (
         f"Passo: {_passo(falha)}\nErro: {codigo}\n"
-        f"Seletor esperado: {so_vocabulario(falha.seletor_esperado or '') or '(desconhecido)'}\n"
+        f"Seletor esperado: {seletor or '(desconhecido)'}\n"
         "<retrato_pagina>\n"
         + falha.retrato.replace("retrato_pagina", "retrato-pagina")  # não fecha a tag antes
         + "\n</retrato_pagina>"

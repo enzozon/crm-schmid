@@ -169,6 +169,7 @@ def test_pessoa_fora_do_pedido_nao_sai(
         ("contato@banco.com.br", "…"),
         ("\u0418e", "…"),  # letra cirílica não pode sumir e deixar o "e"
         ("Joa\u0303o", "…"),  # acento separado da letra
+        ("Dados ⓩⓤⓛⓔⓘⓒⓐ 🇧🇷 \u0301 / Nome", "Dados … / Nome"),
         ("", ""),
         ("#btnProximo:enabled:visible", "#btnProximo:enabled:visible"),
         ("form:has(#cnpj) button[type=submit]", "form:has(#cnpj) button[type=submit]"),
@@ -190,6 +191,34 @@ def test_vocabulario_nao_tem_nome_nem_sobrenome_comum() -> None:
         " leal campos ramos porto rosa reis pais pessoa nascimento barreira link page prado franco"
     )
     assert not VOCABULARIO & set(comuns.split())
+
+
+def test_seletores_fixos_e_ids_da_pagina() -> None:
+    seletores = [c.seletor for c in suhai.CAMPOS] + [
+        "#step2",
+        "#termos",
+        "#nomeS",
+        "#cepS",
+        "#pais",
+    ]
+    for seletor in seletores:
+        erro = Exception(f'waiting for locator("{seletor}")')
+        falha = Falha("empresa", "tela", "", diagnostico.seletor_do_erro(erro))
+        assert f"Seletor esperado: {seletor}\n" in diagnostico._pedido(falha)
+        assert f'id="{seletor[1:]}"' in retrato(f'<input id="{seletor[1:]}">')
+
+    for com_texto in (True, False):
+        pagina = '<input id="pais" name="pais"><input id="Pais">'
+        arvore = retrato(pagina, com_texto=com_texto)
+        assert 'id="pais" name="…"' in arvore
+        assert 'id="…"' in arvore
+        assert 'id="pais"' not in retrato(pagina, {"nome": "pais"}, com_texto=com_texto)
+    parecido = suhai.CAMPOS[0].seletor + "-Zuleica"
+    assert "Zuleica" not in diagnostico._pedido(Falha("empresa", "tela", "", parecido))
+    assert "Zuleica" not in retrato(f'<input id="{parecido[1:]}">')
+    assert 'id="public-Short-Numeric-Document-…"' in retrato(
+        '<input id="public-Short-Numeric-Document-Zuleica">'
+    )
 
 
 def test_passos_e_codigos_dos_robos_nao_viram_desconhecido() -> None:

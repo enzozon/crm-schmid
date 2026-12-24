@@ -3,7 +3,7 @@ palavras que ele divide com a recuperação (spec 048, regra 3).
 
 Entra só a estrutura: tag, id, name, classes, role, type, rótulos (aria-label, placeholder,
 title) e o texto de títulos, botões e labels. De tudo isso só passa palavra do VOCABULARIO, como
-foi escrita na página; o resto vira "…". Fica de fora:
+foi escrita na página. Ids exatos dos seletores fixos também ficam. O resto vira "…". Fica de fora:
 - valor de input, textarea e select (o atributo value nunca entra e o texto deles também não);
 - o texto, rótulo ou nome inteiro que contenha uma string do snapshot do par ou uma palavra (3+
   letras) de nome ou e-mail do snapshot, sem diferenciar maiúsculas nem acentos;
@@ -14,6 +14,7 @@ Com com_texto=False (Bradesco, sem snapshot para filtrar nomes) nenhum texto nem
 import re
 import unicodedata
 from collections.abc import Iterable
+from functools import cache
 from html.parser import HTMLParser
 from typing import Any
 
@@ -42,11 +43,9 @@ LIGACOES = {"das", "dos"}  # "Maria dos Santos" não pode apagar "Dados da empre
 
 AVANCO = {"avancar", "continuar", "proximo", "proxima", "prosseguir", "seguinte", "next"}
 LIGACAO = {"para", "a", "o", "ir", "etapa", "passo", "pagina", "tela", "step"}
-# Únicas palavras da página que vão para a IA (diagnóstico e recuperação) e para o banco; o resto
-# vira "…". Nome de pessoa ou empresa não se reconhece por regra, então nada fora daqui sai. Ficam
-# de fora de propósito as que também são sobrenome ou nome: nascimento, pessoa, pais, campos,
-# ramos, porto, rosa, reis. As recusas da recuperação leem a página crua, nunca esta lista.
-VOCABULARIO = frozenset(
+# Vocabulário da recuperação. Palavras que também são nomes ou sobrenomes ficam de fora.
+# As recusas de envio e consentimento leem a página crua.
+VOCABULARIO_BASE = frozenset(
     AVANCO
     | LIGACAO
     | set(
@@ -72,22 +71,116 @@ VOCABULARIO = frozenset(
         " expedicao emissao validade estado civil sexo quota participacao percentual"
         # passos dos robôs e nomes de campo
         " fiscal previa formulario anexo anexos arquivo validar campo input txt btn select"
-        " receber novidades comunicacao documentos"
-        # estrutura de página e de formulário (HTML, ARIA, classes e seletores comuns)
-        " form button text checkbox radio option label field fieldset password submit reset search"
-        " file upload date month number tel url hidden visible enabled disabled selected checked"
-        " active required invalid error alert modal dialog menu header footer container wrapper"
-        " content body row col list listbox combobox textbox switch autocomplete dropdown table"
-        " panel tab tabpanel item group control primary secondary icon spinner loading status name"
-        " value type title id class role placeholder has not first nth css xpath app mat bs media"
-        " expansion expanded flag segmento attachment attachments testid"
-        # estado da tela, para reconhecer login, captcha, erro e site fora
-        " captcha recaptcha hcaptcha login senha usuario entrar acesso sessao expirada erro alerta"
-        " invalido invalida obrigatorio obrigatoria tente novamente indisponivel manutencao".split()
+        " receber novidades comunicacao".split()
     )
 )
+# Os termos de estrutura do diagnóstico não distinguem candidatos na recuperação.
+VOCABULARIO = VOCABULARIO_BASE | frozenset(
+    "documentos"
+    # estrutura de página e de formulário (HTML, ARIA, classes e seletores comuns)
+    " form button text checkbox radio option label field fieldset password submit reset search"
+    " file upload date month number tel url hidden visible enabled disabled selected checked"
+    " active required invalid error alert modal dialog menu header footer container wrapper"
+    " content body row col list listbox combobox textbox switch autocomplete dropdown table"
+    " panel tab tabpanel item group control primary secondary icon spinner loading status name"
+    " value type title id class role placeholder has not first nth css xpath app mat bs media"
+    " expansion expanded flag segmento attachment attachments testid"
+    # estado da tela, para reconhecer login, captcha, erro e site fora
+    " captcha recaptcha hcaptcha login senha usuario entrar acesso sessao expirada erro alerta"
+    " invalido invalida obrigatorio obrigatoria tente novamente indisponivel manutencao".split()
+)
+VOCABULARIO_ID = VOCABULARIO | {"public", "short", "numeric", "document"}
 PASSO = re.compile(r"[a-z]+(?:_[a-z]+)*\d?")
 OMITIDO = "…"
+
+
+@cache
+def seletores_fixos() -> frozenset[str]:
+    # Os executores importam o saneador. Consulte suas tabelas só ao sanear a primeira falha.
+    from app.cadastros.listas import CAMPO_SENHA
+    from app.robos import bradesco_cadastro as br
+    from app.robos import canario, excelsior, suhai, youse
+
+    return frozenset(
+        {
+            *(campo.seletor for campo in suhai.CAMPOS),
+            *(f"#publicForm-Attachment-{campo}" for campo, _ in suhai.ANEXOS),
+            *(f"#iti-{i}__item-br" for i in suhai.TELEFONES.values()),
+            suhai.ENVIAR,
+            suhai.DESAFIO,
+            ".iti",
+            ".iti__selected-country",
+            "[role=listbox]:visible",
+            "[data-testid=date-input-wrapper]",
+            "[data-testid=month-input]",
+            "[data-testid=attachments-input-file]",
+            *canario.ETAPA1,
+            *canario.ETAPAS_2_3,
+            *(s for _, _, s in excelsior.TEXTOS),
+            *(s for s in excelsior.CONHECEU.values() if s),
+            "#step2",
+            "#step2:visible",
+            "#razaoSocial:visible",
+            "#btnProximo:enabled",
+            "#btnProximo:enabled:visible",
+            "#seguradorasDropdown",
+            "#pis_inss",
+            "#dependenteNao",
+            ".autocomplete-item",
+            ".spinner-border",
+            "xpath=..",
+            *(s for _, _, s, _ in br.CAMPOS_EMPRESA if s),
+            *(s for _, s, _ in br.CAMPOS_SOCIO),
+            br.CNPJ,
+            br.JURIDICA,
+            br.AVANCAR,
+            br.CLIQUE_AQUI,
+            br.SEGMENTO,
+            br.ITEM_SUCURSAL,
+            br.CONTINUAR_SUCURSAL,
+            br.RECARREGAR_SUSEP,
+            br.BOTAO_FORM,
+            br.ABRIR_PAINEL,
+            br.PAINEL,
+            br.LISTA_SOCIOS,
+            br.LISTA_SOCIOS + br.LINHAS_SOCIOS,
+            br.MODAL_ERRO,
+            br.ANEXANDO,
+            "#declaracao1",
+            "select#cidade",
+            f"{br.PAINEL} mat-radio-group#tipoPessoa",
+            *(
+                f"input#{a.entrada}[type=file], #{a.entrada} input"
+                for a in br.ANEXOS_EMPRESA + br.ANEXOS_SOCIO
+            ),
+            *(", ".join(f'[name="{n}"]' for n in campo.nomes) for campo in youse.CAMPOS),
+            *(
+                f'input[name="{campo.nomes[0]}"]:checked'
+                for campo in youse.CAMPOS
+                if campo.tipo == "radio"
+            ),
+            *(f'[name="{n}"]' for n in youse.TERMOS),
+            *(f'input[type="checkbox"][name="{n}"]' for n in youse.TERMOS),
+            'input[type="checkbox"], [role="checkbox"]',
+            'input[type="file"]',
+            CAMPO_SENHA,
+        }
+    )
+
+
+@cache
+def _ids_fixos() -> frozenset[str]:
+    from app.robos import suhai
+
+    ids = {id_ for s in seletores_fixos() for id_ in re.findall(r"#([\w-]+)", s)}
+    # No DOM cada alternativa de rádio tem o id do campo seguido do índice (Sim/Não).
+    ids.update(
+        f"{campo.seletor[1:]}-{i}"
+        for campo in suhai.CAMPOS
+        if campo.tipo == "Radio"
+        for i in range(len(suhai.SIM_NAO))
+    )
+    return frozenset(ids)
 
 
 def proibidos(snapshot: Any) -> set[str]:
@@ -139,29 +232,35 @@ def nome_ok(valor: str, proibido: Iterable[str]) -> bool:
     )
 
 
-def passo_ok(passo: str) -> str:
+def passo_ok(passo: str, vocabulario: frozenset[str] = VOCABULARIO_BASE) -> str:
     """O passo, se for um identificador fixo de palavras conhecidas (vai para a IA e o banco)."""
-    conhecido = PASSO.fullmatch(passo) and set(re.findall("[a-z]+", passo)) <= VOCABULARIO
+    conhecido = PASSO.fullmatch(passo) and set(re.findall("[a-z]+", passo)) <= vocabulario
     return passo if conhecido else "desconhecido"
 
 
-def _conhecida(palavra: str, proibido: Iterable[str]) -> bool:
+def _conhecida(palavra: str, proibido: Iterable[str], vocabulario: frozenset[str]) -> bool:
     # sem descartar letra de outro alfabeto: "Иe" não pode virar "e"
     letras = unicodedata.normalize("NFKD", palavra)
     plano = "".join(c for c in letras if not unicodedata.combining(c)).casefold()
-    return plano in VOCABULARIO and not _tem_proibido(plano, proibido)
+    return plano in vocabulario and not _tem_proibido(plano, proibido)
 
 
-def so_vocabulario(texto: str, proibido: Iterable[str] = ()) -> str:
+def so_vocabulario(
+    texto: str, proibido: Iterable[str] = (), vocabulario: frozenset[str] = VOCABULARIO
+) -> str:
     """O texto como veio, com cada sequência de palavras fora do VOCABULARIO trocada por um "…".
     Pontuação e maiúsculas ficam: "#btnProximo" continua servindo de seletor."""
     if _tem_proibido(_normal(texto), proibido):
         return OMITIDO
     # e-mail inteiro sai, mesmo que as partes sejam conhecidas
-    pedacos = [OMITIDO if "@" in p else p for p in unicodedata.normalize("NFC", texto).split()]
-    marcado = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "\0", " ".join(pedacos))  # razaoSocial são duas
+    texto = unicodedata.normalize("NFC", texto)
+    if "@" in texto:
+        texto = re.sub(r"\S+", lambda m: OMITIDO if "@" in m[0] else m[0], texto)
+    texto = re.sub(r"[^\w\x20-\x7e]", OMITIDO, texto)
+    texto = re.sub(" +", " ", texto.strip(" "))
+    marcado = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "\0", texto)
     filtrado = re.sub(
-        r"[^\W_]+", lambda m: m[0] if _conhecida(m[0], proibido) else OMITIDO, marcado
+        r"[^\W_]+", lambda m: m[0] if _conhecida(m[0], proibido, vocabulario) else OMITIDO, marcado
     )
     return _juntar(filtrado).replace("\0", "")
 
@@ -180,6 +279,13 @@ class _Retrato(HTMLParser):
         self.ignorando = 0  # dentro de script/style/select...
         self.capturas: list[tuple[str, list[str], list[str]]] = []  # (tag, linha, pedaços)
 
+    def _atributo(self, chave: str, valor: str) -> str:
+        if chave == "id":
+            if valor in _ids_fixos() and nome_ok(valor, self.proibido):
+                return valor
+            return so_vocabulario(valor, self.proibido, VOCABULARIO_ID)
+        return so_vocabulario(valor, self.proibido)
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         vazia = tag in VAZIAS
         if self.ignorando:
@@ -190,7 +296,7 @@ class _Retrato(HTMLParser):
             return
         a = {k: v or "" for k, v in attrs}
         atributos = {
-            chave: so_vocabulario(a[chave], self.proibido)
+            chave: self._atributo(chave, a[chave])
             for chave in ("id", "name", "role", "type", *(ROTULOS if self.com_texto else ()))
             if a.get(chave, "").strip()
         }
