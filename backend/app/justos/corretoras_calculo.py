@@ -184,8 +184,8 @@ def insights_cancelamento(
         aumentos = [
             (delta, a.nome)
             for i, a in corretoras.items()
-            if (delta := a.cancelada - (antes[i].cancelada if i in antes else 0)) > 0
-            and a.cancelada > 0
+            # mês anterior negativo (reativação) não aumenta o que foi cancelado neste
+            if (delta := a.cancelada - max(0, antes[i].cancelada if i in antes else 0)) > 0
         ]
         if aumentos:
             delta, nome = min(aumentos, key=lambda item: (-item[0], item[1]))

@@ -19,7 +19,7 @@ const SELO = {
 
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-export const NOTA_APOLICES = 'Emitida, cancelada e líquida vêm das apólices. Em mês fechado o prêmio emitido não muda mais e pode diferir da emitida. O cancelamento entra no mês em que aparece.';
+export const NOTA_APOLICES = 'Emitida, cancelada e líquida vêm das apólices. Em mês fechado o prêmio emitido não muda mais e pode diferir da emitida. O cancelamento entra no mês em que aparece. Apólice a conferir ainda não conta como cancelada.';
 
 export function CabecalhoApolices() {
   return (

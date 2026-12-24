@@ -106,3 +106,11 @@ def test_insights_de_cancelamento() -> None:
     assert insights_cancelamento(FEV, JAN, {JAN: igual, FEV: igual}) == []
     assert insights_cancelamento(None, None, {JAN: jan}) == []
     assert insights_cancelamento(FEV, JAN, {}) == []
+
+
+def test_aumento_do_cancelamento_ignora_mes_anterior_negativo() -> None:
+    alfa = UUID(int=1)
+    jan: dict[UUID | None, Apolices] = {alfa: Apolices("Alfa", 1000, -5000)}
+    fev: dict[UUID | None, Apolices] = {alfa: Apolices("Alfa", 1000, 100)}
+    frases = dict(insights_cancelamento(FEV, JAN, {JAN: jan, FEV: fev}))
+    assert frases["g"].endswith("maior aumento: Alfa (R$ 1,00).")
