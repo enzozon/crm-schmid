@@ -79,8 +79,9 @@ DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
             WHERE x.tenant_id = c.tenant_id AND x.pedido_id = c.id),
           (SELECT max(a.em) FROM auditoria_cadastro a
             WHERE a.tenant_id = c.tenant_id AND a.pedido_id = c.id
-              AND (a.acao IN ('editar_complemento', 'remover_documento')
-                   OR (a.acao = 'editar_pedido' AND 'anexar_documento' = ANY (a.campos)))),
+              -- Decisão de 23/12/2026: mexer no pedido reinicia o prazo; só ler não conta.
+              AND a.acao IN ('editar_complemento', 'remover_documento', 'editar_pedido',
+                             'editar_bancarios', 'pedido_gerar_link', 'disparar_robo')),
           c.documentos_expurgados_em - make_interval(months => :abandono),
           CASE WHEN NOT coalesce((
                  SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))

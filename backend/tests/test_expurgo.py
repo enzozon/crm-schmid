@@ -283,6 +283,43 @@ def test_prazo_dos_dados_bancarios(
     assert expurgo.executar(owner_engine).bancarios == 0
 
 
+@pytest.mark.parametrize(
+    ("acao", "vence"),
+    [
+        ("editar_pedido", 0),
+        ("editar_bancarios", 0),
+        ("pedido_gerar_link", 0),
+        ("disparar_robo", 0),
+        ("ler_bancarios", 1),
+    ],
+)
+def test_bancarios_mexer_no_pedido_parado_reinicia_o_prazo(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    acao: str,
+    vence: int,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    pid = _novo(portal, owner_engine)
+    _envelhecer(owner_engine, pid, "13 months")
+    assert _vence(owner_engine) == 1
+    _sql(
+        owner_engine,
+        "INSERT INTO auditoria_cadastro (tenant_id, acao, pedido_id)"
+        " SELECT tenant_id, :a, id FROM pedidos_cadastro WHERE id = :p",
+        p=pid,
+        a=acao,
+    )
+    assert expurgo.executar(owner_engine).bancarios == vence
+    assert _bancarios(owner_engine) == (set() if vence else {pid})
+    # o prazo recomeça: 12 meses depois da ação, vence
+    _sql(owner_engine, "UPDATE auditoria_cadastro SET em = now() - interval '12 months 1 day'")
+    assert _vence(owner_engine) == 1 - vence
+
+
 def test_bancarios_depois_do_expurgo_de_documentos(
     portal: TestClient,
     owner_engine: Engine,
