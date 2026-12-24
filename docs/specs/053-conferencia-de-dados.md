@@ -59,7 +59,7 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 - **Mês com defeito** fica sem prova. Nos seguintes, a última leitura boa dele diz que mensais já existiam; sem ela, a mensal nova deixa emitida e emissões "parcial".
 - **Coleta sem conferir os cancelamentos** (spec 052, regra 9): emitida e emissões "parcial". **Mês provisório:** só a comissão é "parcial".
 - **O portal não trouxe:** anual ativa na lista e sem linha nos arquivos. Com algum mês sem ler ou sem a lista, fica a relação anterior.
-- **Falha não derruba a coleta:** os meses ficam sem prova e sai o aviso `conferencia_falhou`.
+- **Falha não derruba a coleta:** os meses ficam sem prova e sai o aviso `conferencia_falhou`. Vale também para a montagem dos códigos das anuais ativas.
 
 ## Quem vê
 Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433).

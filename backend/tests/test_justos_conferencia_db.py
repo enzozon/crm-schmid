@@ -421,6 +421,21 @@ def test_emissao_em_extrato_de_outro_mes_que_faltou_ler_e_parcial(
     assert r["emissoes"] == ("parcial", "so_o_crm_prova")
 
 
+def test_falha_ao_montar_as_ativas_nao_derruba_a_coleta(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any, capsys: Any
+) -> None:
+    def quebra(*_: Any) -> None:
+        raise RuntimeError("apolice anual")
+
+    monkeypatch.setattr(coleta, "_ativas", quebra)
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert set(r.values()) == {("sem_prova", "conferencia_falhou")}
+    saida = capsys.readouterr().out
+    assert "prova falha conferencia_falhou" in saida and "apolice anual" not in saida
+
+
 def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:

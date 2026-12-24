@@ -9,7 +9,7 @@ Escrito a partir das specs 045, 046 e 053 e da auditoria, sem importar nada do p
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -460,11 +460,11 @@ def _gravar_faltas(db: Session, tenant: UUID, agora: datetime, faltas: set[str])
 
 def conferir(
     db: Session, tenant: UUID, importacao: UUID, agora: datetime, conferida: bool,
-    ativas: set[str] | None,
+    ativas: Callable[[], set[str] | None],
 ) -> list[str]:  # fmt: skip
     """Confere a posição `importacao` com os arquivos da coleta de `agora` e guarda o resultado, na
     transação e com a trava da coleta. `conferida` é falso quando a coleta não conferiu os
-    cancelamentos; `ativas` são os códigos das anuais ativas na lista do portal, se ela foi lida.
+    cancelamentos; `ativas` dá os códigos das anuais ativas na lista do portal, se ela foi lida.
     Nunca derruba a coleta: em falha os meses ficam sem prova, e volta só o código."""
     try:
         with db.begin_nested():
@@ -477,8 +477,9 @@ def conferir(
                 resultados, no_extrato = _calcular(db, tenant, publicar, agora, conferida)
                 _gravar(db, tenant, importacao, agora, resultados)
                 # Com mês sem ler, a falta pode ser nossa e não do portal: fica a lista de antes.
-                if ativas is not None and no_extrato is not None:
-                    _gravar_faltas(db, tenant, agora, ativas - no_extrato)
+                da_lista = ativas()
+                if da_lista is not None and no_extrato is not None:
+                    _gravar_faltas(db, tenant, agora, da_lista - no_extrato)
             return []
         except Exception:  # noqa: BLE001 — a mensagem pode trazer valor: só o código
             sem_prova = [

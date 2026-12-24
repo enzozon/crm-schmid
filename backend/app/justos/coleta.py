@@ -267,7 +267,7 @@ def _gravar(
         # Antes de publicar: a prova é o que o segundo cálculo lê. Nenhum dos dois muda valor.
         falhas_prova = prova.guardar(db, tenant, ident, extratos, apuracao.defeitos, agora)
         falhas_prova += conferencia.conferir(
-            db, tenant, ident, agora, conferida, _ativas(tenant, lista)
+            db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista)
         )
         try:
             puladas = db.scalar(
