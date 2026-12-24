@@ -227,6 +227,28 @@ def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
         assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000 - 73000)
 
 
+def test_desconto_com_mes_ilegivel_ja_nasce_pela_regra_do_valor_pago(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    """Apólice guardada antes da 0101. Sem a `diferenca_regra`, a virada do mês tomaria o desconto
+    por um da regra antiga, e um estorno posterior ficaria sem descontar."""
+    preparar(owner_engine, time_a, portal)
+    sql(owner_engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    cancelou = {
+        ANTIGA: [linha("x", "10.00", str(ANTIGA), (3, 10))] * 2,  # ilegível
+        FECHADA: [*pagas("velha", "100.00", str(FECHADA), 3), MENSAL],
+        ABERTA: DE_AGORA,
+    }
+    lista = {"velha": "cancelada", "anual": "vigente"}
+    assert coletar(owner_engine, time_a, portal, cancelou, lista) is True
+    [movida] = sql(
+        owner_engine,
+        "SELECT a.diferenca_regra,m.centavos FROM justos_apolices a"
+        " JOIN justos_apolices_movimentos m USING (tenant_id,codigo)",
+    )
+    assert tuple(movida) == (0, 70000)
+
+
 def test_total_fora_do_limite_no_mes_fechado_nao_impede_o_atual(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:
