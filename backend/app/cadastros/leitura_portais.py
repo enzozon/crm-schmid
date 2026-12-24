@@ -254,6 +254,22 @@ def _avisar(engine: Engine, tenant: UUID, resultados: dict[str, tuple[str, Count
         avisar(engine, tenant, ROBO, "leitura_cadastros", ", ".join(criados))
 
 
+def _registrar_ocupado(engine: Engine, tenant: UUID) -> None:
+    """A rodada saiu sem ler nada: batimento em falha e um aviso por dia."""
+    from app.robos.avisos import FUSO, avisar
+    from app.robos.batimento import bater, proxima_do_timer
+
+    try:
+        bater(engine, ROBO, "falha", proxima_do_timer(TIMER))
+        hoje = datetime.now(FUSO).replace(hour=0, minute=0, second=0, microsecond=0)
+        avisar(
+            engine, tenant, ROBO, "chrome_ocupado",
+            "Nenhum portal foi lido nesta rodada. A próxima tenta de novo.", desde=hoje,
+        )  # fmt: skip
+    except SQLAlchemyError:
+        print("falha_banco", file=sys.stderr)
+
+
 def _revincular_producao(engine: Engine, tenant: UUID) -> None:
     """Regra 13: a produção sem corretor encontra quem a leitura criou e quem a revisão ligou.
 
@@ -335,6 +351,8 @@ def leitura_portais_cli(
                 _revincular_producao(engine, tenant_id)
     except (listas.FalhaLista, FalhaVistoria) as falha:
         print(str(falha), file=sys.stderr)
+        if str(falha) == "chrome_ocupado" and not dry_run:
+            _registrar_ocupado(engine, tenant_id)
         return 1
     except SQLAlchemyError:
         print("falha_banco", file=sys.stderr)

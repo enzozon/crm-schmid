@@ -61,8 +61,11 @@ export function PerguntasDialog({
   onClose,
   onRecarregar,
   onUnauthorized,
+  focar,
 }: {
   pedido: Pedido;
+  /** Pergunta a focar ao abrir. */
+  focar?: string;
   onClose: () => void;
   onRecarregar: () => void;
   onUnauthorized: () => void;
@@ -93,13 +96,17 @@ export function PerguntasDialog({
   const [ocupado, setOcupado] = useState(false);
   const formId = useId();
   const prefixo = useId();
-  const focarCampoRef = useRef<string | null>(null);
+  const focarCampoRef = useRef<string | null>(focar ?? null);
 
   useEffect(() => {
     if (ocupado || !focarCampoRef.current) return;
     const alvo = focarCampoRef.current;
     focarCampoRef.current = null;
-    document.getElementById(`${prefixo}-${alvo}`)?.focus();
+    // Os detalhes do relacionamento só existem com "Sim": sem eles, vai para a pergunta principal.
+    (
+      document.getElementById(`${prefixo}-${alvo}`) ??
+      (alvo.startsWith('relacao_youse_') ? document.getElementById(`${prefixo}-relacao_youse`) : null)
+    )?.focus();
   }, [ocupado, erros, prefixo]);
 
   const marcar = (campos: string[]) => {

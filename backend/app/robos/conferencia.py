@@ -246,8 +246,12 @@ def conferir_snapshot(
                 codigo == "config_incompleta"
                 or "configurações" in campo.como_corrigir
                 or (robo == "zurich" and campo.campo in DADOS_ASSESSORIA)
+                or (codigo == "ficha_campo_ausente" and campo.campo in mapfre_email.FIXOS)
             ):
                 onde = f"configuracao.{campo.campo}"
+            # a ficha repetiria o campo que `config_incompleta` (conferido antes) já mostra
+            if codigo == "ficha_campo_ausente" and ("config_incompleta", onde) in faltas:
+                continue
             faltas[codigo, onde] = Falta(codigo=codigo, rotulo=campo.rotulo, onde=onde)
         if not campos:
             guia = CATALOGO.get(f"{robo}.{codigo}") or CATALOGO.get(codigo)

@@ -305,7 +305,7 @@ def test_migracao_0106_sobe_desce_e_sobe(
     execucao(owner_engine, documento, "pendente", "NULL")
     [nova] = sql(owner_engine, FUNCAO)
     try:
-        assert _alembic("downgrade", "0104").returncode == 0
+        assert _alembic("downgrade", "0097").returncode == 0
         [antiga] = sql(owner_engine, FUNCAO)
         assert "metlife_acoes" in nova[0] and "metlife_acoes" not in antiga[0]
         assert "remocao_indisponivel" in antiga[0]
