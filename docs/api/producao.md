@@ -51,6 +51,31 @@ Content-Type: application/json
 {"id": "11111111-1111-4111-8111-111111111111", "fonte": "mapa_pdf", "referencia": null, "arquivo_nome": "exemplo", "arquivo_bytes": 1, "contagens": {"corretoras": 1, "linhas": 1, "parcelas": 1}, "soma": 1, "total_confere": "nao_aplicavel", "estrutura_completa": true, "substitui": null, "expira_em": "2026-12-01T12:00:00-03:00", "nao_vinculados": [], "duplicatas": 1, "avisos": []}
 ```
 
+### POST /producao/regioes/mapa
+
+Registra uma abertura do Google Maps e diz se a tela pode abri-lo (spec 049).
+
+**Acesso.** `gestor`, `administrativo` e `comercial`.
+
+**Parâmetros e corpo.** Nenhum.
+
+**Resposta.**
+- `200` · `application/json` com `pode_abrir`, `motivo` e `chave`. `Cache-Control: no-store`.
+- `motivo` é `limite` (300 aberturas no dia), `sem_chave`, `indisponivel` (contador sem resposta) ou nulo.
+- `chave` só vem preenchida quando `pode_abrir` é verdadeiro.
+
+**Erros.**
+- `401` · Sessão ausente ou expirada.
+- `403` · Papel sem acesso à produção.
+
+**Efeitos.** Soma 1 ao contador do dia quando pode abrir. O dia acompanha a cota do Google, que reinicia à meia-noite do Pacífico.
+
+**Exemplo fictício de resposta.**
+
+```json
+{"pode_abrir": false, "motivo": "limite", "chave": null}
+```
+
 ### GET /producao/importacoes
 
 Lista o histórico de lotes de produção enviados.
