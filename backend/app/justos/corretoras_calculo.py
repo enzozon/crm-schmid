@@ -1,14 +1,25 @@
 """Comparações do prêmio emitido da Justos (spec 054)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
-from typing import Literal
+from fractions import Fraction
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 INICIO = date(2026, 1, 1)
 Situacao = Literal["indisponivel", "nova", "parou", "cresceu", "caiu"]
-Regra = Literal["a", "b", "c", "d", "e"]
+Regra = Literal["a", "b", "c", "d", "e", "f", "g"]
 Producao = Mapping[UUID, tuple[str, int]]
+
+
+class Apolices(NamedTuple):
+    nome: str
+    emitida: int
+    cancelada: int
+
+
+# Um mês por corretora; None junta o que não casa com cadastro.
+ApolicesMes = Mapping[UUID | None, Apolices]
 
 
 def participacao(premio: int, total: int) -> int | None:
@@ -45,6 +56,11 @@ def meses_comparacao(escolhido: date, abertura: date) -> tuple[date | None, date
         return None, None
     base = (atual - timedelta(days=1)).replace(day=1)
     return atual, base if base >= INICIO else None
+
+
+def somar_apolices(linhas: Iterable[Apolices]) -> Apolices:
+    linhas = list(linhas)
+    return Apolices("", sum(a.emitida for a in linhas), sum(a.cancelada for a in linhas))
 
 
 def _reais(centavos: int) -> str:
@@ -131,4 +147,54 @@ def insights(
         frases.append(
             ("e", f"{_conta(len(faltantes_consulta), 'mês', 'meses')} sem detalhe: {meses}.")
         )
+    return frases
+
+
+def insights_cancelamento(
+    atual: date | None, base: date | None, por_mes: Mapping[date, ApolicesMes]
+) -> list[tuple[Regra, str]]:
+    """Cancelamento acima da média e aumento no mês, só em meses fechados. A média é o percentual
+    cancelado do total do mês, com o que está sem corretora."""
+    if atual is None:
+        return []
+    frases: list[tuple[Regra, str]] = []
+    mes = por_mes.get(atual, {})
+    corretoras = {i: a for i, a in mes.items() if i is not None}
+    total = somar_apolices(mes.values())
+    media = participacao(total.cancelada, total.emitida)
+    acima = [
+        a
+        for a in corretoras.values()
+        if a.emitida > 0 and a.cancelada * total.emitida > total.cancelada * a.emitida
+    ]
+    if media is not None and total.cancelada > 0 and acima:
+        maior = min(acima, key=lambda a: (-Fraction(a.cancelada, a.emitida), a.nome))
+        parte = participacao(maior.cancelada, maior.emitida)
+        assert parte is not None
+        frases.append(
+            (
+                "f",
+                f"Cancelamento acima da média de {atual:%m/%Y} ({_percentual(media)}) em "
+                f"{_conta(len(acima), 'corretora', 'corretoras')}; "
+                f"maior: {maior.nome} ({_percentual(parte)}).",
+            )
+        )
+    if base is not None:
+        antes = por_mes.get(base, {})
+        aumentos = [
+            (delta, a.nome)
+            for i, a in corretoras.items()
+            if (delta := a.cancelada - (antes[i].cancelada if i in antes else 0)) > 0
+            and a.cancelada > 0
+        ]
+        if aumentos:
+            delta, nome = min(aumentos, key=lambda item: (-item[0], item[1]))
+            frases.append(
+                (
+                    "g",
+                    f"{base:%m/%Y} a {atual:%m/%Y}: o cancelamento aumentou em "
+                    f"{_conta(len(aumentos), 'corretora', 'corretoras')}; "
+                    f"maior aumento: {nome} ({_reais(delta)}).",
+                )
+            )
     return frases

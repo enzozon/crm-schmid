@@ -19364,6 +19364,16 @@
               }
             ],
             "title": "Comissao Centavos"
+          },
+          "apolices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -24516,7 +24526,9 @@
               "b",
               "c",
               "d",
-              "e"
+              "e",
+              "f",
+              "g"
             ],
             "title": "Regra"
           },
@@ -26874,6 +26886,26 @@
               }
             ],
             "title": "Comissao Centavos"
+          },
+          "apolices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apolices_ano": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -30977,6 +31009,26 @@
               }
             ],
             "title": "Sem Producao Meses Faltantes"
+          },
+          "apolices_sem_corretora": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apolices_total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -34628,6 +34680,42 @@
           "valor"
         ],
         "title": "ValorFonte"
+      },
+      "ValoresApolicesJustos": {
+        "properties": {
+          "emitida_centavos": {
+            "type": "integer",
+            "title": "Emitida Centavos"
+          },
+          "cancelada_centavos": {
+            "type": "integer",
+            "title": "Cancelada Centavos"
+          },
+          "liquida_centavos": {
+            "type": "integer",
+            "title": "Liquida Centavos"
+          },
+          "cancelado_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelado Bp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "emitida_centavos",
+          "cancelada_centavos",
+          "liquida_centavos",
+          "cancelado_bp"
+        ],
+        "title": "ValoresApolicesJustos",
+        "description": "Conta das ap\u00f3lices (spec 052). N\u00e3o \u00e9 o pr\u00eamio do ranking, que congela no m\u00eas fechado."
       },
       "VerificarIn": {
         "properties": {

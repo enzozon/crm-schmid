@@ -199,6 +199,15 @@ class CancelamentosJustos(BaseModel):
     a_conferir: int
 
 
+class ValoresApolicesJustos(BaseModel):
+    """Conta das apólices (spec 052). Não é o prêmio do ranking, que congela no mês fechado."""
+
+    emitida_centavos: int
+    cancelada_centavos: int
+    liquida_centavos: int
+    cancelado_bp: int | None  # cancelada / emitida em pontos-base; vazio sem emitida
+
+
 class CorretoraJustos(BaseModel):
     participacao_bp: int | None = None
     anterior_premio_centavos: int | None = None
@@ -210,6 +219,7 @@ class CorretoraJustos(BaseModel):
     premio_centavos: int
     quantidade: int
     comissao_centavos: int | None = None
+    apolices: ValoresApolicesJustos | None = None  # ausente para quem não vê cancelamentos
 
 
 class NaoVinculadaJustos(BaseModel):
@@ -253,6 +263,9 @@ class RankingJustos(PeriodoCorretorasJustos):
     insights: list[InsightCorretorasJustos] | None = None
     sem_producao: list[CorretoraSemProducaoJustos] | None = None
     sem_producao_meses_faltantes: list[date] | None = None  # desde 01/2026, não só o período
+    # Ausentes para quem não vê cancelamentos. Itens + sem corretora = total.
+    apolices_sem_corretora: ValoresApolicesJustos | None = None
+    apolices_total: ValoresApolicesJustos | None = None
 
 
 class MesCorretoraJustos(BaseModel):
@@ -262,6 +275,9 @@ class MesCorretoraJustos(BaseModel):
     situacao_mes: Literal["ok", "sem_detalhe"]
     fechado: bool
     comissao_centavos: int | None = None
+    # Ausentes para quem não vê cancelamentos. O do ano soma de janeiro até este mês.
+    apolices: ValoresApolicesJustos | None = None
+    apolices_ano: ValoresApolicesJustos | None = None
 
 
 class NaoVinculadasJustos(PeriodoCorretorasJustos):
