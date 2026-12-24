@@ -20,7 +20,7 @@ from pathlib import Path
 from alembic import op, util
 
 revision = "0098"
-down_revision = "0093"
+down_revision = "0104"
 branch_labels = None
 depends_on = None
 
