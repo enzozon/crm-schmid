@@ -417,13 +417,63 @@ def test_limpeza_so_apaga_o_que_passou_de_5_anos(
     assert prova.expurgar(owner_engine) == prova.Limpeza()
 
 
+def antigo(caminho: Path) -> Path:
+    caminho.write_bytes(b"x")
+    os.utime(caminho, (1, 1))
+    return caminho
+
+
+def test_limpeza_so_mexe_no_que_a_coleta_grava(
+    time_a: Time, owner_engine: Engine, tmp_path: Path
+) -> None:
+    raiz, sha = prova.raiz_provas(), "a" * 64
+    pasta, fora = raiz / str(time_a.tenant), tmp_path / "fora"
+    outra = raiz / "nao-e-uuid"
+    for p in (pasta, pasta / f"{'b' * 64}.json", fora, outra):
+        p.mkdir(parents=True)
+    (raiz / str(uuid4())).symlink_to(fora, target_is_directory=True)
+    (pasta / f"{'c' * 64}.json").symlink_to(antigo(fora / "alvo.json"))
+    ficam = [
+        antigo(fora / "documento.pdf"), antigo(fora / f"{sha}.json"), antigo(fora / ".x.parcial"),
+        antigo(outra / f"{sha}.json"), antigo(raiz / "solto.txt"), antigo(pasta / "leia-me.txt"),
+        antigo(pasta / f"{'A' * 64}.json"), antigo(pasta / "x.parcial"), fora / "alvo.json",
+        pasta / f"{'b' * 64}.json", pasta / f"{'c' * 64}.json",
+    ]  # fmt: skip
+    os.utime(pasta / f"{'b' * 64}.json", (1, 1))
+    saem = [antigo(pasta / f"{sha}.json"), antigo(pasta / ".x.parcial")]
+    simulada = prova.expurgar(owner_engine, dry_run=True)
+    assert simulada == prova.Limpeza(arquivos=2) and all(a.exists() for a in saem)
+    assert prova.expurgar(owner_engine) == simulada
+    assert all(a.exists() for a in ficam) and not any(a.exists() for a in saem)
+
+
+@pytest.mark.parametrize("modo", [0o000, 0o500])
+@pytest.mark.parametrize("nivel", ["raiz", "tenant"])
+def test_limpeza_em_pasta_sem_permissao(
+    time_a: Time, owner_engine: Engine, modo: int, nivel: str
+) -> None:
+    pasta = prova.raiz_provas() / str(time_a.tenant)
+    pasta.mkdir(parents=True)
+    velho = antigo(pasta / f"{'a' * 64}.json")
+    fechada = pasta if nivel == "tenant" else pasta.parent
+    fechada.chmod(modo)
+    try:
+        simulada = prova.expurgar(owner_engine, dry_run=True)
+        real = prova.expurgar(owner_engine)
+    finally:
+        fechada.chmod(0o700)
+    # raiz só de leitura não impede apagar dentro da pasta do inquilino
+    apaga = (nivel, modo) == ("raiz", 0o500)
+    esperado = prova.Limpeza(arquivos=1) if apaga else prova.Limpeza(falhas=1)
+    assert simulada == real == esperado and velho.exists() is not apaga
+
+
 def test_limpeza_conta_a_falha_de_disco(
     time_a: Time, owner_engine: Engine, monkeypatch: Any
 ) -> None:
     pasta = prova.raiz_provas() / str(time_a.tenant)
     pasta.mkdir(parents=True)
-    (pasta / "velho.json").write_bytes(b"x")
-    os.utime(pasta / "velho.json", (1, 1))
+    antigo(pasta / f"{'a' * 64}.json")
 
     def negar(*_: Any, **__: Any) -> None:
         raise PermissionError
