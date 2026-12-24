@@ -24,6 +24,7 @@ from tests.test_justos_fechamento_db import DEZ, JAN, UTIL, Cenario, Emissoes
 from tests.test_metas_c1 import Time, time_a  # noqa: F401
 
 FEV = date(2027, 2, 1)
+MAR = date(2027, 3, 1)
 # Já publicada em dezembro antes de a apólice do caso aparecer: R$ 1,00 em toda conta.
 ANTES = linha("x", "1.00", "2026-12-05")
 DEVOLVIDA = [ANTES, linha("m", "100.00", "2026-12-30"), linha("m", "-100.00", "2027-01-10")]
@@ -54,6 +55,26 @@ def conferir(c: Cenario, dia: date, emissoes: Any, esperado: int, **k: Any) -> N
     for quando in (dia, date(2027, 2, 3), date(2027, 2, 4)):
         assert c.coletar(quando, emissoes, **k) is True
         assert total(c) == esperado
+
+
+def lancar_manual(c: Cenario) -> None:
+    sql(
+        c.engine,
+        """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
+        VALUES(:t,:u,'justos','ficticia',:m,1000)""",
+        t=c.time.tenant,
+        u=c.time.ids["davi"],
+        m=DEZ,
+    )
+
+
+def despublicar(c: Cenario, mes: date = DEZ) -> None:
+    """Tira das Metas a leitura que está no mês."""
+    [(ident,)] = sql(
+        c.engine, "SELECT importacao_id FROM justos_renda_competencias WHERE competencia=:m", m=mes
+    )
+    r = c.time.cliente("editor").post(f"/justos/renda/{ident}/despublicar")
+    assert r.status_code == 200, r.text
 
 
 def test_sem_segredo_em_janeiro(aberto: Cenario) -> None:
@@ -88,9 +109,10 @@ def test_automatica_suspensa_ate_fevereiro(aberto: Cenario) -> None:
     assert c.coletar(date(2026, 12, 23), inteira) is True
     for dia in (date(2027, 1, 8), date(2027, 2, 2)):
         assert c.coletar(dia, encolhida, CANCELADA) is True
-    assert c.publicar() == 200
-    assert (total(c), c.aberta) == (3100, FEV)
+    assert c.publicar() == 200  # o editor fecha só dezembro; a coleta seguinte, janeiro
+    assert (total(c), c.aberta) == (3100, JAN)
     conferir(c, date(2027, 2, 2), encolhida, 3100, lista=CANCELADA)
+    assert c.aberta == FEV
 
 
 def test_apolice_que_some_antes_de_o_mes_fechar(aberto: Cenario) -> None:
@@ -109,6 +131,19 @@ def test_apolice_que_some_e_volta_com_o_mes_aberto(aberto: Cenario) -> None:
     assert c.coletar(date(2027, 1, 1), {}) is True
     assert total(c) == 0
     conferir(c, date(2027, 1, 2), ENCOLHIDA, 3000, lista=CANCELADA)
+
+
+def test_apolice_que_volta_na_coleta_que_fecha_desconta_depois(aberto: Cenario) -> None:
+    """Dezembro fecha em 04/01 com a apólice de volta: ela contou, e o cancelamento
+    visto em 05/01 desconta."""
+    c = aberto
+    publicado(c, ANUAL)
+    assert c.coletar(date(2027, 1, 1), {}) is True
+    assert total(c) == 0
+    assert c.coletar(UTIL, ANUAL) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (10000, JAN)
+    conferir(c, date(2027, 1, 5), ENCOLHIDA, 3000, lista=CANCELADA)
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, -7000)
 
 
 def test_apolice_que_some_depois_de_o_mes_fechar_mantem_o_desconto(aberto: Cenario) -> None:
@@ -133,14 +168,7 @@ def _emissao_pulada(c: Cenario) -> None:
 
 def test_mes_da_emissao_com_lancamento_manual(aberto: Cenario) -> None:
     c = aberto
-    sql(
-        c.engine,
-        """INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)
-        VALUES(:t,:u,'justos','ficticia',:m,1000)""",
-        t=c.time.tenant,
-        u=c.time.ids["davi"],
-        m=DEZ,
-    )
+    lancar_manual(c)
     _emissao_pulada(c)
     assert c.nas_metas(DEZ) is None
 
@@ -151,3 +179,168 @@ def test_mes_da_emissao_publicado_para_outro_titular(aberto: Cenario) -> None:
     assert configurar(c.time, "davi").status_code == 200
     _emissao_pulada(c)
     assert c.nas_metas(DEZ) == 100
+
+
+@pytest.mark.parametrize("preso", ["outro_titular", "lancamento_manual"])
+def test_dezembro_liberado_depois_da_leitura_de_fevereiro(aberto: Cenario, preso: str) -> None:
+    """A leitura de 01/02 não desconta em janeiro porque dezembro ainda não contava. O editor libera
+    dezembro e publica essa mesma leitura: janeiro espera a coleta que recalcula o desconto."""
+    c = aberto
+    inteira = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
+    encolhida = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+    if preso == "outro_titular":
+        publicado(c, [ANTES])
+        assert configurar(c.time, "davi").status_code == 200
+    else:
+        lancar_manual(c)
+    assert c.coletar(date(2026, 12, 31), inteira) is True
+    for dia in (date(2027, 1, 11), FEV):  # suspensa: ninguém publica, e dezembro espera
+        assert c.coletar(dia, encolhida, CANCELADA) is True
+        assert c.aberta == DEZ
+    if preso == "outro_titular":
+        despublicar(c)
+    else:
+        sql(c.engine, "DELETE FROM metas_vendas")
+    for _ in range(2):  # publicar de novo a mesma leitura também não fecha janeiro
+        assert c.publicar() == 200
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (10100, 0, JAN)
+    conferir(c, date(2027, 2, 2), encolhida, 3100, lista=CANCELADA)
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (10100, -7000, FEV)
+
+
+COM_ANUAL = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
+COM_CANCELADA = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+ida_e_volta = pytest.mark.parametrize(
+    ("do_antigo", "do_novo", "dezembro", "esperado"),
+    [(COM_ANUAL, [ANTES], 10100, 3100), ([ANTES], COM_ANUAL, 100, 100)],
+    ids=["contou", "nunca_contou"],
+)
+
+
+def _dezembro_do_antigo(c: Cenario, do_antigo: Any) -> None:
+    """Dezembro publicado para a titular antiga com `do_antigo`; a coleta passa ao novo."""
+    publicado(c, COM_ANUAL)
+    assert c.coletar(date(2026, 12, 31), do_antigo) is True
+    assert configurar(c.time, "davi").status_code == 200
+
+
+@ida_e_volta
+def test_titular_vai_e_volta_na_virada(
+    aberto: Cenario, do_antigo: Any, do_novo: Any, dezembro: int, esperado: int
+) -> None:
+    """Dezembro fecha com a leitura da antiga: o que o novo viu não muda se a apólice contou."""
+    c = aberto
+    _dezembro_do_antigo(c, do_antigo)
+    assert c.coletar(date(2027, 1, 2), COM_ANUAL) is True
+    assert c.publicar() == 200  # janeiro é do novo; dezembro fica com a antiga
+    assert c.coletar(UTIL, do_novo) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (dezembro, JAN)
+    assert configurar(c.time, "lia").status_code == 200
+    assert c.coletar(date(2027, 1, 5), COM_CANCELADA, CANCELADA) is True
+    despublicar(c, JAN)
+    assert c.publicar() == 200
+    assert (total(c), c.nas_metas(DEZ)) == (esperado, dezembro)
+    conferir(c, date(2027, 1, 6), COM_CANCELADA, esperado, lista=CANCELADA)
+
+
+@ida_e_volta
+def test_dezembro_passa_ao_novo_titular_depois_da_leitura(
+    aberto: Cenario, do_antigo: Any, do_novo: Any, dezembro: int, esperado: int
+) -> None:
+    """O editor troca dezembro para a leitura do novo: conta o que está nela, não na da antiga."""
+    c = aberto
+    _dezembro_do_antigo(c, do_novo)
+    assert c.coletar(UTIL, do_antigo) is True
+    assert c.aberta == DEZ
+    despublicar(c)
+    assert c.publicar() == 200
+    assert (c.nas_metas(DEZ), c.aberta) == (dezembro, JAN)
+    conferir(c, date(2027, 1, 5), COM_CANCELADA, esperado, lista=CANCELADA)
+
+
+@pytest.mark.parametrize(
+    ("publicada", "nao_publicada", "dezembro", "esperado"),
+    [(COM_ANUAL, [ANTES], 10100, 3100), ([ANTES], COM_ANUAL, 100, 100)],
+    ids=["contou", "nunca_contou"],
+)
+def test_leitura_nao_publicada_nao_muda_se_a_apolice_contou(
+    aberto: Cenario, publicada: Any, nao_publicada: Any, dezembro: int, esperado: int
+) -> None:
+    """Suspensa, a leitura do mesmo titular não vai para dezembro, que fecha com a anterior: o
+    desconto de janeiro segue o que dezembro publicou, não o que essa leitura viu."""
+    c = aberto
+    publicado(c, COM_ANUAL)
+    assert c.coletar(date(2026, 12, 31), publicada) is True
+    configurar(c.time, ligada=False)
+    configurar(c.time)
+    assert c.coletar(date(2027, 1, 1), nao_publicada) is True
+    assert configurar(c.time, "davi").status_code == 200
+    assert c.coletar(date(2027, 1, 2), COM_ANUAL) is True
+    assert c.publicar() == 200  # janeiro é do novo; dezembro fica com a antiga
+    assert c.coletar(UTIL, COM_ANUAL) is True
+    assert (c.nas_metas(DEZ), c.aberta) == (dezembro, JAN)
+    assert configurar(c.time, "lia").status_code == 200
+    assert c.coletar(date(2027, 1, 5), COM_CANCELADA, CANCELADA) is True
+    despublicar(c, JAN)
+    assert c.publicar() == 200
+    assert (total(c), c.nas_metas(DEZ)) == (esperado, dezembro)
+    conferir(c, date(2027, 1, 6), COM_CANCELADA, esperado, lista=CANCELADA)
+
+
+def test_tres_meses_com_dois_cancelamentos(aberto: Cenario) -> None:
+    """Dezembro, janeiro e fevereiro pendentes: o editor fecha dezembro e a coleta, janeiro."""
+    c = aberto
+    b = linha("b", "20.00", "2027-01-15", (1, 10))
+    encolhidas = [*COM_CANCELADA, linha("b", "20.00", "2027-01-15", (1, 4))]
+    ambas = {"a": "cancelada", "b": "cancelada"}
+    publicado(c, [ANTES])
+    assert configurar(c.time, "davi").status_code == 200
+    assert c.coletar(date(2026, 12, 31), COM_ANUAL) is True
+    so_a = {"a": "cancelada", "b": "vigente"}
+    assert c.coletar(date(2027, 1, 20), [*COM_CANCELADA, b], so_a) is True
+    for dia in (date(2027, 2, 10), MAR):
+        assert c.coletar(dia, encolhidas, ambas) is True
+    despublicar(c)
+    for _ in range(2):  # publicar de novo a mesma leitura fecha só dezembro
+        assert c.publicar() == 200
+        assert (c.nas_metas(DEZ), c.aberta) == (10100, JAN)
+    for dia in (MAR, date(2027, 3, 2), date(2027, 3, 3)):
+        assert c.coletar(dia, encolhidas, ambas) is True
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [10100, 13000, -12000]
+        assert c.aberta == MAR
+
+
+def test_lancamento_manual_apos_leitura_retira_desconto_na_coleta_seguinte(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, COM_ANUAL)
+    assert configurar(c.time, ligada=False).status_code == 200
+    assert configurar(c.time).status_code == 200
+    for dia in (date(2027, 1, 11), FEV):
+        assert c.coletar(dia, COM_CANCELADA, CANCELADA) is True
+    despublicar(c)
+    lancar_manual(c)
+    assert c.publicar() == 200
+    for dia in (date(2027, 2, 2), date(2027, 2, 3)):
+        assert c.coletar(dia, COM_CANCELADA, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (None, 0, FEV)
+
+
+def test_republicacao_com_coleta_desligada_e_retomada_no_mesmo_dia(aberto: Cenario) -> None:
+    c = aberto
+    publicado(c, [ANTES])
+    assert configurar(c.time, "davi").status_code == 200
+    assert c.coletar(date(2026, 12, 31), COM_ANUAL) is True
+    assert c.coletar(FEV, COM_CANCELADA, CANCELADA) is True
+    assert configurar(c.time, "davi", ligada=False).status_code == 200
+    despublicar(c)
+    for _ in range(2):
+        assert c.publicar() == 200
+    assert configurar(c.time, "davi").status_code == 200
+    assert c.publicar() == 200
+    assert c.coletar(FEV, COM_CANCELADA, CANCELADA) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.nas_metas(FEV), c.aberta) == (
+        10100,
+        0,
+        -7000,
+        FEV,
+    )

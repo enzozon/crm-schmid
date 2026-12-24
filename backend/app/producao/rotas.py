@@ -21,6 +21,7 @@ from app.producao.regioes.calculo import FiltrosRegioes, calcular_regioes
 from app.producao.regioes.mapa import abrir
 from app.producao.regioes.planilha import planilha_regioes
 from app.producao.youse import router as youse_router
+from app.producao.youse_conferencia import router as youse_conferencia_router
 from app.settings import get_settings
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
@@ -34,6 +35,7 @@ router = APIRouter(
 router.include_router(importacoes_router)
 router.include_router(coletas_router)
 router.include_router(youse_router)
+router.include_router(youse_conferencia_router)
 
 
 class Filtros(BaseModel):

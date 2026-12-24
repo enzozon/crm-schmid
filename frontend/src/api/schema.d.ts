@@ -900,6 +900,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/youse/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferencia
+         * @description Meses ativos contra os relatórios guardados. Calculado na hora, sem gravar.
+         */
+        get: operations["conferencia_producao_youse_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -7976,6 +7996,27 @@ export interface components {
              */
             mfa_dispensado: boolean;
         };
+        /** MedidaConferida */
+        MedidaConferida: {
+            /**
+             * Medida
+             * @enum {string}
+             */
+            medida: "vendas_novas" | "premio_emitido" | "premio_liquido" | "apolices_ativas" | "vendas_realizadas" | "cotacoes_realizadas" | "renovacoes" | "cancelamento_valor" | "cancelamentos_qtd";
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "confere" | "diverge" | "parcial" | "sem_prova";
+            /** Motivo */
+            motivo?: ("diferente" | "linhas_fora_do_indicador" | "linhas_fora_sem_explicacao" | "relatorio_ausente" | "relatorio_excluido" | "relatorio_alterado" | "relatorio_ilegivel" | "relatorio_de_outro_periodo" | "indicador_fora_dos_relatorios") | null;
+            /** Publicado */
+            publicado: string;
+            /** Refeito */
+            refeito?: string | null;
+            /** Diferenca */
+            diferenca?: string | null;
+        };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {
             /**
@@ -8011,6 +8052,28 @@ export interface components {
             situacao: "previa" | "ativo" | "substituido";
             /** Regras Falhas */
             regras_falhas: string[];
+        };
+        /** MesConferido */
+        MesConferido: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Periodo Fim
+             * Format: date
+             */
+            periodo_fim: string;
+            /** Fechado */
+            fechado: boolean;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /** Medidas */
+            medidas: components["schemas"]["MedidaConferida"][];
         };
         /** MesCorretoraJustos */
         MesCorretoraJustos: {
@@ -13837,6 +13900,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    conferencia_producao_youse_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesConferido"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
