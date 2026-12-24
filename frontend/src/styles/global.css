@@ -6156,6 +6156,36 @@ dialog.crm-dialog:not([open]) {
   margin-top: 14px;
 }
 
+.just-canc {
+  margin: 8px 0 32px;
+}
+
+.data-table.just-destaque {
+  min-width: 0;
+}
+
+.data-table.just-destaque tbody th {
+  padding: 12px 14px;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.data-table.just-destaque tbody td {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.data-table.just-destaque tbody tr + tr td {
+  font-size: 17px;
+}
+
+.just-legenda-linha {
+  width: 16px;
+  border-top: 2px dashed;
+}
+
 .just-config {
   gap: 14px;
 }
@@ -6214,6 +6244,14 @@ dialog.crm-dialog:not([open]) {
 }
 
 @media (max-width: 640px) {
+  .data-table.just-destaque tbody th {
+    padding: 0 0 4px;
+  }
+
+  .data-table.just-destaque tbody td {
+    font-size: 19px;
+  }
+
   .just-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

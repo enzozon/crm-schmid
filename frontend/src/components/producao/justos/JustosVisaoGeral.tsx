@@ -24,6 +24,9 @@ import {
   type Mes,
   type Serie,
 } from './contas';
+import { seriesApolices } from './graficoApolices';
+import { LegendaSeries } from './LegendaSeries';
+import { usePaleta } from './usePaleta';
 import { diaMes, listaMeses, situacao, type Cancelamentos, type Coleta } from './textos';
 
 export function Variacao({ pct }: { pct: number }) {
@@ -307,8 +310,52 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
   );
 }
 
+function EvolucaoApolices({ meses, aberto }: { meses: Cancelamentos['meses']; aberto: string | null }) {
+  const palette = usePaleta();
+  const estreita = window.innerWidth <= 640;
+  const axis = buildAxisStyle(palette);
+  const option: EChartsCoreOption = {
+    animationDuration: 300,
+    grid: { left: 8, right: 8, top: 12, bottom: 6, containLabel: true },
+    tooltip: {
+      ...buildTooltipStyle(palette, 'axis'),
+      valueFormatter: (v: unknown) => (typeof v === 'number' ? reais(v) : '—'),
+    },
+    xAxis: {
+      ...axis,
+      type: 'category',
+      data: meses.map((m) => mesAno(m.competencia)),
+      axisLabel: {
+        ...axis.axisLabel,
+        interval: estreita ? 'auto' : 0,
+        showMaxLabel: true,
+        formatter: (v: string) => `${v.slice(0, 3)}\n${aberto === v ? 'aberto' : v.slice(4)}`,
+      },
+    },
+    yAxis: {
+      ...axis,
+      type: 'value',
+      axisLabel: { ...axis.axisLabel, formatter: (v: number) => formatarEixoCurto(v / 100) },
+    },
+    series: [
+      { name: 'Emitida', type: 'bar', barMaxWidth: 18, itemStyle: { color: palette.auto }, data: meses.map((m) => m.emitida_centavos) },
+      ...seriesApolices(palette, meses.map((m) => m.cancelada_centavos), meses.map((m) => m.liquida_centavos)),
+    ],
+  };
+  return (
+    <>
+      <LegendaSeries itens={[['Emitida', 'var(--s-auto)'], ['Cancelada', 'var(--s-res)'], ['Líquida', 'var(--text-primary)', true]]} />
+      <EChart
+        option={option}
+        height={240}
+        ariaLabel={`Emitida, cancelada e líquida por mês. ${meses.map((m) => `${mesAno(m.competencia)}: emitida ${reais(m.emitida_centavos)}, cancelada ${reais(m.cancelada_centavos)}, líquida ${reais(m.liquida_centavos)}`).join('; ')}.`}
+      />
+    </>
+  );
+}
+
 /** Emitida, cancelada e líquida do mês e do ano, conferidas apólice por apólice. */
-function BlocoCancelamentos({ mes, coletadoEm }: { mes: string; coletadoEm: string }) {
+function BlocoCancelamentos({ mes, coletadoEm, aberto }: { mes: string; coletadoEm: string; aberto: boolean }) {
   const ano = mes.slice(0, 4);
   const [lido, setLido] = useState<Cancelamentos | null>(null);
   const [falhou, setFalhou] = useState(false);
@@ -327,35 +374,40 @@ function BlocoCancelamentos({ mes, coletadoEm }: { mes: string; coletadoEm: stri
     return <p className="chart-note">Cancelamentos ainda não conferidos: a produção pode incluir apólice cancelada.</p>;
   }
   const doMes = lido.meses.find((m) => m.competencia === mes);
+  const evolucao = lido.meses
+    .filter((m) => m.competencia <= mes)
+    .sort((a, b) => a.competencia.localeCompare(b.competencia));
   const linhas = [
     { nome: mesAno(mes), emitida: doMes?.emitida_centavos ?? 0, cancelada: doMes?.cancelada_centavos ?? 0, liquida: doMes?.liquida_centavos ?? 0 },
     { nome: `Ano de ${ano}`, emitida: lido.emitida_centavos, cancelada: lido.cancelada_centavos, liquida: lido.liquida_centavos },
   ];
   return (
-    <section className="surface-card" aria-label="Emitida, cancelada e líquida">
-      <div className="table-wrap">
-        <table className="data-table">
-          <caption className="sr-only">Produção emitida, cancelada e líquida da Justos</caption>
-          <thead>
-            <tr>
-              <th scope="col">Período</th>
-              <th scope="col" className="num-col">Emitida</th>
-              <th scope="col" className="num-col">Cancelada</th>
-              <th scope="col" className="num-col">Líquida</th>
+    <section className="chart-card just-canc" aria-label="Emitida, cancelada e líquida">
+      <h2 className="chart-card-title">Emitida, cancelada e líquida</h2>
+      <table role="table" className="data-table just-destaque tabela-bloco-movel">
+        <caption className="sr-only">Produção emitida, cancelada e líquida da Justos</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col">Período</th>
+            <th scope="col" className="num-col">Emitida</th>
+            <th scope="col" className="num-col">Cancelada</th>
+            <th scope="col" className="num-col">Líquida</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {linhas.map((l) => (
+            <tr role="row" key={l.nome}>
+              <th scope="row">{l.nome}</th>
+              <td role="cell" className="num-col" data-rotulo="Emitida">{reais(l.emitida)}</td>
+              <td role="cell" className="num-col" data-rotulo="Cancelada">{reais(l.cancelada)}</td>
+              <td role="cell" className="num-col" data-rotulo="Líquida"><strong>{reais(l.liquida)}</strong></td>
             </tr>
-          </thead>
-          <tbody>
-            {linhas.map((l) => (
-              <tr key={l.nome}>
-                <th scope="row">{l.nome}</th>
-                <td className="num-col">{reais(l.emitida)}</td>
-                <td className="num-col">{reais(l.cancelada)}</td>
-                <td className="num-col"><strong>{reais(l.liquida)}</strong></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </table>
+      {evolucao.length > 0 ? (
+        <EvolucaoApolices meses={evolucao} aberto={aberto ? mesAno(mes) : null} />
+      ) : null}
       <p className="chart-note">
         O cancelamento entra no mês em que aparece. As Metas só descontam apólice que já contou em mês
         publicado. Conferido em {formatarDataHora(lido.atualizado_em)}.
@@ -465,7 +517,7 @@ export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }:
       </section>
 
       {consulta.vigente?.origem === 'portal' ? (
-        <BlocoCancelamentos mes={analise.mes} coletadoEm={consulta.vigente.importado_em} />
+        <BlocoCancelamentos mes={analise.mes} coletadoEm={consulta.vigente.importado_em} aberto={!analise.mesCompleto} />
       ) : null}
 
       <div className="prod-grid">
