@@ -39,7 +39,8 @@ import {
   podeImportarProducao,
 } from '../../utils/producaoFormat';
 
-import { normalizar, type Divisao, type Interacao } from '../../components/producao/mapa/modelo';
+import { RankingCorretoras } from '../../components/producao/mapa/RankingCorretoras';
+import type { Divisao, Interacao } from '../../components/producao/mapa/modelo';
 import '../../components/producao/mapa/mapa.css';
 
 function SemMapa() {
@@ -51,7 +52,9 @@ function SemMapa() {
 }
 
 const Mapa = lazy(() =>
-  import('../../components/producao/mapa/Mapa').catch(() => ({ default: SemMapa })),
+  import('../../components/producao/mapa/Mapa').catch(() => ({
+    default: SemMapa,
+  })),
 );
 
 type Regiao = RegioesProducao['regioes'][number];
@@ -164,7 +167,11 @@ const Grafico = memo(function Grafico({ dados }: { dados: RegioesProducao }) {
           xAxis: {
             ...eixo,
             type: 'value',
-            axisLabel: { ...eixo.axisLabel, formatter: formatarEixoCurto, hideOverlap: true },
+            axisLabel: {
+              ...eixo.axisLabel,
+              formatter: formatarEixoCurto,
+              hideOverlap: true,
+            },
           },
           yAxis: {
             ...eixo,
@@ -185,7 +192,11 @@ const Grafico = memo(function Grafico({ dados }: { dados: RegioesProducao }) {
             stack: 'realizado',
             name: r.nome,
             barMaxWidth: 18,
-            itemStyle: { color: r.cor, borderColor: paleta.surface, borderWidth: 1 },
+            itemStyle: {
+              color: r.cor,
+              borderColor: paleta.surface,
+              borderWidth: 1,
+            },
             data: regioes.map(
               (regiao) =>
                 regiao.por_responsavel.find((p) => p.responsavel_id === r.id)?.realizado ?? 0,
@@ -359,38 +370,13 @@ function Ranking({ regioes, interacao }: { regioes: Regiao[]; interacao: Interac
   );
 }
 
-function Alertas({
-  corretores,
-  busca,
-  setBusca,
-}: {
-  corretores: Corretor[];
-  busca: string;
-  setBusca: (busca: string) => void;
-}) {
-  const termo = normalizar(busca);
-  const linhas = corretores.filter((c) => (termo ? normalizar(c.nome).includes(termo) : c.alerta));
+function Alertas({ corretores }: { corretores: Corretor[] }) {
+  const linhas = corretores.filter((c) => c.alerta);
   return (
     <section className="chart-card col-4">
-      <h2 className="chart-card-title">{termo ? 'Corretores encontrados' : 'Alertas'}</h2>
-      <input
-        type="search"
-        autoComplete="off"
-        name="corretor"
-        className="input"
-        aria-label="Buscar corretor por nome"
-        placeholder="Buscar entre todos os corretores…"
-        value={busca}
-        onChange={(e) => setBusca(e.target.value)}
-      />
+      <h2 className="chart-card-title">Alertas</h2>
       <p className="chart-card-sub" role="status">
-        {termo
-          ? linhas.length === 1
-            ? '1 resultado'
-            : `${linhas.length} resultados`
-          : linhas.length
-            ? 'Em queda ou sem produção no período'
-            : 'Nenhum alerta no período'}
+        {linhas.length ? 'Em queda ou sem produção no período' : 'Nenhum alerta no período'}
       </p>
       <ul
         style={{
@@ -419,10 +405,8 @@ function Alertas({
             <div style={{ textAlign: 'right', flexShrink: 0 }}>
               {c.alerta === 'sem_producao' ? (
                 <span className="badge badge-neutral">Sem produção</span>
-              ) : c.alerta === 'queda' ? (
-                <span className="badge badge-warn">Em queda {crescimento(c.cresc)}</span>
               ) : (
-                moeda(c.realizado)
+                <span className="badge badge-warn">Em queda {crescimento(c.cresc)}</span>
               )}
             </div>
           </li>
@@ -498,6 +482,7 @@ export function ProducaoRegioesPage() {
   const [atualizando, setAtualizando] = useState(false);
   const [fixa, setFixa] = useState(false);
   const [busca, setBusca] = useState('');
+  const [selecionada, selecionarCorretora] = useState<string | null>(null);
   const [aberta, selecionar] = useState<string | null>(null);
   const [destaque, setDestaque] = useState<string | null>(null);
   const [ponto, setPonto] = useState<string | null>(null);
@@ -630,7 +615,9 @@ export function ProducaoRegioesPage() {
             aria-label="Produto"
             value={filtros.produto ?? ''}
             onChange={(e) =>
-              filtrar({ produto: PRODUTOS_LISTA.find((p) => p.codigo === e.target.value)?.codigo })
+              filtrar({
+                produto: PRODUTOS_LISTA.find((p) => p.codigo === e.target.value)?.codigo,
+              })
             }
           >
             <option value="">Todos os produtos</option>
@@ -701,7 +688,7 @@ export function ProducaoRegioesPage() {
           />
           <div className="prod-grid tabular" aria-busy={atualizando} inert={atualizando}>
             <Grafico dados={dados} />
-            <Alertas corretores={dados.corretores} busca={busca} setBusca={setBusca} />
+            <Alertas corretores={dados.corretores} />
             {dados.responsaveis.length > 0 && (
               <section className="col-12">
                 <h2 className="chart-card-title" style={{ marginBottom: 10 }}>
@@ -727,6 +714,13 @@ export function ProducaoRegioesPage() {
                 </div>
               </section>
             )}
+            <RankingCorretoras
+              dados={dados}
+              busca={busca}
+              setBusca={setBusca}
+              selecionada={selecionada}
+              selecionar={selecionarCorretora}
+            />
             {typeof WebGL2RenderingContext === 'undefined' ? (
               <SemMapa />
             ) : (

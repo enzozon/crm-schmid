@@ -50,6 +50,66 @@ const corretores = [
     alerta: 'sem_producao' as const,
   },
 ];
+const corretora = {
+  id: 'c1',
+  nome: 'Alfa Fictícia',
+  responsavel_id: 'r1',
+  responsavel_nome: responsavel.nome,
+  municipio: 'Vitória',
+  grupo: 'regiao' as const,
+  regiao: 'Metropolitana',
+  realizado: 1000,
+  objetivo: 1250,
+  pct_real_obj: 80,
+  cresc: 12,
+  alerta: null,
+  posicao_geral: 1,
+  posicao_regiao: 1,
+  lat: -20.31,
+  lng: -40.31,
+  precisao: 1,
+};
+const ranking: RegioesProducao['ranking'] = [
+  corretora,
+  {
+    ...corretora,
+    id: 'c2',
+    nome: 'Beta Fictícia',
+    realizado: 500,
+    posicao_geral: 2,
+    posicao_regiao: 2,
+    precisao: 4,
+  },
+  {
+    ...corretora,
+    id: 'c4',
+    nome: 'Delta Fictícia',
+    grupo: 'fora_es',
+    regiao: null,
+    realizado: 300,
+    posicao_geral: 3,
+    posicao_regiao: null,
+    lat: null,
+    lng: null,
+    precisao: null,
+  },
+  {
+    ...corretora,
+    id: 'c5',
+    nome: 'Épsilon Fictícia',
+    grupo: 'sem_localizacao',
+    regiao: null,
+    realizado: null,
+    objetivo: null,
+    pct_real_obj: null,
+    cresc: null,
+    posicao_geral: null,
+    posicao_regiao: null,
+    lat: null,
+    lng: null,
+    precisao: null,
+  },
+];
 const dados: RegioesProducao = {
   referencia: '2026-11-25',
   periodo: 'mes',
@@ -80,7 +140,7 @@ const dados: RegioesProducao = {
     },
   ],
   corretores,
-  ranking: [],
+  ranking,
   responsaveis: [responsavel],
   faixas: {
     fora_es: { realizado: 0, n_corretores: 0 },
@@ -117,7 +177,11 @@ function abrir(
         return Response.json({
           ...resposta,
           divisao: 'intermediaria',
-          regioes: resposta.regioes.map((r) => ({ ...r, nome: 'Vitória', codigo: 'vitoria' })),
+          regioes: resposta.regioes.map((r) => ({
+            ...r,
+            nome: 'Vitória',
+            codigo: 'vitoria',
+          })),
         });
       }
       return Response.json(resposta);
@@ -150,7 +214,7 @@ describe('Produção por região', () => {
     await screen.findByRole('button', { name: /Vitória/ });
     expect(consultas).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /10 microrregiões/ }));
-    expect(await screen.findByRole('button', { name: /Metropolitana/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Metropolitana/ })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Regiões intermediárias/ }));
     expect(await screen.findByRole('button', { name: /Vitória/ })).toBeVisible();
     expect(consultas).toHaveLength(2);
@@ -181,16 +245,35 @@ describe('Produção por região', () => {
 
   it('comercial não vê diferença nem acesso a não vinculados', async () => {
     abrir({ ...dados, escopo: 'carteira' }, COMERCIAL_ME);
-    await screen.findByText('Sem localização');
+    await screen.findByRole('heading', { name: 'Sem localização' });
     expect(screen.queryByText(/Diferença não discriminada/)).toBeNull();
     expect(screen.queryByRole('link', { name: /vinculad/i })).toBeNull();
+  });
+
+  it('comercial vê só a posição, sem total de corretoras nem vizinhas', async () => {
+    abrir(
+      {
+        ...dados,
+        escopo: 'carteira',
+        ranking: [{ ...corretora, posicao_geral: 7 }],
+      },
+      COMERCIAL_ME,
+    );
+    const lista = await screen.findByRole('region', {
+      name: 'Ranking de corretoras',
+    });
+    expect(within(lista).getAllByRole('listitem')).toHaveLength(1);
+    expect(lista).toHaveTextContent('7º');
+    expect(lista).not.toHaveTextContent(/7º de|\d+ corretoras/);
   });
 
   it('indica cobertura de crescimento e objetivo parcial', async () => {
     abrir();
     expect(await screen.findByText('(2 de 3 corretores)')).toBeVisible();
     expect(screen.getByText(/parcial/i)).toBeVisible();
-    const painel = screen.getByRole('region', { name: 'Indicadores principais' });
+    const painel = screen.getByRole('region', {
+      name: 'Indicadores principais',
+    });
     expect(within(painel).getByText('Versus ano anterior')).toBeVisible();
   });
 
@@ -198,10 +281,57 @@ describe('Produção por região', () => {
     const consultas = abrir();
     expect(await screen.findByText('Sem produção')).toBeVisible();
     expect(screen.getByText(/Em queda -4,0%/)).toBeVisible();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'alfa ficticia' } });
-    expect(screen.getByText('Alfa Fictícia')).toBeVisible();
-    expect(screen.queryByText('Beta Fictícia')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'alfa ficticia' },
+    });
+    const lista = screen.getByRole('region', { name: 'Ranking de corretoras' });
+    expect(within(lista).getByText('Alfa Fictícia')).toBeVisible();
+    expect(within(lista).queryByText('Beta Fictícia')).toBeNull();
     expect(consultas).toHaveLength(1);
+  });
+
+  it('ranking filtra por região, abre a ficha e devolve o foco ao fechar', async () => {
+    abrir();
+    const lista = await screen.findByRole('region', {
+      name: 'Ranking de corretoras',
+    });
+    const filtro = within(lista).getByLabelText('Região do ranking');
+    fireEvent.change(filtro, { target: { value: 'fora_es' } });
+    expect(within(lista).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(lista).getByText('Delta Fictícia')).toBeVisible();
+    fireEvent.change(filtro, { target: { value: '' } });
+    const linha = within(lista).getByRole('button', { name: /Beta Fictícia/ });
+    expect(linha).toHaveTextContent('2º em Metropolitana');
+    fireEvent.click(linha);
+    const ficha = screen.getByRole('region', {
+      name: 'Ficha de Beta Fictícia',
+    });
+    expect(within(ficha).getByRole('heading')).toHaveFocus();
+    expect(within(ficha).getByText('Local aproximado no mapa.')).toBeVisible();
+    fireEvent.keyDown(ficha, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: /Ficha de/ })).toBeNull();
+    expect(linha).toHaveFocus();
+    fireEvent.click(within(lista).getByRole('button', { name: /Épsilon/ }));
+    expect(screen.getByText('Sem localização: não aparece no mapa.')).toBeVisible();
+  });
+
+  it('a soma do ranking com as faixas bate com o total oficial', async () => {
+    const total = ranking.reduce((s, c) => s + (c.realizado ?? 0), 0);
+    abrir({
+      ...dados,
+      kpis: { ...dados.kpis, total: { valor: total, fonte: 'mapa_pdf' } },
+    });
+    const lista = await screen.findByRole('region', {
+      name: 'Ranking de corretoras',
+    });
+    const soma = within(lista)
+      .getAllByRole('listitem')
+      .reduce((s, li) => {
+        const v = /R\$\s([\d.]+,\d{2})/.exec(li.textContent ?? '')?.[1];
+        return s + (v ? Number(v.replace(/\./g, '').replace(',', '.')) : 0);
+      }, 0);
+    expect(soma).toBe(1800);
+    expect(soma).toBe(total);
   });
 
   it('recupera de erro na consulta com nova tentativa', async () => {
@@ -212,14 +342,20 @@ describe('Produção por região', () => {
 
   it('exporta a referência e os filtros atuais sem a busca local e avisa se o download falhar', async () => {
     const consultas = abrir();
-    await screen.findByText('Sem localização');
-    fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'auto' } });
-    await screen.findByText('Sem localização');
-    fireEvent.change(screen.getByLabelText('Responsável'), { target: { value: 'r1' } });
-    await screen.findByText('Sem localização');
+    await screen.findByRole('heading', { name: 'Sem localização' });
+    fireEvent.change(screen.getByLabelText('Produto'), {
+      target: { value: 'auto' },
+    });
+    await screen.findByRole('heading', { name: 'Sem localização' });
+    fireEvent.change(screen.getByLabelText('Responsável'), {
+      target: { value: 'r1' },
+    });
+    await screen.findByRole('heading', { name: 'Sem localização' });
     fireEvent.click(screen.getByRole('button', { name: 'Acumulado do ano' }));
-    await screen.findByText('Sem localização');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alfa' } });
+    await screen.findByRole('heading', { name: 'Sem localização' });
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'Alfa' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Baixar planilha' }));
     expect(await screen.findByText('Não foi possível baixar a planilha.')).toBeVisible();
     const arquivo = consultas.at(-1)!;
@@ -247,8 +383,13 @@ describe('Produção por região', () => {
   });
 
   it('mostra a cobertura calculada no KPI de crescimento', async () => {
-    abrir({ ...dados, kpis: { ...dados.kpis, cobertura_cresc: { com_base: 2, total: 3 } } });
-    const painel = await screen.findByRole('region', { name: 'Indicadores principais' });
+    abrir({
+      ...dados,
+      kpis: { ...dados.kpis, cobertura_cresc: { com_base: 2, total: 3 } },
+    });
+    const painel = await screen.findByRole('region', {
+      name: 'Indicadores principais',
+    });
     expect(within(painel).getByText(/2 de 3 corretores/)).toBeVisible();
   });
 
@@ -269,14 +410,21 @@ describe('Produção por região', () => {
   it('distingue objetivo ausente de parcial e mantém traços nos valores nulos', async () => {
     abrir({
       ...dados,
-      kpis: { ...dados.kpis, cresc_total: null, variacao_mes_anterior: null, regiao_lider: null },
+      kpis: {
+        ...dados.kpis,
+        cresc_total: null,
+        variacao_mes_anterior: null,
+        regiao_lider: null,
+      },
       regioes: [zerada],
     });
     const tabela = await screen.findByRole('table');
     expect(within(tabela).getByText('Sem objetivo comparável')).toBeVisible();
     expect(screen.queryByText(/parcial/i)).toBeNull();
     expect(within(tabela).getAllByText('—')).toHaveLength(3);
-    const painel = screen.getByRole('region', { name: 'Indicadores principais' });
+    const painel = screen.getByRole('region', {
+      name: 'Indicadores principais',
+    });
     expect(within(painel).getAllByText('—')).toHaveLength(3);
   });
 
@@ -302,7 +450,7 @@ describe('Produção por região', () => {
       nomeArquivo = this.download;
     });
     abrir(dados, GESTOR_ME, 0, new Blob(['teste']));
-    await screen.findByText('Sem localização');
+    await screen.findByRole('heading', { name: 'Sem localização' });
     fireEvent.click(screen.getByRole('button', { name: 'Baixar planilha' }));
     expect(await screen.findByRole('button', { name: 'Baixar planilha' })).toBeEnabled();
     expect(nomeArquivo).toBe('producao-regioes-2026-11-25-mes.xlsx');
@@ -327,7 +475,10 @@ describe('Apresentação da produção', () => {
     const regioes = [
       { ...regiao, nome: 'Caparaó', codigo: 'caparao', realizado: 100 },
       { ...regiao, nome: 'Nordeste', codigo: 'nordeste', realizado: 0 },
-      { ...regiao, top: [...corretores, { ...corretor, id: 'c4', nome: 'Quarta' }] },
+      {
+        ...regiao,
+        top: [...corretores, { ...corretor, id: 'c4', nome: 'Quarta' }],
+      },
     ];
     const tela = render(
       <Apresentacao dados={{ ...dados, regioes }} mapa={() => <span>Mapa simulado</span>} />,
@@ -419,7 +570,10 @@ describe('Apresentação da produção', () => {
       configurable: true,
       value: dialogo.firstElementChild,
     });
-    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: () => fim });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: () => fim,
+    });
     try {
       fireEvent.click(sair);
       expect(abrir).not.toHaveFocus();
