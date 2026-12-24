@@ -900,6 +900,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/youse/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferencia
+         * @description Meses ativos contra os relatórios guardados. Calculado na hora, sem gravar.
+         */
+        get: operations["conferencia_producao_youse_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -2538,6 +2558,27 @@ export interface paths {
          *     titular da coleta automática.
          */
         get: operations["titulares_justos_renda_titulares_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/lembrete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lembrete
+         * @description Titulares com o mês corrente sem publicar, nos 3 últimos dias úteis. Zero para quem não
+         *     publica: a tela inicial consulta sem saber o papel nas Metas.
+         */
+        get: operations["lembrete_justos_renda_lembrete_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4204,6 +4245,8 @@ export interface components {
             /** Rodando */
             rodando: boolean;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
+            /** Ultima Previa Em */
+            ultima_previa_em: string | null;
         };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {
@@ -4341,6 +4384,16 @@ export interface components {
             /** Falha */
             falha?: string | null;
             pendencias?: components["schemas"]["PendenciasJustos"] | null;
+            /**
+             * Meses Com Defeito
+             * @default []
+             */
+            meses_com_defeito: components["schemas"]["MesComDefeitoJustos"][];
+            /**
+             * Meses A Conferir
+             * @default []
+             */
+            meses_a_conferir: components["schemas"]["MesAConferirJustos"][];
             /**
              * Publicar Automatico
              * @default false
@@ -7611,6 +7664,11 @@ export interface components {
             /** Saidas */
             saidas: number;
         };
+        /** LembreteJustos */
+        LembreteJustos: {
+            /** Pendentes */
+            pendentes: number;
+        };
         /** Limiar */
         Limiar: {
             /** Ativo */
@@ -7901,6 +7959,37 @@ export interface components {
              */
             mfa_dispensado: boolean;
         };
+        /** MedidaConferida */
+        MedidaConferida: {
+            /**
+             * Medida
+             * @enum {string}
+             */
+            medida: "vendas_novas" | "premio_emitido" | "premio_liquido" | "apolices_ativas" | "vendas_realizadas" | "cotacoes_realizadas" | "renovacoes" | "cancelamento_valor" | "cancelamentos_qtd";
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "confere" | "diverge" | "parcial" | "sem_prova";
+            /** Motivo */
+            motivo?: ("diferente" | "linhas_fora_do_indicador" | "linhas_fora_sem_explicacao" | "relatorio_ausente" | "relatorio_excluido" | "relatorio_alterado" | "relatorio_ilegivel" | "relatorio_de_outro_periodo" | "indicador_fora_dos_relatorios") | null;
+            /** Publicado */
+            publicado: string;
+            /** Refeito */
+            refeito?: string | null;
+            /** Diferenca */
+            diferenca?: string | null;
+        };
+        /** MesAConferirJustos */
+        MesAConferirJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Quantidade */
+            quantidade: number;
+        };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {
             /**
@@ -7936,6 +8025,38 @@ export interface components {
             situacao: "previa" | "ativo" | "substituido";
             /** Regras Falhas */
             regras_falhas: string[];
+        };
+        /** MesComDefeitoJustos */
+        MesComDefeitoJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Motivo */
+            motivo: string;
+        };
+        /** MesConferido */
+        MesConferido: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Periodo Fim
+             * Format: date
+             */
+            periodo_fim: string;
+            /** Fechado */
+            fechado: boolean;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /** Medidas */
+            medidas: components["schemas"]["MedidaConferida"][];
         };
         /** MesCorretoraJustos */
         MesCorretoraJustos: {
@@ -8946,6 +9067,26 @@ export interface components {
             dia_fora_do_extrato: number;
             /** Provisorios Antigos */
             provisorios_antigos: number;
+            /**
+             * Anuais Com Estorno
+             * @default 0
+             */
+            anuais_com_estorno: number;
+            /**
+             * Estornos Sem Cobranca
+             * @default 0
+             */
+            estornos_sem_cobranca: number;
+            /**
+             * Meses Com Defeito
+             * @default 0
+             */
+            meses_com_defeito: number;
+            /**
+             * Mensais A Conferir
+             * @default 0
+             */
+            mensais_a_conferir: number;
         };
         /** PessoaMetas */
         PessoaMetas: {
@@ -13763,6 +13904,40 @@ export interface operations {
             };
         };
     };
+    conferencia_producao_youse_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesConferido"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     referencias_producao_referencias_get: {
         parameters: {
             query?: never;
@@ -18534,6 +18709,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TitularJustos"][];
+                };
+            };
+        };
+    };
+    lembrete_justos_renda_lembrete_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LembreteJustos"];
                 };
             };
         };

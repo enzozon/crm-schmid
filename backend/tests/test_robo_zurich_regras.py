@@ -1,15 +1,24 @@
 """Regras do preparo Zurich sem banco: pedido e leitura dos anexos fictícios (spec 036)."""
 
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import anthropic
+import httpx2
 import pytest
-from bot_zurich.extracao import SISTEMA
-from bot_zurich.modelos import Documento, Pendencia
+from bot_zurich.extracao import SISTEMA, ExtratorAnthropic
+from bot_zurich.journal import Journal
+from bot_zurich.modelos import Cadastro, Documento, Evidencia, Pendencia
 from bot_zurich.orcamento_crm import ExtracaoOrcada, Reserva
+from bot_zurich.preparo_crm import preparar_um
 from bot_zurich.runtime_schmid import explicar
 from bot_zurich.validacao import BANCOS_COM_DIGITO, arquivo_valido
+from bot_zurich.worker import executar
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 
 from app.robos import bradesco_cadastro
 from app.robos.avisos import NOMES, montar
@@ -284,3 +293,199 @@ def test_arquivo_valido_recusa_pdf_sem_pagina() -> None:
         evidencias={},
     )
     assert arquivo_valido(doc) is False
+
+
+def test_preparo_bate_ao_comecar_e_antes_de_cada_leitura(monkeypatch: pytest.MonkeyPatch) -> None:
+    crm = CRMFicticio(pedido_ficticio(), leitura_ficticia())
+    batidas: list[int] = []
+    monkeypatch.setattr(crm, "bater", lambda: batidas.append(len(crm.lidos)), raising=False)
+    assert crm.preparar() == []
+    assert batidas == [0, 0, 1, 2]
+
+
+PEDIDO_IA = httpx2.Request("POST", "http://ia.exemplo.test")
+
+
+def _status(codigo: int) -> anthropic.APIStatusError:
+    return anthropic.APIStatusError(
+        "falha fictícia", response=httpx2.Response(codigo, request=PEDIDO_IA), body=None
+    )
+
+
+class CRMInstavel(CRMFicticio):
+    """A leitura falha com os erros da lista, um por tentativa, e depois funciona."""
+
+    def __init__(self, *erros: Exception) -> None:
+        super().__init__(pedido_ficticio(), leitura_ficticia())
+        self.erros = list(erros)
+        self.batidas = 0
+
+    def bater(self) -> None:
+        self.batidas += 1
+
+    def extrair(self, tenant: UUID, documento: Documento) -> dict[str, Evidencia]:
+        lido = super().extrair(tenant, documento)
+        if self.erros:
+            raise self.erros.pop(0)
+        return lido
+
+
+@pytest.fixture
+def esperas(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    feitas: list[float] = []
+    monkeypatch.setattr("bot_zurich.preparo_crm.time.sleep", feitas.append)
+    return feitas
+
+
+def test_falha_passageira_no_preparo_refaz_so_a_leitura_que_falhou(esperas: list[float]) -> None:
+    crm = CRMInstavel(_status(503), anthropic.APITimeoutError(PEDIDO_IA))
+    assert crm.preparar() == [] and crm.situacao == "previa_pronta"
+    assert esperas == [10.0, 30.0]
+    primeiro, *resto = crm.lidos
+    assert resto[:2] == [primeiro] * 2 and len(crm.lidos) == 5  # três anexos, um lido 3 vezes
+    assert crm.batidas == 1 + len(crm.lidos)  # um ao começar, um por leitura
+
+
+def test_falha_que_persiste_para_na_terceira_tentativa(esperas: list[float]) -> None:
+    crm = CRMInstavel(*[anthropic.APIConnectionError(request=PEDIDO_IA)] * 9)
+    crm.preparar()
+    assert (crm.situacao, crm.motivo) == ("revisao_manual", "extracao_indisponivel")
+    assert esperas == [10.0, 30.0] and len(crm.lidos) == 3
+
+
+class CRMFalhaPorDocumento(CRMFicticio):
+    """A primeira leitura de cada um dos primeiros documentos falha; a segunda funciona."""
+
+    def __init__(self, documentos: int) -> None:
+        super().__init__(pedido_ficticio(), leitura_ficticia())
+        self.falham = set(list(self.arquivos)[:documentos])
+
+    def extrair(self, tenant: UUID, documento: Documento) -> dict[str, Evidencia]:
+        lido = super().extrair(tenant, documento)
+        if documento.tipo in self.falham:
+            self.falham.remove(documento.tipo)
+            raise _status(503)
+        return lido
+
+
+def test_as_duas_esperas_valem_para_a_execucao_inteira(esperas: list[float]) -> None:
+    crm = CRMFalhaPorDocumento(2)
+    assert crm.preparar() == [] and crm.situacao == "previa_pronta"
+    assert esperas == [10.0, 30.0] and len(crm.lidos) == 5
+    # no terceiro documento já não há espera: não recomeça de 10 s
+    esperas.clear()
+    crm = CRMFalhaPorDocumento(3)
+    crm.preparar()
+    assert (crm.situacao, crm.motivo) == ("revisao_manual", "extracao_indisponivel")
+    assert esperas == [10.0, 30.0] and len(crm.lidos) == 5
+
+
+def _resposta_500(_pedido: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(500, json={"error": {"message": "falha fictícia"}})
+
+
+def _levantar(tipo: type[httpx2.TransportError]) -> Any:
+    def responder(pedido: httpx2.Request) -> httpx2.Response:
+        raise tipo("falha fictícia", request=pedido)
+
+    return responder
+
+
+@pytest.mark.parametrize(
+    ("falha", "devolve"),
+    [
+        (_levantar(httpx2.ConnectError), True),
+        (_levantar(httpx2.ConnectTimeout), True),
+        (_levantar(httpx2.ReadTimeout), False),
+        (_levantar(httpx2.WriteTimeout), False),
+        (_levantar(httpx2.ReadError), False),
+        (_levantar(httpx2.RemoteProtocolError), False),
+        (_resposta_500, False),
+    ],
+    ids=["conectar", "prazo_conectar", "prazo_ler", "prazo_enviar", "queda", "cortou", "500"],
+)
+def test_so_a_conexao_que_nao_abriu_devolve_a_reserva(
+    falha: Any, devolve: bool, esperas: list[float]
+) -> None:
+    """Teto para uma leitura; o SDK de verdade monta a causa do erro."""
+    crm = CRMFicticio(pedido_ficticio(), leitura_ficticia())
+    falhou = False
+
+    class Orcamento:
+        livre = True
+
+        def reservar(self, tenant: UUID, documento: Documento) -> Reserva | None:
+            if not self.livre:
+                return None
+            self.livre = False
+            return Reserva(tenant, date.today(), Decimal(1))
+
+        def acertar(self, reserva: Reserva, tokens: dict[str, int] | None) -> None:
+            self.livre = tokens is not None
+
+    with anthropic.Anthropic(
+        api_key="chave-ficticia",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(falha)),
+    ) as cliente:
+        extrator = ExtratorAnthropic(cliente, "modelo-ficticio")
+
+        def provedor(documento: Documento) -> tuple[dict[str, Evidencia], dict[str, int]]:
+            nonlocal falhou
+            if not falhou:
+                falhou = True
+                return extrator.extrair(documento)
+            return crm.extrair(UUID(int=1), documento), {"entrada": 0, "saida": 0}
+
+        preparar_um(crm, ExtracaoOrcada(provedor, Orcamento()), date.today())
+    assert esperas == [10.0]
+    if devolve:
+        assert crm.situacao == "previa_pronta" and len(crm.lidos) == 3
+    else:
+        assert crm.motivo == "extracao_indisponivel" and crm.lidos == []
+
+
+@pytest.mark.parametrize("erro", [_status(400), _status(401), ValueError("orcamento_indisponivel")])
+def test_falha_definitiva_nao_se_repete(erro: Exception, esperas: list[float]) -> None:
+    crm = CRMInstavel(erro)
+    crm.preparar()
+    assert crm.motivo == "extracao_indisponivel" and esperas == [] and len(crm.lidos) == 1
+
+
+@pytest.mark.parametrize("falha", [ConnectionError(), TimeoutError(), _status(503)])
+def test_envio_com_falha_de_rede_tem_uma_so_tentativa(
+    falha: Exception, esperas: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prontos: list[tuple[Cadastro, list[Documento]]] = []
+
+    def espiar(c: Cadastro, docs: list[Documento]) -> list[dict[str, Any]]:
+        prontos.append((c, docs))
+        return []
+
+    monkeypatch.setattr("bot_zurich.preparo_crm.montar_previa", espiar)
+    CRMFicticio(pedido_ficticio(), leitura_ficticia()).preparar()
+    ((cadastro, docs),) = prontos
+
+    class Portal:
+        envios = 0
+
+        def abrir(self, _c: Cadastro, _protocolo: str | None) -> None: ...
+
+        def criar(self, _c: Cadastro) -> str:
+            return "PROT-FICT"
+
+        def preencher(self, _c: Cadastro, _protocolo: str) -> None: ...
+
+        def anexar(self, _d: Documento, _protocolo: str) -> None: ...
+
+        def enviar(self, _c: Cadastro, _protocolo: str) -> bool:
+            self.envios += 1
+            raise falha
+
+    portal = Portal()
+    journal = Journal(create_engine("sqlite://", poolclass=StaticPool))
+    journal.criar_schema()
+    for _ in range(2):  # nem na mesma rodada, nem na seguinte
+        fim = executar(cadastro, docs, portal, journal, date.today(), autorizado=True)
+        assert (fim.situacao, fim.protocolo) == ("reconciliar", "PROT-FICT")
+    assert portal.envios == 1 and esperas == []

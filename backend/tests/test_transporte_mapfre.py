@@ -345,3 +345,57 @@ def test_transporte_do_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.delenv("MAPFRE_SMTP_SENHA")
     assert isinstance(transporte_do_ambiente("production"), TransporteDesligado)
+
+
+SENHA_ACENTUADA = "senha-ação-ficticia"
+
+
+@pytest.mark.parametrize("protocolo", ["imap", "smtp"])
+def test_senha_nao_ascii_vira_motivo_sem_vazar_a_senha(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, protocolo: str
+) -> None:
+    class ImapComSenhaAscii:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            self.capabilities: tuple[str, ...] = ()
+
+        def login(self, usuario: str, senha: str) -> RespostaImap[bytes]:
+            senha.encode("ascii")  # imaplib faz isso e levanta UnicodeEncodeError
+            return "OK", [b"LOGIN"]
+
+        def logout(self) -> None:
+            pass
+
+    class SmtpComSenhaAscii:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def login(self, usuario: str, senha: str) -> None:
+            senha.encode("ascii")  # smtplib faz isso e levanta UnicodeEncodeError
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", ImapComSenhaAscii)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", SmtpComSenhaAscii)
+    caplog.set_level("DEBUG")
+    transporte = TransporteSmtp(USUARIO, SENHA_ACENTUADA)
+    with pytest.raises(TransporteErro) as info:
+        if protocolo == "imap":
+            with transporte._imap():
+                pass
+        else:
+            with transporte._smtp():
+                pass
+    assert info.value.motivo == "transporte_senha_nao_ascii"
+    # a senha não aparece no erro, nem em nenhuma exceção encadeada, nem no log
+    encadeado: BaseException | None = info.value
+    while encadeado is not None:
+        assert SENHA_ACENTUADA not in repr(encadeado)
+        assert SENHA_ACENTUADA not in str(encadeado)
+        encadeado = encadeado.__context__ or encadeado.__cause__
+    assert SENHA_ACENTUADA not in caplog.text
+    assert info.value.__suppress_context__ is True or info.value.__context__ is None
+    # o canário grava o motivo, que precisa ter texto no catálogo
+    from app.robos.catalogo import CATALOGO
+
+    assert f"mapfre.{info.value.motivo}" in CATALOGO

@@ -1,16 +1,24 @@
 """Batimento dos processos de operação. A consulta ao timer só ocorre no próprio serviço."""
 
+import logging
 import os
 import re
 import subprocess
+from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache, wraps
 from pathlib import Path
+from typing import cast
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.robos.catalogo import Robo
+
+log = logging.getLogger(__name__)
 
 LIMITES: dict[Robo, timedelta] = {
     "excelsior": timedelta(minutes=5),
@@ -92,3 +100,88 @@ def registrar_batimento(
             "versao": VERSAO,
         },
     )
+
+
+# --- durante a execução (spec 047, regra 13) ---
+
+
+# prazos só da batida: banco fora ou linha travada não seguram o robô
+PRAZO_CONEXAO_S = 2
+PRAZO_TRAVA_MS = 2_000
+PRAZO_SQL_MS = 3_000
+
+
+@lru_cache(maxsize=1)  # um robô por processo; sem pool, não guarda conexão aberta
+def _conexao_curta(engine: Engine) -> Engine:
+    return create_engine(
+        engine.url,
+        poolclass=NullPool,
+        connect_args={"connect_timeout": PRAZO_CONEXAO_S},
+        hide_parameters=True,
+    )
+
+
+def presenca(engine: Engine, robo: str) -> None:
+    """Diz que o robô está vivo sem mexer no resultado do ciclo (robo_bater troca o resultado)."""
+    with _conexao_curta(engine).begin() as conn:
+        conn.execute(
+            text(
+                "SELECT set_config('lock_timeout', :trava, true),"
+                " set_config('statement_timeout', :sql, true)"
+            ),
+            {"trava": str(PRAZO_TRAVA_MS), "sql": str(PRAZO_SQL_MS)},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO robo_batimentos (robo, resultado, versao, resultado_desde)"
+                " VALUES (:robo, 'ok', :versao, now())"
+                " ON CONFLICT (robo, etapa) DO UPDATE SET ultimo_em = now(), versao = :versao"
+            ),
+            {"robo": robo, "versao": VERSAO},
+        )
+
+
+_BATER: ContextVar[Callable[[], None] | None] = ContextVar("batimento_bater", default=None)
+
+
+def passo() -> None:
+    """Bate o ponto do robô em execução. Só o próprio trabalho chama: travado, ele não bate."""
+    f = _BATER.get()
+    if f is not None:
+        f()
+
+
+class Passos(list[str]):
+    """Etapas do trabalho: anotar uma etapa bate o ponto."""
+
+    def append(self, nome: str) -> None:
+        super().append(nome)
+        passo()
+
+    def anotar(self, nome: str) -> None:
+        """Só anota. Entre a intenção de envio e a confirmação nada pode atrasar o robô."""
+        super().append(nome)
+
+
+def durante[**P, R](robo: Robo) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Dentro da função decorada, cada passo() bate o ponto do robô. A função recebe a engine como
+    primeiro argumento ou pelo nome `engine`."""
+
+    def decorar(funcao: Callable[P, R]) -> Callable[P, R]:
+        @wraps(funcao)
+        def executar(*args: P.args, **kwargs: P.kwargs) -> R:
+            def f() -> None:
+                try:
+                    presenca(cast(Engine, args[0] if args else kwargs["engine"]), robo)
+                except Exception as erro:  # noqa: BLE001 — o ponto nunca muda o preparo nem o envio
+                    log.warning("robô %s: batimento falhou (%s)", robo, type(erro).__name__)
+
+            marca = _BATER.set(f)
+            try:
+                return funcao(*args, **kwargs)
+            finally:
+                _BATER.reset(marca)
+
+        return executar
+
+    return decorar
