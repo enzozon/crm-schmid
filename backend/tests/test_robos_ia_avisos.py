@@ -7,6 +7,7 @@ import json
 import re
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -14,7 +15,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app import cli
-from app.robos import avisos, diagnostico, excelsior
+from app.robos import avisos, diagnostico, excelsior, gasto_ia
 from app.robos.diagnostico import Diagnostico, Falha
 from app.robos.saneador import retrato
 from tests.test_producao_db import Pessoa, entrar
@@ -285,6 +286,66 @@ def test_diagnostico_limites_e_rotas(
     assert outro.get(f"/robos/erros/execucao/{primeira}").status_code == 404
 
 
+def _gasto(owner_engine: Engine) -> Decimal:
+    with owner_engine.connect() as conn:
+        return Decimal(
+            conn.execute(
+                text(
+                    "SELECT coalesce(sum(reservado), 0) FROM orcamento_ia WHERE uso = 'recuperacao'"
+                )
+            ).scalar_one()
+        )
+
+
+@pytest.mark.parametrize(
+    ("corpo", "status", "custo"),
+    [
+        (_texto(IA_OK) | {"usage": {"input_tokens": 10_000, "output_tokens": 200}}, 200, "0.0011"),
+        ({}, 400, "0"),
+        (_texto(IA_OK), 200, None),  # sem o uso, fica a reserva
+        ({}, 503, None),
+    ],
+)
+def test_diagnostico_gasta_do_teto_da_recuperacao(
+    corpo: dict[str, Any],
+    status: int,
+    custo: str | None,
+    par: str,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    execucao = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    diagnostico.diagnosticar_execucao(owner_engine, execucao, FALHA, _resposta(corpo, status))
+    pior = gasto_ia.pior_caso(
+        diagnostico.MODELO, diagnostico.SISTEMA + diagnostico._pedido(FALHA), diagnostico.MAX_TOKENS
+    )
+    esperado = Decimal(custo) if custo is not None else pior
+    assert abs(_gasto(owner_engine) - esperado) < Decimal("0.0001")
+
+
+def test_diagnostico_sem_saldo_no_mes_grava_so_o_passo(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    tenant_id = equipe["gestor"].tenant
+    execucao = _execucao(owner_engine, tenant_id, par)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO orcamento_ia (tenant_id, mes, uso, teto, reservado) VALUES"
+                " (:t, date_trunc('month', now())::date, 'recuperacao', 20, 20)"
+            ),
+            {"t": tenant_id},
+        )
+    cliente = _resposta(_texto(IA_OK))
+    assert diagnostico.diagnosticar_execucao(owner_engine, execucao, FALHA, cliente) is None
+    assert cliente.pedidos == []  # type: ignore[attr-defined]
+    assert tuple(_gravado(owner_engine, execucao)) == ("empresa", None)
+    assert _gasto(owner_engine) == 20
+
+
 class _Pagina:
     def content(self) -> str:
         return PAGINA
@@ -295,12 +356,12 @@ def test_falha_final_do_excelsior_grava_passo_e_diagnostico(
 ) -> None:
     vistos: list[Falha] = []
 
-    def falso_diag(falha: Falha, cliente: Any = None) -> Diagnostico:
+    def falso_diag(falha: Falha, cliente: Any = None) -> tuple[Diagnostico, Decimal]:
         vistos.append(falha)
-        return Diagnostico.model_validate(IA_OK)
+        return Diagnostico.model_validate(IA_OK), Decimal(0)
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
-    monkeypatch.setattr(diagnostico, "diagnosticar", falso_diag)
+    monkeypatch.setattr(diagnostico, "chamar", falso_diag)
 
     def preencher(snap: dict[str, Any]) -> list[dict[str, Any]]:
         erro = excelsior.Parada("revisao_manual", "seletor")
@@ -429,12 +490,12 @@ def test_falha_da_coleta_bradesco_grava_diagnostico(
 ) -> None:
     vistos: list[Falha] = []
 
-    def falso_diag(falha: Falha, cliente: Any = None) -> Diagnostico:
+    def falso_diag(falha: Falha, cliente: Any = None) -> tuple[Diagnostico, Decimal]:
         vistos.append(falha)
-        return Diagnostico.model_validate(IA_OK)
+        return Diagnostico.model_validate(IA_OK), Decimal(0)
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
-    monkeypatch.setattr(diagnostico, "diagnosticar", falso_diag)
+    monkeypatch.setattr(diagnostico, "chamar", falso_diag)
     tenant_id = equipe["gestor"].tenant
     with owner_engine.begin() as conn:
         coleta = conn.execute(

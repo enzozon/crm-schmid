@@ -5,8 +5,9 @@ para a API da Anthropic. A IA só explica e sugere: nunca clica nem decide nada;
 sugerido aparece para o gestor e nunca é aplicado.
 
 Custo: 1 chamada por execução que falhou (diagnostico IS NULL) e no máximo TETO_DIA por dia
-(fuso de São Paulo), contadas no banco. Sem ANTHROPIC_API_KEY, ou com erro da API, devolve None
-e o robô segue igual. O prompt e a resposta nunca vão para o log.
+(fuso de São Paulo), contadas no banco, dentro do teto mensal que divide com a recuperação
+(app.robos.gasto_ia). Sem ANTHROPIC_API_KEY, sem saldo ou com erro da API, devolve None e o robô
+segue igual. O prompt e a resposta nunca vão para o log.
 
 Bradesco: o coletor guarda o HTML da aba que falhou e o `cli coleta-finalizar --pagina` saneia
 e chama diagnosticar_execucao(..., tabela="coletas_bradesco"); o teto do dia soma as duas tabelas.
@@ -18,6 +19,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -25,6 +27,7 @@ from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from app.robos import gasto_ia
 from app.robos.saneador import nome_ok, proibidos
 
 log = logging.getLogger(__name__)
@@ -123,18 +126,39 @@ def _interpretar(corpo: dict[str, object]) -> Diagnostico | None:
         return None
 
 
-def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnostico | None:
-    """Uma chamada à API; None sem chave, com erro da API ou com resposta fora do formato."""
-    chave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    if not chave:
-        return None
-    pedido = (
+def _pedido(falha: Falha) -> str:
+    return (
         f"Passo: {falha.passo}\nErro: {falha.codigo}\n"
         f"Seletor esperado: {falha.seletor_esperado or '(desconhecido)'}\n"
         "<retrato_pagina>\n"
         + falha.retrato.replace("retrato_pagina", "retrato-pagina")  # não fecha a tag antes
         + "\n</retrato_pagina>"
     )
+
+
+def _custo(corpo: dict[str, object]) -> Decimal | None:
+    """Custo pelo uso informado; None se a resposta não traz o uso."""
+    uso = corpo.get("usage")
+    if not isinstance(uso, dict):
+        return None
+    entrada, saida = uso.get("input_tokens"), uso.get("output_tokens")
+    if not isinstance(entrada, int) or not isinstance(saida, int):
+        return None
+    return gasto_ia.custo(MODELO, entrada, saida)
+
+
+def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnostico | None:
+    """Uma chamada à API; None sem chave, com erro da API ou com resposta fora do formato."""
+    return chamar(falha, cliente)[0]
+
+
+def chamar(
+    falha: Falha, cliente: httpx.Client | None = None
+) -> tuple[Diagnostico | None, Decimal | None]:
+    """(diagnóstico, custo real). Custo None: a API pode ter cobrado e não disse quanto."""
+    chave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not chave:
+        return None, Decimal(0)
     proprio = cliente is None
     # IPv4 + nova tentativa: ver avisos.enviar (#228)
     http = cliente or httpx.Client(
@@ -148,11 +172,13 @@ def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnosti
                 "model": MODELO,
                 "max_tokens": MAX_TOKENS,
                 "system": SISTEMA,
-                "messages": [{"role": "user", "content": pedido}],
+                "messages": [{"role": "user", "content": _pedido(falha)}],
             },
         )
         resposta.raise_for_status()
-        diagnostico = _interpretar(resposta.json())
+        recebido = resposta.json()
+        custo = _custo(recebido) if isinstance(recebido, dict) else None
+        diagnostico = _interpretar(recebido)
     except httpx.HTTPStatusError as erro:
         try:
             corpo = erro.response.json()
@@ -163,17 +189,18 @@ def diagnosticar(falha: Falha, cliente: httpx.Client | None = None) -> Diagnosti
         sufixo = ""
         if isinstance(tipo, str) and re.fullmatch(r"[a-z_]{1,40}", tipo) and chave not in tipo:
             sufixo = f", {tipo}"
-        log.warning("diagnóstico IA: falha na API (HTTP %s%s)", erro.response.status_code, sufixo)
-        return None
+        status = erro.response.status_code
+        log.warning("diagnóstico IA: falha na API (HTTP %s%s)", status, sufixo)
+        return None, None if status == 408 or status >= 500 else Decimal(0)
     except (httpx.HTTPError, ValueError) as erro:
         log.warning("diagnóstico IA: falha na API (%s)", type(erro).__name__)
-        return None
+        return None, None
     finally:
         if proprio:
             http.close()
     if diagnostico is None:
         log.warning("diagnóstico IA: resposta fora do formato")
-    return diagnostico
+    return diagnostico, custo
 
 
 Tabela = Literal["robo_execucoes", "coletas_bradesco"]
@@ -191,28 +218,38 @@ RESERVAR = (
     + _HOJE.format(t="coletas_bradesco")
     + """
            < :teto
-    RETURNING id
+    RETURNING tenant_id
 """
 )
 
 
 def reservar(
-    engine: Engine, execucao_id: uuid.UUID, passo: str, tabela: Tabela = "robo_execucoes"
-) -> bool:
-    """Grava o passo e reserva a chamada (1 por execução, TETO_DIA por dia, em COMMIT próprio)."""
+    engine: Engine, execucao_id: uuid.UUID, falha: Falha, tabela: Tabela = "robo_execucoes"
+) -> gasto_ia.Reserva | None:
+    """Grava o passo e reserva a chamada (1 por execução, TETO_DIA por dia, em COMMIT próprio)
+    e o gasto dela. Sem saldo no mês, só o passo fica gravado."""
     assert tabela in ("robo_execucoes", "coletas_bradesco")  # nome vai no SQL
     with Session(engine) as db, db.begin():
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_diagnostico'))"))
         db.execute(
             text(f"UPDATE {tabela} SET passo = :passo WHERE id = :id"),
-            {"id": execucao_id, "passo": passo},
+            {"id": execucao_id, "passo": falha.passo},
         )
         if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
-            return False
-        reserva = db.execute(
-            text(RESERVAR.format(t=tabela)), {"id": execucao_id, "teto": TETO_DIA}
-        ).first()
-        return reserva is not None
+            return None
+        valor = gasto_ia.pior_caso(MODELO, SISTEMA + _pedido(falha), MAX_TOKENS)
+        with db.begin_nested() as ponto:
+            tenant = db.execute(
+                text(RESERVAR.format(t=tabela)), {"id": execucao_id, "teto": TETO_DIA}
+            ).scalar_one_or_none()
+            if tenant is None:
+                return None
+            reserva = gasto_ia.reservar(db, tenant, valor)
+            if reserva is None:
+                ponto.rollback()
+    if reserva is None:
+        gasto_ia.avisar_limite(engine, tenant)
+    return reserva
 
 
 def diagnosticar_execucao(
@@ -224,9 +261,10 @@ def diagnosticar_execucao(
 ) -> Diagnostico | None:
     """Falha final de um robô (execução ou coleta): grava passo e diagnóstico; nunca levanta."""
     try:
-        if not reservar(engine, execucao_id, falha.passo, tabela):
+        reserva = reservar(engine, execucao_id, falha, tabela)
+        if reserva is None:
             return None
-        diagnostico = diagnosticar(falha, cliente)
+        diagnostico, real = chamar(falha, cliente)
         dados = {**diagnostico.model_dump(), "estado": "ok"} if diagnostico else {"estado": "erro"}
         with Session(engine) as db, db.begin():
             db.execute(
@@ -236,6 +274,9 @@ def diagnosticar_execucao(
                 ),
                 {"id": execucao_id, "d": json.dumps(dados)},
             )
+            if real is not None:
+                gasto_ia.acertar(db, reserva, real)
+        gasto_ia.avisar_limite(engine, reserva.tenant)
     except Exception as erro:  # noqa: BLE001 — o diagnóstico nunca derruba o robô
         log.warning("diagnóstico IA %s: não gravado (%s)", execucao_id, type(erro).__name__)
         return None
