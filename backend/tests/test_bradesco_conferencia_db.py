@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from app.producao.bradesco_conferencia import _folga
 from tests.conftest import criar_sessao, criar_usuario
 from tests.test_carteira_db import contexto, sqlstate
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
@@ -242,6 +243,13 @@ def test_folga_e_um_centavo_por_linha(time_a: Time, owner_engine: Engine) -> Non
         "diverge",
         "dentro_da_tolerancia_da_importacao",
     )
+
+
+@pytest.mark.parametrize(
+    ("linhas", "esperada"), [(0, "0.00"), (98, "0.98"), (99, "0.99"), (100, "0.99"), (5000, "0.99")]
+)
+def test_folga_nunca_chega_a_um_real(linhas: int, esperada: str) -> None:
+    assert _folga(linhas) == Decimal(esperada)
 
 
 def test_premio_aceito_confere_e_diverge(time_a: Time, owner_engine: Engine) -> None:

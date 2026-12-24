@@ -62,6 +62,7 @@ PeriodoBradesco = Literal["mes", "ano"]
 ProdutoBradesco = Literal["auto", "residencial", "demais_re", "total", "re_sem_classificacao"]
 
 CENTAVO = Decimal("0.01")
+FOLGA_MAXIMA = Decimal("0.99")  # lista longa não pode esconder 1 real alterado
 # Segmento no banco e o nome dele no jsonb das Metas.
 SEGMENTOS: dict[ProdutoBradesco, str] = {
     "auto": "auto",
@@ -127,6 +128,10 @@ def _reais(texto: str | None) -> Decimal | None:
     return None if texto is None else Decimal(texto).quantize(CENTAVO, ROUND_HALF_UP)
 
 
+def _folga(linhas: int) -> Decimal:
+    return min(CENTAVO * linhas, FOLGA_MAXIMA)
+
+
 def _producao(imp: Mapping[str, Any], linhas: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     medidas = []
     por_chave = {(li["periodo"], li["produto"]): li for li in linhas}
@@ -145,7 +150,7 @@ def _producao(imp: Mapping[str, Any], linhas: list[Mapping[str, Any]]) -> list[d
                     publicado,
                     linha["refeito"],
                     _reais(imp["soma"]) if coberto else None,
-                    folga=CENTAVO * linha["linhas"],
+                    folga=_folga(linha["linhas"]),
                     # A importação aceita o maior entre R$ 1,00 e 0,1% do total.
                     tolerancia_importacao=max(Decimal(1), abs(publicado or 0) * Decimal("0.001")),
                     sem_guardado="resumo_ausente" if coberto else "resumo_nao_cobre",
@@ -206,7 +211,7 @@ def _premio_aceito(
                 corretores.get("premio"),
                 parcelas.get("soma"),
                 _reais(imp["soma"]),
-                folga_guardado=CENTAVO * quantidade,
+                folga_guardado=_folga(quantidade),
             ),
         },
         {

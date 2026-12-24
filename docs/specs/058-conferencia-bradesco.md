@@ -24,7 +24,7 @@ Dar ao gestor um segundo cálculo dos números do Bradesco, refeito das linhas g
 | `comissao`, `cancelamento` | — | — | — (o arquivo não traz: sempre `sem_prova`, `fora_do_arquivo`) |
 
 4. `diferenca` = refeito − publicado; `diferenca_guardado` = publicado − guardado. As duas vêm sempre que as pontas existem, inclusive dentro da folga.
-5. **Folga:** 1 centavo por linha somada; zero para quantidade. A importação não exige igualdade exata (aceita o maior entre R$ 1,00 e 0,1% do total), por isso a folga não é zero. Onde os dois lados são cópia ou soma exata do que já está no banco (Metas, Prêmio Aceito por corretora, total do ano × resumo), é uma linha só: 1 centavo no total.
+5. **Folga:** 1 centavo por linha somada, no máximo R$ 0,99; zero para quantidade. A importação não exige igualdade exata (aceita o maior entre R$ 1,00 e 0,1% do total), por isso a folga não é zero. Onde os dois lados são cópia ou soma exata do que já está no banco (Metas, Prêmio Aceito por corretora, total do ano × resumo), é uma linha só: 1 centavo no total.
 6. **Situações:**
    - `confere`: as três pontas existem e batem.
    - `diverge`: passou da folga. Motivos: `diferente` (refeito × publicado), `guardado_diferente` (só a terceira ponta difere) e `dentro_da_tolerancia_da_importacao` (passou da folga, mas a importação aceitaria; só em `producao`).
@@ -34,7 +34,7 @@ Dar ao gestor um segundo cálculo dos números do Bradesco, refeito das linhas g
 ## Limites conhecidos
 - **Segmento preenchido pela importação:** no BI de 9 colunas, o segmento que falta no grupo é preenchido com a soma das corretoras (`completar_segmentos`). O banco não marca essas linhas, então nelas `producao` compara a soma com ela mesma e bate sempre.
 - **Corretora fora da lista ou linha de total:** o banco guarda só as linhas lidas, sem registro do que ficou fora. Não dá para provar que a diferença é legítima, então ela sai como `diverge`, com o valor à vista.
-- **Folga em listas longas:** com 100 corretoras ou mais, a folga de `producao` passa de R$ 1,00. A diferença continua visível em `diferenca`.
+- **Folga em listas longas:** o teto de R$ 0,99 faz R$ 1,00 alterado sempre divergir. Em troca, uma lista com muitas linhas pode sair `diverge` só por arredondamento; a diferença fica visível.
 
 ## Modelo de dados
 Nenhuma tabela nova. Migração 0105: função `producao_parcelas_conferir()` (SECURITY DEFINER, `search_path` fixo, STABLE), que devolve `importacao_id`, soma e quantidade de parcelas das importações ativas. `crm_app` segue sem SELECT em `premio_aceito_parcelas`. Reversível: a descida remove só a função.
