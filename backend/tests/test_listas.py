@@ -441,20 +441,49 @@ function ir(n) {
 }
 document.getElementById('p1').onclick = () => ir(1);
 document.getElementById('nx').onclick = () => ir(Math.min(2, pg + 1));
-draw();
+setTimeout(draw, 200);
 </script>"""  # noqa: E501
 
 
-def test_justos_total_ver_n_itens_th_na_linha_e_volta_a_pagina_1(navegador) -> None:  # type: ignore[no-untyped-def]
+def test_justos_sai_de_outra_tela_le_o_total_e_volta_a_pagina_1(navegador) -> None:  # type: ignore[no-untyped-def]
     pg = navegador.new_page()
     pg.set_default_timeout(3000)
-    pg.set_content(_JUSTOS)
+    # a tela das apólices também tem tabela e "Ver N itens"
+    apolices = "<p>Ver 670 itens</p><table><thead><tr><th>Corretora</th></tr></thead></table>"
+    pg.route(
+        "https://assessorias.justos.com.br/**",
+        lambda rota: rota.fulfill(
+            content_type="text/html; charset=utf-8",
+            body=_JUSTOS if rota.request.url.endswith("/relatorios") else apolices,
+        ),
+    )
+    pg.goto("https://assessorias.justos.com.br/apolices")
     linhas, total = listas.ler_justos(pg)
     assert total == 3
     assert [linha[1] for linha in linhas] == ["Corretora A", "Corretora B", "Pessoa Fictícia"]
     assert [linha[0] for linha in linhas[:2]] == ["11222333000181", "11444777000161"]
     # spec 043, regra 10: o CPF fica no CSV (casa por documento); o código continua pf-<hash>
     assert linhas[2][0].startswith("pf-") and len(linhas[2][2]) == 11
+
+
+@pytest.mark.parametrize(("status", "erro"), [(401, listas.FalhaLista), (500, PlaywrightError)])
+def test_justos_com_401_na_consulta_vale_como_sessao_vencida(navegador, status, erro) -> None:  # type: ignore[no-untyped-def]
+    pg = navegador.new_page()
+    pg.set_default_timeout(1000)
+    cors = {"access-control-allow-origin": "*"}
+    pg.route("https://api.justos.com.br/**", lambda r: r.fulfill(status=status, headers=cors))
+    pg.route(
+        "https://assessorias.justos.com.br/**",
+        lambda r: r.fulfill(
+            content_type="text/html",
+            body="<table></table><script>fetch('https://api.justos.com.br/x')</script>",
+        ),
+    )
+    pg.goto("https://assessorias.justos.com.br/relatorios")
+    with pytest.raises(erro) as falha:
+        listas.ler_justos(pg)
+    if status == 401:
+        assert str(falha.value) == "navegador_sem_login"
 
 
 def test_host_ok_so_https_do_host() -> None:
