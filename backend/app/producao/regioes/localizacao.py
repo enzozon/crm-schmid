@@ -122,8 +122,8 @@ def rua(nome: str | None) -> str:
 
 
 def numero(valor: str | None) -> int | None:
-    # "1234567" e "1.250" cortados virariam o número de outra casa
-    achado = re.match(r"\s*0*(\d{1,6})(?![\d.,]*\d)", valor or "")
+    # "1234567", "1.250" e "1 250" cortados virariam o número de outra casa
+    achado = re.match(r"\s*0*(\d{1,6})(?![\d.,]*\d|\s\d{3}(?!\d))", valor or "")
     return (int(achado[1]) or None) if achado else None
 
 
@@ -178,6 +178,10 @@ class Pontos:
         }
         # (rua, número) já contados por localidade; só o hash, para caber na memória
         self.enderecos: dict[Chave, set[int]] = {k: set() for k in self.achados if k[0] == 4}
+        # por localidade: menor e maior lat e lng de todas as linhas, não só as contadas
+        self.extremos: dict[Chave, tuple[float, float, float, float]] = {}
+        # (CEP, rua) procurados que aparecem em qualquer NV_GEO_COORD, com ou sem ponto
+        self.vistas: set[Chave] = set()
         self.lidas = self.ignoradas = 0
 
     def ler(self, arquivo: Iterable[bytes]) -> None:
@@ -217,12 +221,18 @@ class Pontos:
             # um ponto por endereço: os domicílios de um prédio não puxam o centro para ele
             localidade = (4, cod, locais[local])
             vistos = self.enderecos.get(localidade)
-            if vistos is not None and (endereco_hash := hash((r, n))) not in vistos:
-                vistos.add(endereco_hash)
-                chaves.append(localidade)
+            if vistos is not None:
+                y0, y1, x0, x1 = self.extremos.get(localidade, (y, y, x, x))
+                self.extremos[localidade] = min(y0, y), max(y1, y), min(x0, x), max(x1, x)
+                if (endereco_hash := hash((r, n))) not in vistos:
+                    vistos.add(endereco_hash)
+                    chaves.append(localidade)
+            cep = cep.zfill(8)
+            na_rua_do_cep = (3, cod, cep, r)
+            if na_rua_do_cep in self.achados:
+                self.vistas.add(na_rua_do_cep)
             if nv <= 4:  # 5 e 6: o ponto é da localidade ou do setor, não da rua
-                cep = cep.zfill(8)
-                chaves += [(3, cod, cep, r), (3, cod, r)]
+                chaves += [na_rua_do_cep, (3, cod, r)]
                 if nv <= 2 and n:  # 3 e 4: estimado, não é o endereço
                     chaves += [(1, cod, cep, r, n), (2, cod, r, n)]
             for k in chaves:
@@ -240,15 +250,22 @@ class Pontos:
         if nivel == 4 and len(ys) < MINIMO_LOCALIDADE:
             return None
         limite = {3: AMPLITUDE_RUA, 4: AMPLITUDE_LOCALIDADE}.get(nivel, AMPLITUDE_NUMERO)
-        if max(max(ys) - min(ys), max(xs) - min(xs)) > limite:
+        y0, y1, x0, x1 = self.extremos.get(chave) or (min(ys), max(ys), min(xs), max(xs))
+        if max(y1 - y0, x1 - x0) > limite:
             return None
         casas = 3 if nivel == 4 else 6
         return round(median(ys), casas), round(median(xs), casas)
 
     def perto(self, centro: tuple[float, float], chave: Chave) -> bool:
-        """Há ponto da chave ao lado do centro? Sem nenhum ponto não há o que comparar."""
+        """Há ponto da chave ao lado do centro?
+
+        Sem ponto: se a rua aparece no CEP, não dá para confirmar; se não aparece, não há
+        o que comparar.
+        """
         ys, xs = self.achados[chave]
-        return not ys or any(
+        if not ys:
+            return chave not in self.vistas
+        return any(
             max(abs(y - centro[0]), abs(x - centro[1])) <= AMPLITUDE_NUMERO
             for y, x in zip(ys, xs, strict=True)
         )

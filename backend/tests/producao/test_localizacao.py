@@ -20,10 +20,12 @@ VITORIA, SERRA = "3205309", "3205002"
 CAB = [*loc.COLUNAS, "DSC_ESTABELECIMENTO"]
 
 
-def linha(mun: str, cep: str, local: str, rua: str, num: object, lat: float, lng: float) -> str:
+def linha(
+    mun: str, cep: str, local: str, rua: str, num: object, lat: float, lng: float, nv: int = 1
+) -> str:
     tipo, _, nome = rua.partition(" ")
     return ";".join(
-        ["32", mun, cep, local, tipo, "", nome, str(num), str(lat), str(lng), "1", "SEGREDO"]
+        ["32", mun, cep, local, tipo, "", nome, str(num), str(lat), str(lng), str(nv), "SEGREDO"]
     )
 
 
@@ -247,6 +249,19 @@ def test_rua_homonima_de_outro_bairro_nao_vence_o_cep() -> None:
     assert posicao([longe]) == (-20.41, -40.3, 2)
 
 
+def test_rua_no_cep_sem_ponto_recusa_homonima_distante() -> None:
+    sem_ponto = linha(VITORIA, "29050100", "CENTRO", "RUA X", 50, -20.30, -40.3, nv=5)
+    longe = ponto("RUA X", 1, -20.41, "29099100", "OUTRO")
+    assert posicao([sem_ponto, longe])[2] >= 3
+
+
+def test_amplitude_da_localidade_ve_todas_as_linhas() -> None:
+    aqui = [ponto("RUA X", n, -20.3 - n / 1e5) for n in range(1, 31)]
+    aqui.append(ponto("ESTRADA SEM DENOMINACAO", "0", -20.3))
+    homonima = [ponto("ESTRADA SEM DENOMINACAO", "0", -20.45)] * 300
+    assert posicao([*aqui, *homonima], tipo="pf") == CENTRO
+
+
 @pytest.mark.parametrize(
     ("cadastro", "arquivo"),
     [
@@ -256,6 +271,7 @@ def test_rua_homonima_de_outro_bairro_nao_vence_o_cep() -> None:
         ({"numero": "1234567"}, ("RUA X", 123456)),
         ({"numero": "123456"}, ("RUA X", 1234567)),
         ({"numero": "1.250"}, ("RUA X", 1)),
+        ({"numero": "1 250"}, ("RUA X", 1)),
     ],
 )
 def test_nome_ou_numero_incompleto_nao_sai_exato(
