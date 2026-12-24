@@ -51,6 +51,8 @@ FUNCOES_CRM_AUTH = {
     "auth_2fa_resetar(uuid,bigint,bytea,text)",
     "auth_registrar_tentativa(bytea,text)",
     "auth_reautenticacao_ok(bytea)",  # #62
+    "auth_trocar_senha(bytea,integer,text,text)",  # spec 056
+    "auth_senha_errada(text,text,text)",  # spec 056
     "auth_limite_convite(bytea,boolean)",
     "auth_credencial(text)",
     "auth_convite_preview(bytea)",
@@ -450,6 +452,7 @@ def test_so_rotas_do_inventario_usam_crm_auth() -> None:
     }
     assert rotas == {
         ("POST", "/auth/login"),
+        ("POST", "/auth/senha"),
         ("POST", "/auth/2fa/cadastro/iniciar"),
         ("POST", "/auth/2fa/cadastro/confirmar"),
         ("POST", "/auth/2fa/verificar"),
