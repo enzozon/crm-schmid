@@ -62,7 +62,7 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 - **Falha não derruba a coleta:** os meses ficam sem prova e sai o aviso `conferencia_falhou`. Vale também para a montagem dos códigos das anuais ativas.
 
 ## Quem vê
-Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433).
+Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433). Nas linhas da **Justos** em `conferencias` e `conferencia_faltas` vale a regra de `justos_apolices` (0090): só o editor de Metas e o titular da posição vigente, e a comissão continua só do editor. O gestor que não edita Metas não lê nada da Justos.
 
 ## Fechamento mensal e saúde das rotinas
 - **Fechamento:** no 1º dia útil, uma tela lado a lado (portal · CRM · Metas) do mês anterior, com botão "marcar conferido" por seguradora, só para quem edita Metas e travado apenas quando há divergência. Mês com situação diferente de "confere" mostra o motivo antes de fechar (achado 4: fechamento em fim de semana/feriado).
@@ -70,7 +70,7 @@ Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comi
 
 ## Dados pessoais e modelo
 - Nada pessoal na prova: só somas, contagens, SHA-256 e HMAC da apólice/corretora. Logs e avisos só com códigos.
-- Tabelas (migração 0103): `conferencias`, só com a última situação de cada seguradora, mês e medida (portal, arquivo, banco, motivo, regra e versão, SHA-256, posição e hora), e `conferencia_faltas` ("o portal não trouxe", só o código e desde quando). Tela e Metas não têm coluna, porque a conferência roda antes de publicar: quem mostra lê na hora. RLS por tenant, só gestor e administrativo; a linha de comissão, só o editor de Metas.
+- Tabelas (migração 0103): `conferencias`, só com a última situação de cada seguradora, mês e medida (portal, arquivo, banco, motivo, regra e versão, SHA-256, posição e hora), e `conferencia_faltas` ("o portal não trouxe", só o código e desde quando). Tela e Metas não têm coluna, porque a conferência roda antes de publicar: quem mostra lê na hora. RLS por tenant, só gestor e administrativo; a linha de comissão, só o editor de Metas; as da Justos, só o editor e o titular ("Quem vê").
 
 ## Ordem das entregas
 a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de prova, trava, tela, fechamento, saúde); c) Bradesco (todos os meses de 2026); d) Youse (primeiro precisa existir leitura de produção); e) cada robô novo nasce com a conferência.

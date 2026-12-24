@@ -553,23 +553,53 @@ def test_rls_entre_inquilinos_papeis_e_comissao(
     for time in (time_a, time_b):
         configurar(time)
         coletar(owner_engine, time, portal, lista=lista)
-    [(meses,)] = sql(
+    for tabela, colunas in (
+        (
+            "conferencias",
+            "mes,medida,situacao,motivo,banco,regra,versao,importacao_id,conferida_em",
+        ),
+        ("conferencia_faltas", "codigo,desde,vista_em"),
+    ):  # outra seguradora, com as mesmas linhas
+        sql(
+            owner_engine,
+            f"INSERT INTO {tabela} (tenant_id,seguradora,{colunas})"
+            f" SELECT tenant_id,'outra',{colunas} FROM {tabela}"
+            + (" WHERE situacao='sem_prova'" if tabela == "conferencias" else ""),
+        )
+    sql(
         owner_engine,
-        "SELECT count(DISTINCT mes) FROM conferencias WHERE tenant_id=:t",
-        t=time_a.tenant,
+        "UPDATE conferencias SET medida='comissao' WHERE seguradora='outra' AND medida='liquida'",
     )
-    for time, quem, medidas, faltam in (
-        (time_a, "editor", 7, 1), (time_a, "gestor", 6, 1), (time_a, "davi", 0, 0),
-        (time_b, "editor", 7, 1),
-    ):  # fmt: skip
+    todas = set(conferencia.MEDIDAS)
+    sem_comissao = todas - {"comissao"}
+    da_outra = {"cancelada", "comissao"}
+    for time, quem, da_justos, das_outras in (
+        (time_a, "editor", todas, da_outra),
+        (time_a, "lia", sem_comissao, {"cancelada"}),  # titular
+        (time_a, "gestor", set(), {"cancelada"}),  # não edita Metas
+        (time_a, "davi", set(), set()),
+        (time_b, "editor", todas, da_outra),
+        (time_b, "gestor", set(), {"cancelada"}),
+    ):
         token = criar_sessao(owner_engine, time.tenant, time.ids[quem])
         with app_engine.begin() as conn:
             contexto(conn, time.tenant, token)
-            vistas = conn.execute(text("SELECT tenant_id,medida FROM conferencias")).all()
-            das_faltas = conn.scalars(text("SELECT tenant_id FROM conferencia_faltas")).all()
-        assert len(vistas) == medidas * meses and list(das_faltas) == [time.tenant] * faltam
-        assert {v.tenant_id for v in vistas} <= {time.tenant}
-        assert ("comissao" in {v.medida for v in vistas}) is (quem == "editor")
+            vistas = conn.execute(
+                text("SELECT DISTINCT tenant_id,seguradora,medida FROM conferencias")
+            ).all()
+            das_faltas = conn.execute(
+                text("SELECT tenant_id,seguradora FROM conferencia_faltas ORDER BY 2")
+            ).all()
+        assert {tuple(v) for v in vistas} == {
+            (time.tenant, seguradora, medida)
+            for seguradora, medidas in (("justos", da_justos), ("outra", das_outras))
+            for medida in medidas
+        }
+        assert [tuple(f) for f in das_faltas] == [
+            (time.tenant, seguradora)
+            for seguradora, medidas in (("justos", da_justos), ("outra", das_outras))
+            if medidas
+        ]
     for tabela in ("conferencias", "conferencia_faltas"):
         grants = sql(
             owner_engine,

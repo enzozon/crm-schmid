@@ -9,7 +9,8 @@ Create Date: 2026-12-24
   antes de publicar, e quem mostra a tela lê as duas na hora.
 - importacao_id é a posição conferida, sem chave estrangeira: cada seguradora tem a sua tabela.
 - conferencia_faltas: "o portal não trouxe", só o código (HMAC). Sai da lista quando o portal traz.
-- O crm_app só lê: gestor e administrativo do próprio tenant, e a comissão só o editor de Metas.
+- O crm_app só lê, no próprio tenant: gestor e administrativo, e a comissão só o editor de Metas.
+  Nas linhas da Justos vale a regra da 0090: só o editor de Metas ou o titular da posição vigente.
   Grava a coleta, que roda como crm_owner.
 - A descida apaga as duas: a próxima coleta refaz a partir dos arquivos de prova.
 """
@@ -22,7 +23,12 @@ branch_labels = None
 depends_on = None
 
 LEITURA = """tenant_id = (SELECT app_current_tenant())
-        AND (SELECT app_current_papel()) IN ('gestor', 'administrativo')"""
+        AND CASE WHEN seguradora = 'justos' THEN
+            (SELECT app_current_editor_metas()) OR EXISTS (
+                SELECT 1 FROM justos_renda_importacoes i
+                 WHERE i.tenant_id = (SELECT app_current_tenant()) AND i.ativa
+                   AND i.usuario_id = (SELECT app_current_usuario()))
+        ELSE (SELECT app_current_papel()) IN ('gestor', 'administrativo') END"""
 
 DDL = f"""
 CREATE TABLE conferencias (
