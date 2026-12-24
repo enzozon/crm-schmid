@@ -19,8 +19,9 @@ from tests.test_pedido_equipe import adm as adm
 from tests.test_pedido_equipe import corretor as corretor
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
-from tests.test_publico_documentos import arquivos, interno
+from tests.test_publico_documentos import arquivos, enviar, interno
 from tests.test_publico_documentos import raiz as raiz
+from tests.test_publico_documentos import remover as remover_no_link
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
 from tests.test_publico_pedido import tenant as tenant
@@ -94,3 +95,44 @@ def test_ler_e_comparar_enquanto_outra_pessoa_remove(
     remocao = remove_no_meio(dois)
     assert adm.get(f"/cadastros/pedidos/{pedido_id}/divergencias").status_code == 200
     assert remocao == [(204, None)]
+
+
+@pytest.mark.parametrize("por", ["equipe", "link"])
+def test_remocao_entre_a_leitura_e_a_liberacao(
+    adm: TestClient,
+    portal: TestClient,
+    equipe: dict[str, Pessoa],
+    pedido_id: str,
+    owner_engine: Engine,
+    raiz: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    por: str,
+) -> None:
+    token = link(adm, pedido_id)
+    if por == "equipe":
+        documento = anexar(adm, owner_engine, pedido_id, cartao())
+        outra = interno(equipe["administrativo"])
+    else:
+        documento = str(enviar(portal, token, cartao()).json()["id"])
+    aceitar(portal, token, ["excelsior", "mapfre"])
+    par = str(pares(adm, pedido_id)["excelsior"]["id"])
+    remocao: list[int] = []
+    ler_pendentes = modulo.ler_pendentes
+
+    def remove_depois_de_ler(*args: Any) -> Any:
+        lidos = ler_pendentes(*args)
+        with ThreadPoolExecutor(1) as grupo:
+            if por == "equipe":
+                feita = grupo.submit(remover_na_equipe, outra, pedido_id, documento).result(20)[0]
+            else:
+                feita = grupo.submit(remover_no_link, portal, token, documento).result(20)
+                feita = feita.status_code
+        remocao.append(feita)
+        return lidos
+
+    monkeypatch.setattr(modulo, "ler_pendentes", remove_depois_de_ler)
+    r = preparar(adm, par)
+    assert remocao == [204]
+    assert (r.status_code, r.json()) == (409, {"detail": "documento_removido"})
+    assert ids(owner_engine) == set() and arquivos(raiz) == []
+    assert pares(adm, pedido_id)["excelsior"]["status"] == "em_analise"

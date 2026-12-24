@@ -169,11 +169,11 @@ def _documentos(db: Session, pedido: UUID) -> set[UUID]:
     )
 
 
-def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> None:
+def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> tuple[UUID, set[UUID]] | None:
     """Antes de liberar um par da equipe, lê o que ninguém leu: a trava do banco usa o resultado.
 
-    O que foi lido já sai confirmado: a recusa da liberação não o desfaz. Se um documento saiu
-    enquanto isso, 409 `documento_removido`: quem liberou contava com ele."""
+    O que foi lido já sai confirmado: a recusa da liberação não o desfaz. Devolve o pedido e os
+    documentos com que quem liberou contava, para `conferir_documentos`."""
     pedido = db.execute(
         text("""
             SELECT p.id, p.cnpj FROM pedido_seguradoras s
@@ -182,12 +182,19 @@ def ler_pendentes(db: Session, par: UUID, identidade: Identidade) -> None:
         """),
         {"par": par},
     ).one_or_none()
-    if pedido is not None:
-        antes = _documentos(db, pedido.id)
-        _lidos(db, pedido.id, pedido.cnpj, identidade, so_novos=True)
-        identidade()
-        if antes - _documentos(db, pedido.id):
-            raise HTTPException(409, detail="documento_removido")
+    if pedido is None:
+        return None
+    antes = _documentos(db, pedido.id)
+    _lidos(db, pedido.id, pedido.cnpj, identidade, so_novos=True)
+    identidade()
+    return pedido.id, antes
+
+
+def conferir_documentos(db: Session, lidos: tuple[UUID, set[UUID]] | None) -> None:
+    """Chamar depois de `cadastro_mudar_status`, na mesma transação: só as travas dela impedem
+    uma remoção entre a conferência e o commit. O 409 desfaz a liberação."""
+    if lidos is not None and lidos[1] - _documentos(db, lidos[0]):
+        raise HTTPException(409, detail="documento_removido")
 
 
 def _hash(campo: str, valores: list[s.ValorFonte]) -> bytes:
