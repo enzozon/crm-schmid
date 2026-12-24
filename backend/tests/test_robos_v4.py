@@ -250,6 +250,12 @@ def test_versao_da_api_e_worker_antigo(
     assert cartao()["versao"] == {"data": "2026-12-15", "codigo": "abcdef0", "atual": True}
     monkeypatch.setattr(batimento, "VERSAO", "2026-12-15 0123456")
     assert cartao()["versao"]["atual"] is False
+    # mesmo commit com a pasta do release datada de outro dia: não é outra versão
+    monkeypatch.setattr(batimento, "VERSAO", "2026-12-16 abcdef0")
+    assert cartao()["versao"]["atual"] is True
+    # a API não sabe a própria versão (fora de release): sem aviso
+    monkeypatch.setattr(batimento, "VERSAO", None)
+    assert cartao()["versao"] == {"data": "2026-12-15", "codigo": "abcdef0", "atual": True}
     with owner_engine.begin() as db:
         db.execute(text("SELECT robo_bater('mapfre','ok',NULL,'ciclo')"))
     assert cartao()["versao"] is None

@@ -100,7 +100,9 @@ def versao_batimento(valor: str | None) -> Versao | None:
         data = date.fromisoformat(dia)
     except ValueError:
         return None
-    return Versao(codigo=codigo, data=data, atual=valor == batimento.VERSAO)
+    # só o commit conta (a data é a da pasta do release); API sem versão conhecida não acusa ninguém
+    da_api = batimento.VERSAO
+    return Versao(codigo=codigo, data=data, atual=da_api is None or da_api.split()[-1] == codigo)
 
 
 class Pausa(BaseModel):

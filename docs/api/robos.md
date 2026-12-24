@@ -2,7 +2,7 @@
 
 ### GET /robos
 
-Gestor e administrativo consultam os robôs de seguradora e as rotinas. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. Para as seguradoras, `etapas` conta os pedidos em `falta_dado`, `pronto`, `previa` e `esperando`. O cartão também informa `sete_dias` (preparados, enviados e falhas), `envio_real` e `pausado_motivo`. Quando há batimento com versão, `versao` traz código, data e se ela é atual. Todos esses campos são nulos nas rotinas.
+Gestor e administrativo consultam os robôs de seguradora e as rotinas. Cada cartão informa estado, último batimento, última e próxima execução, taxas percentuais em 7 e 30 dias, último erro, permissão de acionamento e existência de pedido ativo. Uma taxa nula indica ausência de execuções que entrem no cálculo. Para as seguradoras, `etapas` conta os pedidos em `falta_dado`, `pronto`, `previa` e `esperando`. O cartão também informa `sete_dias` (preparados, enviados e falhas), `envio_real` e `pausado_motivo`. Quando há batimento com versão, `versao` traz código, data e se ela é atual (mesmo commit da API; se a API não souber a própria versão, vale como atual). Todos esses campos são nulos nas rotinas.
 
 ### GET /robos/erros
 
