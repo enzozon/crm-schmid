@@ -2096,6 +2096,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/robo/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancelar Robo
+         * @description #542: tira da fila a execução que o robô ainda não começou; nada é reenfileirado.
+         */
+        post: operations["cancelar_robo_cadastros_pares__id__robo_cancelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/previa": {
         parameters: {
             query?: never;
@@ -4190,6 +4210,14 @@ export interface components {
              * Format: date-time
              */
             executado_em: string;
+        };
+        /** CancelamentoRecusado */
+        CancelamentoRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "robo_em_execucao" | "sem_execucao_pendente";
         };
         /** CancelamentosJustos */
         CancelamentosJustos: {
@@ -9995,6 +10023,20 @@ export interface components {
             envio_real_ativo: boolean;
             /** Execucoes Canceladas */
             execucoes_canceladas: number;
+        };
+        /** RoboCancelado */
+        RoboCancelado: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @description faltam_documentos: o cadastro já existe na Youse e o novo disparo só anexa
+             * @enum {string}
+             */
+            situacao: "cancelada" | "faltam_documentos";
         };
         /** RoboDisparado */
         RoboDisparado: {
@@ -17405,6 +17447,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisparoRecusado"];
+                };
+            };
+        };
+    };
+    cancelar_robo_cadastros_pares__id__robo_cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboCancelado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelamentoRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

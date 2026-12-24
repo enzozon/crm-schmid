@@ -82,6 +82,7 @@ RECENTES = text("""
       JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
      WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado',
                           'faltam_documentos')
+       AND e.motivo IS DISTINCT FROM 'cancelada_pela_equipe'
        AND e.concluido_em > now() - interval '60 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',

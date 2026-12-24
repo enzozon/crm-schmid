@@ -501,6 +501,30 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
             return JSONResponse(status_code=409, content={"detail": codigo})
 
 
+@router.post(
+    "/pares/{id}/robo/cancelar",
+    dependencies=[Depends(_edita_par)],
+    response_model=s.RoboCancelado,
+    responses={404: {}, 409: {"model": s.CancelamentoRecusado}},
+)
+def cancelar_robo(id: UUID, db: DbDep) -> s.RoboCancelado | JSONResponse:
+    """#542: tira da fila a execução que o robô ainda não começou; nada é reenfileirado."""
+    with erros_cadastro():
+        try:
+            linha = (
+                db.execute(text("SELECT * FROM cadastro_cancelar_robo(:id)"), {"id": id})
+                .mappings()
+                .one()
+            )
+        except DBAPIError as erro:
+            codigo = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if codigo not in ("robo_em_execucao", "sem_execucao_pendente"):
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    return s.RoboCancelado.model_validate(linha)
+
+
 @router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})
 def previa_robo(id: UUID, db: DbDep, usuario: InternoDep) -> s.ExecucaoRobo | None:
     """Leitura auditada; o administrativo vê os campos bancários e de contato mascarados na lista
