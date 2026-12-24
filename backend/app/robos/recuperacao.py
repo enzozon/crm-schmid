@@ -29,7 +29,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.robos import gasto_ia
-from app.robos.saneador import nome_ok, proibidos
+from app.robos.saneador import AVANCO, LIGACAO, VOCABULARIO, nome_ok, passo_ok, proibidos
 
 log = logging.getLogger(__name__)
 # Em DEBUG o SDK registra o pedido inteiro. Filtro, não nível: vale com ANTHROPIC_LOG=debug.
@@ -193,42 +193,7 @@ SECRETOS = re.compile(
 
 # --- o que pode sair da página (regra 3) ---
 
-AVANCO = {"avancar", "continuar", "proximo", "proxima", "prosseguir", "seguinte", "next"}
-LIGACAO = {"para", "a", "o", "ir", "etapa", "passo", "pagina", "tela", "step"}
-# Únicas palavras que vão para a IA e para o banco; o resto vira "…". Nome de pessoa ou empresa
-# não se reconhece por regra, então nada fora daqui sai. Ficam de fora de propósito as que também
-# são sobrenome ou nome: nascimento, pessoa, pais, campos, ramos, porto, rosa, reis.
-VOCABULARIO = frozenset(
-    AVANCO
-    | LIGACAO
-    | set(
-        # botões; os de envio seguem recusados
-        "enviar envio finalizar confirmar concluir salvar gravar voltar anterior cancelar limpar"
-        " fechar sair adicionar remover incluir buscar pesquisar consultar cadastro proposta dados"
-        # ligação
-        " e de do da dos das no na em ou por pelo pela com sem os as um uma que se nao sim"
-        # empresa
-        " razao social nome fantasia empresa corretora corretor cnpj cpf rg susep inscricao inscr"
-        " municipal estadual registro data fundacao abertura capital ramo atividade cnae juridica"
-        " fisica documento numero codigo tipo optante simples nacional regime tributario aliquota"
-        " iss inss pis dependente dependentes imposto valor matriz filial sucursal assessoria"
-        " seguradora seguradoras outra outras outro outros especialidade especialidades conheceu"
-        " indicacao evento comercial site rede redes sociais observacao observacoes descricao"
-        # contato e endereço
-        " contato email mail telefone fone celular whatsapp ddd ramal cep endereco logradouro rua"
-        " avenida complemento bairro cidade municipio estado uf mesmo correspondencia"
-        # banco
-        " banco bancario bancaria agencia conta corrente poupanca digito pix chave titular"
-        # sócios
-        " socio socia socios responsavel tecnico administrador cargo funcao emissor orgao"
-        " expedicao emissao validade estado civil sexo quota participacao percentual"
-        # passos dos robôs e nomes de campo
-        " fiscal previa formulario anexo anexos arquivo validar campo input txt btn select"
-        " receber novidades comunicacao".split()
-    )
-)
 PAPEIS = {"button", "checkbox", "radio", "combobox", "listbox", "textbox", "switch"}
-PASSO = re.compile(r"[a-z]+(?:_[a-z]+)*\d?")
 
 
 def _palavras(texto: str) -> list[str]:
@@ -249,12 +214,6 @@ def descrever(texto: str, proibido: set[str]) -> str:
         if conhecida or saida[-1:] != ["…"]:
             saida.append(p if conhecida else "…")
     return " ".join(saida)
-
-
-def passo_ok(passo: str) -> str:
-    """O passo, se for um identificador fixo de palavras conhecidas (vai para a IA e o banco)."""
-    conhecido = PASSO.fullmatch(passo) and set(re.findall("[a-z]+", passo)) <= VOCABULARIO
-    return passo if conhecido else "desconhecido"
 
 
 def _tipo(dados: dict[str, Any]) -> Tipo | None:

@@ -4,10 +4,12 @@ Nada sai para a rede: Anthropic e Telegram respondem por httpx.MockTransport.
 """
 
 import json
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -15,9 +17,9 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app import cli
-from app.robos import avisos, diagnostico, excelsior, gasto_ia
+from app.robos import avisos, diagnostico, excelsior, gasto_ia, suhai, youse
 from app.robos.diagnostico import Diagnostico, Falha
-from app.robos.saneador import retrato
+from app.robos.saneador import VOCABULARIO, retrato, so_vocabulario
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -67,7 +69,7 @@ def test_saneador_nao_deixa_passar_dado_pessoal() -> None:
         assert dado.casefold() not in saida.casefold(), dado
     assert not re.search(r"\d", saida.replace("<h1", "").replace("<h2", "").replace("<h3", ""))
     for estrutura in ('id="btnProximo"', '"Próximo"', 'id="documento"', '"Dados da empresa"',
-                      'type="email"', 'aria-label="Telefone"', 'class="campo ok"', 'role="alert"',
+                      'type="email"', 'aria-label="Telefone"', 'class="campo …"', 'role="alert"',
                       'id="form-cadastro"', '"E-mail"'):  # fmt: skip
         assert estrutura in saida, estrutura
 
@@ -85,16 +87,125 @@ def test_saneador_palavras_de_nome_e_email_sem_acento() -> None:
     saida = retrato(pagina, snap)
     for dado in ("maria", "ficticio", "joao"):
         assert dado not in saida.casefold(), dado
-    assert '"Dados da empresa"' in saida and 'class="ok"' in saida
+    assert '"Dados da empresa"' in saida
 
 
-def test_saneador_bradesco_descarta_atributo_com_cara_de_nome() -> None:
-    pagina = """<div id="nome_maria_silva" class="btn-primary nomeMariaSilva form-control
+def test_saneador_bradesco_so_deixa_vocabulario() -> None:
+    pagina = """<div id="nome_maria" class="btn-primary nomeMariaSilva form-control
     mariadasilvasantosoliveira"><input id="input-search" name="ctl_btnPesquisar"></div>"""
-    saida = retrato(pagina, com_texto=False)
-    assert "maria" not in saida.casefold()
-    for estrutura in ('class="btn-primary form-control"', 'id="input-search"', "btnPesquisar"):
-        assert estrutura in saida, estrutura
+    assert retrato(pagina, com_texto=False).splitlines() == [
+        '<div id="nome_…" class="btn-primary nome… form-control …">',
+        '  <input id="input-search" name="…_btnPesquisar">',
+    ]
+
+
+# Pessoa que não está no pedido: nenhum filtro por snapshot a conhece.
+OUTRA = ("Zuleica", "Brandolim", "Tavolaro", "98765432100")
+PAGINA_OUTRA = """<body class="brandolim">
+<h1>Dados de Zuleica Brandolim</h1><h2>Olá, ZULEICA</h2>
+<form id="form-cadastro"><fieldset name="tavolaro"><legend>Sócia Zuleica</legend>
+<label for="zuleica">Conta de Zuleica B. Tavolaro</label>
+<input id="zuleica_brandolim" name="contaTavolaro" class="campo tavolaro-98765432100"
+       title="Titular: Brandolim" placeholder="Zuleica Tavolaro" aria-label="Nome Zuleica"
+       type="zuleica" role="brandolim" value="Zuleica">
+<button id="btnProximo" class="btn btn-primary" title="Zuleica">Continuar como Zuleica</button>
+<button>zuleica@tavolaro.com</button></fieldset></form>
+<zuleica-brandolim id="campo" class="Tavolaro">Zuleica</zuleica-brandolim>
+<p>Zuleica Brandolim</p></body>"""
+
+
+@pytest.mark.parametrize("com_texto", [True, False])
+def test_pessoa_fora_do_pedido_nao_sai(
+    com_texto: bool,
+    par: str,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Corpo da requisição, banco e logs em DEBUG; o que vem do robô também não leva nome."""
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="httpx")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    execucao = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    erro = Exception("waiting for locator(\"#btnProximo[title='Zuleica Brandolim']\")")
+    falha = Falha(
+        "conta_zuleica",
+        "erro_brandolim",
+        retrato(PAGINA_OUTRA, SNAP, com_texto=com_texto),
+        diagnostico.seletor_do_erro(erro, SNAP),
+    )
+    cliente = _resposta(_texto(IA_OK))
+    assert diagnostico.diagnosticar_execucao(owner_engine, execucao, falha, cliente)
+    [pedido] = cliente.pedidos  # type: ignore[attr-defined]
+    enviado = json.loads(pedido.content)["messages"][0]["content"]
+    with owner_engine.connect() as conn:
+        gravado = conn.execute(
+            text("SELECT to_jsonb(e)::text FROM robo_execucoes e WHERE id = :id"), {"id": execucao}
+        ).scalar_one()
+    logs = caplog.text + "".join(str(r.args) for r in caplog.records)
+    assert "HTTP Request" in logs  # o log do transporte estava ligado
+    for onde in (enviado, gravado, logs):
+        for dado in OUTRA:
+            assert dado.casefold() not in onde.casefold(), dado
+    # a estrutura e os termos conhecidos continuam lá
+    for parte in (
+        "Passo: desconhecido\nErro: desconhecido\nSeletor esperado: #btnProximo[title=\'…\']\n",
+        '<form id="form-cadastro">', 'name="conta…"', 'class="campo …"', '<… id="campo"',
+        '<button id="btnProximo"',
+    ):  # fmt: skip
+        assert parte in enviado, parte
+    textos = ('"Dados de …"', '"Conta de …"', 'title="Titular: …"', '"Continuar …"')
+    for parte in textos:
+        assert (parte in enviado) is com_texto, parte
+
+
+@pytest.mark.parametrize(
+    ("entrada", "saida"),
+    [
+        ("Razão Social", "Razão Social"),
+        ("razaoSocial", "razaoSocial"),
+        ("Zuleica Tavolaro, 12.345-6 / Banco", "… / Banco"),
+        ("contato@banco.com.br", "…"),
+        ("\u0418e", "…"),  # letra cirílica não pode sumir e deixar o "e"
+        ("Joa\u0303o", "…"),  # acento separado da letra
+        ("", ""),
+        ("#btnProximo:enabled:visible", "#btnProximo:enabled:visible"),
+        ("form:has(#cnpj) button[type=submit]", "form:has(#cnpj) button[type=submit]"),
+    ],
+)
+def test_so_vocabulario(entrada: str, saida: str) -> None:
+    assert so_vocabulario(entrada) == saida
+
+
+def test_so_vocabulario_filtra_o_snapshot_feito_de_palavras_conhecidas() -> None:
+    assert so_vocabulario("Cadastro de Banco Digital", {"banco digital"}) == "…"
+
+
+def test_vocabulario_nao_tem_nome_nem_sobrenome_comum() -> None:
+    comuns = (
+        "ana maria joao jose carlos paulo pedro lucas marcos luiz rafael daniel bruno clara vitoria"
+        " silva santos oliveira souza lima pereira ferreira alves costa rodrigues almeida gomes"
+        " ribeiro carvalho rocha dias barbosa barros moreira nunes marques machado cardoso teixeira"
+        " leal campos ramos porto rosa reis pais pessoa nascimento barreira link page prado franco"
+    )
+    assert not VOCABULARIO & set(comuns.split())
+
+
+def test_passos_e_codigos_dos_robos_nao_viram_desconhecido() -> None:
+    robos = Path(diagnostico.__file__).parent
+    passos = {c.etapa for c in suhai.CAMPOS} | {c.etapa for c in youse.CAMPOS}
+    passos |= {"coletor", "mapa", "pa"}
+    codigos = {"tela", "timeout", "site_fora"}
+    for nome in ("excelsior", "suhai", "youse", "bradesco_cadastro", "finalizar"):
+        fonte = (robos / f"{nome}.py").read_text(encoding="utf-8")
+        passos |= set(re.findall(r'(?:passos?|etapas)(?:\.append\(|\(| = )"([a-z_0-9]+)"', fonte))
+        codigos |= set(re.findall(r'Parada\(\s*"[a-z_]+",\s*"([a-z_0-9]+)"', fonte))
+    assert {"empresa", "barreira", "fiscal_bancario", "socios"} <= passos
+    for passo in passos:
+        assert f"Passo: {passo}\n" in diagnostico._pedido(Falha(passo, "tela", "")), passo
+    for codigo in codigos:
+        assert f"Erro: {codigo}\n" in diagnostico._pedido(Falha("mapa", codigo, "")), codigo
 
 
 def _resposta(corpo: dict[str, Any], status: int = 200) -> httpx.Client:
