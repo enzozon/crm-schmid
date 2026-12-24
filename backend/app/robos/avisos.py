@@ -64,6 +64,7 @@ MOTIVOS = {
     "justos_falha": "a coleta da renda Justos falhou e nada foi gravado",
     "justos_corretoras": "a produção da Justos por corretora não foi atualizada",
     "justos_apolices": "os cancelamentos da Justos não foram conferidos",
+    "justos_prova": "a coleta da Justos foi gravada, mas falta arquivo de prova",
     "justos_mes_antigo": "a Justos veio com defeito em mês já fechado. Ele segue com os números "
     "que já tinha, e o mês atual foi atualizado",
     "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",

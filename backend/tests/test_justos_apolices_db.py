@@ -186,7 +186,8 @@ def test_sem_o_segredo_a_coleta_segue_sem_descontar_duas_vezes(
     coletar(owner_engine, time_a, portal, 3, CANCELADA)
     assert realizado(time_a) == -70000  # o desconto já provado continua
     aviso = estado(time_a)["apolices_falha"]
-    assert "segredo" in aviso and portal.avisos == [("justos_apolices", aviso)]
+    assert "segredo" in aviso and portal.avisos[0] == ("justos_apolices", aviso)
+    assert [m for m, _ in portal.avisos] == ["justos_apolices", "justos_prova"]
     assert estado(time_a)["falha"] is None
     assert len(sql(owner_engine, "SELECT 1 FROM justos_apolices")) == 1
 
@@ -305,6 +306,7 @@ def test_migracao_recusa_descer_com_dados(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, 10, mes=ABERTA)
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    sql(owner_engine, "DELETE FROM justos_provas")  # senão a 0102 recusa antes
     alembic("downgrade", "0089", recusa="0090 recusado")
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:

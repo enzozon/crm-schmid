@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.cadastros import listas
 from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
 from app.cadastros.listas import FalhaLista, _reservar_login
-from app.justos import apolices
+from app.justos import apolices, prova
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import com_defeito, texto_falha
 from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
@@ -214,10 +214,10 @@ def _manter_fechados(
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
     apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos, agora: datetime,
-) -> tuple[int, str | None, str | None]:  # fmt: skip
+) -> tuple[int, str | None, str | None, list[str]]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
     se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
-    quantos meses pulou, a falha do detalhe e a dos cancelamentos."""
+    quantos meses pulou, a falha do detalhe, a dos cancelamentos e as do arquivo de prova."""
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db, db.begin():
         db.execute(
@@ -300,7 +300,8 @@ def _gravar(
                 "m": None if puladas is None else json.dumps(puladas),
             },
         )
-    return len(puladas or {}), falha_detalhe, falha_apolices
+        falhas_prova = prova.guardar(db, tenant, ident, extratos, apuracao.defeitos, agora)
+    return len(puladas or {}), falha_detalhe, falha_apolices, falhas_prova
 
 
 def _detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe] | str:
@@ -354,7 +355,7 @@ def _avisar_defeitos(engine: Engine, tenant: UUID, defeitos: dict[str, str]) -> 
 
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
-) -> tuple[PendenciasJustos, dict[str, str], int, str | None, str | None]:
+) -> tuple[PendenciasJustos, dict[str, str], int, str | None, str | None, list[str]]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db:
@@ -386,7 +387,7 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens, defeitos, pulados, sem_detalhe, sem_apolices = _coletar(
+            contagens, defeitos, pulados, sem_detalhe, sem_apolices, sem_prova = _coletar(
                 engine, tenant, titular, por
             )
         except FalhaLista as erro:
@@ -420,6 +421,16 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                 )  # fmt: skip
             else:
                 _avisar_preso(engine, tenant)
+            for codigo in sem_prova:
+                print(f"justos_renda: prova falha {codigo}")
+                if codigo.startswith("prova_perdida"):
+                    # O arquivo não volta sozinho: um aviso só por conjunto de meses.
+                    avisar(
+                        engine, tenant, ROBO, "justos_prova", texto_falha(codigo),
+                        chave=codigo, desde=datetime.min.replace(tzinfo=UTC),
+                    )  # fmt: skip
+                else:
+                    avisar(engine, tenant, ROBO, "justos_prova", texto_falha(codigo))
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True

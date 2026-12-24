@@ -278,7 +278,8 @@ def test_sem_conferir_as_apolices_guardadas_nao_fecha(dezembro: Cenario) -> None
     c.mp.delenv(apolices.SEGREDO)
     assert c.coletar(UTIL, encolhida, {"a": "cancelada"}) is True
     assert c.aberta == DEZ
-    [(motivo, aviso)] = c.portal.avisos
+    [(motivo, aviso), (sem_prova, _)] = c.portal.avisos
+    assert sem_prova == "justos_prova"
     assert motivo == "justos_apolices" and "12/2026 continua aberto" in aviso
     c.mp.setenv(apolices.SEGREDO, "segredo-ficticio-" * 2)
     assert c.coletar(date(2027, 1, 5), encolhida, {"a": "cancelada"}) is True
@@ -501,12 +502,13 @@ def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
         WHERE oid='public.justos_fechar(uuid,uuid,text)'::regprocedure"""
     antes = sql(c.engine, permissoes)
     funcoes = sql(c.engine, FUNCOES)
+    sql(c.engine, "DELETE FROM justos_provas")  # senão a 0102 recusa
     try:
         alembic("downgrade", "0092")
         assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
         assert sql(c.engine, permissoes) == antes
     finally:
-        alembic("upgrade", "0093")
+        alembic("upgrade", "head")
     assert sql(c.engine, FUNCOES) == funcoes
     assert sql(c.engine, permissoes) == antes
     assert c.coletar(date(2027, 2, 1), UMA) is True

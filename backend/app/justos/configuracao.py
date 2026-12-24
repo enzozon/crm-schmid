@@ -68,6 +68,13 @@ FALHAS = {
     "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
     "ficam para a próxima coleta.",
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
+    "prova_sem_segredo": "Falta no servidor o segredo que protege o código das apólices. Nenhum "
+    "mês desta coleta ficou com arquivo de prova.",
+    "prova_sem_disco": "O arquivo de prova não pôde ser gravado no disco",
+    "prova_sem_indice": "O arquivo de prova não entrou no índice. Nenhum mês desta coleta ficou "
+    "com prova.",
+    "prova_perdida": "O arquivo de prova de uma coleta anterior sumiu ou mudou no disco",
+    "prova_falhou": "O arquivo de prova falhou por um motivo não previsto.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
