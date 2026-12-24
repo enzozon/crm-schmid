@@ -421,3 +421,36 @@ def test_cancelada_vista_na_ultima_coleta_do_mes_sem_prova_e_parcial(
         else:
             esperado = ("parcial", "historico_incompleto")
             assert (ver(c, DEZ), ver(c, JAN)) == ((*esperado, 0, 7000), (*esperado, 0, 0))
+
+
+def test_desconto_da_regra_antiga_e_parcial(c: Cenario) -> None:
+    assert c.coletar(UTIL, INTEIRA, ATIVA)
+    assert c.coletar(date(2027, 1, 5), ENCOLHIDA, CANCELADA)
+    assert ver(c, JAN) == certo(7000)
+    sql(
+        c.engine,
+        "UPDATE justos_apolices SET diferenca_regra=500 WHERE tenant_id=:t",
+        t=c.time.tenant,
+    )
+    assert c.coletar(date(2027, 1, 6), ENCOLHIDA, CANCELADA)
+    assert ver(c, JAN) == ("parcial", "desconto_da_regra_antiga", 0, 7500)
+
+
+def test_parcela_cobrada_duas_vezes_com_estorno_parcial_nao_prova_o_pago(c: Cenario) -> None:
+    for dia in (UTIL, date(2027, 2, 1)):
+        assert c.coletar(dia, INTEIRA, ATIVA)
+    linhas = [
+        *ENCOLHIDA,
+        linha("a", "10.00", "2027-01-10", (3, 3)),
+        linha("a", "-5.00", "2027-02-02", (3, 3)),
+    ]
+    assert c.coletar(date(2027, 2, 3), linhas, CANCELADA)
+    assert ver(c, FEV) == ("parcial", "pagamento_sem_prova", 0, 0)
+
+
+def test_cancelada_com_mes_ilegivel_desde_a_emissao_nao_prova_o_valor(c: Cenario) -> None:
+    for dia in (UTIL, date(2027, 2, 1)):
+        assert c.coletar(dia, INTEIRA, ATIVA)
+    repetida = [*ENCOLHIDA, *[linha("x", "5.00", "2027-01-05", (3, 10))] * 2]
+    assert c.coletar(date(2027, 2, 2), repetida, CANCELADA)
+    assert ver(c, FEV) == ("parcial", "mes_ilegivel", 0, 0)
