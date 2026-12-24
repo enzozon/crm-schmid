@@ -271,6 +271,16 @@ export async function dispararRobo(parId: string): Promise<{ id: string }> {
   return (await response.json()) as { id: string };
 }
 
+export type Falta = components['schemas']['Falta'];
+
+export async function lerConferencia(
+  parId: string,
+  signal?: AbortSignal,
+): Promise<components['schemas']['Conferencia']> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/robo/conferencia`, { signal });
+  return response.json() as Promise<components['schemas']['Conferencia']>;
+}
+
 export async function lerPrevia(parId: string, signal?: AbortSignal): Promise<ExecucaoRobo | null> {
   const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/previa`, { signal });
   return (await response.json()) as ExecucaoRobo | null;

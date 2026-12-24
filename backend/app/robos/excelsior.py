@@ -56,7 +56,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
@@ -926,7 +926,7 @@ _PRINTS: ContextVar[list[str] | None] = ContextVar("robo_prints", default=None)
 _TEMPOS: ContextVar[list[dict[str, Any]] | None] = ContextVar("robo_tempos", default=None)
 
 
-class Cronometro(list[str]):
+class Cronometro(batimento.Passos):
     """Lista de passos (a de preencher_pagina) que anota quando cada um começou."""
 
     def __init__(self) -> None:
@@ -1257,6 +1257,7 @@ def _guardar_falha(page: Page, contexto: Any, passo: str, motivo: str | None) ->
 # --- ciclo ---
 
 
+@batimento.durante("excelsior")
 def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
     """Situação final da execução, 'lease_perdida', ou None se a fila está vazia."""
     dono = dono or uuid.uuid4()
