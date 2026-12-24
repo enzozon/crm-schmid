@@ -3,7 +3,7 @@
 PostgreSQL com RLS."""
 
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -23,6 +23,7 @@ from tests.test_justos_coletor import bruto, linha
 from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, oficializar, sql
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
 
+ANTIGA = (FECHADA - timedelta(1)).replace(day=1)
 VELHA = linha("velha", "100.00", str(FECHADA), (1, 10), "7.00")
 MENSAL = linha("mensal", "30.00", str(FECHADA), None, "3.00")
 DE_AGORA = [
@@ -39,8 +40,9 @@ RUIM = {
 
 
 def coletar(
-    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]]
-) -> bool:
+    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]],
+    lista: Any = "vigentes",
+) -> bool:  # fmt: skip
     outro_dia(engine)
     # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
     sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
@@ -49,7 +51,8 @@ def coletar(
         [
             extrato(m, bruto(f"{m:%Y-%m}", por_mes.get(m, []), provisorio=m == ABERTA))
             for m in meses_ate(datetime.now(FUSO).date())
-        ]
+        ],
+        lista,
     )
     return coleta.rodar(engine, time.tenant)
 
@@ -100,6 +103,61 @@ def test_mes_fechado_com_defeito_mantem_os_numeros_e_o_atual_avanca(
     assert fechados(vigente(owner_engine, time_a)) == fechados(antes)
     assert realizado(time_a) == 23000
     assert sql(owner_engine, "SELECT 1 FROM justos_apolices_movimentos") == []
+
+
+def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    preparar(owner_engine, time_a, portal)
+
+    def guardados() -> Any:
+        """O que sustenta o mês fechado, sem o relógio que o teste envelhece."""
+        return sql(
+            owner_engine,
+            "SELECT to_jsonb(a)-'vista_em' AS a FROM justos_apolices a WHERE emissao<:m"
+            " ORDER BY codigo",
+            m=ABERTA,
+        )
+
+    def do_ano(mes: date) -> tuple[int, int]:
+        [m] = [
+            m for m in cancelamentos(time_a, ano=mes.year)["meses"] if m["competencia"] == str(mes)
+        ]
+        return m["emitida_centavos"], m["cancelada_centavos"]
+
+    antes = guardados()
+    assert len(antes) == 2 and do_ano(FECHADA) == (103000, 0)
+    ilegivel = [linha("x", "10.00", str(ANTIGA), (3, 10))] * 2
+    mudou = {
+        ANTIGA: ilegivel,
+        FECHADA: [
+            linha("velha", "200.00", str(FECHADA), (1, 10)),
+            linha("mensal", "40.00", str(FECHADA)),
+            linha("tardia", "70.00", str(FECHADA), (1, 1)),
+        ],
+        ABERTA: DE_AGORA,
+    }
+    assert coletar(owner_engine, time_a, portal, mudou) is True
+    assert (guardados(), do_ano(FECHADA)) == (antes, (103000, 0))
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000)
+    # a velha foi cancelada depois de 3 das 10 parcelas, e a mensal, devolvida
+    cancelou = mudou | {
+        FECHADA: [
+            linha("velha", "100.00", str(FECHADA), (1, 3)),
+            linha("mensal", "40.00", str(FECHADA)),
+        ],
+        ABERTA: [
+            DE_AGORA[0],
+            linha("mensal", "-40.00", str(ABERTA), None, None),
+            DE_AGORA[2],
+        ],
+    }
+    lista = {"velha": "cancelada", "anual": "vigente"}
+    for _ in range(2):  # repetir a coleta não desconta de novo
+        assert coletar(owner_engine, time_a, portal, cancelou, lista) is True
+        assert (guardados(), do_ano(FECHADA)) == (antes, (103000, 0))
+        assert do_ano(ABERTA) == (8000, 73000)  # 7 x 100 e os 30 que a mensal contou
+        assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000 - 73000)
 
 
 def test_defeito_antigo_avisa_uma_vez(

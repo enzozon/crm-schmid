@@ -30,6 +30,7 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
     - todos os meses fechados mantêm os números do banco (os oficiais ou, sem publicação, os da posição vigente do portal), também na divisão por corretora e nas emitidas da spec 052. Sem números guardados, a coleta recusa;
     - as anuais entram no mês aberto normalmente. A mensal só entra se o CRM já a tinha visto nascer naquele mês: ela pode ter começado no que faltou ler. Conhecida desse mês, conta mesmo que uma linha dela apareça no mês ilegível. A desconhecida fica a conferir, fora das Metas, também quando aparece no mês ilegível. Sem o segredo das apólices não há como separar, e a coleta recusa; com o segredo e nenhuma apólice reconhecida, só as mensais ficam a conferir;
     - apólice que aparece como anual e mensal põe em defeito todos os meses em que tem linha; se um deles estiver aberto, a coleta recusa;
+    - os registros por apólice que sustentam os meses fechados (spec 052) também ficam como estão, e apólice nova de mês fechado espera o portal corrigir. O cancelamento comprovado ainda desconta no mês aberto, sobre o valor guardado;
     - cancelamento de apólice do mês ilegível, e de mensal anterior a ele, espera o portal corrigir.
 
     Defeito que toca o mês aberto segue recusando tudo, assim como sessão vencida e portal fora do ar.

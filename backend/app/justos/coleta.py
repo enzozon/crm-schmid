@@ -229,24 +229,9 @@ def _gravar(
         abertura = abertura_justos(db, tenant)
         # Com defeito em mês antigo, nenhum mês fechado sai desta leitura (regra 15).
         fechados = {m.month for m in apuracao.meses if apuracao.defeitos and m.month < abertura}
-        motivos = db.execute(
-            text(
-                "SELECT codigo AS c,a_conferir AS m FROM justos_apolices WHERE tenant_id=:t"
-                " AND emissao<:a AND a_conferir IS DISTINCT FROM 'fora_do_extrato'"
-            ),
-            {"t": tenant, "a": abertura},
-        ).mappings().all() if fechados else []  # fmt: skip
         apuracao, falha_apolices, conferida = apolices.aplicar(
-            db, tenant, titular, extratos, apuracao, lista, agora, abertura
+            db, tenant, titular, extratos, apuracao, lista, agora, abertura, bool(fechados)
         )
-        if motivos:  # a apólice que faltou ler não saiu do extrato: a emitida dela não zera
-            db.execute(
-                text(
-                    "UPDATE justos_apolices SET a_conferir=:m WHERE tenant_id=:t AND codigo=:c"
-                    " AND a_conferir='fora_do_extrato'"
-                ),
-                [{"t": tenant, **m} for m in motivos],
-            )
         abertos = [m for m in apuracao.meses if m.month not in fechados]
         detalhes = _detalhar(extratos, replace(apuracao, meses=abertos))
         if fechados:
