@@ -759,7 +759,13 @@ function DocumentosPedido({
       if (error instanceof ApiError && error.status === 409) {
         if (error.detail === 'par_liberado') {
           setErroRemocao(
-            'Este documento já valeu para uma seguradora liberada e não pode ser removido.',
+            'Este documento já valeu para uma seguradora liberada e não há outra cópia igual no pedido. Ele não pode ser removido.',
+          );
+          return;
+        }
+        if (error.detail === 'youse_aguarda_documentos') {
+          setErroRemocao(
+            'O cadastro da Youse parou por falta de documentos e vai continuar com a lista já aprovada. Conclua ou reconcilie a Youse antes de remover este documento.',
           );
           return;
         }

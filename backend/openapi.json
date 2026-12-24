@@ -9224,7 +9224,7 @@
           "cadastros"
         ],
         "summary": "Remover Documento",
-        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado; 409 `robo_em_execucao` com o rob\u00f4 rodando.",
+        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado e n\u00e3o sobra c\u00f3pia igual (mesmo tipo e conte\u00fado); 409\n`youse_aguarda_documentos` se a Youse vai retomar com a lista aprovada; 409\n`robo_em_execucao` com o rob\u00f4 rodando.",
         "operationId": "remover_documento_cadastros_pedidos__id__documentos__documento__delete",
         "parameters": [
           {

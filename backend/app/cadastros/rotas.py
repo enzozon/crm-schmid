@@ -142,6 +142,7 @@ def erros_edicao() -> Iterator[None]:
                 "pedido_aberto",
                 "divergencia_bloqueia",
                 "par_liberado",
+                "youse_aguarda_documentos",
             ):
                 raise HTTPException(409, detail=codigo) from None
             if codigo == "robo_em_execucao":
@@ -1123,7 +1124,9 @@ def ler_documento_pedido(
 )
 def remover_documento(id: UUID, documento: UUID, db: DbDep) -> None:
     """Só em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`
-    se já valeu para um par liberado; 409 `robo_em_execucao` com o robô rodando."""
+    se já valeu para um par liberado e não sobra cópia igual (mesmo tipo e conteúdo); 409
+    `youse_aguarda_documentos` se a Youse vai retomar com a lista aprovada; 409
+    `robo_em_execucao` com o robô rodando."""
     with erros_edicao():
         chave = db.execute(
             text("SELECT cadastro_remover_documento(:p, :d)"), {"p": id, "d": documento}
