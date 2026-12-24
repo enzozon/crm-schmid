@@ -487,6 +487,28 @@ def test_documentos_juntados_convertidos_e_recusados() -> None:
         me.montar_documentos(truncado, converter)
 
 
+def test_documento_repetido_entra_uma_vez_no_anexo() -> None:
+    contrato, alteracao = pdf(1), pdf(2)
+    fotos = iter(range(1, 5))
+
+    def converter_variavel(_dados: bytes, _mime: str) -> bytes:
+        return pdf(next(fotos))  # a conversão da mesma foto nem sempre dá os mesmos bytes
+
+    docs = [
+        me.Documento("contrato_social", me.PDF, contrato),
+        me.Documento("contrato_social", me.PDF, contrato),
+        me.Documento("cartao_cnpj", "image/jpeg", b"jpeg-ficticio"),
+        me.Documento("cartao_cnpj", "image/jpeg", b"jpeg-ficticio"),
+        me.Documento("comprovante_susep", me.PDF, contrato),
+    ]
+    anexos = me.montar_documentos(docs, converter_variavel)
+    assert anexos["contrato_social.pdf"] == anexos["cartao_susep.pdf"] == contrato
+    assert len(PdfReader(BytesIO(anexos["cartao_cnpj.pdf"])).pages) == 1
+    # diferentes seguem juntos, na ordem
+    juntado = PdfReader(BytesIO(me._juntar([contrato, alteracao, contrato])))
+    assert len(juntado.pages) == 3
+
+
 @pytest.mark.parametrize(
     ("mudar", "motivo"),
     [
