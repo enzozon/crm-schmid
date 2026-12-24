@@ -9478,6 +9478,28 @@
         }
       }
     },
+    "/justos/renda/lembrete": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Lembrete",
+        "description": "Titulares com o m\u00eas corrente sem publicar, nos 3 \u00faltimos dias \u00fateis. Zero para quem n\u00e3o\npublica: a tela inicial consulta sem saber o papel nas Metas.",
+        "operationId": "lembrete_justos_renda_lembrete_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LembreteJustos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/justos/renda": {
       "get": {
         "tags": [
@@ -25940,6 +25962,19 @@
         ],
         "title": "LeituraPortal",
         "description": "\u00daltima leitura autom\u00e1tica de uma seguradora (spec 043): s\u00f3 contagens, nunca nomes."
+      },
+      "LembreteJustos": {
+        "properties": {
+          "pendentes": {
+            "type": "integer",
+            "title": "Pendentes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pendentes"
+        ],
+        "title": "LembreteJustos"
       },
       "Limiar": {
         "properties": {

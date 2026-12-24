@@ -2564,6 +2564,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/justos/renda/lembrete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lembrete
+         * @description Titulares com o mês corrente sem publicar, nos 3 últimos dias úteis. Zero para quem não
+         *     publica: a tela inicial consulta sem saber o papel nas Metas.
+         */
+        get: operations["lembrete_justos_renda_lembrete_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/justos/renda": {
         parameters: {
             query?: never;
@@ -7627,6 +7648,11 @@ export interface components {
             revisao: number;
             /** Saidas */
             saidas: number;
+        };
+        /** LembreteJustos */
+        LembreteJustos: {
+            /** Pendentes */
+            pendentes: number;
         };
         /** Limiar */
         Limiar: {
@@ -18628,6 +18654,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TitularJustos"][];
+                };
+            };
+        };
+    };
+    lembrete_justos_renda_lembrete_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LembreteJustos"];
                 };
             };
         };
