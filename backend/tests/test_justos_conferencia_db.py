@@ -313,6 +313,58 @@ def test_cancelada_usa_o_original_que_uma_coleta_anterior_prova(
     assert r == MES_CERTO | {"emitida": ("parcial", "so_o_crm_prova")}
 
 
+ENCOLHIDA = BOA | {FECHADA: [*pagas("anual", "100.00", str(FECHADA), 3), MENSAL]}
+CANCELADA = {"anual": "cancelada", "nova": "vigente"}
+
+
+def emitida(engine: Engine, time: Time, mes: date = FECHADA) -> tuple[Any, ...]:
+    """Situação, motivo, arquivo e banco da emitida do mês."""
+    [r] = sql(
+        engine,
+        "SELECT situacao,motivo,arquivo,banco FROM conferencias"
+        " WHERE tenant_id=:t AND mes=:m AND medida='emitida'",
+        t=time.tenant,
+        m=mes,
+    )
+    return tuple(r)
+
+
+def test_cancelada_na_primeira_vista_nunca_confere(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+    esperado = ("parcial", "original_desconhecido", 33010, 33010)
+    assert emitida(owner_engine, time_a) == esperado
+    # o arquivo de antes também encolhido não prova o número original
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+    assert emitida(owner_engine, time_a) == esperado
+
+
+def test_arquivo_anterior_com_mais_parcelas_que_o_publicado_diverge(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    # o CRM perde o que sabia: publica as 3 de hoje, e só o arquivo de antes mostra as 10
+    sql(owner_engine, "DELETE FROM justos_apolices")
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+    assert emitida(owner_engine, time_a) == ("diverge", "calculo", 103010, 33010)
+
+
+def test_original_do_crm_maior_que_o_dos_arquivos_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    for r in sql(owner_engine, "SELECT sha256 FROM justos_provas WHERE mes=:m", m=FECHADA):
+        (prova.raiz_provas() / str(time_a.tenant) / f"{r.sha256}.json").unlink()
+    com_5 = BOA | {FECHADA: [*pagas("anual", "100.00", str(FECHADA), 5), MENSAL]}
+    coletar(owner_engine, time_a, portal, com_5, CANCELADA)
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
+    assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 53010, 103010)
+
+
 def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:

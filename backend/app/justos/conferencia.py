@@ -62,9 +62,6 @@ class _Venda:
     parcelas: int
     premio: Decimal = field(repr=False)
 
-    def centavos(self, parcelas: int | None = None) -> int:
-        return _em_centavos(self.premio * (parcelas or self.parcelas))
-
 
 @dataclass(frozen=True)
 class _NoCrm:
@@ -191,30 +188,28 @@ def _anteriores(db: Session, tenant: UUID, mes: date, antes: datetime) -> Iterat
 
 
 def _provadas(
-    db: Session, tenant: UUID, vendas: list[_Venda], crm: dict[str, _NoCrm], agora: datetime
-) -> dict[str, int]:
-    """O portal encolhe as parcelas quando cancela, e o CRM publica pelo número original (spec 052).
-    Emitida das anuais que mudaram, quando o arquivo de uma coleta passada mostra o original."""
-    faltam: dict[date, dict[str, int]] = defaultdict(dict)
+    db: Session, tenant: UUID, vendas: list[_Venda], agora: datetime
+) -> dict[str, _Lancamento]:
+    """O portal encolhe as parcelas quando cancela, e a emitida é pelo número original (spec 052).
+    A parcela 1 das anuais que um arquivo de coleta passada mostra com mais parcelas do que hoje:
+    vale a maior, e a procura não depende do que o CRM diz ter guardado."""
+    vistas: dict[date, dict[str, int]] = defaultdict(dict)
     for v in vendas:
-        original = crm[v.apolice].parcelas if v.apolice in crm else None
-        if v.anual and original and original != v.parcelas:
-            faltam[v.extrato][v.apolice] = original
-    provadas: dict[str, int] = {}
-    for mes, originais in faltam.items():
+        if v.anual:
+            vistas[v.extrato][v.apolice] = v.parcelas
+    provadas: dict[str, _Lancamento] = {}
+    for mes, parcelas in vistas.items():
         for velho in _anteriores(db, tenant, mes, agora):
             for li in velho.lancamentos:
-                original = originais.get(li.apolice)
-                if li.premio > 0 and li.parcela == 1 and li.parcelas == original:
-                    provadas[li.apolice] = _em_centavos(li.premio * li.parcelas)
-                    del originais[li.apolice]
-            if not originais:
-                break
+                maior = li.parcelas > parcelas.get(li.apolice, li.parcelas)
+                if maior and li.parcela == 1 and li.premio > 0:
+                    parcelas[li.apolice] = li.parcelas
+                    provadas[li.apolice] = li
     return provadas
 
 
 def _somar_vendas(
-    mes: date, vendas: list[_Venda], provadas: dict[str, int], crm: dict[str, _NoCrm],
+    mes: date, vendas: list[_Venda], provadas: dict[str, _Lancamento], crm: dict[str, _NoCrm],
     suspeitas: set[str], pelo_crm: bool,
 ) -> dict[str, int]:  # fmt: skip
     """Emitida e emissões do mês pela prova. `pelo_crm` completa com o que só o CRM sabe: o número
@@ -228,8 +223,12 @@ def _somar_vendas(
             and (guardada is None or guardada.emissao.replace(day=1) != mes)
         ):
             continue
+        provada = provadas.get(v.apolice)
+        premio, parcelas = (provada or v).premio, (provada or v).parcelas
         original = guardada.parcelas if pelo_crm and guardada and v.anual else None
-        centavos += provadas.get(v.apolice) or v.centavos(original)
+        if original and (provada is None or original > parcelas):
+            premio, parcelas = v.premio, original
+        centavos += _em_centavos(premio * parcelas)
         emissoes += 1
     return {"emitida": centavos, "emissoes": emissoes}
 
@@ -253,7 +252,7 @@ def _comissao(m: _Mes, portal: int, banco: int | None) -> tuple[str, str | None,
 
 def _medir_mes(
     mes: date, m: _Mes, banco: dict[str, Any], pela_prova: dict[str, int],
-    pelo_crm: dict[str, int], n_vendas: int, em_duvida: bool, conferida: bool,
+    pelo_crm: dict[str, int], n_vendas: int, em_duvida: bool, sem_original: bool, conferida: bool,
 ) -> list[Resultado]:  # fmt: skip
     do_banco = {
         "emitida": banco["premium_cents"],
@@ -305,6 +304,8 @@ def _medir_mes(
             situacao[medida] = "parcial", "cancelamentos_sem_conferir"
         elif em_duvida:
             situacao[medida] = "parcial", "historico_incompleto"
+        elif medida == "emitida" and sem_original:
+            situacao[medida] = "parcial", "original_desconhecido"
         else:
             situacao[medida] = "confere", None
     return [
@@ -351,7 +352,7 @@ def _calcular(
 
     vendas = _vendas(meses)
     crm: dict[str, _NoCrm] = {}
-    provadas: dict[str, int] = {}
+    provadas: dict[str, _Lancamento] = {}
     if conferida:  # senão o CRM publica o que o portal mostra hoje, sem o número original
         crm = {
             r.codigo: _NoCrm(r.emissao, r.parcelas_originais)
@@ -363,7 +364,9 @@ def _calcular(
                 {"t": tenant},
             )
         }
-        provadas = _provadas(db, tenant, vendas, crm, agora)
+        provadas = _provadas(
+            db, tenant, [v for v in vendas if v.dia.replace(day=1) in do_banco], agora
+        )
 
     def depois_de(falhos: set[date]) -> set[str]:
         """Mensais que podem ter começado em um mês que faltou ler."""
@@ -379,7 +382,9 @@ def _calcular(
         )
         resultados += _medir_mes(
             mes, meses[mes], banco, pela_prova, pelo_crm, len(do_mes),
-            any(v.apolice in duvidas for v in do_mes), conferida,
+            any(v.apolice in duvidas for v in do_mes),
+            any(v.anual and not (v.apolice in crm and crm[v.apolice].parcelas) for v in do_mes),
+            conferida,
         )  # fmt: skip
     no_extrato = {li.apolice for m in meses.values() for li in m.lancamentos}
     return resultados, None if ruins else no_extrato
