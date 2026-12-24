@@ -245,6 +245,22 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.fixturenames.append("volta_ao_head")  # type: ignore[attr-defined]
 
 
+@pytest.fixture
+def batidas(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Quem bateu o ponto, a cada batida (a batida real também acontece)."""
+    from app.robos import batimento
+
+    robos: list[str] = []
+    original = batimento.bater
+
+    def bater(engine: Engine, robo: str, *args: Any, **kwargs: Any) -> None:
+        robos.append(robo)
+        original(engine, robo, *args, **kwargs)
+
+    monkeypatch.setattr(batimento, "bater", bater)
+    return robos
+
+
 @pytest.fixture(scope="session")
 def migration_url() -> str:
     return db_url("MIGRATION_DATABASE_URL")

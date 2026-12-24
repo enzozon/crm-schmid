@@ -27,6 +27,7 @@ class Trabalho:
 
 class CRM(Protocol):
     def reivindicar(self) -> Trabalho | None: ...
+    def bater(self) -> None: ...
     def canario_falhou(self, trabalho: Trabalho) -> bool: ...
     def ler(self, trabalho: Trabalho) -> tuple[dict[str, Any], str]: ...
     def baixar(self, tenant: UUID, pedido: UUID, documento: UUID) -> bytes: ...
@@ -84,6 +85,7 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
     pendencias: list[Pendencia] = []
     situacao = "revisao_manual"
     motivo: str | None = "dados_invalidos"
+    crm.bater()
     try:
         snap, hash_ = crm.ler(trabalho)
         responsavel = socio_responsavel(snap)
@@ -103,6 +105,7 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
         if not pendencias:
             motivo = "extracao_indisponivel"
             for d in docs:
+                crm.bater()
                 d.evidencias = separar_evidencias(extrair(trabalho.tenant_id, d))
                 for campo in AUTO[d.tipo]:
                     e = d.evidencias.get(campo)

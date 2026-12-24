@@ -1,16 +1,23 @@
 """Batimento dos processos de operação. A consulta ao timer só ocorre no próprio serviço."""
 
+import logging
 import os
 import re
 import subprocess
+from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from functools import wraps
 from pathlib import Path
+from typing import Concatenate
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.robos.catalogo import Robo
+
+log = logging.getLogger(__name__)
 
 LIMITES: dict[Robo, timedelta] = {
     "excelsior": timedelta(minutes=5),
@@ -92,3 +99,50 @@ def registrar_batimento(
             "versao": VERSAO,
         },
     )
+
+
+# --- durante a execução (spec 047, regra 13) ---
+
+_BATER: ContextVar[Callable[[], None] | None] = ContextVar("batimento_bater", default=None)
+
+
+def passo() -> None:
+    """Bate o ponto do robô em execução. Só o próprio trabalho chama: travado, ele não bate."""
+    f = _BATER.get()
+    if f is not None:
+        f()
+
+
+class Passos(list[str]):
+    """Etapas do trabalho: anotar uma etapa bate o ponto."""
+
+    def append(self, nome: str) -> None:
+        super().append(nome)
+        passo()
+
+
+def durante[**P, R](
+    robo: Robo,
+) -> Callable[[Callable[Concatenate[Engine, P], R]], Callable[Concatenate[Engine, P], R]]:
+    """Dentro da função decorada, cada passo() bate o ponto do robô."""
+
+    def decorar(
+        funcao: Callable[Concatenate[Engine, P], R],
+    ) -> Callable[Concatenate[Engine, P], R]:
+        @wraps(funcao)
+        def executar(engine: Engine, /, *args: P.args, **kwargs: P.kwargs) -> R:
+            def f() -> None:
+                try:
+                    bater(engine, robo, "ok")
+                except Exception as erro:  # noqa: BLE001 — o ponto nunca muda o preparo nem o envio
+                    log.warning("robô %s: batimento falhou (%s)", robo, type(erro).__name__)
+
+            marca = _BATER.set(f)
+            try:
+                return funcao(engine, *args, **kwargs)
+            finally:
+                _BATER.reset(marca)
+
+        return executar
+
+    return decorar

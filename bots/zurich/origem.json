@@ -15,9 +15,9 @@
     "src/bot_zurich/modelos.py": "77cee3c6b3cfd8267db0f307d0a87eacb9bac9c2dfac03e9bfe5760f51298ee3",
     "src/bot_zurich/orcamento_crm.py": "c1f15a414bc293e1fd1f2d86b18a2fa00f429e7d3042092e0520a40c0845bc13",
     "src/bot_zurich/portal.py": "c0b87102f7e966ea46d023e66f0c46d8646626db602e788bcdbf94c827a46ce0",
-    "src/bot_zurich/preparar_schmid.py": "97931b26859e5a251bcc99b4a08e13b7dd5235147a0cd229609a9bef0d29ac43",
-    "src/bot_zurich/preparo_crm.py": "d17b66da1ed745991980fc6abd88f483ed34526500022bde5a1ff24156386dea",
-    "src/bot_zurich/runtime_schmid.py": "b0ccdc7126332f6d566b61fe71a20d41fb61d9d45d9f086605b7923694d03bd6",
+    "src/bot_zurich/preparar_schmid.py": "52c06e62c8ffdaaa1864cc18d4edc95ae29e9b1c48c23ee5b4f1ef2f9213942c",
+    "src/bot_zurich/preparo_crm.py": "dd2a123cdb576d52535bafb7cd8afd21f814769cc7f0739c5814b04aaaee3874",
+    "src/bot_zurich/runtime_schmid.py": "bcd96a5754b97010dd1fae470d2595634e39f446066e777fcc0f51ea5ac99fe8",
     "src/bot_zurich/sonda.py": "4fa30285e586bcc59c9e285fe679dbf6f269e850cfd57e3b5ed99602b8158416",
     "src/bot_zurich/validacao.py": "acc1cb7d371f3c9a83362c61d5e68f928c539d562b98ccd8ed88a2d0f14c7def",
     "src/bot_zurich/worker.py": "bbcf8ad126bc1a9cc9f1c7ed0d9ce331bdee23fb923ccd9bf2f65091b7326984"

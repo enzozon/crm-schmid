@@ -729,11 +729,19 @@ def aprovado(
 
 @pytest.mark.navegador
 def test_duas_aprovacoes_geram_um_unico_cadastro(
-    aprovado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+    batidas: list[str],
+    aprovado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
 ) -> None:
     preparo = execucao(owner_engine, "preparar")
+    # R16: uma batida por passo, no preparo e no envio
+    assert batidas == ["youse"] * len(preparo["tempos"][0]["passos"]) and len(batidas) > 3
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
+    batidas.clear()
     assert enviar(owner_engine, falsa) == "enviado"
+    assert set(batidas) == {"youse"} and len(batidas) > 3
     assert enviar(owner_engine, falsa) is None
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
     (criado,) = falsa.criados

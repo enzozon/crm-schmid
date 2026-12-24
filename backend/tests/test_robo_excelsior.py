@@ -311,10 +311,17 @@ def _auditoria(owner_engine: Engine, acao: str) -> int:
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_fluxo_feliz_para_antes_de_finalizar(
-    disparado: str, falsa: Falsa, owner_engine: Engine, equipe: dict[str, Pessoa]
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    batidas: list[str],
 ) -> None:
     # a página falsa traz o parágrafo fixo "Atualize seus dados." do site novo: não é modo atualizar
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    # R16: uma batida por passo do preparo
+    passos = execucao(owner_engine)["tempos"][0]["passos"]
+    assert batidas == ["excelsior"] * len(passos) and len(passos) > 3
     assert "submit" not in falsa.chamadas  # nunca clica em "Finalizar"
     linha = execucao(owner_engine)
     campos = {c["campo"]: c["valor"] for c in linha["previa"]}

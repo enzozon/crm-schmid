@@ -60,7 +60,7 @@ from app.cadastros.listas import CAMPO_SENHA, sem_login
 from app.cadastros.vistoria import _PORTAL
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos.batimento import bater
@@ -889,6 +889,7 @@ def _anotar_falta(engine: Engine, execucao_id: uuid.UUID, campos: list[str]) -> 
 # --- preparar ---
 
 
+@batimento.durante("youse")
 def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
     """Situação final, 'lease_perdida' ou None (fila vazia)."""
     dono = dono or uuid.uuid4()
@@ -1292,8 +1293,9 @@ def enviar_no_navegador(
                 page.on("response", lambda r: envio.respostas.append(r))
                 page.on("requestfailed", lambda r: envio.falhas.append(r))
                 page.route("**/*", _guarda_de_envio(envio, passos, app_env))
-                etapas = ["abrir"]
+                etapas = batimento.Passos()
                 try:
+                    etapas.append("abrir")
                     if corretora is None:
                         assert valores is not None
                         _abrir_para_preencher(page, portal)
@@ -1345,6 +1347,7 @@ def _motivo_anexar(engine: Engine, execucao: fin.Finalizacao) -> str | None:
     return None if linha.canario else "canario_falhou"
 
 
+@batimento.durante("youse")
 def enviar_um(
     engine: Engine, enviar: Callable[[Envio], Enviar], dono: uuid.UUID | None = None
 ) -> str | None:

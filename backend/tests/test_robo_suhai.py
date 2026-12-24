@@ -987,12 +987,17 @@ def test_envio_feliz_sai_uma_vez(
     falsa: Falsa,
     equipe: dict[str, Pessoa],
     caplog: pytest.LogCaptureFixture,
+    batidas: list[str],
 ) -> None:
     caplog.set_level(logging.DEBUG)
     assert preparar(owner_engine, falsa) == "previa_pronta"
     preparo = execucao(owner_engine, "preparar")
+    # R16: uma batida por passo, no preparo e no envio
+    assert batidas == ["suhai"] * len(preparo["tempos"][0]["passos"]) and len(batidas) > 3
     aprovar(owner_engine, equipe["gestor"], disparado)
+    batidas.clear()
     assert enviar(owner_engine, falsa) == "enviado"
+    assert set(batidas) == {"suhai"} and len(batidas) > 3
     assert enviar(owner_engine, falsa) is None
     assert len(falsa.submetidos) == 1
     with owner_engine.connect() as conn:

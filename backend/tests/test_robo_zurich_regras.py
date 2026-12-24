@@ -284,3 +284,11 @@ def test_arquivo_valido_recusa_pdf_sem_pagina() -> None:
         evidencias={},
     )
     assert arquivo_valido(doc) is False
+
+
+def test_preparo_bate_ao_comecar_e_antes_de_cada_leitura(monkeypatch: pytest.MonkeyPatch) -> None:
+    crm = CRMFicticio(pedido_ficticio(), leitura_ficticia())
+    batidas: list[int] = []
+    monkeypatch.setattr(crm, "bater", lambda: batidas.append(len(crm.lidos)), raising=False)
+    assert crm.preparar() == []
+    assert batidas == [0, 0, 1, 2]

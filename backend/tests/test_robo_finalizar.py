@@ -142,14 +142,20 @@ def vencer_lease(owner_engine: Engine) -> None:
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_fluxo_feliz_finaliza_com_protocolo(
-    disparado: str, falsa: Falsa, owner_engine: Engine, equipe: dict[str, Pessoa]
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    batidas: list[str],
 ) -> None:
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
     ligar(owner_engine)
     resposta = confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado))
     assert resposta.status_code == 202, resposta.text
     site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+    batidas.clear()
     assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert set(batidas) == {"excelsior"} and len(batidas) > 3  # R16: também no envio
     assert falsa.chamadas.count("submit") == 1
     assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)
     linha = exec_final(owner_engine)
