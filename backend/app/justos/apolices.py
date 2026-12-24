@@ -167,6 +167,13 @@ def situar(
     return Guardada(original, emitido, 0, motivo)
 
 
+# Com o mês da emissão publicado para outro titular, a posição de agora não vai para ele.
+_MES_DE_OUTRO = """EXISTS(SELECT 1 FROM justos_renda_competencias c
+    JOIN justos_renda_importacoes i ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
+    WHERE c.tenant_id=a.tenant_id AND i.usuario_id<>:u
+      AND c.competencia=date_trunc('month',a.emissao)::date)"""
+
+
 def _codigo(chave: bytes, tenant: UUID, apolice: str) -> str:
     return hmac.digest(chave, f"{tenant}:{apolice}".encode(), "sha256").hex()
 
@@ -254,9 +261,8 @@ def _conciliar(
             ON CONFLICT (tenant_id,codigo) DO UPDATE SET emissao=EXCLUDED.emissao,
                 parcelas_originais=EXCLUDED.parcelas_originais,
                 emitido_centavos=EXCLUDED.emitido_centavos,a_conferir=EXCLUDED.a_conferir,
-                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em),
-                nunca_contou=a.nunca_contou AND EXCLUDED.emissao<:ab"""),
-            [li | {"ab": abertura} for li in linhas],
+                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em)"""),
+            linhas,
         )
     if movimentos:
         db.execute(
@@ -269,13 +275,11 @@ def _conciliar(
         )
     db.execute(
         text(
-            # Sumiu com o mês da emissão aberto: a posição gravada agora não a leva, então não
-            # conta nem depois que o mês fechar.
-            "UPDATE justos_apolices SET a_conferir='fora_do_extrato',"
-            " nunca_contou=nunca_contou OR emissao>=:ab"
+            # Se contou no mês da emissão (`nunca_contou`), quem diz é a publicação (justos_fechar).
+            "UPDATE justos_apolices SET a_conferir='fora_do_extrato'"
             " WHERE tenant_id=:t AND codigo<>ALL(:c)"
         ),
-        {"t": tenant, "c": list(atuais), "ab": abertura},
+        {"t": tenant, "c": list(atuais)},
     )
     return saida
 
@@ -294,7 +298,7 @@ def _descontos(
     return {
         r.dia: -r.centavos
         for r in db.execute(
-            text("""
+            text(f"""
             SELECT m.dia,sum(m.centavos)::bigint AS centavos
               FROM justos_apolices_movimentos m
               JOIN justos_apolices a ON a.tenant_id=m.tenant_id AND a.codigo=m.codigo
@@ -305,11 +309,7 @@ def _descontos(
                     OR date_trunc('month',a.emissao)<>date_trunc('month',m.dia)
                         AND a.emissao>=:ab
                         AND a.a_conferir IS DISTINCT FROM 'fora_do_extrato'
-                        AND NOT EXISTS(SELECT 1 FROM justos_renda_competencias c
-                              JOIN justos_renda_importacoes i
-                                ON i.tenant_id=c.tenant_id AND i.id=c.importacao_id
-                             WHERE c.tenant_id=a.tenant_id AND i.usuario_id<>:u
-                               AND c.competencia=date_trunc('month',a.emissao)::date)
+                        AND NOT {_MES_DE_OUTRO}
                         AND NOT EXISTS(SELECT 1 FROM metas_vendas v
                              WHERE v.tenant_id=a.tenant_id AND v.seguradora_codigo='justos'
                                AND date_trunc('month',v.data)=date_trunc('month',a.emissao))

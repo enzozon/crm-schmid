@@ -43,6 +43,7 @@ MOTIVOS = {
     "precisa_login": "precisa de login há mais de 15 min",
     "envio_indeterminado": "envio indeterminado",
     "parcial": "a última coleta foi parcial",
+    "mes_preso": "o mês passado ainda não fechou",
     "sem_mapa": "sem Mapa novo há mais de um dia útil",
     "sem_coleta": "sem coleta concluída há mais de um dia útil",
     "filtros_bi": "os filtros do Power BI mudaram. Revise a prévia em Produção → Importar",
