@@ -67,6 +67,8 @@ MOTIVOS = {
     "justos_prova": "a coleta da Justos foi gravada, mas falta arquivo de prova",
     "justos_mes_antigo": "a Justos veio com defeito em mês já fechado. Ele segue com os números "
     "que já tinha, e o mês atual foi atualizado",
+    "justos_a_conferir": "a Justos tem venda mensal em conferência, fora das Metas. O mês fecha "
+    "sem ela se nada mudar. Quantidade por mês",
     "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",
 }
 

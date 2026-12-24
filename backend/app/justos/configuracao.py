@@ -63,8 +63,8 @@ FALHAS = {
     "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
     "segredo_ausente": "Falta no servidor o segredo que protege o código das apólices. A coleta "
     "seguiu sem conferir cancelamentos.",
-    "segredo_mudou": "O segredo que protege o código das apólices mudou. A coleta seguiu sem "
-    "conferir cancelamentos.",
+    "segredo_mudou": "O segredo que protege o código das apólices mudou: nenhuma apólice "
+    "guardada foi reconhecida, e os cancelamentos não foram conferidos.",
     "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
     "ficam para a próxima coleta.",
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
@@ -178,6 +178,11 @@ def ler(ctx: Ctx) -> ColetaJustos:
         | {
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
             "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
+            # No banco ficam os códigos das apólices; a tela só recebe a quantidade.
+            "meses_a_conferir": [
+                {"competencia": mes, "quantidade": len(codigos)}
+                for mes, codigos in ((r["pendencias"] or {}).get("a_conferir") or {}).items()
+            ],
             "meses_pulados": pulados(r["meses_pulados"]),
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]
