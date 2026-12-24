@@ -72,12 +72,12 @@ def _linha(li: Linha, chave: bytes, tenant: UUID) -> dict[str, Any]:
 
 
 def _momento(valor: str | None) -> str | None:
-    """Só data entra no arquivo; outro texto do portal vira ausente."""
+    """Só data entra no arquivo; outro texto do portal, ou data fora do calendário, vira ausente."""
     try:
         quando = datetime.fromisoformat(valor or "")
-    except ValueError:
+        return (quando.astimezone(FUSO) if quando.tzinfo else quando).isoformat()
+    except (ValueError, OverflowError):
         return None
-    return (quando.astimezone(FUSO) if quando.tzinfo else quando).isoformat()
 
 
 def _apolices(

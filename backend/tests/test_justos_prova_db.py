@@ -166,6 +166,12 @@ def test_situacao_so_das_apolices_do_mes_e_so_o_que_foi_lido() -> None:
     [suspensa] = [a for a in apolices if a["situacao"] == "suspended"]
     # o que não é data não entra no arquivo
     assert (suspensa["inicio"], suspensa["fim"]) == ("2026-02-03T00:00:00", None)
+    # a data que não cabe no calendário vira ausente e não derruba a prova
+    ruim: prova.Situacoes = {
+        APOLICE: ("active", "0001-01-01T00:00:00Z", "9999-12-31T23:59:59-03:00")
+    }
+    [ativa] = ler(ruim)[1]
+    assert (ativa["situacao"], ativa["inicio"], ativa["fim"]) == ("active", None, None)
     ao_contrario = dict(reversed(lista.items()))
     assert prova.conteudo(e, None, chave, tenant, lista) == prova.conteudo(
         e, None, chave, tenant, ao_contrario
