@@ -153,6 +153,8 @@ class PendenciasJustos(BaseModel):
     mensais_com_duas_cobrancas: int
     dia_fora_do_extrato: int
     provisorios_antigos: int  # meses provisórios anteriores ao mês passado
+    # Com padrão: a última coleta guardada pode ser de antes destas contagens.
+    anuais_com_estorno: int = 0  # parcela devolvida: a comissão cai, as Metas ficam a conferir
 
 
 class CompetenciaPulada(BaseModel):

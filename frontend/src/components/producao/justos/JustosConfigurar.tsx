@@ -20,6 +20,7 @@ const PENDENCIA = {
   mensais_com_duas_cobrancas: 'Mensais com mais de uma cobrança no primeiro mês (só a primeira conta)',
   dia_fora_do_extrato: 'Emissões com data fora do mês do extrato',
   provisorios_antigos: 'Meses anteriores ao mês passado com comissão ainda provisória no portal',
+  anuais_com_estorno: 'Anuais com parcela devolvida, a conferir (a comissão caiu, as Metas não)',
 } satisfies Record<keyof Pendencias, string>;
 
 const SUSPENSA = {

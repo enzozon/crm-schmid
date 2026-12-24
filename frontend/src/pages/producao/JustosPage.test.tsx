@@ -255,7 +255,7 @@ describe('página da Justos', () => {
     abrir(true, { aba: '/configurar', coleta: { ...DESLIGADA,
       titular_id: 'owner', ligada: true, ultima_coleta_em: '2026-02-01T12:00:00Z', ultima_tentativa_em: '2026-02-02T12:00:00Z',
       falha: 'O portal da Justos está fora do ar ou respondeu com erro.',
-      pendencias: { anuais_sem_parcela_1: 3, mensais_sem_cobranca: 0, mensais_com_duas_cobrancas: 0, dia_fora_do_extrato: 0, provisorios_antigos: 1 },
+      pendencias: { anuais_sem_parcela_1: 3, mensais_sem_cobranca: 0, mensais_com_duas_cobrancas: 0, dia_fora_do_extrato: 0, provisorios_antigos: 1, anuais_com_estorno: 0 },
     } });
     const regiao = await screen.findByRole('region', { name: 'Coleta automática Justos' });
     expect(regiao).toHaveTextContent(/Última coleta: 01\/02\/2026/);

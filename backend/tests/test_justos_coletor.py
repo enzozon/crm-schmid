@@ -181,6 +181,77 @@ def test_parcela_1_repetida_recusa_mesmo_em_meses_diferentes() -> None:
         )
 
 
+def test_estorno_anual_da_mesma_parcela_no_mesmo_mes() -> None:
+    venda = linha("a", "100.00", "2026-01-10", (1, 10), "7.00")
+    estorno = linha("a", "-100.00", "2026-01-10", (1, 10), "-7.00")
+    terceira = [linha("b", v, "2026-01-05", (3, 10), c) for v, c in (("50", "5"), ("-50", "-5"))]
+    for linhas in ([venda, estorno, *terceira], [*terceira, estorno, venda]):
+        a = calcular({"2026-01": linhas})
+        assert metas(a) == {"2026-01-10": 100000}  # nem venda nova, nem desconto por conta própria
+        assert [m.documents for m in a.meses[:2]] == [1, 0]
+        assert (a.meses[0].movement_cents, a.meses[0].commission_panel_cents) == (0, 0)
+        assert a.anuais_com_estorno == 1  # a "b" não tem emissão no extrato
+
+
+def test_estorno_anual_da_parcela_1_em_outro_mes() -> None:
+    a = calcular(
+        {
+            "2026-01": [linha("a", "100.00", "2026-01-10", (1, 10), "7.00")],
+            "2026-03": [linha("a", "-100.00", "2026-01-10", (1, 2), "-7.00")],
+        }
+    )
+    assert metas(a) == {"2026-01-10": 100000}  # as parcelas são as da venda, não as do estorno
+    assert [m.commission_panel_cents for m in a.meses[:3]] == [700, 0, -700]
+    assert (a.anuais_com_estorno, a.dia_fora_do_extrato) == (1, 0)
+
+
+def test_coleta_sem_estorno_da_os_mesmos_numeros() -> None:
+    a = calcular(
+        {
+            "2026-01": [
+                linha("a", "100.07", "2026-01-10", (1, 10), "7.01"),
+                linha("m", "80.00", "2026-01-05", comissao="8.00"),
+            ],
+            "2026-02": [
+                linha("a", "100.07", "2026-01-10", (2, 10), "7.01"),
+                linha("m", "-80.00", "2026-02-05", comissao="-8.00"),
+            ],
+        }
+    )
+    assert metas(a) == {"2026-01-05": 8000, "2026-01-10": 100070}
+    assert [m.commission_panel_cents for m in a.meses[:2]] == [1501, -99]
+    assert (a.anuais_com_estorno, a.anuais_sem_parcela_1, a.dia_fora_do_extrato) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("valores", "motivo"),
+    [
+        (("100.00", "-99.99"), "linha_repetida 2026-01"),  # não corresponde à venda
+        (("100.00", "-100.00", "-100.00"), "linha_repetida 2026-01"),  # um estorno por venda
+        (("100.00", "-100.00", "100.00"), "linha_repetida 2026-01"),  # repetição positiva
+        (("-100.00", "-100.00"), "linha_repetida 2026-01"),
+        (("0.00", "0.00"), "linha_repetida 2026-01"),
+    ],
+)
+def test_o_que_nao_e_estorno_segue_recusado(valores: tuple[str, ...], motivo: str) -> None:
+    linhas = [linha("a", v, "2026-01-10", (1, 10)) for v in valores]
+    with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+        calcular({"2026-01": linhas})
+
+
+@pytest.mark.parametrize(
+    "meses", [("100.00", "-60.00"), ("-100.00", "100.00"), ("100.00", "-100.00", "100.00")]
+)
+def test_parcela_1_em_outro_mes_que_nao_e_estorno(meses: tuple[str, ...]) -> None:
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        calcular(
+            {
+                f"2026-0{n}": [linha("a", v, f"2026-0{n}-10", (1, 10))]
+                for n, v in enumerate(meses, 1)
+            }
+        )
+
+
 @pytest.mark.parametrize(
     ("linhas", "motivo"),
     [

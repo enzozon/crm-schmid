@@ -8943,6 +8943,11 @@ export interface components {
             dia_fora_do_extrato: number;
             /** Provisorios Antigos */
             provisorios_antigos: number;
+            /**
+             * Anuais Com Estorno
+             * @default 0
+             */
+            anuais_com_estorno: number;
         };
         /** PessoaMetas */
         PessoaMetas: {

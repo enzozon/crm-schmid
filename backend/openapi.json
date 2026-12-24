@@ -30167,6 +30167,11 @@
           "provisorios_antigos": {
             "type": "integer",
             "title": "Provisorios Antigos"
+          },
+          "anuais_com_estorno": {
+            "type": "integer",
+            "title": "Anuais Com Estorno",
+            "default": 0
           }
         },
         "type": "object",
