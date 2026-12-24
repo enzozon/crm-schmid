@@ -226,7 +226,8 @@ def quadro_saude(db: Session) -> Quadro:
         for r in db.execute(
             text("""
         SELECT DISTINCT ON (robo) robo,em,codigo FROM robos_eventos()
-        WHERE origem <> 'pedido' ORDER BY robo,em DESC,id DESC
+        WHERE origem <> 'pedido' AND codigo IS DISTINCT FROM 'cancelada_pela_equipe'
+        ORDER BY robo,em DESC,id DESC
     """)
         )
     }
