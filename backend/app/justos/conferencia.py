@@ -68,6 +68,7 @@ class _NoCrm:
     """O que o CRM guardou da apólice (spec 052)."""
 
     emissao: date
+    emitido: int = field(repr=False)
     parcelas: int | None
     mudaram: bool  # o número de parcelas mudou sem cancelamento: não se sabe qual vale
 
@@ -219,10 +220,11 @@ def _provadas(
 
 def _somar_vendas(
     mes: date, vendas: list[_Venda], provadas: dict[str, _Lancamento], crm: dict[str, _NoCrm],
-    suspeitas: set[str], pelo_crm: bool,
+    suspeitas: set[str], faltou_ler: bool, pelo_crm: bool,
 ) -> dict[str, int]:  # fmt: skip
     """Emitida e emissões do mês pela prova. `pelo_crm` completa com o que só o CRM sabe: o número
-    original de parcelas e se a mensal suspeita nasceu mesmo neste mês."""
+    original de parcelas, se a mensal suspeita nasceu mesmo neste mês e, quando `faltou_ler` algum
+    mês, as apólices cuja emissão pode estar no extrato dele."""
     centavos = emissoes = 0
     for v in vendas:
         guardada = crm.get(v.apolice)
@@ -239,6 +241,12 @@ def _somar_vendas(
             premio, parcelas = v.premio, original
         centavos += _em_centavos(premio * parcelas)
         emissoes += 1
+    if pelo_crm and faltou_ler:
+        lidas = {v.apolice for v in vendas}
+        for codigo, da_falta in crm.items():
+            if codigo not in lidas and da_falta.emissao.replace(day=1) == mes:
+                centavos += da_falta.emitido
+                emissoes += 1
     return {"emitida": centavos, "emissoes": emissoes}
 
 
@@ -364,11 +372,17 @@ def _calcular(
     provadas: dict[str, _Lancamento] = {}
     if conferida:  # senão o CRM publica o que o portal mostra hoje, sem o número original
         crm = {
-            r.codigo: _NoCrm(r.emissao, r.parcelas_originais, r.a_conferir == "parcelas_mudaram")
+            r.codigo: _NoCrm(
+                r.emissao,
+                r.emitido_centavos,
+                r.parcelas_originais,
+                r.a_conferir == "parcelas_mudaram",
+            )
             for r in db.execute(
                 text(
-                    "SELECT codigo,emissao,parcelas_originais,a_conferir FROM justos_apolices"
-                    " WHERE tenant_id=:t"
+                    "SELECT codigo,emissao,emitido_centavos,parcelas_originais,a_conferir"
+                    " FROM justos_apolices WHERE tenant_id=:t"
+                    " AND a_conferir IS DISTINCT FROM 'fora_do_extrato'"
                 ),
                 {"t": tenant},
             )
@@ -386,7 +400,7 @@ def _calcular(
     for mes, banco in sorted(do_banco.items()):
         do_mes = [v for v in vendas if v.dia.replace(day=1) == mes]
         pela_prova, pelo_crm = (
-            _somar_vendas(mes, do_mes, provadas, crm, suspeitas, com_crm)
+            _somar_vendas(mes, do_mes, provadas, crm, suspeitas, bool(ruins), com_crm)
             for com_crm in (False, True)
         )
         originais = {

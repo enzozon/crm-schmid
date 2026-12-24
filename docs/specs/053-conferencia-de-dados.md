@@ -55,6 +55,7 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 - **Tolerância:** 1 centavo por linha em movimento e comissão, 1 centavo por apólice emitida na emitida e zero nas quantidades.
 - **Cancelada e líquida ficam sem prova:** faltam no arquivo a situação da apólice, o início e o fim da vigência, que vêm da lista de apólices.
 - **Parcela encolhida no cancelamento:** os arquivos de coletas anteriores do mesmo mês são procurados para toda anual do mês, sem depender do que o CRM guardou. Arquivo com mais parcelas do que o publicado é "diverge". Emitida que só bate pelo original do CRM, ou anual sem original guardado no CRM (já cancelada na primeira vista, ou nova em coleta sem a lista de apólices), é "parcial". O arquivo antigo só prova quando o número encolheu: aumento, ou `parcelas_mudaram` no CRM, é "parcial".
+- **Emissão no extrato de outro mês:** a parcela 1 pode estar no extrato de um mês com o dia em outro. Se falta ler o mês do extrato, a emitida e as emissões que só batem com a apólice guardada no CRM são "parcial", não "diverge".
 - **Mês com defeito** fica sem prova. Nos seguintes, a última leitura boa dele diz que mensais já existiam; sem ela, a mensal nova deixa emitida e emissões "parcial".
 - **Coleta sem conferir os cancelamentos** (spec 052, regra 9): emitida e emissões "parcial". **Mês provisório:** só a comissão é "parcial".
 - **O portal não trouxe:** anual ativa na lista e sem linha nos arquivos. Com algum mês sem ler ou sem a lista, fica a relação anterior.

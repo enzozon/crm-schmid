@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -398,6 +398,27 @@ def test_parcelas_mudaram_ainda_a_conferir_e_parcial(
     coletar(owner_engine, time_a, portal, mudou)
     coletar(owner_engine, time_a, portal, lista=None)
     assert emitida(owner_engine, time_a) == ("parcial", "parcelas_mudaram", 103010, 103010)
+
+
+def test_emissao_em_extrato_de_outro_mes_que_faltou_ler_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    """A parcela 1 está no extrato de FECHADA com o dia no mês anterior a ele."""
+    antes = (FECHADA - timedelta(days=1)).replace(day=1)
+    por_mes = BOA | {
+        antes: [linha("mensal", "30.10", str(antes), None, "3.00")],
+        FECHADA: [linha("anual", "100.00", str(antes), (1, 10), "7.77"), MENSAL],
+    }
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, por_mes)
+    assert emitida(owner_engine, time_a, antes) == ("confere", None, 103010, 103010)
+    for r in sql(owner_engine, "SELECT sha256 FROM justos_provas WHERE mes=:m", m=FECHADA):
+        (prova.raiz_provas() / str(time_a.tenant) / f"{r.sha256}.json").unlink()
+    depois_de_guardar(monkeypatch, Path.unlink)
+    coletar(owner_engine, time_a, portal, por_mes)
+    assert emitida(owner_engine, time_a, antes) == ("parcial", "so_o_crm_prova", 3010, 103010)
+    r = conferido(owner_engine, time_a, antes)
+    assert r["emissoes"] == ("parcial", "so_o_crm_prova")
 
 
 def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
