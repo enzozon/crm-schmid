@@ -1,18 +1,22 @@
 """Preparação documental na fila do CRM; nenhum navegador ou efeito na Zurich."""
 import logging
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
 from uuid import UUID
 
 from .crm import preparar, socio_responsavel
+from .extracao import falha_passageira
 from .modelos import Cadastro, Documento, Evidencia, Pendencia
 from .validacao import OBRIGATORIOS, separar_evidencias, validar, validar_antes_da_ia
 from .worker import fingerprint
 
 
 log = logging.getLogger(__name__)
+
+ESPERAS_RETENTATIVA = (10.0, 30.0)  # por execução, como na Excelsior e na Suhai
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,22 @@ def montar_previa(c: Cadastro, docs: list[Documento]) -> list[dict[str, Any]]:
     return previa
 
 
+def _extrair(
+    crm: CRM, trabalho: Trabalho, documento: Documento, extrair: Extrair, esperas: Iterator[float],
+) -> dict[str, Evidencia]:
+    """Refaz só a leitura que falhou por rede ou serviço; as já feitas não são pagas de novo."""
+    while True:
+        crm.bater()
+        try:
+            return extrair(trabalho.tenant_id, documento)
+        except Exception as erro:
+            espera = next(esperas, None) if falha_passageira(erro) else None
+            if espera is None:
+                raise
+            log.info("robô zurich: %s na leitura, refazendo", type(erro).__name__)
+            time.sleep(espera)
+
+
 def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
     trabalho = crm.reivindicar()
     if trabalho is None:
@@ -104,9 +124,9 @@ def preparar_um(crm: CRM, extrair: Extrair, hoje: date) -> str | None:
         ]
         if not pendencias:
             motivo = "extracao_indisponivel"
+            esperas = iter(ESPERAS_RETENTATIVA)
             for d in docs:
-                crm.bater()
-                d.evidencias = separar_evidencias(extrair(trabalho.tenant_id, d))
+                d.evidencias = separar_evidencias(_extrair(crm, trabalho, d, extrair, esperas))
                 for campo in AUTO[d.tipo]:
                     e = d.evidencias.get(campo)
                     if e and e.confianca >= 0.9 and not c.dados.get(campo, "").strip():
