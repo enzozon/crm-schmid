@@ -33,7 +33,7 @@ from tests.test_justos_coleta_db import (
     portal,  # noqa: F401
     posicoes,
 )
-from tests.test_justos_coletor import bruto
+from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_coletor import linha as linha_portal
 from tests.test_justos_db import ABERTA, FECHADA, importar, montar, oficializar, publicada, sql
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
@@ -755,7 +755,9 @@ def test_mes_fechado_mantem_a_corretora_e_nao_mistura_com_o_premio(
     a, b = (cadastrar(owner_engine, time_a, d) for d in (A, B))
 
     def anual(corretora: str, parcelas: int, lista: Any = VIGENTE) -> Any:
-        linhas = [linha_portal(APOLICE, "100.00", str(FECHADA), (1, parcelas), "1.00", corretora)]
+        linhas = pagas(APOLICE, "100.00", str(FECHADA), parcelas, corretora=corretora)
+        if lista is VIGENTE:
+            linhas = linhas[:1]
         return coletar_anual(owner_engine, time_a, portal, parcelas, lista, FECHADA, linhas)
 
     def valores(mes: date) -> dict[str, tuple[int, int, int]]:

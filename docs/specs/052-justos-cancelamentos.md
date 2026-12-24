@@ -1,7 +1,7 @@
 # Spec 052 — Cancelamentos da Justos na produção e nas Metas
 
 - **Status:** regras decididas pelo dono em 23/12/2026; implementada, aguarda ok para o merge
-- **Issue:** #474 (continua as specs [045](045-renda-justos.md), [046](046-justos-coleta-automatica.md) e [051](051-justos-por-corretora.md))
+- **Issue:** #474, #491 (valor pago, migração 0101; continua as specs [045](045-renda-justos.md), [046](046-justos-coleta-automatica.md) e [051](051-justos-por-corretora.md))
 - **Tamanho (/maestro):** crítica (dinheiro, migração, RLS)
 - **Autor / data:** Claude — 2026-12-23
 
@@ -10,10 +10,13 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 
 ## Regras de negócio
 1. **Emitida** = parcela 1 × número **original** de parcelas, no mês da emissão. Mensal = primeira cobrança.
-2. **Cancelada** = só a parte que não será cobrada. Vale para apólice inativa com fim antes do fim do contrato (menos de 355 dias de vigência). **Líquida** = emitida − cancelada.
+2. **Cancelada** = emitida guardada − o que o extrato comprova que foi pago (#491, decisão do dono em 23/12). Vale para apólice inativa com fim antes do fim do contrato (menos de 355 dias de vigência). **Líquida** = emitida − cancelada.
+   - **Pago** = soma das linhas da apólice em todos os extratos, com os estornos. Cada linha positiva é uma parcela paga, também em mês provisório: a parcela em atraso não aparece no extrato ([auditoria](../auditorias/justos-robo-producao.md), seção 3).
+   - **Comprovado** só com uma cobrança para cada parcela que o portal mostra, da 1 à última. Falta de parcela, parcela com valor zero, cobrança repetida sem estorno ou estorno sem a cobrança deixam a apólice a conferir, sem descontar nada, até o extrato provar. Se pagou mais que a emitida, o cancelado é zero.
+   - **Desconto já feito em mês fechado** não muda pela troca da regra nem por falta de prova. O estorno que aparecer depois entra no mês em que a coleta o vê.
 3. Atraso, suspensão, fim natural e mensal não renovada não descontam. Mensal desconta só se a primeira cobrança for devolvida.
 4. **O portal encolhe o número de parcelas ao cancelar.** Por isso o original é guardado na primeira vez que a apólice aparece vigente, e a emitida passa a usar o guardado, nunca o encolhido. É isso que impede o desconto em dobro.
-5. **A conferir, sem estimar valor:** já cancelada na primeira vista (original desconhecido), à vista cancelada, cancelada sem redução de parcelas, parcelas mudaram sem cancelamento, primeira cobrança mensal devolvida e cobrada de novo, apólice fora da lista ou do extrato.
+5. **A conferir, sem estimar valor:** já cancelada na primeira vista (original desconhecido), à vista cancelada, cancelada sem redução de parcelas, cancelada com pagamento sem prova (regra 2), parcelas mudaram sem cancelamento, primeira cobrança mensal devolvida e cobrada de novo, apólice fora da lista ou do extrato.
 6. **Metas:** o cancelamento entra no mês em que a coleta o vê (na mensal devolvida, no dia do estorno, salvo se o mês do estorno já fechou). Desconta se a emissão é do mesmo mês ou se já contou para o mesmo titular. Emissão de mês aberto conta quando a posição gravada a leva para o mês: apólice no extrato e mês sem lançamento manual nem de outro titular. Emissão de mês fechado conta se estava em mês publicado; a apólice ausente da última leitura conferida publicada nesse mês não conta. Vale a leitura que está publicada no mês: a que foi só guardada, do mesmo titular com a automática suspensa ou de outro, não muda se a apólice contou; quando ela é publicada no mês, conta o que está nela (#505). Mês fechado não muda.
 7. Mês publicado antes desta versão também conta como publicado. Se ele fechou por uma coleta sem conferência, feita depois do cancelamento, o valor da anual já estava encolhido e não desconta de novo; a mensal o portal nunca encolhe, e desconta.
 8. Apólice reativada devolve o desconto no dia em que a coleta a vê ativa.
@@ -29,6 +32,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 | justos_renda_importacoes.com_apolices | se a posição usa a emitida original |
 | justos_apolices.nunca_contou (0091) | fora do extrato na última leitura conferida publicada no mês da emissão; só a publicação muda (0093) |
 | justos_apolices.corretora (0096) | CNPJ de 14 dígitos, `pf` ou vazio. Emissão de mês aberto usa a última corretora lida; de mês fechado mantém a que já tinha e só preenche se estiver vazia (#499) |
+| justos_apolices.diferenca_regra (0101) | quanto o desconto de mês fechado feito pela regra anterior (parcela 1 × quantidade) difere da regra 2; vazio até a primeira coleta com a regra nova |
 | justos_fechamentos.importacao_id (0093) | a leitura que fechou o último mês |
 | justos_coleta_config.apolices_falha | código do motivo da última coleta sem conferência |
 
@@ -56,6 +60,8 @@ Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessã
 
 ## Critérios de aceite
 - **Dado** uma anual de 10 parcelas publicada em mês fechado **quando** ela é cancelada com 3 cobradas **então** o mês fechado não muda e o mês corrente desconta 7 parcelas, uma vez só, mesmo repetindo a coleta.
+- **Dado** uma anual de 10 × 100 cancelada com parcelas pagas de 100, 150 e 150 **então** desconta 600; com 100, 80 e 80, desconta 740; sem a linha da terceira, nada, e fica a conferir.
+- **Dado** um desconto de mês fechado feito pela regra anterior **quando** a coleta roda com a regra nova **então** nada muda, e um estorno posterior desconta só o valor dele.
 - **Dado** uma apólice que nunca contou em mês publicado **quando** é cancelada em outro mês **então** aparece na cancelada e não desconta das Metas.
 - **Dado** dezembro e janeiro pendentes e uma anual de 100 cancelada com 3 de 10 parcelas **quando** o editor libera dezembro e publica a última leitura **então** só dezembro fecha, e a coleta seguinte leva o total a 30.
 - **Dado** uma apólice à vista cancelada, ou já encolhida na primeira vista **então** fica a conferir, sem desconto.

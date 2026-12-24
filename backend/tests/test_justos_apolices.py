@@ -8,9 +8,23 @@ import pytest
 from playwright.sync_api import Page
 
 from app.cadastros.listas import FalhaLista
-from app.justos.apolices import Guardada, interpretar, ler_lista, segredo, situar
-from app.justos.coletor import Emissao
-from tests.test_justos_coletor import Api, api, calcular, linha, navegador, pagina  # noqa: F401
+from app.justos.apolices import (
+    Guardada,
+    interpretar,
+    ler_lista,
+    pago_comprovado,
+    segredo,
+    situar,
+)
+from app.justos.coletor import Emissao, _linha
+from tests.test_justos_coletor import (  # noqa: F401
+    Api,
+    api,
+    calcular,
+    linha,
+    navegador,
+    pagina,
+)
 
 DEZ = Emissao(None, date(2026, 3, 2), 100000, "ficticia", True, 10)
 TRES = replace(DEZ, centavos=30000, parcelas=3)
@@ -88,17 +102,78 @@ def test_mensal_nao_entra_na_lista_e_formato_novo_recusa() -> None:
 def test_emitido_e_cancelado(
     emissao: Emissao, situacao: Any, antes: Guardada | None, esperado: Guardada
 ) -> None:
-    assert situar(emissao, situacao, True, antes) == esperado
+    assert situar(emissao, situacao, True, antes, 30000) == esperado
+
+
+@pytest.mark.parametrize(
+    ("parcelas", "pago"),
+    [
+        ([(1, "100.00"), (2, "100.00"), (3, "100.00")], 30000),
+        ([(1, "100.00"), (2, "150.00"), (3, "150.00")], 40000),
+        ([(1, "100.00"), (2, "80.00"), (3, "80.00")], 26000),
+        ([(1, "100.00"), (2, "100.00"), (3, "100.00"), (3, "-100.00")], 20000),  # devolvida
+        ([(1, "100.00"), (2, "100.00"), (3, "100.00"), (3, "-30.00")], 27000),
+        # devolvida e cobrada de novo
+        ([(1, "100.00"), (2, "100.00"), (3, "9.00"), (3, "-9.00"), (3, "9.00")], 20900),
+        ([(1, "100.00"), (2, "100.00")], None),  # falta a 3
+        ([(1, "100.00"), (3, "100.00")], None),
+        ([(1, "100.00"), (2, "0.00"), (3, "100.00")], None),
+        ([(1, "100.00"), (2, "100.00"), (3, "-100.00")], None),  # estorno sem a cobrança
+        ([(1, "100.00"), (2, "100.00"), (2, "100.00"), (3, "100.00")], None),  # cobrada duas vezes
+        ([(1, "100.00"), (2, "100.00"), (3, "100.00"), (3, "-900.00")], None),
+        ([], None),
+    ],
+)
+def test_so_vale_o_que_o_extrato_prova_que_foi_pago(
+    parcelas: list[tuple[int, str]], pago: int | None
+) -> None:
+    linhas = [_linha(linha("a", v, "2026-03-02", (n, 3))) for n, v in parcelas]
+    assert pago_comprovado(linhas, 3) == pago
+
+
+@pytest.mark.parametrize(
+    ("pago", "antes", "esperado"),
+    [
+        (40000, VISTA, Guardada(10, 100000, 60000, None)),
+        (26000, VISTA, Guardada(10, 100000, 74000, None)),
+        (120000, VISTA, Guardada(10, 100000, 0, None)),  # pagou mais que o emitido
+        (None, VISTA, Guardada(10, 100000, 0, "pagamento_sem_prova")),
+        (None, Guardada(10, 100000, 70000, None), Guardada(10, 100000, 0, "pagamento_sem_prova")),
+        # descontada em mês fechado pela regra anterior: guarda a diferença e não se mexe
+        (
+            40000,
+            Guardada(10, 100000, 70000, None, None, True),
+            Guardada(10, 100000, 70000, None, 10000),
+        ),
+        # estorno de 50,00 depois disso: só ele entra
+        (
+            35000,
+            Guardada(10, 100000, 70000, None, 10000, True),
+            Guardada(10, 100000, 75000, None, 10000),
+        ),
+        (
+            None,
+            Guardada(10, 100000, 70000, None, 10000, True),
+            Guardada(10, 100000, 70000, "pagamento_sem_prova", 10000),
+        ),
+        # pela regra anterior, com o mês ainda aberto: vale a nova
+        (40000, Guardada(10, 100000, 70000, None, None), Guardada(10, 100000, 60000, None)),
+    ],
+)
+def test_cancelado_e_o_emitido_menos_o_pago(
+    pago: int | None, antes: Guardada, esperado: Guardada
+) -> None:
+    assert situar(TRES, "cancelada", True, antes, pago) == esperado
 
 
 def test_sem_lista_mantem_o_que_ja_se_sabia() -> None:
     cancelada = Guardada(10, 100000, 70000, None)
-    assert situar(TRES, None, False, cancelada) == cancelada
+    assert situar(TRES, None, False, cancelada, None) == cancelada
 
 
 def test_voltou_ao_extrato_sem_a_lista_mantem_o_cancelado() -> None:
     antes = Guardada(10, 100000, 70000, "fora_do_extrato")
-    assert situar(TRES, None, False, antes) == Guardada(10, 100000, 70000, None)
+    assert situar(TRES, None, False, antes, None) == Guardada(10, 100000, 70000, None)
 
 
 @pytest.mark.parametrize(
@@ -118,7 +193,7 @@ def test_mensal_so_desconta_a_primeira_cobranca_devolvida(
     for premio, dia in depois:
         por_mes.setdefault(dia[:7], []).append(linha("m", premio, dia))
     [e] = calcular(por_mes).emissoes
-    assert situar(e, None, True, None) == Guardada(1, 8000, cancelado, motivo)
+    assert situar(e, None, True, None, None) == Guardada(1, 8000, cancelado, motivo)
 
 
 def test_segredo_curto_vale_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:

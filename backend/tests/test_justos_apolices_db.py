@@ -27,7 +27,7 @@ from tests.test_justos_coleta_db import (
     portal,  # noqa: F401
     posicoes,
 )
-from tests.test_justos_coletor import bruto
+from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_coletor import linha as linha_portal
 from tests.test_justos_db import ABERTA, FECHADA, oficializar, sql
 from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
@@ -39,14 +39,16 @@ def coletar(
     engine: Engine, time: Time, portal: Any, parcelas: int, lista: Any = VIGENTE,
     mes: date = FECHADA, linhas: Any = None,
 ) -> Any:  # fmt: skip
-    """Coleta em um dia novo de uma anual de 100,00 por parcela; devolve a posição vigente."""
+    """Coleta em um dia novo de uma anual de 100,00 por parcela, com todas as parcelas pagas se está
+    cancelada; devolve a posição vigente."""
     outro_dia(engine)
     # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
     sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
     sql(engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
-    linhas = (
-        linhas if linhas is not None else [linha_portal(APOLICE, "100.00", str(mes), (1, parcelas))]
-    )
+    if linhas is None:
+        linhas = pagas(APOLICE, "100.00", str(mes), parcelas)
+        if lista is not CANCELADA:  # só a parcela 1 foi cobrada
+            linhas = linhas[:1]
     portal(
         [
             extrato(m, bruto(f"{m:%Y-%m}", linhas if m == mes else [], provisorio=m == ABERTA))
@@ -103,6 +105,34 @@ def test_desconta_no_mes_em_que_aparece_sem_mexer_no_fechado(
         assert APOLICE not in texto
     assert codigo not in saida.out + saida.err + str(portal.avisos)
     assert portal.avisos == []
+
+
+@pytest.mark.parametrize(
+    ("parcelas", "cancelado", "motivo"),
+    [
+        (["100.00", "100.00", "100.00"], 70000, None),
+        (["100.00", "150.00", "150.00"], 60000, None),
+        (["100.00", "80.00", "80.00"], 74000, None),
+        (["100.00", "100.00"], 0, "pagamento_sem_prova"),
+    ],
+    ids=["iguais", "maiores", "menores", "sem_comprovacao"],
+)
+def test_desconta_o_emitido_menos_o_que_o_extrato_prova_que_foi_pago(
+    time_a: Time, owner_engine: Engine, portal: Any,
+    parcelas: list[str], cancelado: int, motivo: str | None,
+) -> None:  # fmt: skip
+    contada(owner_engine, time_a, portal)
+    linhas = [
+        linha_portal(APOLICE, v, str(FECHADA), (n, 3)) for n, v in enumerate(parcelas, start=1)
+    ]
+    for _ in range(2):
+        coletar(owner_engine, time_a, portal, 3, CANCELADA, linhas=linhas)
+        assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (100000, -cancelado)
+    [(guardado,)] = sql(owner_engine, "SELECT a_conferir FROM justos_apolices")
+    assert guardado == motivo
+    if motivo:  # a parcela que faltava apareceu: passa a descontar
+        coletar(owner_engine, time_a, portal, 3, CANCELADA)
+        assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (100000, -70000)
 
 
 def test_o_que_nao_contou_em_mes_publicado_nao_desconta(

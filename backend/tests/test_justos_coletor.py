@@ -40,6 +40,11 @@ def linha(
     }
 
 
+def pagas(apolice: str, premio: str, quando: str, parcelas: int, **k: Any) -> list[dict[str, Any]]:
+    """Todas as parcelas de uma anual cobradas; da 2 em diante o portal repete a data da emissão."""
+    return [linha(apolice, premio, quando, (n, parcelas), **k) for n in range(1, parcelas + 1)]
+
+
 def bruto(mes: str, linhas: list[dict[str, Any]], /, **resumo: Any) -> dict[str, Any]:
     return {
         "linhas": linhas,
