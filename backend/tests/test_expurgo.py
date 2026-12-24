@@ -291,6 +291,8 @@ def test_prazo_dos_dados_bancarios(
         ("pedido_gerar_link", 0),
         ("disparar_robo", 0),
         ("confirmar_envio", 0),
+        ("conferir_divergencia", 0),
+        ("revisar_extracao", 0),
         ("ler_bancarios", 1),
     ],
 )
