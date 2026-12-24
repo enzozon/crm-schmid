@@ -12454,7 +12454,7 @@
           "publico"
         ],
         "summary": "Remover Documento",
-        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco.",
+        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco. 422\n`remocao_indisponivel`: o documento n\u00e3o pode ser removido agora.",
         "operationId": "remover_documento_publico_documentos__documento__delete",
         "parameters": [
           {
