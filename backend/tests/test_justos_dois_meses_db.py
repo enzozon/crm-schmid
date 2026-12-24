@@ -369,3 +369,30 @@ def test_desconto_em_mes_fechado_nao_muda_com_a_regra_do_valor_pago(aberto: Cena
         assert c.coletar(dia, estorno, CANCELADA) is True
         assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.nas_metas(FEV)) == (10000, -7000, -1500)
     assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
+
+
+def test_vista_ausente_no_fechamento_e_de_volta_cancelada_nao_desconta(aberto: Cenario) -> None:
+    """#489: a leitura que fechou dezembro não tinha a apólice, que volta cancelada em fevereiro.
+    Nada sai das Metas, e a tela de produção mostra o cancelado junto com a emitida."""
+
+    def na_tela() -> dict[str, tuple[int, int]]:
+        meses: dict[str, tuple[int, int]] = {}
+        for ano in (2026, 2027):
+            r = c.time.cliente("editor").get("/justos/cancelamentos", params={"ano": ano})
+            assert r.status_code == 200, r.text
+            for m in r.json()["meses"]:
+                valores = (m["emitida_centavos"], m["cancelada_centavos"])
+                if valores != (0, 0):
+                    meses[m["competencia"]] = valores
+        return meses
+
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):  # dezembro e janeiro fecham sem ela
+        assert c.coletar(dia, {}) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (0, 0, FEV)
+    assert na_tela() == {}
+    for dia in (date(2027, 2, 2), date(2027, 2, 3), MAR):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [0, 0, 0]
+        assert na_tela() == {str(DEZ): (10000, 0), str(FEV): (0, 7000)}

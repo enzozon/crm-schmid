@@ -1,7 +1,7 @@
 # Spec 052 — Cancelamentos da Justos na produção e nas Metas
 
 - **Status:** regras decididas pelo dono em 23/12/2026; implementada, aguarda ok para o merge
-- **Issue:** #474, #491 (valor pago, migração 0101; continua as specs [045](045-renda-justos.md), [046](046-justos-coleta-automatica.md) e [051](051-justos-por-corretora.md))
+- **Issue:** #474, #489, #491 (valor pago, migração 0101; continua as specs [045](045-renda-justos.md), [046](046-justos-coleta-automatica.md) e [051](051-justos-por-corretora.md))
 - **Tamanho (/maestro):** crítica (dinheiro, migração, RLS)
 - **Autor / data:** Claude — 2026-12-23
 
@@ -67,6 +67,7 @@ Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessã
 - **Dado** uma apólice que nunca contou em mês publicado **quando** é cancelada em outro mês **então** aparece na cancelada e não desconta das Metas.
 - **Dado** dezembro e janeiro pendentes e uma anual de 100 cancelada com 3 de 10 parcelas **quando** o editor libera dezembro e publica a última leitura **então** só dezembro fecha, e a coleta seguinte leva o total a 30.
 - **Dado** uma anual ativa na lista e sem nenhuma linha no extrato **então** aparece como pendência e nada soma.
+- **Dado** uma apólice vista, ausente na leitura que fechou o mês e de volta cancelada **então** nada desconta das Metas (#489), e a tela mostra a cancelada com a emitida dela, no mês da emissão.
 - **Dado** uma apólice à vista cancelada, ou já encolhida na primeira vista **então** fica a conferir, sem desconto.
 - **Dado** atraso, suspensão, fim natural ou mensal não renovada **então** nada desconta.
 - **Dado** a coleta sem o segredo **então** ela termina, avisa e não desconta duas vezes.
