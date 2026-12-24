@@ -918,6 +918,11 @@ def test_portal_com_acao_metlife_viva_nao_muda_documentos(
     assert pedido_id is not None
     documento = _documento(owner_engine, tenant, pedido_id)
     acao = _acao(owner_engine, tenant, par, equipe["gestor"].id, colunas, valores)
+    # fora de pronto_para_envio, que já recusa sozinho (#538): aqui quem barra é a ação viva
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status='em_analise' WHERE id=:p"), {"p": par}
+        )
     # a remoção recusa sem citar o robô (#529); o envio continua parando no gatilho
     r = remover(portal, token, str(documento))
     assert (r.status_code, r.json()) == (422, {"detail": {"campo": "remocao_indisponivel"}})

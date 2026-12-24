@@ -162,7 +162,8 @@ def test_portal_espera_o_robo_terminar(
     portal: TestClient, token: str, owner_engine: Engine, raiz: Path, situacao: str, fim: str
 ) -> None:
     documento = enviar(portal, token, cartao()).json()["id"]
-    sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio'")
+    # fora de pronto_para_envio, que já recusa sozinho (#538): aqui quem barra é o robô
+    sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'em_analise'")
     execucao(owner_engine, documento, situacao, "NULL")
     assert resposta(remover(portal, token, documento)) == INDISPONIVEL
     assert len(ids(owner_engine)) == len(arquivos(raiz)) == 1
@@ -179,9 +180,6 @@ def test_portal_espera_o_robo_terminar(
         f" concluido_em = now(){previa if fim == 'previa_pronta' else ''}",
         s=fim,
     )
-    # parado, mas ainda liberado: só remove quando o par sai da fila (#538)
-    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
-    sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'em_analise'")
     assert remover(portal, token, documento).status_code == 204
     assert ids(owner_engine) == set() and arquivos(raiz) == []
 
