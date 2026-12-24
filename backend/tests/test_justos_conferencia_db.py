@@ -365,6 +365,15 @@ def test_original_do_crm_maior_que_o_dos_arquivos_e_parcial(
     assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 53010, 103010)
 
 
+def test_sem_a_lista_a_anual_nova_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, ENCOLHIDA, None)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert r == MES_CERTO | {"emitida": ("parcial", "original_desconhecido")}
+
+
 def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:
