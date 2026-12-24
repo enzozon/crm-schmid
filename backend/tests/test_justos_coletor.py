@@ -518,8 +518,27 @@ def test_sem_defeito_o_mes_fechado_nao_muda_a_conta() -> None:
         "2026-03": [linha("a", "10.00", "2026-03-04", (1, 10)), linha("m", "5.00", "2026-03-05")],
         "2026-06": [NOVA, linha("m", "5.00", "2026-06-05", comissao=None)],
     }
-    assert isolar(por_mes) == calcular(por_mes)
-    assert calcular(por_mes).defeitos == {}
+    for a in (calcular(por_mes), isolar(por_mes), isolar(por_mes, {})):
+        # 10,00 x 10 e a mensal de 5,00 em março; 20,00 x 2 em junho
+        assert metas(a) == {"2026-03-04": 10000, "2026-03-05": 500, "2026-06-10": 4000}
+        assert [
+            (
+                m.month.month,
+                m.premium_cents,
+                m.documents,
+                m.movement_cents,
+                m.commission_panel_cents,
+            )
+            for m in a.meses
+        ] == [
+            (1, 0, 0, 0, 0),
+            (2, 0, 0, 0, 0),
+            (3, 10500, 2, 1500, 200),
+            (4, 0, 0, 0, 0),
+            (5, 0, 0, 0, 0),
+            (6, 4000, 1, 2500, 0),
+        ]
+        assert (a.defeitos, a.mensais_a_conferir) == ({}, 0)
 
 
 def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:

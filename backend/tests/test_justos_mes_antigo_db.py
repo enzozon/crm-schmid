@@ -105,6 +105,73 @@ def test_mes_fechado_com_defeito_mantem_os_numeros_e_o_atual_avanca(
     assert sql(owner_engine, "SELECT 1 FROM justos_apolices_movimentos") == []
 
 
+def test_dois_meses_fechados_ficam_com_premio_e_corretora_de_antes(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    a, b = "11111111000191", "22222222000172"  # fictícios
+    boa = {
+        ANTIGA: [
+            linha("p", "100.00", str(ANTIGA), (1, 10), "7.00", a),
+            linha("q", "15.00", str(ANTIGA), (1, 2), "2.00", b),
+        ],
+        FECHADA: [
+            linha("r", "40.00", str(FECHADA), (1, 5), "4.00", b),
+            linha("s", "30.00", str(FECHADA), None, "3.00", a),
+        ],
+        ABERTA: DE_AGORA,
+    }
+    configurar(time_a)
+    assert coletar(owner_engine, time_a, portal, boa) is True
+    p = vigente(owner_engine, time_a)
+    publicar(time_a, p)
+    for mes in (ANTIGA, FECHADA):
+        oficializar(owner_engine, time_a, p.id, mes)
+
+    def conferir(aberto: int) -> None:
+        assert [realizado(time_a, mes=m) for m in (ANTIGA, FECHADA, ABERTA)] == [
+            103000,  # 100 x 10 e 15 x 2
+            23000,  # 40 x 5 e 30
+            aberto,
+        ]
+        posicao = vigente(owner_engine, time_a).payload
+        assert [
+            (m["premium_cents"], m["documents"], m["movement_cents"], m["commission_panel_cents"])
+            for m in posicao["months"]
+            if m["month"] in (str(ANTIGA), str(FECHADA))
+        ] == [(103000, 2, 11500, 900), (23000, 2, 7000, 700)]
+        assert [
+            (d["date"], d["premium_cents"]) for d in posicao["days"] if d["date"] < str(ANTERIOR)
+        ] == [(str(ANTIGA), 103000), (str(FECHADA), 23000)]
+        assert [
+            tuple(r)
+            for r in sql(
+                owner_engine,
+                "SELECT competencia,documento,premio_centavos,quantidade,comissao_centavos"
+                " FROM justos_corretoras WHERE competencia<:m ORDER BY 1,2",
+                m=ANTERIOR,
+            )
+        ] == [
+            (ANTIGA, a, 100000, 1, 700),
+            (ANTIGA, b, 3000, 1, 200),
+            (FECHADA, a, 3000, 1, 300),
+            (FECHADA, b, 20000, 1, 400),
+        ]
+
+    conferir(11000)  # 20 x 2, 30 e 40
+    ruim = {
+        # lido inteiro, mas com outro prêmio e outra corretora
+        ANTIGA: [
+            linha("p", "250.00", str(ANTIGA), (1, 10), "9.00", b),
+            linha("q", "15.00", str(ANTIGA), (1, 2), "2.00", b),
+        ],
+        FECHADA: [boa[FECHADA][1]] * 2,  # ilegível
+        ABERTA: RUIM[ABERTA],
+    }
+    for _ in range(2):
+        assert coletar(owner_engine, time_a, portal, ruim) is True
+        conferir(26000)  # mais 50 x 3
+
+
 def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:
