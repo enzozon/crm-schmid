@@ -76,20 +76,26 @@ dump_cifrado() {
   mv -f "$destino.parcial" "$destino"
 }
 
-# uma pasta de $RAIZ num tar cifrado próprio, separado do dump; .parcial até o fim
+# uma pasta de $RAIZ num tar cifrado próprio, separado do dump; .parcial até o fim. O comando que
+# escreve o tar vem depois do destino. Cada passo confere o erro: no backup das provas o set -e não vale.
 pasta_cifrada() {
   local pasta=$1 destino=$2; shift 2
   [[ -r "$AGE_PUB" ]] || falha "sem a chave pública age em $AGE_PUB (veja README-local.md)"
-  mkdir -p "$RAIZ/$pasta" "$(dirname "$destino")"
-  tar "$@" -C "$RAIZ" -cf - "$pasta" | age -R "$AGE_PUB" > "$destino.parcial"
+  mkdir -p "$RAIZ/$pasta" "$(dirname "$destino")" || return 1
+  if ! "$@" | age -R "$AGE_PUB" > "$destino.parcial"; then
+    rm -f "$destino.parcial"
+    return 1
+  fi
   mv -f "$destino.parcial" "$destino"
 }
 
 # uploads do cadastro (spec 017g)
-uploads_cifrados() { pasta_cifrada uploads "$1" --ignore-failed-read --exclude=.quarentena; }
+uploads_cifrados() { pasta_cifrada uploads "$1" tar --ignore-failed-read --exclude=.quarentena -C "$RAIZ" -cf - uploads; }
 
-# provas de coleta da Justos (spec 053): arquivo que não dá para ler é falha, não aviso
-provas_cifradas() { pasta_cifrada justos-prova "$1" '--exclude=.*.parcial'; }
+# provas de coleta da Justos (spec 053): arquivo que não dá para ler é falha (saída 2). A saída 1 é
+# a pasta que mudou durante a leitura, porque uma coleta gravou: a prova nova entra no próximo.
+tar_provas() { tar '--exclude=.*.parcial' -C "$RAIZ" -cf - justos-prova || (($? == 1)); }
+provas_cifradas() { pasta_cifrada justos-prova "$1" tar_provas; }
 
 # cada prova tem o SHA-256 do conteúdo no nome; imprime quantas conferem
 confere_provas() {

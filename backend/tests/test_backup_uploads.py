@@ -139,3 +139,91 @@ def test_backup_das_provas_cifrado_conferido_e_restaurado_igual(tmp_path: Path) 
     prova.write_bytes(b"alterada")
     recusa = restaurar(guardar("2026-12-25.provas.tar.age"), tmp_path / "alterado")
     assert recusa.returncode != 0 and "prova alterada" in recusa.stderr
+
+
+FALSOS = {
+    "mise": 'dirname "$0"',
+    "pg_isready": "exit 0",
+    "psql": "echo 1",
+    "pg_dump": "echo dump ficticio",
+    "wslpath": 'echo "$2"',
+    # o "Google Drive" é uma pasta temporária
+    "powershell.exe": 'cp "$ORIGEM" "$DESTINO/"',
+    # só no tar das provas: a pasta mudou durante a leitura
+    "tar": '/usr/bin/tar "$@" || exit\n'
+    '[[ -z "${TAR_MUDOU:-}" || "$*" != *"-cf - justos-prova"* ]] || exit 1',
+}
+
+
+@pytest.mark.parametrize("caso", ["ok", "ilegivel", "mudou", "drive_fora"])
+def test_backup_de_ponta_a_ponta(tmp_path: Path, caso: str) -> None:
+    """Falha das provas não segura o dump: ele vai para o Google Drive e o erro sai no fim."""
+    raiz, scripts, bins, drive = (tmp_path / n for n in ("raiz", "scripts", "bin", "drive"))
+    pasta = raiz / "justos-prova" / str(uuid.uuid4())
+    python = raiz / "current" / "backend" / ".venv" / "bin" / "python"
+    for p in (pasta, raiz / "uploads", raiz / "backup", scripts, bins, python.parent):
+        p.mkdir(parents=True)
+    if caso != "drive_fora":
+        drive.mkdir()
+    conteudo = b'{"linhas":[]}'
+    prova = pasta / f"{hashlib.sha256(conteudo).hexdigest()}.json"
+    prova.write_bytes(conteudo)
+    antigas = [raiz / "backup" / f"2020-01-0{d}.provas.tar.age" for d in range(1, 8)]
+    for a in antigas:
+        a.write_bytes(b"x")
+    for nome, corpo in FALSOS.items():
+        (bins / nome).write_text(f"#!/usr/bin/env bash\n{corpo}\n")
+        (bins / nome).chmod(0o700)
+    python.write_text('#!/usr/bin/env bash\necho "$*" >> "$CRM_RAIZ/historico"\n')
+    python.chmod(0o700)
+    # cópia dos scripts sem nenhum caminho real: Postgres, PowerShell e segredos são falsos
+    comum = (DEPLOY / "comum.sh").read_text()
+    pgbin = "readonly PGBIN=/usr/lib/postgresql/16/bin"
+    assert comum.count(pgbin) == 1
+    (scripts / "comum.sh").write_text(comum.replace(pgbin, f"readonly PGBIN={bins}"))
+    backup = (DEPLOY / "backup.sh").read_text()
+    powershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    assert backup.count(powershell) == 1
+    (scripts / "backup.sh").write_text(backup.replace(powershell, str(bins / "powershell.exe")))
+    destino = tmp_path / "destino-windows"
+    destino.write_text(f"{drive}\n")
+    env, chave = _ambiente(tmp_path, raiz)
+    env |= {
+        "HOME": str(tmp_path), "PATH": f"{bins}:{env['PATH']}",
+        "MISE": str(bins / "mise"), "CRM_BANCO": "crm_ficticio",
+        "CRM_ENV_MIGRACAO": str(tmp_path / "ausente"), "CRM_BACKUP_DESTINO_WIN": str(destino),
+        "MIGRATION_DATABASE_URL": "postgresql:///crm_ficticio",
+    }  # fmt: skip
+    if caso == "mudou":
+        env["TAR_MUDOU"] = "1"
+    if caso == "ilegivel":
+        prova.chmod(0)
+
+    r = _rodar("bash", str(scripts / "backup.sh"), env=env)
+
+    [dump] = (raiz / "backup").glob("*.dump.age")
+    assert len(list((raiz / "backup").glob("*.uploads.tar.age"))) == 1
+    assert not list((raiz / "backup").glob("*.parcial"))
+    novas = set((raiz / "backup").glob("*.provas.tar.age")) - set(antigas)
+    historico = (raiz / "historico").read_text()
+    if caso != "drive_fora":
+        assert [a.name for a in drive.iterdir()] == [dump.name], r.stderr
+        assert (drive / dump.name).read_bytes() == dump.read_bytes()
+    if caso == "ilegivel":
+        assert r.returncode != 0 and "provas da Justos" in r.stderr
+        assert "robo-bater backup erro" in historico
+        assert not novas and all(a.exists() for a in antigas)  # sem cópia nova, nada sai
+        return
+    if caso == "drive_fora":
+        assert r.returncode != 0 and "Google Drive falhou" in r.stderr
+        assert "robo-bater backup erro" in historico
+    else:
+        assert r.returncode == 0, r.stderr
+        assert "robo-bater backup ok" in historico
+    [nova] = novas
+    assert not antigas[0].exists() and antigas[1].exists()  # guarda 7
+    volta = _rodar(
+        str(DEPLOY / "restaurar.sh"), "--provas", str(nova), str(chave), str(tmp_path / "volta"),
+        env=env,
+    )  # fmt: skip
+    assert volta.returncode == 0 and "1 arquivos conferidos" in volta.stdout, volta.stderr

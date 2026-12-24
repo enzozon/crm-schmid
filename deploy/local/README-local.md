@@ -262,6 +262,7 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
   Google Drive leva só o dump; os uploads vão para o HD externo junto com a pasta `backup/`.
 - As provas de coleta da Justos (`~/.local/state/crm/justos-prova`, spec 053) vão em outro, do mesmo
   jeito: `backup/AAAA-MM-DD.provas.tar.age` (guarda 7), também sem cópia no Google Drive.
+  Se só elas falharem, o dump segue para o Google Drive e o serviço marca falha no fim.
 - Rodar na hora: `systemctl --user start crm-backup.service`.
 - Ver a última execução: `journalctl --user -u crm-backup -n 5`.
 - Cópia fora do notebook: com o Google Drive para computador aberto, crie a pasta de destino e grave o caminho
@@ -275,8 +276,10 @@ com recuperação do horário perdido e limite de 30 minutos. O ensaio usa as tr
 do backup e da atualização. Envia um dump novo diretamente ao banco descartável
 `crm_restauro_teste`, com acesso fechado aos papéis da aplicação. Confere a revisão
 Alembic e imprime apenas as contagens de inquilinos, usuários, corretores e provas da Justos.
-Copia também a pasta das provas e falha se alguma mudou de conteúdo ou se o índice cita um
-arquivo que não existe: traga o arquivo de um backup anterior com `restaurar.sh --provas`.
+Depois do dump, copia a pasta das provas e dá um resultado separado para elas. Reprova se alguma
+mudou de conteúdo ou não pôde ser lida. Prova que o índice cita e não está no disco só é contada
+em `provas_perdidas`, também no resumo da rodada: traga o arquivo de um backup anterior com
+`restaurar.sh --provas`.
 
 O banco é removido ao final. Se uma interrupção impedir a limpeza, o ensaio seguinte
 recupera o destino pela marca no comentário. Um banco sem a marca exige inspeção
