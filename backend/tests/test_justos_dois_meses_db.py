@@ -425,3 +425,22 @@ def test_vista_ausente_no_fechamento_e_de_volta_cancelada_nao_desconta(aberto: C
         assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
         assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [0, 0, 0]
         assert na_tela() == {str(DEZ): (10000, 0), str(FEV): (0, 7000)}
+
+
+def test_desconto_de_mes_aberto_que_perde_a_prova_depois_da_virada(aberto: Cenario) -> None:
+    """Dezembro, ainda aberto em 02/01, já descontou 70,00. A parcela 3 some do extrato e a prova
+    cai: hoje o valor volta em janeiro, no dia da coleta, e dezembro fecha com o desconto. O total
+    dos dois meses fica certo. Se deveria voltar em dezembro, é decisão do dono (spec 052)."""
+    c = aberto
+    publicado(c, ANUAL)
+    completas = pagas("a", "10.00", "2026-12-10", 3)
+    assert c.coletar(date(2026, 12, 31), completas, CANCELADA) is True
+    assert c.nas_metas(DEZ) == 3000
+    assert c.coletar(date(2027, 1, 2), completas[:2], CANCELADA) is True
+    assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (DEZ, 3000, 7000)
+    for dia in (UTIL, date(2027, 1, 5)):  # dezembro fecha assim, e repetir não devolve de novo
+        assert c.coletar(dia, completas[:2], CANCELADA) is True
+        assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (JAN, 3000, 7000)
+    for dia in (date(2027, 1, 6), date(2027, 1, 7)):  # a prova volta: desconta de novo, uma vez
+        assert c.coletar(dia, completas, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (3000, 0)
