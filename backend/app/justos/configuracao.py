@@ -63,8 +63,8 @@ FALHAS = {
     "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
     "segredo_ausente": "Falta no servidor o segredo que protege o código das apólices. A coleta "
     "seguiu sem conferir cancelamentos.",
-    "segredo_mudou": "O segredo que protege o código das apólices mudou. A coleta seguiu sem "
-    "conferir cancelamentos.",
+    "segredo_mudou": "O segredo que protege o código das apólices mudou: nenhuma apólice "
+    "guardada foi reconhecida, e os cancelamentos não foram conferidos.",
     "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
     "ficam para a próxima coleta.",
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",

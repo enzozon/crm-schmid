@@ -194,6 +194,68 @@ def test_mensal_a_conferir_continua_registrada_depois_da_virada(
     assert (em_conferencia(), c.nas_metas(NOV)) == (([], 0), 10000)
 
 
+def test_mensal_a_conferir_nao_conta_em_dois_meses(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = Cenario(owner_engine, time_a, portal, monkeypatch, aberta=NOV)
+    anual = linha_portal("a", "10.00", "2026-11-10", (1, 10))
+    mensal = [linha_portal("m", "30.00", dia) for dia in ("2026-11-24", "2026-12-01")]
+    outubro = linha_portal("x", "5.00", "2026-10-05", (3, 10))
+    assert c.coletar(date(2026, 11, 20), [anual, outubro]) is True
+    assert c.publicar() == 200
+    assert c.coletar(date(2026, 12, 1), [anual, *mensal, outubro, outubro]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 10000, 0)
+    # novembro, já fechado, fica ilegível: em dezembro só se vê a segunda cobrança
+    assert c.coletar(date(2026, 12, 2), [anual, *mensal, mensal[0], outubro]) is True
+    r = time_a.cliente("editor").get("/justos/coleta").json()
+    assert r["meses_com_defeito"][0]["competencia"] == str(NOV)
+    assert r["meses_a_conferir"] == [{"competencia": str(NOV), "quantidade": 1}]
+    assert r["pendencias"]["mensais_a_conferir"] == 1
+    assert (c.nas_metas(NOV), c.nas_metas(DEZ)) == (10000, 0)
+
+
+def test_segredo_trocado_sem_anual_recusa_e_nao_fecha(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = Cenario(owner_engine, time_a, portal, monkeypatch, aberta=NOV)
+    mensal = linha_portal("m", "30.00", "2026-11-10")
+    outubro = linha_portal("x", "5.00", "2026-10-05", (3, 10))
+    assert c.coletar(date(2026, 11, 20), [mensal, outubro]) is True
+    assert c.publicar() == 200
+    assert (c.nas_metas(NOV), c.aberta) == (3000, NOV)
+    gravado = "SELECT (SELECT count(*) FROM justos_renda_importacoes),pendencias,ultima_coleta_em"
+    gravado += " FROM justos_coleta_config"
+    ruim = [mensal, outubro, outubro]
+    antigo = os.environ[apolices.SEGREDO]
+    c.mp.setenv(apolices.SEGREDO, "outro-segredo-ficticio-" * 2)
+    outro_dia(owner_engine)
+    [antes] = sql(owner_engine, gravado)
+    assert c.coletar(date(2026, 12, 1), ruim) is False
+    [depois] = sql(owner_engine, gravado)
+    assert depois[:2] == antes[:2] and depois[2] < antes[2]  # só o relógio que o teste atrasa
+    assert (c.nas_metas(NOV), c.aberta) == (3000, NOV)
+    falha = time_a.cliente("editor").get("/justos/coleta").json()["falha"]
+    assert "segredo" in falha and "mudou" in falha and "seguiu" not in falha
+    [(motivo, aviso)] = portal.avisos
+    assert motivo == "justos_falha" and "11/2026 continua aberto" in aviso
+    # o segredo antigo volta: a mensal é reconhecida e novembro fecha com ela
+    c.mp.setenv(apolices.SEGREDO, antigo)
+    assert c.coletar(date(2026, 12, 2), ruim) is True
+    assert (c.nas_metas(NOV), c.aberta) == (3000, DEZ)
+
+
+@pytest.mark.parametrize("resto", [[], [("2025-06-10", (1, 10))]], ids=["vazio", "so_2025"])
+def test_guardadas_fora_do_extrato_sem_mes_ilegivel_nao_prendem_a_coleta(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch, resto: Any
+) -> None:
+    """Anterior a 2026 nunca é guardada: não ser reconhecida não quer dizer segredo trocado."""
+    c = Cenario(owner_engine, time_a, portal, monkeypatch, aberta=NOV)
+    linhas = [linha_portal("v", "5.00", dia, parcela) for dia, parcela in resto]
+    assert c.coletar(date(2026, 11, 20), [linha_portal("m", "30.00", "2026-11-10"), *linhas])
+    assert c.coletar(date(2026, 11, 23), linhas) is True
+    assert time_a.cliente("editor").get("/justos/coleta").json()["falha"] is None
+
+
 def test_primeiro_dia_util_igual_ao_do_codigo(owner_engine: Engine) -> None:
     meses = [date(a, m, 1) for a in range(2025, 2101) for m in range(1, 13)]
     do_banco = dict(

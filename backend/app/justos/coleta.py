@@ -168,11 +168,12 @@ def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
 
 def _emissoes_guardadas(
     db: Session, tenant: UUID, extratos: list[Extrato]
-) -> dict[str, date] | None:
-    """Emissão das apólices do extrato que o CRM já conhece; None sem o segredo."""
+) -> tuple[dict[str, date] | None, bool]:
+    """Emissão das apólices do extrato que o CRM já conhece (None sem o segredo) e se nenhuma foi
+    reconhecida, havendo apólices guardadas e no extrato: sinal de segredo trocado."""
     chave = apolices.segredo()
     if chave is None:
-        return None
+        return None, False
     emissoes: dict[str, date] = {
         r.codigo: r.emissao
         for r in db.execute(
@@ -182,7 +183,8 @@ def _emissoes_guardadas(
     codigos = {
         li.apolice: apolices._codigo(chave, tenant, li.apolice) for e in extratos for li in e.linhas
     }
-    return {a: emissoes[codigo] for a, codigo in codigos.items() if codigo in emissoes}
+    conhecidas = {a: emissoes[codigo] for a, codigo in codigos.items() if codigo in emissoes}
+    return conhecidas, bool(emissoes and codigos and not conhecidas)
 
 
 def _a_conferir(
@@ -190,7 +192,7 @@ def _a_conferir(
 ) -> dict[str, list[str]]:
     """Código das mensais em conferência, por competência. Nos meses abertos vale esta leitura. No
     mês que fechou sem a venda ela continua registrada, mesmo com o portal corrigido, até um mês
-    lido inteiro mostrar que a apólice é mais antiga."""
+    lido inteiro mostrar que a apólice é mais antiga; até lá não entra em outro mês."""
     guardado: dict[str, list[str]] = (
         db.scalar(
             text("SELECT pendencias->'a_conferir' FROM justos_coleta_config WHERE tenant_id=:t"),
@@ -207,8 +209,11 @@ def _a_conferir(
                 for li in e.linhas
                 if str(e.mes) < mes and e.mes not in apuracao.defeitos and li.premio > 0
             }
+        ja_fechados = set().union(*por_mes.values())
         for apolice, dia in apuracao.a_conferir.items():
-            por_mes.setdefault(str(dia), set()).add(apolices._codigo(chave, tenant, apolice))
+            codigo = apolices._codigo(chave, tenant, apolice)
+            if codigo not in ja_fechados:
+                por_mes.setdefault(str(dia), set()).add(codigo)
     return {mes: sorted(codigos) for mes, codigos in sorted(por_mes.items()) if codigos}
 
 
@@ -392,8 +397,11 @@ def _coletar(
         engine, tenant, hoje, com_lista=apolices.segredo() is not None, abertura=abertura
     )
     with Session(engine) as db:
-        guardadas = _emissoes_guardadas(db, tenant, extratos)
+        guardadas, nenhuma_conhecida = _emissoes_guardadas(db, tenant, extratos)
         apuracao = apurar(extratos, hoje, abertura, guardadas)
+        # Com alguma emissão lida, `apolices.aplicar` percebe a troca e não deixa o mês fechar.
+        if nenhuma_conhecida and apuracao.a_conferir and not apuracao.emissoes:
+            raise FalhaLista("segredo_mudou")
         a_conferir = _a_conferir(db, tenant, extratos, apuracao, abertura)
     quantas = {mes: len(codigos) for mes, codigos in a_conferir.items()}
     contagens = pendencias(apuracao, hoje).model_copy(
