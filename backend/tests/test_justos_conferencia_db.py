@@ -42,14 +42,11 @@ MENSAL = linha("mensal", "30.10", str(FECHADA), None, "3.00")
 NOVA = linha("nova", "20.00", str(ABERTA), (1, 2), None)
 BOA = {FECHADA: [ANUAL, MENSAL], ABERTA: [NOVA, linha("mensal", "30.10", str(ABERTA), None, None)]}
 VIGENTES = "vigentes"
-SEM_SITUACAO = ("sem_prova", "falta_situacao_da_apolice")
 CERTO = ("confere", None)
 NAO_INTEGRO = ("diverge", "arquivo_diverge_do_portal")
-MES_CERTO = dict.fromkeys(("comissao", "emissoes", "emitida", "linhas", "movimento"), CERTO) | {
-    "cancelada": SEM_SITUACAO,
-    "liquida": SEM_SITUACAO,
-}
+MES_CERTO = dict.fromkeys(conferencia.MEDIDAS, CERTO)
 PROVISORIO = MES_CERTO | {"comissao": ("parcial", "comissao_provisoria")}
+COM_BURACO = dict.fromkeys(("cancelada", "liquida"), ("parcial", "historico_incompleto"))
 
 
 def coletar(
@@ -148,8 +145,8 @@ def test_mes_igual_confere_e_provisorio_trava_so_a_comissao(
         "movimento": (13010, 13010, 13010),
         "linhas": (2, 2, 2),
         "comissao": (1077, 1077, 1077),
-        "cancelada": (None, None, 0),
-        "liquida": (None, None, 103010),
+        "cancelada": (None, 0, 0),
+        "liquida": (None, 103010, 103010),
     }
     linhas = sql(owner_engine, "SELECT * FROM conferencias")
     assert {(r.importacao_id, r.conferida_em, r.regra, r.versao) for r in linhas} == {
@@ -231,7 +228,8 @@ def test_erro_do_primeiro_calculo_diverge_so_na_medida(
     configurar(time_a)
     coletar(owner_engine, time_a, portal)
     r = conferido(owner_engine, time_a, FECHADA)
-    assert r == MES_CERTO | {"emitida": ("diverge", "calculo")}
+    errada = ("diverge", "calculo")
+    assert r == MES_CERTO | {"emitida": errada, "liquida": errada}
     assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
 
 
@@ -290,7 +288,7 @@ def test_apolices_sem_conferir_deixam_o_premio_parcial(
     coletar(owner_engine, time_a, portal)
     parcial = ("parcial", "cancelamentos_sem_conferir")
     r = conferido(owner_engine, time_a, FECHADA)
-    assert r == MES_CERTO | {"emitida": parcial, "emissoes": parcial}
+    assert r == MES_CERTO | dict.fromkeys(("emitida", "emissoes", "cancelada", "liquida"), parcial)
 
 
 def test_cancelada_usa_o_original_que_uma_coleta_anterior_prova(
@@ -316,7 +314,7 @@ def test_cancelada_usa_o_original_que_uma_coleta_anterior_prova(
             (prova.raiz_provas() / str(time_a.tenant) / f"{r.sha256}.json").unlink()
     coletar(owner_engine, time_a, portal, encolhida, lista)
     r = conferido(owner_engine, time_a, FECHADA)
-    assert r == MES_CERTO | {"emitida": ("parcial", "so_o_crm_prova")}
+    assert r == MES_CERTO | dict.fromkeys(("emitida", "liquida"), ("parcial", "so_o_crm_prova"))
 
 
 ENCOLHIDA = BOA | {FECHADA: [*pagas("anual", "100.00", str(FECHADA), 3), MENSAL]}
@@ -368,7 +366,7 @@ def test_original_do_crm_maior_que_o_dos_arquivos_e_parcial(
     com_5 = BOA | {FECHADA: [*pagas("anual", "100.00", str(FECHADA), 5), MENSAL]}
     coletar(owner_engine, time_a, portal, com_5, CANCELADA)
     coletar(owner_engine, time_a, portal, ENCOLHIDA, CANCELADA)
-    assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 53010, 103010)
+    assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 33010, 103010)
 
 
 def test_sem_a_lista_a_anual_nova_e_parcial(
@@ -377,7 +375,11 @@ def test_sem_a_lista_a_anual_nova_e_parcial(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, ENCOLHIDA, None)
     r = conferido(owner_engine, time_a, FECHADA)
-    assert r == MES_CERTO | {"emitida": ("parcial", "original_desconhecido")}
+    sem_lista = ("sem_prova", "lista_nao_lida")
+    assert r == MES_CERTO | {
+        "emitida": ("parcial", "original_desconhecido"), "cancelada": sem_lista,
+        "liquida": sem_lista,
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize("hoje", [12, 7], ids=["aumentou", "diminuiu"])
@@ -542,7 +544,10 @@ def em_utc(doc: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("mudar", "muda"),
     [
-        (linha_repetida, dict.fromkeys(("emitida", "emissoes"), NAO_INTEGRO)),
+        (
+            linha_repetida,
+            dict.fromkeys(("emitida", "emissoes", "cancelada", "liquida"), NAO_INTEGRO),
+        ),
         (sem_comissao, {"comissao": ("parcial", "comissao_vazia")}),
     ],
 )
@@ -593,8 +598,43 @@ def test_regras_da_emitida(
     coletar(owner_engine, time_a, portal, BOA | {FECHADA: de_fechada})
     esperado = ("confere", None, emitida_centavos, emitida_centavos)
     assert emitida(owner_engine, time_a) == esperado
-    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO
+    # cobrada em FECHADA, devolvida e cobrada de novo em ABERTA: fica a conferir (spec 052)
+    de_novo = dict.fromkeys(("cancelada", "liquida"), ("parcial", "cobrada_de_novo"))
+    esperado_do_mes = MES_CERTO | (de_novo if de_fechada == [ANUAL, MENSAL, ESTORNO] else {})
+    assert conferido(owner_engine, time_a, FECHADA) == esperado_do_mes
     assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
+
+
+@pytest.mark.parametrize("lista", [{"anual": "ativa", "nova": "ativa"}, VIGENTES])
+def test_anual_que_subiu_e_voltou_as_parcelas_de_antes_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any, lista: Any
+) -> None:
+    """10, 12 e 10 de novo, sem cancelar (#545): o 12 não é o original."""
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, lista=lista)
+    mudou = BOA | {FECHADA: [linha("anual", "100.00", str(FECHADA), (1, 12), "7.77"), MENSAL]}
+    coletar(owner_engine, time_a, portal, mudou, lista)
+    for _ in range(3):  # o arquivo de hoje repete o conteúdo do primeiro
+        coletar(owner_engine, time_a, portal, lista=lista)
+        assert emitida(owner_engine, time_a) == ("parcial", "parcelas_mudaram", 103010, 103010)
+
+
+@pytest.mark.parametrize(
+    ("bilhetes", "situacao"),
+    [("2", CERTO), ("3", ("diverge", "emissoes_do_portal")), (None, CERTO)],
+)
+def test_emissoes_tem_a_coluna_do_portal(
+    time_a: Time, owner_engine: Engine, portal: Any, bilhetes: str | None, situacao: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, resumo={"emissoes": bilhetes})
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO | {"emissoes": situacao}
+    [r] = sql(
+        owner_engine,
+        "SELECT portal,arquivo,banco FROM conferencias WHERE mes=:m AND medida='emissoes'",
+        m=FECHADA,
+    )
+    assert tuple(r) == (bilhetes and int(bilhetes), 2, 2)
 
 
 def test_arquivo_anterior_que_nao_bate_com_o_portal_nao_e_prova(
@@ -665,15 +705,15 @@ def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
     coletar(owner_engine, time_a, portal, resumo={"premio": "999.00"})
     r = conferido(owner_engine, time_a, FECHADA)
     assert set(r.values()) == {("sem_prova", "mes_com_defeito")}
-    # a coleta anterior prova que a mensal já existia
-    assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
+    # a coleta anterior prova que a mensal já existia; um estorno pode ter se perdido
+    assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO | COM_BURACO
     # uma mensal que o CRM nunca viu fica fora das Metas, a conferir: não é divergência
     desconhecida = linha("quem", "40.00", str(ABERTA), None, None)
     com_outra = BOA | {ABERTA: [*BOA[ABERTA], desconhecida]}
     coletar(owner_engine, time_a, portal, com_outra, resumo={"premio": "999.00"})
     parcial = ("parcial", "so_o_crm_prova")
     r = conferido(owner_engine, time_a, ABERTA)
-    assert r == PROVISORIO | {"emitida": parcial, "emissoes": parcial}
+    assert r == PROVISORIO | COM_BURACO | dict.fromkeys(("emitida", "emissoes", "liquida"), parcial)
 
 
 def test_sem_leitura_boa_do_mes_com_defeito_a_mensal_nova_e_parcial(
@@ -689,7 +729,7 @@ def test_sem_leitura_boa_do_mes_com_defeito_a_mensal_nova_e_parcial(
     coletar(owner_engine, time_a, portal, por_mes, resumo={"premio": "999.00"})
     parcial = ("parcial", "historico_incompleto")
     r = conferido(owner_engine, time_a, ABERTA)
-    assert r == PROVISORIO | {"emitida": parcial, "emissoes": parcial}
+    assert r == PROVISORIO | COM_BURACO | {"emitida": parcial, "emissoes": parcial}
 
 
 def test_o_que_o_portal_nao_trouxe_fica_a_parte_ate_aparecer(
@@ -782,8 +822,10 @@ def test_rls_entre_inquilinos_papeis_e_comissao(
         sql(
             owner_engine,
             f"INSERT INTO {tabela} (tenant_id,seguradora,{colunas})"
-            f" SELECT tenant_id,'outra',{colunas} FROM {tabela}"
-            + (" WHERE situacao='sem_prova'" if tabela == "conferencias" else ""),
+            f" SELECT tenant_id,'outra',"
+            + colunas.replace("situacao,motivo", "'sem_prova','sem_arquivo'")
+            + f" FROM {tabela}"
+            + (" WHERE medida IN ('cancelada','liquida')" if tabela == "conferencias" else ""),
         )
     sql(
         owner_engine,
