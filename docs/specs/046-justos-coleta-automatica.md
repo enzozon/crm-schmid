@@ -53,6 +53,8 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 
 ## Casos de borda
 - Sessão vencida → um login por clique, como nos outros portais; captcha, código ou senha recusada → para e avisa.
+- Queda de rede → espera 30 segundos e repete o mês que caiu, uma vez por leitura, na mesma tentativa do dia e sem novo login; se cair de novo, a coleta falha (#490).
+- Bloqueio por excesso de consultas (429) → motivo próprio, sem repetir na hora; a próxima rodada do dia ainda pode tentar (#490).
 - Portal fora do ar, página faltando ou formato novo → nada é gravado; continua a última posição.
 - Mesma coleta repetida → não cria versão nova.
 - Virada do mês → cada coleta conferida ainda atualiza o mês anterior; a primeira do primeiro dia útil atualiza e fecha (regra 13).

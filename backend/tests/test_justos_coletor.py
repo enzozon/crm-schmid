@@ -534,6 +534,7 @@ class Api:
         self.cortar_pagina_2 = False
         self.total_pagina_2: int | None = None
         self.sem_resumo = False
+        self.quedas = 0  # quantas consultas a rede ainda derruba
         self.pedidos: list[tuple[str, str | None]] = []
 
     def responder(self, rota: Route) -> None:
@@ -547,6 +548,10 @@ class Api:
             return
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         self.pedidos.append((url.query, rota.request.headers.get("authorization")))
+        if self.quedas:
+            self.quedas -= 1
+            rota.abort("connectionreset")
+            return
         n = int(q["page"])
         dados = self.itens[(n - 1) * 100 : n * 100]
         if self.cortar_pagina_2 and n == 2:
@@ -663,6 +668,56 @@ def test_falhas_da_leitura(pagina: Page, api: Api) -> None:
     assert motivo() == "navegador_sem_login"
     pagina.evaluate("localStorage.clear()")
     assert motivo() == "navegador_sem_login"
+
+
+def test_queda_de_rede_repete_uma_vez_com_espera(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    esperas: list[float] = []
+    monkeypatch.setattr(pagina, "wait_for_timeout", esperas.append)
+    api.itens = [_item(0)]
+    api.quedas = 1
+    maio = date(2025, 5, 1)
+    assert [e.total for e in coletor.ler_extratos(pagina, maio)] == [1, 1]
+    assert esperas == [coletor.ESPERA_REDE_MS] and coletor.ESPERA_REDE_MS >= 10_000
+    assert len(api.pedidos) == 3  # abril duas vezes, maio uma
+    api.quedas, api.pedidos = 5, []
+    with pytest.raises(FalhaLista, match="^erro_portal$"):
+        coletor.ler_extratos(pagina, maio, date(2025, 5, 1))  # nem isola o mês fechado
+    assert len(api.pedidos) == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "motivo"), [(429, "excesso_de_consultas"), (500, "erro_portal")]
+)
+def test_resposta_de_erro_nao_repete_na_hora(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch, status: int, motivo: str
+) -> None:
+    monkeypatch.setattr(pagina, "wait_for_timeout", lambda _: pytest.fail("não deveria esperar"))
+    api.status = status
+    with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+        coletor.ler_extratos(pagina, date(2025, 5, 1), date(2025, 5, 1))
+    assert len(api.pedidos) == 1
+
+
+def test_queda_de_rede_nao_faz_login(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.quedas = 1
+
+    def ler_na_aba(seguradora: str, leitor: Any, *, reservar_login: Any) -> Any:
+        return listas._ler(pagina, leitor, reservar_login, listas._TELA_LOGIN[seguradora])
+
+    monkeypatch.setattr(pagina, "wait_for_timeout", lambda _: None)
+    monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
+    monkeypatch.setattr(listas, "entrar", lambda _: pytest.fail("não deveria entrar"))
+    monkeypatch.setattr(coleta, "_reservar_login", lambda *_: pytest.fail("não deveria reservar"))
+    extratos, _ = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
+    assert [e.total for e in extratos] == [101]
 
 
 def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(

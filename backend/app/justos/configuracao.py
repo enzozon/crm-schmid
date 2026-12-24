@@ -34,6 +34,8 @@ FALHAS = {
     "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
     "tela_inesperada_ou_incompleta": "A tela do portal não respondeu como esperado.",
     "erro_portal": "O portal da Justos está fora do ar ou respondeu com erro.",
+    "excesso_de_consultas": "O portal da Justos bloqueou a leitura por excesso de consultas. "
+    "A próxima coleta tenta de novo.",
     "formato_novo": "O portal mudou o formato dos dados. A coleta precisa de ajuste.",
     "data_sem_fuso": "O portal mudou o formato das datas. A coleta precisa de ajuste.",
     "paginacao_incompleta": "O portal não entregou todas as páginas do extrato.",

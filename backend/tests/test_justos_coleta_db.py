@@ -452,6 +452,19 @@ def test_batimento_segue_em_falha_ate_o_dia_seguinte(
     assert batidas[5:] == ["ok", "ok"]
 
 
+def test_excesso_de_consultas_tem_texto_proprio_e_conta_uma_tentativa(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    portal(FalhaLista("excesso_de_consultas"))
+    assert coleta.rodar(owner_engine, time_a.tenant) is False
+    [(motivo, texto)] = portal.avisos
+    assert motivo == "justos_falha" and "excesso de consultas" in texto
+    assert time_a.cliente("editor").get("/justos/coleta").json()["falha"] == texto
+    [c] = sql(owner_engine, "SELECT tentativas_dia FROM justos_coleta_config")
+    assert c.tentativas_dia == 1
+
+
 def test_seguradora_justos_so_depende_da_chave_na_tela(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:

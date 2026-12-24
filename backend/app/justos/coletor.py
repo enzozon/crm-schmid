@@ -32,7 +32,8 @@ METAS_DESDE = date(2026, 1, 1)
 PESSOA_FISICA = "pf"  # corretora com CPF: o número fica na página
 _CENTAVO = Decimal("0.01")
 # Sessão ou portal: valem para a leitura toda, não são defeito de um mês.
-_DA_LEITURA = {"navegador_sem_login", "erro_portal"}
+_DA_LEITURA = {"navegador_sem_login", "erro_portal", "excesso_de_consultas"}
+ESPERA_REDE_MS = 30_000
 
 # Os números saem como texto (a menor forma decimal exata) para a conta nunca passar por float.
 _LER_MES = """async (mes) => {
@@ -55,10 +56,11 @@ _LER_MES = """async (mes) => {
             if (resposta.status === 401 || resposta.status === 403) {
                 return {erro: 'navegador_sem_login'};
             }
+            if (resposta.status === 429) return {erro: 'excesso_de_consultas'};
             if (!resposta.ok) return {erro: 'erro_portal'};
             corpo = await resposta.json();
         } catch {
-            return {erro: 'erro_portal'};
+            return {erro: 'erro_portal', rede: true};
         }
         const s = corpo?.summary, t = corpo?.meta?.total;
         if (!Array.isArray(corpo?.data) || !s || !Number.isInteger(t) || t < 0) {
@@ -219,8 +221,13 @@ def ler_extratos(pagina: Page, hoje: date, abertura: date | None = None) -> list
     """Defeito em mês anterior a `abertura`, já fechado, fica no próprio mês; nos outros, recusa."""
     listas._sessao(pagina)
     extratos = []
+    repetiu = False
     for mes in meses_ate(hoje):
         bruto = pagina.evaluate(_LER_MES, f"{mes:%Y-%m}")
+        if bruto.get("rede") and not repetiu:  # a conexão caiu: repete o mês, uma vez por leitura
+            repetiu = True
+            pagina.wait_for_timeout(ESPERA_REDE_MS)
+            bruto = pagina.evaluate(_LER_MES, f"{mes:%Y-%m}")
         try:
             extratos.append(extrato(mes, bruto))
         except FalhaLista as falha:
