@@ -132,6 +132,7 @@ class Cartao(BaseModel):
     pedido_pendente: bool
     rodando: bool
     ultima_rodada: UltimaRodada | None
+    ultima_previa_em: datetime | None  # última prévia pronta; nulo nas rotinas
 
 
 class ErroRobo(UltimoErro):
@@ -307,6 +308,19 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
             {"t": usuario.tenant_id},
         )
     }
+    # sucesso é prévia pronta ou envio feito; sem os envios, sobra a prévia (vencida também conta)
+    previas = {
+        r.robo: r.em
+        for r in db.execute(
+            text("""
+        WITH envios AS MATERIALIZED (SELECT id::text FROM cadastro_envios_robo())
+        SELECT e.robo, max(e.em) em FROM robos_eventos() e
+         WHERE e.origem = 'execucao' AND e.sucesso
+           AND NOT EXISTS (SELECT FROM envios WHERE id = e.id)
+         GROUP BY e.robo
+    """)
+        )
+    }
     etapas: dict[str, dict[str, int]] = {}
     for r in db.execute(
         text(
@@ -398,6 +412,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 )
                 if rodada
                 else None,
+                ultima_previa_em=previas.get(robo),
             )
         )
     return cartoes

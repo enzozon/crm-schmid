@@ -432,6 +432,47 @@ def _preparo(owner_engine: Engine, par: str, situacao: str, motivo: str | None =
         )
 
 
+def test_ultima_previa_pronta_por_seguradora(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    def ultimas(papel: str) -> dict[str, str | None]:
+        cartoes = interno(equipe[papel]).get("/robos").json()
+        return {c["robo"]: c["ultima_previa_em"] for c in cartoes}
+
+    def datar(execucao: str, quando: datetime) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE robo_execucoes SET criado_em=:q, concluido_em=:q WHERE id=:id"),
+                {"q": quando, "id": execucao},
+            )
+
+    assert set(ultimas("gestor").values()) == {None}
+    agora = datetime.now(UTC)
+    antiga, recente = agora - timedelta(days=60), agora - timedelta(days=40)
+    datar(_preparo(owner_engine, par, "previa_pronta"), antiga)
+    previa = _preparo(owner_engine, par, "previa_pronta")
+    datar(previa, recente)
+    # o que veio depois não é prévia pronta: uma falha e um envio
+    _preparo(owner_engine, par, "revisao_manual", "tela")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,etapa,situacao,concluido_em,
+                previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash,intencao_clique_em,
+                protocolo_seguradora)
+            SELECT tenant_id,par_id,'finalizar','enviado',now(),id,
+                (SELECT u.id FROM usuarios u WHERE u.tenant_id=e.tenant_id LIMIT 1),now(),
+                previa_sha256,now(),'PROT-FICT'
+            FROM robo_execucoes e WHERE id=:previa
+        """),
+            {"previa": previa},
+        )
+    vistas = ultimas("administrativo")
+    assert datetime.fromisoformat(vistas.pop("excelsior") or "") == recente
+    assert set(vistas.values()) == {None}
+    assert set(ultimas("gestor_t2").values()) == {None}
+
+
 def _envio(owner_engine: Engine, previa: str, situacao: str) -> None:
     """Uma execução 'finalizar' terminada depois do clique, sem reconciliação."""
     with owner_engine.begin() as conn:

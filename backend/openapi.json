@@ -14717,6 +14717,18 @@
                 "type": "null"
               }
             ]
+          },
+          "ultima_previa_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Previa Em"
           }
         },
         "type": "object",
@@ -14738,7 +14750,8 @@
           "acionavel",
           "pedido_pendente",
           "rodando",
-          "ultima_rodada"
+          "ultima_rodada",
+          "ultima_previa_em"
         ],
         "title": "Cartao"
       },
