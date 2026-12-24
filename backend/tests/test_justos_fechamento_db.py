@@ -506,7 +506,7 @@ def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
         assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
         assert sql(c.engine, permissoes) == antes
     finally:
-        alembic("upgrade", "0093")
+        alembic("upgrade", "head")
     assert sql(c.engine, FUNCOES) == funcoes
     assert sql(c.engine, permissoes) == antes
     assert c.coletar(date(2027, 2, 1), UMA) is True

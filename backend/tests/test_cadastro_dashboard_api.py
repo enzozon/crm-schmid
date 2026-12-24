@@ -2,6 +2,7 @@
 
 import re
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -9,8 +10,10 @@ from uuid import UUID
 import pytest
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import Connection, Engine, text
+from sqlalchemy.orm import Session
 
 from app.cadastros.dashboard import hoje
+from app.ia import orcamento
 from tests.conftest import novo_cliente
 from tests.test_cadastro_api import cadastro as cadastro
 from tests.test_cadastro_db import CNPJ_A
@@ -558,3 +561,17 @@ def test_dashboard_importado_parados_e_pares_no_periodo(
         depois = cliente.get(URL).json()
         assert depois["parados"]["total"] == 1
         assert [i["seguradora"] for i in depois["parados"]["itens"]] == ["excelsior"]
+
+
+def test_painel_de_gasto_ignora_a_recuperacao(
+    painel: UUID, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    gestor = equipe["gestor"]
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        antes = cliente.get(URL).json()
+        with Session(owner_engine) as s, s.begin():
+            assert orcamento.reservar(s, gestor.tenant, Decimal(5), Decimal(100), "recuperacao")
+        resposta = cliente.get(URL)
+        assert resposta.status_code == 200, resposta.text
+        assert resposta.json() == antes

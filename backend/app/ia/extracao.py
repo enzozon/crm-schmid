@@ -34,6 +34,8 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.ia.esquema import Extracao
+from app.ia.orcamento import acertar as acertar
+from app.ia.orcamento import reservar as reservar
 from app.publico.documentos import caminho_da_chave
 from app.settings import get_settings
 
@@ -104,39 +106,6 @@ def estimar_entrada(mime: str, conteudo: bytes) -> int:
     except Exception:  # PDF ilegível para o pypdf: conta como grande
         paginas = 100
     return 2000 + 3000 * max(paginas, 1)
-
-
-# --- orçamento (regra 11) ---
-
-
-def reservar(conn: Session, tenant: UUID, valor: Decimal, teto: Decimal) -> date | None:
-    """Reserva atômica no mês corrente; None se o teto estoura."""
-    mes: date = conn.execute(text("SELECT date_trunc('month', now())::date")).scalar_one()
-    conn.execute(
-        text(
-            "INSERT INTO orcamento_ia (tenant_id, mes, teto) VALUES (:t, :m, :teto)"
-            " ON CONFLICT DO NOTHING"
-        ),
-        {"t": tenant, "m": mes, "teto": teto},
-    )
-    ok = conn.execute(
-        text(
-            "UPDATE orcamento_ia SET reservado = reservado + :v"
-            " WHERE tenant_id = :t AND mes = :m AND reservado + :v <= teto RETURNING 1"
-        ),
-        {"t": tenant, "m": mes, "v": valor},
-    ).first()
-    return mes if ok else None
-
-
-def acertar(conn: Session, tenant: UUID, mes: date, reservado: Decimal, real: Decimal) -> None:
-    conn.execute(
-        text(
-            "UPDATE orcamento_ia SET reservado = greatest(reservado - :r + :real, 0)"
-            " WHERE tenant_id = :t AND mes = :m"
-        ),
-        {"t": tenant, "m": mes, "r": reservado, "real": real},
-    )
 
 
 # --- chamada e validação ---
