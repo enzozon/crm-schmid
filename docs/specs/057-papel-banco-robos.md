@@ -351,7 +351,7 @@ N/A. Nenhuma fonte nova.
 22. **Documentos legados.**
 23. **Fechamento:** retirar a variável comum, o seletor e o SQL direto que sobrou.
 
-As partes 3 a 5 formam uma sequência de migrações aditivas. Cada parte é um PR crítico: merge só com ok do Enzo.
+As partes 3 a 5 formam uma sequência de migrações aditivas. Cada parte é um PR crítico: testes nos dois papéis e revisão de segurança por quem não implementou, antes do merge.
 
 ## Critérios de aceite
 - **Dado** o `crm_robo` **quando** o teste percorre o catálogo **então** não há tabela, visão ou sequência
