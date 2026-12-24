@@ -493,7 +493,11 @@ def alembic(*args: str) -> None:
     assert r.returncode == 0, r.stderr
 
 
-def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
+def test_0093_preserva_mes_fechado_e_permissoes(
+    dezembro: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a descida passa pela 0096, que recusa quando há corretora guardada
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     c = dezembro
     assert c.coletar(UTIL, UMA) is True
     assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
@@ -506,7 +510,7 @@ def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
         assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
         assert sql(c.engine, permissoes) == antes
     finally:
-        alembic("upgrade", "0093")
+        alembic("upgrade", "head")
     assert sql(c.engine, FUNCOES) == funcoes
     assert sql(c.engine, permissoes) == antes
     assert c.coletar(date(2027, 2, 1), UMA) is True
