@@ -7,6 +7,8 @@ qual deles sustenta cada mês de cada coleta. Apólice e corretora entram só co
 import hashlib
 import json
 import os
+import re
+import stat
 import time
 import uuid
 from contextlib import suppress
@@ -29,6 +31,8 @@ FORMATO = 1
 # Regra de cálculo da spec 046; a versão sobe quando a conta de coletor.py ou apolices.py mudar.
 REGRA, VERSAO = "premio_liquido_por_emissao", 1
 IDADE_PARCIAL = 3600.0
+# Só o que _gravar_arquivo cria; a limpeza não toca em mais nada.
+PROVA, PARCIAL = re.compile(r"[0-9a-f]{64}\.json"), re.compile(r"\..*\.parcial")
 
 
 def raiz_provas() -> Path:
@@ -149,7 +153,7 @@ def _perdidas(db: Session, tenant: UUID) -> set[date]:
 
 def guardar(
     db: Session, tenant: UUID, importacao: UUID, extratos: list[Extrato],
-    defeitos: dict[date, str], agora: datetime,
+    defeitos: dict[date, str], agora: datetime, falha_apolices: str | None,
 ) -> list[str]:  # fmt: skip
     """Grava os arquivos e depois o índice, na transação e com a trava da coleta. Nunca derruba a
     coleta: devolve os códigos do que ficou sem prova. Se a transação cair depois, sobra arquivo sem
@@ -157,6 +161,8 @@ def guardar(
     chave = segredo()
     if chave is None:
         return ["prova_sem_segredo"]
+    if falha_apolices == "segredo_mudou":  # o HMAC não cruzaria com justos_apolices
+        return ["prova_segredo_mudou"]
     falhas = []
     try:
         provas, sem_disco = [], set()
@@ -191,14 +197,17 @@ def guardar(
                     ),
                     provas,
                 )
+    except SQLAlchemyError:
+        return [*falhas, "prova_sem_indice"]
+    except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
+        return [*falhas, "prova_falhou"]
+    try:
         with db.begin_nested():
             perdidas = _perdidas(db, tenant)
-        if perdidas:
-            falhas.append(_codigo_dos_meses("prova_perdida", perdidas))
-    except SQLAlchemyError:
-        falhas.append("prova_sem_indice")
-    except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
-        falhas.append("prova_falhou")
+    except Exception:  # noqa: BLE001 — o índice desta coleta já entrou: só a conferência falhou
+        return [*falhas, "prova_nao_conferida"]
+    if perdidas:
+        falhas.append(_codigo_dos_meses("prova_perdida", perdidas))
     return falhas
 
 
@@ -223,10 +232,17 @@ def expurgar(engine: Engine, agora: float | None = None, *, dry_run: bool = Fals
         ).rowcount
         if not dry_run:
             conn.commit()  # o índice sai antes do arquivo: nunca aponta para o que não existe
-        for pasta in sorted(raiz_provas().glob("*")):
+        try:
+            pastas = sorted(raiz_provas().iterdir())
+        except FileNotFoundError:
+            pastas = []
+        except OSError:
+            pastas = []
+            r.falhas += 1
+        for pasta in pastas:
             try:
                 _limpar_pasta(conn, pasta, corte.timestamp(), agora, r, dry_run)
-            except (OSError, ValueError):
+            except OSError:
                 r.falhas += 1
             if not dry_run:
                 conn.commit()
@@ -237,7 +253,13 @@ def expurgar(engine: Engine, agora: float | None = None, *, dry_run: bool = Fals
 def _limpar_pasta(
     conn: Connection, pasta: Path, corte: float, agora: float, r: Limpeza, dry_run: bool
 ) -> None:
-    tenant = UUID(pasta.name)
+    try:
+        tenant = UUID(pasta.name)
+    except ValueError:
+        return
+    # Um link levaria a limpeza para fora da pasta das provas.
+    if str(tenant) != pasta.name or not stat.S_ISDIR(pasta.lstat().st_mode):
+        return
     # A mesma trava da coleta: ela pode estar voltando a usar um arquivo antigo.
     conn.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))"), {"k": f"justos:{tenant}"}
@@ -248,12 +270,20 @@ def _limpar_pasta(
         ).scalars()
     )
     for arquivo in pasta.iterdir():
-        limite = agora - IDADE_PARCIAL if arquivo.suffix == ".parcial" else corte
+        if PROVA.fullmatch(arquivo.name):
+            limite = corte
+        elif PARCIAL.fullmatch(arquivo.name):
+            limite = agora - IDADE_PARCIAL
+        else:
+            continue
         try:
-            if arquivo.stem in usados or arquivo.stat().st_mtime >= limite:
+            info = arquivo.lstat()
+            if arquivo.stem in usados or not stat.S_ISREG(info.st_mode) or info.st_mtime >= limite:
                 continue
             if not dry_run:
                 arquivo.unlink()
+            elif not os.access(pasta, os.W_OK | os.X_OK):
+                raise PermissionError  # a rodada real também não apagaria
             r.arquivos += 1
         except OSError:
             r.falhas += 1

@@ -15293,6 +15293,14 @@
             "title": "Meses Com Defeito",
             "default": []
           },
+          "meses_a_conferir": {
+            "items": {
+              "$ref": "#/components/schemas/MesAConferirJustos"
+            },
+            "type": "array",
+            "title": "Meses A Conferir",
+            "default": []
+          },
           "publicar_automatico": {
             "type": "boolean",
             "title": "Publicar Automatico",
@@ -26859,6 +26867,25 @@
         ],
         "title": "MeOut"
       },
+      "MesAConferirJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "quantidade"
+        ],
+        "title": "MesAConferirJustos"
+      },
       "MesCancelamentosJustos": {
         "properties": {
           "competencia": {
@@ -30198,6 +30225,11 @@
           "anuais_com_estorno": {
             "type": "integer",
             "title": "Anuais Com Estorno",
+            "default": 0
+          },
+          "estornos_sem_cobranca": {
+            "type": "integer",
+            "title": "Estornos Sem Cobranca",
             "default": 0
           },
           "meses_com_defeito": {

@@ -3,7 +3,7 @@
 PostgreSQL com RLS."""
 
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -23,6 +23,7 @@ from tests.test_justos_coletor import bruto, linha
 from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, oficializar, sql
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
 
+ANTIGA = (FECHADA - timedelta(1)).replace(day=1)
 VELHA = linha("velha", "100.00", str(FECHADA), (1, 10), "7.00")
 MENSAL = linha("mensal", "30.00", str(FECHADA), None, "3.00")
 DE_AGORA = [
@@ -39,8 +40,9 @@ RUIM = {
 
 
 def coletar(
-    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]]
-) -> bool:
+    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]],
+    lista: Any = "vigentes",
+) -> bool:  # fmt: skip
     outro_dia(engine)
     # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
     sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
@@ -49,7 +51,8 @@ def coletar(
         [
             extrato(m, bruto(f"{m:%Y-%m}", por_mes.get(m, []), provisorio=m == ABERTA))
             for m in meses_ate(datetime.now(FUSO).date())
-        ]
+        ],
+        lista,
     )
     return coleta.rodar(engine, time.tenant)
 
@@ -102,6 +105,151 @@ def test_mes_fechado_com_defeito_mantem_os_numeros_e_o_atual_avanca(
     assert sql(owner_engine, "SELECT 1 FROM justos_apolices_movimentos") == []
 
 
+def test_dois_meses_fechados_ficam_com_premio_e_corretora_de_antes(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    a, b = "11111111000191", "22222222000172"  # fictícios
+    boa = {
+        ANTIGA: [
+            linha("p", "100.00", str(ANTIGA), (1, 10), "7.00", a),
+            linha("q", "15.00", str(ANTIGA), (1, 2), "2.00", b),
+        ],
+        FECHADA: [
+            linha("r", "40.00", str(FECHADA), (1, 5), "4.00", b),
+            linha("s", "30.00", str(FECHADA), None, "3.00", a),
+        ],
+        ABERTA: DE_AGORA,
+    }
+    configurar(time_a)
+    assert coletar(owner_engine, time_a, portal, boa) is True
+    p = vigente(owner_engine, time_a)
+    publicar(time_a, p)
+    for mes in (ANTIGA, FECHADA):
+        oficializar(owner_engine, time_a, p.id, mes)
+
+    def conferir(aberto: int) -> None:
+        assert [realizado(time_a, mes=m) for m in (ANTIGA, FECHADA, ABERTA)] == [
+            103000,  # 100 x 10 e 15 x 2
+            23000,  # 40 x 5 e 30
+            aberto,
+        ]
+        posicao = vigente(owner_engine, time_a).payload
+        assert [
+            (m["premium_cents"], m["documents"], m["movement_cents"], m["commission_panel_cents"])
+            for m in posicao["months"]
+            if m["month"] in (str(ANTIGA), str(FECHADA))
+        ] == [(103000, 2, 11500, 900), (23000, 2, 7000, 700)]
+        assert [
+            (d["date"], d["premium_cents"]) for d in posicao["days"] if d["date"] < str(ANTERIOR)
+        ] == [(str(ANTIGA), 103000), (str(FECHADA), 23000)]
+        assert [
+            tuple(r)
+            for r in sql(
+                owner_engine,
+                "SELECT competencia,documento,premio_centavos,quantidade,comissao_centavos"
+                " FROM justos_corretoras WHERE competencia<:m ORDER BY 1,2",
+                m=ANTERIOR,
+            )
+        ] == [
+            (ANTIGA, a, 100000, 1, 700),
+            (ANTIGA, b, 3000, 1, 200),
+            (FECHADA, a, 3000, 1, 300),
+            (FECHADA, b, 20000, 1, 400),
+        ]
+
+    conferir(11000)  # 20 x 2, 30 e 40
+    ruim = {
+        # lido inteiro, mas com outro prêmio e outra corretora
+        ANTIGA: [
+            linha("p", "250.00", str(ANTIGA), (1, 10), "9.00", b),
+            linha("q", "15.00", str(ANTIGA), (1, 2), "2.00", b),
+        ],
+        FECHADA: [boa[FECHADA][1]] * 2,  # ilegível
+        ABERTA: RUIM[ABERTA],
+    }
+    for _ in range(2):
+        assert coletar(owner_engine, time_a, portal, ruim) is True
+        conferir(26000)  # mais 50 x 3
+
+
+def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    preparar(owner_engine, time_a, portal)
+
+    def guardados() -> Any:
+        """O que sustenta o mês fechado, sem o relógio que o teste envelhece."""
+        return sql(
+            owner_engine,
+            "SELECT to_jsonb(a)-'vista_em' AS a FROM justos_apolices a WHERE emissao<:m"
+            " ORDER BY codigo",
+            m=ABERTA,
+        )
+
+    def do_ano(mes: date) -> tuple[int, int]:
+        [m] = [
+            m for m in cancelamentos(time_a, ano=mes.year)["meses"] if m["competencia"] == str(mes)
+        ]
+        return m["emitida_centavos"], m["cancelada_centavos"]
+
+    antes = guardados()
+    assert len(antes) == 2 and do_ano(FECHADA) == (103000, 0)
+    ilegivel = [linha("x", "10.00", str(ANTIGA), (3, 10))] * 2
+    mudou = {
+        ANTIGA: ilegivel,
+        FECHADA: [
+            linha("velha", "200.00", str(FECHADA), (1, 10)),
+            linha("mensal", "40.00", str(FECHADA)),
+            linha("tardia", "70.00", str(FECHADA), (1, 1)),
+        ],
+        ABERTA: DE_AGORA,
+    }
+    assert coletar(owner_engine, time_a, portal, mudou) is True
+    assert (guardados(), do_ano(FECHADA)) == (antes, (103000, 0))
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000)
+    # a velha foi cancelada depois de 3 das 10 parcelas, e a mensal, devolvida
+    cancelou = mudou | {
+        FECHADA: [
+            linha("velha", "100.00", str(FECHADA), (1, 3)),
+            linha("mensal", "40.00", str(FECHADA)),
+        ],
+        ABERTA: [
+            DE_AGORA[0],
+            linha("mensal", "-40.00", str(ABERTA), None, None),
+            DE_AGORA[2],
+        ],
+    }
+    lista = {"velha": "cancelada", "anual": "vigente"}
+    for _ in range(2):  # repetir a coleta não desconta de novo
+        assert coletar(owner_engine, time_a, portal, cancelou, lista) is True
+        assert (guardados(), do_ano(FECHADA)) == (antes, (103000, 0))
+        assert do_ano(ABERTA) == (8000, 73000)  # 7 x 100 e os 30 que a mensal contou
+        assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000 - 73000)
+
+
+def test_total_fora_do_limite_no_mes_fechado_nao_impede_o_atual(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    guardados = "SELECT codigo,emitido_centavos FROM justos_apolices WHERE emissao<:m ORDER BY 1"
+    antes = sql(owner_engine, guardados, m=ABERTA)
+
+    def absurda(mes: date) -> dict[str, Any]:
+        return linha("velha", "99999999.00", str(mes), (1, 12), None if mes == ABERTA else "1.00")
+
+    ruim = {FECHADA: [absurda(FECHADA), MENSAL], ABERTA: RUIM[ABERTA]}
+    assert coletar(owner_engine, time_a, portal, ruim) is True
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 23000)
+    assert sql(owner_engine, guardados, m=ABERTA) == antes
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["meses_com_defeito"] == [
+        {"competencia": str(FECHADA), "motivo": "Um valor passou do limite aceito pelo CRM."}
+    ]
+    ruim = {FECHADA: [MENSAL], ABERTA: [*DE_AGORA, absurda(ABERTA)]}
+    assert coletar(owner_engine, time_a, portal, ruim) is False
+    assert realizado(time_a) == 23000
+
+
 def test_defeito_antigo_avisa_uma_vez(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -142,6 +290,19 @@ def test_sem_o_segredo_nao_adivinha_a_mensal(
     monkeypatch.delenv(SEGREDO)
     assert coletar(owner_engine, time_a, portal, RUIM) is False
     assert vigente(owner_engine, time_a).id == antes.id
+
+
+def test_segredo_sem_correspondencia_deixa_so_a_mensal_a_conferir(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    monkeypatch.setenv(SEGREDO, "outro-segredo-ficticio-" * 2)
+    assert coletar(owner_engine, time_a, portal, RUIM) is True
+    # as anuais do mês aberto entram: 20 x 2 e 50 x 3
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 19000)
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["pendencias"]["mensais_a_conferir"] == 2
+    assert "mudou" in estado["apolices_falha"]
 
 
 def test_numeros_mantidos_sao_do_proprio_tenant(

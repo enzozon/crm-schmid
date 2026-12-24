@@ -39,11 +39,16 @@ uploads_cifrados "$uploads"
 info "uploads cifrados: $uploads ($(stat -c %s "$uploads") bytes)"
 mantem_ultimos 7 '????-??-??.uploads.tar.age'
 
-# provas de coleta da Justos (spec 053): depois do dump, para o tar ter tudo o que o índice cita
+# provas de coleta da Justos (spec 053): depois do dump, para o tar ter tudo o que o índice cita.
+# Falha aqui não segura a cópia do dump para o Google Drive: o erro sai no fim.
 provas="$BACKUPS/$(date +%F).provas.tar.age"
-provas_cifradas "$provas"
-info "provas cifradas: $provas ($(stat -c %s "$provas") bytes)"
-mantem_ultimos 7 '????-??-??.provas.tar.age'
+falha_provas=
+if ! (provas_cifradas "$provas" &&
+  info "provas cifradas: $provas ($(stat -c %s "$provas") bytes)" &&
+  mantem_ultimos 7 '????-??-??.provas.tar.age'); then
+  falha_provas=1
+  echo "$NOME: o backup das provas da Justos falhou" >&2
+fi
 
 # Cópia fora do notebook (opcional): pasta do Google Drive para computador, caminho Windows numa
 # linha em ~/.config/crm/backup-destino-windows (ex.: G:\Meu Drive\backups_schmid). Vai cifrada.
@@ -73,4 +78,9 @@ if [[ -e "$documentos_cfg" ]]; then
   (copia_documentos_fora "$uploads" "$documentos_cfg") || falhas+=("a cópia dos documentos para fora falhou")
 fi
 
-((${#falhas[@]} == 0)) || falha "backup local ok, mas $(printf '%s; ' "${falhas[@]}" | sed 's/; $//')"
+salvo="backup local ok"
+if [[ -n "$falha_provas" ]]; then
+  salvo="dump e documentos salvos aqui"
+  falhas+=("o backup das provas da Justos falhou")
+fi
+((${#falhas[@]} == 0)) || falha "$salvo, mas $(printf '%s; ' "${falhas[@]}" | sed 's/; $//')"

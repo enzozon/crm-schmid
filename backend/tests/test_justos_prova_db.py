@@ -9,7 +9,9 @@ import os
 import re
 import stat
 import subprocess
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -22,10 +24,11 @@ from sqlalchemy import Engine, text
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
+from app.cadastros import listas
 from app.justos import coleta, prova
 from app.justos.apolices import SEGREDO
 from app.justos.coletor import FUSO, Extrato, Linha, extrato, meses_ate
-from tests.conftest import criar_sessao
+from tests.conftest import criar_sessao, criar_usuario
 from tests.test_carteira_db import contexto
 from tests.test_justos_coleta_db import (
     configurar,
@@ -223,6 +226,78 @@ def test_sem_segredo_nao_guarda_nada(
     assert "prova falha prova_sem_segredo" in capsys.readouterr().out
 
 
+def test_segredo_trocado_nao_guarda_prova_com_outro_hmac(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, leitura())
+    antes, no_disco = indice(owner_engine), arquivos()
+    monkeypatch.setenv(SEGREDO, "outro-segredo-ficticio-bem-comprido-123")
+    coletar(owner_engine, time_a, portal, leitura("101.00"))
+    assert len(posicoes(owner_engine, time_a.tenant)) == 2  # a coleta seguiu
+    assert indice(owner_engine) == antes and arquivos() == no_disco
+    [aviso] = [texto for motivo, texto in portal.avisos if motivo == "justos_prova"]
+    assert "segredo" in aviso and "mudou" in aviso
+
+
+def test_so_a_conferencia_falhou_nao_diz_que_ficou_sem_prova(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any, capsys: Any
+) -> None:
+    configurar(time_a)
+
+    def quebrar(db: Any, *_: Any) -> None:
+        db.execute(text("SELECT 1 FROM tabela_que_nao_existe"))
+
+    monkeypatch.setattr(prova, "_perdidas", quebrar)
+    coletar(owner_engine, time_a, portal, leitura())
+    assert len(indice(owner_engine)) == len(meses_ate(datetime.now(FUSO).date()))
+    saida = capsys.readouterr().out
+    assert "prova falha prova_nao_conferida" in saida and "prova_sem_indice" not in saida
+    [(motivo, aviso)] = portal.avisos
+    assert motivo == "justos_prova" and "foi guardada" in aviso
+
+
+def test_duas_coletas_ao_mesmo_tempo(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    """As duas leem o portal juntas e disputam a trava: toda linha do índice tem o seu arquivo."""
+    configurar(time_a)
+    lidos = leitura()
+    lista = {li.apolice: "vigente" for e in lidos for li in e.linhas}
+    juntas = threading.Barrier(2, timeout=30)
+
+    def ler(*_: Any, **__: Any) -> Any:
+        juntas.wait()
+        return lidos, lista
+
+    monkeypatch.setattr(listas, "ler_na_aba", ler)
+    with ThreadPoolExecutor(2) as fila:
+        rodadas = [fila.submit(coleta.rodar, owner_engine, time_a.tenant) for _ in range(2)]
+        resultados = [r.result(timeout=60) for r in rodadas]
+    linhas, meses = indice(owner_engine), len(meses_ate(datetime.now(FUSO).date()))
+    # a que chega à trava com a leitura mais antiga pode ser recusada, e aí não deixa índice
+    assert any(resultados) and len(linhas) == meses * sum(resultados)
+    assert {f"{r.sha256}.json" for r in linhas} == {a.name for a in arquivos()}
+    assert all(prova.ler(time_a.tenant, r.sha256) is not None for r in linhas)
+
+
+def test_pasta_sem_permissao_nao_derruba_a_coleta(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    estado = prova.raiz_provas().parent
+    estado.mkdir(parents=True, exist_ok=True)
+    modo = stat.S_IMODE(estado.stat().st_mode)
+    estado.chmod(0o500)
+    try:
+        coletar(owner_engine, time_a, portal, leitura())
+    finally:
+        estado.chmod(modo)
+    assert len(posicoes(owner_engine, time_a.tenant)) == 1 and indice(owner_engine) == []
+    [(motivo, aviso)] = portal.avisos
+    assert motivo == "justos_prova" and "não pôde ser gravado no disco" in aviso
+
+
 def test_coleta_recusada_nao_deixa_indice(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
 ) -> None:
@@ -269,8 +344,13 @@ def test_rls_entre_inquilinos_e_papeis(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, leitura())
     total = len(indice(owner_engine))
+    for t in (time_a, time_b):
+        t.ids["adm"] = criar_usuario(
+            owner_engine, t.tenant, f"adm-{t.tenant}@exemplo.test", "administrativo"
+        )
     for time_, quem, esperado in (
-        (time_a, "gestor", total), (time_a, "davi", 0), (time_b, "gestor", 0),
+        (time_a, "gestor", total), (time_a, "adm", total), (time_a, "davi", 0),
+        (time_b, "gestor", 0), (time_b, "adm", 0),
     ):  # fmt: skip
         token = criar_sessao(owner_engine, time_.tenant, time_.ids[quem])
         with app_engine.begin() as conn:
@@ -337,13 +417,63 @@ def test_limpeza_so_apaga_o_que_passou_de_5_anos(
     assert prova.expurgar(owner_engine) == prova.Limpeza()
 
 
+def antigo(caminho: Path) -> Path:
+    caminho.write_bytes(b"x")
+    os.utime(caminho, (1, 1))
+    return caminho
+
+
+def test_limpeza_so_mexe_no_que_a_coleta_grava(
+    time_a: Time, owner_engine: Engine, tmp_path: Path
+) -> None:
+    raiz, sha = prova.raiz_provas(), "a" * 64
+    pasta, fora = raiz / str(time_a.tenant), tmp_path / "fora"
+    outra = raiz / "nao-e-uuid"
+    for p in (pasta, pasta / f"{'b' * 64}.json", fora, outra):
+        p.mkdir(parents=True)
+    (raiz / str(uuid4())).symlink_to(fora, target_is_directory=True)
+    (pasta / f"{'c' * 64}.json").symlink_to(antigo(fora / "alvo.json"))
+    ficam = [
+        antigo(fora / "documento.pdf"), antigo(fora / f"{sha}.json"), antigo(fora / ".x.parcial"),
+        antigo(outra / f"{sha}.json"), antigo(raiz / "solto.txt"), antigo(pasta / "leia-me.txt"),
+        antigo(pasta / f"{'A' * 64}.json"), antigo(pasta / "x.parcial"), fora / "alvo.json",
+        pasta / f"{'b' * 64}.json", pasta / f"{'c' * 64}.json",
+    ]  # fmt: skip
+    os.utime(pasta / f"{'b' * 64}.json", (1, 1))
+    saem = [antigo(pasta / f"{sha}.json"), antigo(pasta / ".x.parcial")]
+    simulada = prova.expurgar(owner_engine, dry_run=True)
+    assert simulada == prova.Limpeza(arquivos=2) and all(a.exists() for a in saem)
+    assert prova.expurgar(owner_engine) == simulada
+    assert all(a.exists() for a in ficam) and not any(a.exists() for a in saem)
+
+
+@pytest.mark.parametrize("modo", [0o000, 0o500])
+@pytest.mark.parametrize("nivel", ["raiz", "tenant"])
+def test_limpeza_em_pasta_sem_permissao(
+    time_a: Time, owner_engine: Engine, modo: int, nivel: str
+) -> None:
+    pasta = prova.raiz_provas() / str(time_a.tenant)
+    pasta.mkdir(parents=True)
+    velho = antigo(pasta / f"{'a' * 64}.json")
+    fechada = pasta if nivel == "tenant" else pasta.parent
+    fechada.chmod(modo)
+    try:
+        simulada = prova.expurgar(owner_engine, dry_run=True)
+        real = prova.expurgar(owner_engine)
+    finally:
+        fechada.chmod(0o700)
+    # raiz só de leitura não impede apagar dentro da pasta do inquilino
+    apaga = (nivel, modo) == ("raiz", 0o500)
+    esperado = prova.Limpeza(arquivos=1) if apaga else prova.Limpeza(falhas=1)
+    assert simulada == real == esperado and velho.exists() is not apaga
+
+
 def test_limpeza_conta_a_falha_de_disco(
     time_a: Time, owner_engine: Engine, monkeypatch: Any
 ) -> None:
     pasta = prova.raiz_provas() / str(time_a.tenant)
     pasta.mkdir(parents=True)
-    (pasta / "velho.json").write_bytes(b"x")
-    os.utime(pasta / "velho.json", (1, 1))
+    antigo(pasta / f"{'a' * 64}.json")
 
     def negar(*_: Any, **__: Any) -> None:
         raise PermissionError
