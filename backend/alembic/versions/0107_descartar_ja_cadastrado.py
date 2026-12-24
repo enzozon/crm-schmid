@@ -54,6 +54,7 @@ ALTER TABLE public.cadastro_marcas_descartadas FORCE ROW LEVEL SECURITY;
 CREATE POLICY operador ON public.cadastro_marcas_descartadas
     TO crm_owner USING (true) WITH CHECK (true);
 REVOKE ALL ON public.cadastro_marcas_descartadas FROM PUBLIC, crm_app, crm_publico;
+REVOKE ALL ON SEQUENCE public.cadastro_marcas_descartadas_id_seq FROM PUBLIC, crm_app, crm_publico;
 """
 
 LISTAR = """
