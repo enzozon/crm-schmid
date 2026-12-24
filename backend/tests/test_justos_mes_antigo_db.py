@@ -249,6 +249,29 @@ def test_desconto_com_mes_ilegivel_ja_nasce_pela_regra_do_valor_pago(
     assert tuple(movida) == (0, 70000)
 
 
+def test_linha_da_apolice_em_mes_ilegivel_anterior_a_emissao_nao_comprova(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    """A parcela 2 está em ANTIGA, que é ilegível e anterior à emissão: o valor pode estar errado,
+    e nada desconta até o portal corrigir."""
+    preparar(owner_engine, time_a, portal)
+    lista = {"velha": "cancelada", "anual": "vigente"}
+    primeira, _, terceira = pagas("velha", "100.00", str(FECHADA), 3)
+    segunda = linha("velha", "100.00", str(ANTIGA), (2, 3))
+    outra = linha("x", "10.00", str(ANTIGA), (3, 10))
+    por_mes = {FECHADA: [primeira, terceira, MENSAL], ABERTA: DE_AGORA}
+    movimentos = "SELECT centavos FROM justos_apolices_movimentos"
+    for _ in range(2):
+        ruim = por_mes | {ANTIGA: [segunda, outra, outra]}
+        assert coletar(owner_engine, time_a, portal, ruim, lista) is True
+        assert sql(owner_engine, movimentos) == []
+        assert realizado(time_a) == 8000
+    corrigido = por_mes | {ANTIGA: [segunda, outra]}
+    assert coletar(owner_engine, time_a, portal, corrigido, lista) is True
+    assert [tuple(r) for r in sql(owner_engine, movimentos)] == [(70000,)]
+    assert realizado(time_a) == 8000 - 70000
+
+
 def test_total_fora_do_limite_no_mes_fechado_nao_impede_o_atual(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:

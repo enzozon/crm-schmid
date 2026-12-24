@@ -277,8 +277,9 @@ def _conciliar(
     lista: Lista | None, agora: datetime, abertura: date, manter_fechadas: bool,
 ) -> list[Emissao]:  # fmt: skip
     """Com `manter_fechadas`, o registro de emissão de mês fechado fica como está, e a apólice nova
-    desse mês espera; só o cancelamento comprovado ainda vira movimento, sobre o valor guardado, e
-    com ele fica a `diferenca_regra`, para a virada do mês não o tomar por desconto da regra antiga.
+    desse mês espera; só o cancelamento comprovado ainda vira movimento, sobre o valor guardado. A
+    `diferenca_regra` ainda vazia é a exceção: fica gravada na primeira comparação com prova, mesmo
+    sem movimento, senão o estorno que vier depois passaria por anterior a ela e não descontaria.
     """
     dia_guardado: dict[str, date] = {}
     guardadas = {}
@@ -316,7 +317,7 @@ def _conciliar(
             por_apolice[li.apolice].append(li)
             if x.mes in apuracao.ilegiveis:
                 sem_prova.add(li.apolice)
-    saida, linhas, movimentos = [], [], []
+    saida, linhas, movimentos, diferencas = [], [], [], []
     for codigo, e in atuais.items():
         antes = guardadas.get(codigo)
         fixa = min(e.dia, dia_guardado.get(codigo, e.dia)) < corte
@@ -363,9 +364,15 @@ def _conciliar(
             # Vale o dia do estorno, que o extrato informa; se o mês dele já fechou, o dia de hoje.
             estorno = e.devolvida_em if delta > 0 else None
             dia = estorno if estorno and (antes is None or estorno >= abertura) else hoje
-            movimentos.append(
-                {"t": tenant, "c": codigo, "d": dia, "v": delta, "dr": nova.diferenca}
-            )
+            movimentos.append({"t": tenant, "c": codigo, "d": dia, "v": delta})
+        if (
+            fixa
+            and antes
+            and antes.diferenca is None
+            and nova.diferenca is not None
+            and not nova.a_conferir
+        ):
+            diferencas.append({"t": tenant, "c": codigo, "dr": nova.diferenca})
     if linhas:
         db.execute(
             text("""
@@ -391,12 +398,13 @@ def _conciliar(
             """),
             movimentos,
         )
+    if diferencas:
         db.execute(
             text(
                 "UPDATE justos_apolices SET diferenca_regra=:dr"
                 " WHERE tenant_id=:t AND codigo=:c AND diferenca_regra IS NULL"
             ),
-            movimentos,
+            diferencas,
         )
     db.execute(
         text(

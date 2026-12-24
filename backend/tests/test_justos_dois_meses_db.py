@@ -371,6 +371,84 @@ def test_desconto_em_mes_fechado_nao_muda_com_a_regra_do_valor_pago(aberto: Cena
     assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
 
 
+def comparar_e_estornar(
+    c: Cenario, linhas: Any, estorno: str, defeito: bool, comparacoes: Any, diferenca: int
+) -> None:
+    """Compara com a regra nova o desconto de 70,00 da regra anterior, sem movimento, e só depois
+    traz o estorno. `defeito`: março/2026, bem antes da emissão, está ilegível nesse tempo todo."""
+    ruim = [linha("y", "5.00", "2026-03-05", (3, 10))] * 2 if defeito else []
+
+    def registro() -> Any:
+        """Tudo da apólice, menos a diferença e os relógios."""
+        return sql(
+            c.engine,
+            "SELECT to_jsonb(a)-'diferenca_regra'-'vista_em'-'conferida_em' FROM justos_apolices a"
+            " WHERE emissao='2026-12-10'",
+        )
+
+    def guardado() -> tuple[Any, Any]:
+        diferencas = sql(c.engine, "SELECT diferenca_regra FROM justos_apolices")
+        movimentos = sql(c.engine, "SELECT dia,centavos FROM justos_apolices_movimentos ORDER BY 1")
+        return [tuple(r) for r in diferencas], [tuple(r) for r in movimentos]
+
+    sql(c.engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    antes = registro()
+    _, movimentos = guardado()
+    for dia in comparacoes:  # a segunda coleta igual não grava nem desconta de novo
+        assert c.coletar(dia, [*linhas, *ruim], CANCELADA) is True
+        assert guardado() == ([(diferenca,)], movimentos)
+        assert registro() == antes
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, -7000)
+    assert (c.aberta, c.nas_metas(FEV)) == (FEV, 0)
+    valor = round(float(estorno) * 100)
+    com_estorno = [*linhas, linha("a", estorno, "2027-02-04", (3, 3))]
+    depois = [*movimentos, (date(2027, 2, 4), -valor)]
+    for dia, extra in (
+        (date(2027, 2, 4), ruim),
+        (date(2027, 2, 5), ruim),
+        (date(2027, 2, 8), []),  # o portal corrigiu março
+        (date(2027, 2, 9), []),
+        (MAR, []),
+        (date(2027, 3, 2), []),
+    ):
+        assert c.coletar(dia, [*com_estorno, *extra], CANCELADA) is True
+        assert guardado() == ([(diferenca,)], depois)
+        assert registro() == antes
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [10000, -7000, valor]
+    assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
+
+
+@pytest.mark.parametrize("defeito", [False, True])
+def test_estorno_depois_de_comparar_o_desconto_de_janeiro_ja_fechado(
+    aberto: Cenario, defeito: bool
+) -> None:
+    """Descontou 70,00 e o extrato prova 40,00 pagos (seriam 60,00): a diferença é 10,00."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(JAN), c.aberta) == (-7000, FEV)
+    valores = ("10.00", "15.00", "15.00")
+    linhas = [linha("a", v, "2026-12-10", (n, 3)) for n, v in enumerate(valores, start=1)]
+    comparacoes = (date(2027, 2, 2), date(2027, 2, 3))
+    comparar_e_estornar(c, linhas, "-15.00", defeito, comparacoes, 1000)
+
+
+@pytest.mark.parametrize("defeito", [False, True])
+def test_estorno_depois_de_fechar_janeiro_comparado_ainda_aberto(
+    aberto: Cenario, defeito: bool
+) -> None:
+    """A regra nova dá os mesmos 70,00, e janeiro fecha depois da comparação."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, date(2027, 1, 5)):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(JAN), c.aberta) == (-7000, JAN)
+    linhas = pagas("a", "10.00", "2026-12-10", 3)
+    comparacoes = (date(2027, 1, 6), date(2027, 1, 7), FEV, date(2027, 2, 2))
+    comparar_e_estornar(c, linhas, "-10.00", defeito, comparacoes, 0)
+
+
 def test_estorno_ja_no_extrato_na_primeira_comparacao_fica_a_conferir(aberto: Cenario) -> None:
     """Janeiro fechou descontando 70,00 pela regra anterior, e a primeira coleta com a regra nova já
     traz um estorno. Não dá para saber se ele veio antes do fechamento: o desconto fica como está, a
