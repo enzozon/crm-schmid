@@ -138,6 +138,33 @@ def test_so_copia_que_vale_libera_a_remocao(
     assert remover(adm, pedido_id, um) == PAR_LIBERADO
 
 
+@pytest.mark.parametrize(
+    "situacao, esperado", [("faltam_documentos", PAR_LIBERADO), ("revisao_manual", (204, None))]
+)
+def test_copia_fica_enquanto_o_cadastro_espera_retomada(
+    adm: TestClient,
+    portal: TestClient,
+    pedido_id: str,
+    owner_engine: Engine,
+    raiz: Path,
+    situacao: str,
+    esperado: tuple[int, Any],
+) -> None:
+    """A retomada compara a lista aprovada com a atual: tirar a cópia a travaria."""
+    um = anexar(adm, owner_engine, pedido_id, cartao())
+    copiar(owner_engine, um, raiz)
+    par = liberar(adm, portal, pedido_id)
+    sql(
+        owner_engine,
+        "INSERT INTO robo_execucoes (tenant_id, par_id, pedido_por, situacao)"
+        " SELECT tenant_id, id, (SELECT id FROM usuarios LIMIT 1), :s"
+        " FROM pedido_seguradoras WHERE id = :p",
+        s=situacao,
+        p=par,
+    )
+    assert remover(adm, pedido_id, um) == esperado
+
+
 def test_mesmo_arquivo_de_outro_socio_nao_e_copia(
     adm: TestClient, portal: TestClient, pedido_id: str, owner_engine: Engine, raiz: Path
 ) -> None:
