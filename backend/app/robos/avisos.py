@@ -64,6 +64,8 @@ MOTIVOS = {
     "justos_corretoras": "a produção da Justos por corretora não foi atualizada",
     "justos_apolices": "os cancelamentos da Justos não foram conferidos",
     "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",
+    # spec 048, regra 9: um por mês
+    "ia_gasto": "a IA dos robôs já usou 80% do limite de gasto do mês",
 }
 
 RECENTES = text("""
