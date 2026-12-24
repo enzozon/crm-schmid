@@ -479,3 +479,18 @@ Roda em dias úteis às 07:30, com segunda chance às 10:30. O robô entra pelo 
 dos portais; captcha, código ou senha vencida param a leitura e geram aviso. Para desligar uma
 seguradora, tire-a da linha; para desligar tudo, `systemctl --user disable --now
 crm-leitura-portais.timer`.
+
+## Conferência semanal na Receita
+
+Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora
+baixada, inapta, suspensa ou nula vira item na fila de revisão; o CRM não a inativa sozinho.
+O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa de `CRM_TENANT` e
+`MIGRATION_DATABASE_URL`.
+
+- Ligar: `systemctl --user enable --now crm-receita-semanal.timer`
+- Desligar: `systemctl --user disable --now crm-receita-semanal.timer`
+- Última execução: `systemctl --user status crm-receita-semanal.service` e
+  `journalctl --user -u crm-receita-semanal` (só contagens).
+
+Se nenhuma consulta der certo, o serviço termina com falha e mantém as situações anteriores.
+`nao_consultado` junto de `consultado` é falha parcial: essas ficam para a semana seguinte.
