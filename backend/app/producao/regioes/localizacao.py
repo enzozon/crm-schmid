@@ -39,6 +39,8 @@ COLUNAS = (
 # Homônimos no mesmo município (duas "Rua A") dariam um ponto no meio do nada: graus de amplitude.
 AMPLITUDE_NUMERO = 0.005
 AMPLITUDE_RUA = 0.02
+# O mesmo nome de localidade em dois distritos daria o meio dos dois.
+AMPLITUDE_LOCALIDADE = 0.05
 # Localidade com poucos endereços: o centro seria quase o endereço de alguém. Vai para o município.
 MINIMO_LOCALIDADE = 20
 TIPOS = {
@@ -77,7 +79,7 @@ TITULOS = {
     "nsa": "nossa",
     "sra": "senhora",
 }
-LIGACOES = {"de", "da", "do", "das", "dos", "e"}
+LIGACOES = {"de", "da", "do", "das", "dos"}  # sem "e": existe "Rua E"
 # Muda se mudar qualquer campo usado no cálculo; confere, ao gravar, que nada mudou na leitura.
 HASH = """encode(sha256(convert_to(jsonb_build_array(c.tipo, c.cep, c.logradouro, c.numero,
  c.bairro, c.cidade, c.uf, c.bairro_receita, c.municipio_receita, c.uf_receita)::text,
@@ -114,11 +116,14 @@ def rua(nome: str | None) -> str:
         palavras[0] = TIPOS.get(palavras[0], palavras[0])
     if palavras[1:3] in (["n", "sra"], ["n", "senhora"]):
         palavras[1] = "nossa"
-    return " ".join(TITULOS.get(p, p) for p in palavras if p not in LIGACOES)
+    palavras = [TITULOS.get(p, p) for p in palavras if p not in LIGACOES]
+    # só o tipo ("Rua") não identifica nenhuma
+    return " ".join(palavras) if len(palavras) > 1 else ""
 
 
 def numero(valor: str | None) -> int | None:
-    achado = re.match(r"\s*0*(\d{1,6})", valor or "")
+    # "1234567" e "1.250" cortados virariam o número de outra casa
+    achado = re.match(r"\s*0*(\d{1,6})(?![\d.,]*\d)", valor or "")
     return (int(achado[1]) or None) if achado else None
 
 
@@ -171,6 +176,8 @@ class Pontos:
         self.achados: dict[Chave, tuple[array[float], array[float]]] = {
             k: (array("d"), array("d")) for k in procuradas
         }
+        # (rua, número) já contados por localidade; só o hash, para caber na memória
+        self.enderecos: dict[Chave, set[int]] = {k: set() for k in self.achados if k[0] == 4}
         self.lidas = self.ignoradas = 0
 
     def ler(self, arquivo: Iterable[bytes]) -> None:
@@ -202,14 +209,21 @@ class Pontos:
                 continue
             if local not in locais:
                 locais[local] = normalizar(local)
-            chaves: list[Chave] = [(4, cod, locais[local])]
+            partes = (tipo, titulo, nome)
+            if partes not in ruas:
+                ruas[partes] = rua(" ".join(partes))
+            r, n = ruas[partes], numero(num)
+            chaves: list[Chave] = []
+            # um ponto por endereço: os domicílios de um prédio não puxam o centro para ele
+            localidade = (4, cod, locais[local])
+            vistos = self.enderecos.get(localidade)
+            if vistos is not None and (endereco_hash := hash((r, n))) not in vistos:
+                vistos.add(endereco_hash)
+                chaves.append(localidade)
             if nv <= 4:  # 5 e 6: o ponto é da localidade ou do setor, não da rua
-                partes = (tipo, titulo, nome)
-                if partes not in ruas:
-                    ruas[partes] = rua(" ".join(partes))
-                r, cep = ruas[partes], cep.zfill(8)
+                cep = cep.zfill(8)
                 chaves += [(3, cod, cep, r), (3, cod, r)]
-                if nv <= 2 and (n := numero(num)):  # 3 e 4: estimado, não é o endereço
+                if nv <= 2 and n:  # 3 e 4: estimado, não é o endereço
                     chaves += [(1, cod, cep, r, n), (2, cod, r, n)]
             for k in chaves:
                 if (pontos := self.achados.get(k)) is not None:
@@ -223,21 +237,32 @@ class Pontos:
         if not ys:
             return None
         nivel = chave[0]
-        if nivel == 4:
-            if len(set(zip(ys, xs, strict=True))) < MINIMO_LOCALIDADE:
-                return None
-            return round(median(ys), 3), round(median(xs), 3)
-        limite = AMPLITUDE_RUA if nivel == 3 else AMPLITUDE_NUMERO
+        if nivel == 4 and len(ys) < MINIMO_LOCALIDADE:
+            return None
+        limite = {3: AMPLITUDE_RUA, 4: AMPLITUDE_LOCALIDADE}.get(nivel, AMPLITUDE_NUMERO)
         if max(max(ys) - min(ys), max(xs) - min(xs)) > limite:
             return None
-        return round(median(ys), 6), round(median(xs), 6)
+        casas = 3 if nivel == 4 else 6
+        return round(median(ys), casas), round(median(xs), casas)
+
+    def perto(self, centro: tuple[float, float], chave: Chave) -> bool:
+        """Há ponto da chave ao lado do centro? Sem nenhum ponto não há o que comparar."""
+        ys, xs = self.achados[chave]
+        return not ys or any(
+            max(abs(y - centro[0]), abs(x - centro[1])) <= AMPLITUDE_NUMERO
+            for y, x in zip(ys, xs, strict=True)
+        )
 
 
 def posicionar(a: Alvo, pontos: Pontos) -> Posicao | None:
     if a.municipio is None:
         return None
+    na_rua_do_cep = next((k for nivel, k in a.chaves if nivel == 3 and len(k) == 4), None)
     for nivel, chave in a.chaves:
         if centro := pontos.centro(chave):
+            # rua homônima de outro bairro: o CEP diz qual é a certa
+            if nivel == 2 and na_rua_do_cep and not pontos.perto(centro, na_rua_do_cep):
+                continue
             return Posicao(a, *centro, max(nivel, 3) if a.cep_unico else nivel)
     return Posicao(a, a.municipio.lat, a.municipio.lng, 5)
 

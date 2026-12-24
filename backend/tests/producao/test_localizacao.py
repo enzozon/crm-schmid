@@ -180,23 +180,93 @@ def test_niveis_e_saida_so_com_contagens(
     assert por_nome["cpf_isolado"] == por_nome["cpf_sem_bairro"] == centro_vitoria
 
 
+CENTRO = (-20.0, -40.0, 5)  # do município fictício: o nível mais grosso
+BASE: dict[str, Any] = {
+    **dict.fromkeys(["bairro_receita", "municipio_receita", "uf_receita"]),
+    "id": UUID(int=1),
+    "hash": "",
+    "tipo": "pj",
+    "cep": "29050100",
+    "logradouro": "Rua X",
+    "numero": "1",
+    "bairro": "Centro",
+    "cidade": "Vitória",
+    "uf": "ES",
+}
+
+
+def alvo(**campos: Any) -> loc.Alvo:
+    m = Municipio(3205309, "Vitória", "a", "b", *CENTRO[:2])
+    return loc.alvo({**BASE, **campos}, {"vitoria": m})
+
+
+def posicao(linhas: list[str], **campos: Any) -> tuple[float, float, int]:
+    a = alvo(**campos)
+    pontos = loc.Pontos(k for _, k in a.chaves)
+    pontos.ler(f"{x}\n".encode() for x in [";".join(CAB), *linhas])
+    p = loc.posicionar(a, pontos)
+    assert p
+    return p.lat, p.lng, p.precisao
+
+
+def ponto(rua: str, num: object, lat: float, cep: str = "29050100", local: str = "CENTRO") -> str:
+    return linha(VITORIA, cep, local, rua, num, lat, -40.3)
+
+
 def test_cpf_nao_procura_rua() -> None:
-    municipios = {"vitoria": Municipio(3205309, "Vitória", "a", "b", -20.0, -40.0)}
-    c = dict.fromkeys(["bairro_receita", "municipio_receita", "uf_receita"])
-    dados = {
-        **c,
-        "id": UUID(int=1),
-        "hash": "",
-        "tipo": "pf",
-        "cep": "29050100",
-        "logradouro": "Rua X",
-        "numero": "1",
-        "bairro": "Centro",
-        "cidade": "Vitória",
-        "uf": "ES",
-    }
-    assert [n for n, _ in loc.alvo(dados, municipios).chaves] == [4]
-    assert [n for n, _ in loc.alvo({**dados, "tipo": "pj"}, municipios).chaves] == [1, 2, 3, 3, 4]
+    assert [n for n, _ in alvo(tipo="pf").chaves] == [4]
+    assert [n for n, _ in alvo().chaves] == [1, 2, 3, 3, 4]
+
+
+def test_localidade_conta_enderecos_e_nao_domicilios() -> None:
+    # 25 domicílios no mesmo endereço, com coordenadas quase iguais: é a casa de alguém
+    predio = [ponto("RUA X", 1, -20.3 - n / 1e6) for n in range(25)]
+    sem_numero = [ponto("RUA Y", "0", -20.3 - n / 1e4) for n in range(25)]
+    vizinhos = [ponto("RUA X", n, -20.31) for n in range(2, 21)]
+    assert posicao(predio, tipo="pf") == CENTRO
+    assert posicao(sem_numero, tipo="pf") == CENTRO
+    assert posicao([*predio, *vizinhos[:18]], tipo="pf") == CENTRO  # 19 endereços
+    # com 20 endereços vale o centro deles: o prédio pesa um, e não 25
+    assert posicao([*predio, *vizinhos], tipo="pf") == (-20.31, -40.3, 4)
+
+
+def test_localidade_homonima_vai_para_o_municipio() -> None:
+    aqui = [ponto("RUA X", n, -20.3 - n / 1e5) for n in range(1, 31)]
+    assert posicao(aqui, tipo="pf") == (-20.3, -40.3, 4)
+    outro_distrito = [ponto("RUA Y", n, -20.45 - n / 1e5) for n in range(1, 31)]
+    assert posicao([*aqui, *outro_distrito], tipo="pf") == CENTRO
+
+
+def test_rua_homonima_de_outro_bairro_nao_vence_o_cep() -> None:
+    certa = ponto("RUA X", 50, -20.30)
+    longe = ponto("RUA X", 1, -20.41, "29099100", "OUTRO")
+    perto = ponto("RUA X", 1, -20.302, "29050200")
+    assert posicao([certa, longe]) == (-20.3, -40.3, 3)
+    assert posicao([certa, perto]) == (-20.302, -40.3, 2)
+    # sem a rua no CEP não há com o que comparar
+    assert posicao([longe]) == (-20.41, -40.3, 2)
+
+
+@pytest.mark.parametrize(
+    ("cadastro", "arquivo"),
+    [
+        ({"logradouro": "Rua"}, ("RUA E", 1)),
+        ({"logradouro": "Rua E"}, ("RUA ", 1)),
+        ({"logradouro": "Rua"}, ("RUA ", 1)),
+        ({"numero": "1234567"}, ("RUA X", 123456)),
+        ({"numero": "123456"}, ("RUA X", 1234567)),
+        ({"numero": "1.250"}, ("RUA X", 1)),
+    ],
+)
+def test_nome_ou_numero_incompleto_nao_sai_exato(
+    cadastro: dict[str, str], arquivo: tuple[str, int]
+) -> None:
+    assert posicao([ponto(*arquivo, -20.3)], **cadastro)[2] >= 3
+
+
+def test_nome_e_numero_completos_seguem_exatos() -> None:
+    assert posicao([ponto("RUA E", 7, -20.3)], logradouro="R. E", numero="0007 A")[2] == 1
+    assert posicao([ponto("RUA X", 123456, -20.3)], numero="123456")[2] == 1
 
 
 def test_arquivo_ruim_nao_grava_nem_mostra_conteudo(
