@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 
 from app.robos import batimento
 
@@ -20,7 +20,7 @@ def engine() -> Iterator[Engine]:
 
 def test_robo_travado_nao_bate(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     batidas: list[str] = []
-    monkeypatch.setattr(batimento, "bater", lambda _e, robo, _r: batidas.append(robo))
+    monkeypatch.setattr(batimento, "presenca", lambda _e, robo: batidas.append(robo))
 
     @batimento.durante("suhai")
     def executar(_engine: Engine) -> None:
@@ -46,7 +46,7 @@ def test_batimento_que_falha_nao_muda_a_execucao(
     def fora(*_args: Any) -> None:
         raise RuntimeError("detalhe do banco")
 
-    monkeypatch.setattr(batimento, "bater", fora)
+    monkeypatch.setattr(batimento, "presenca", fora)
 
     @batimento.durante("youse")
     def executar(_engine: Engine) -> str:
@@ -59,7 +59,7 @@ def test_batimento_que_falha_nao_muda_a_execucao(
 
 def test_engine_por_posicao_ou_por_nome(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     usados: list[Engine] = []
-    monkeypatch.setattr(batimento, "bater", lambda e, _robo, _r: usados.append(e))
+    monkeypatch.setattr(batimento, "presenca", lambda e, _robo: usados.append(e))
 
     @batimento.durante("excelsior")
     def executar(engine: Engine, extra: int) -> int:
@@ -70,3 +70,26 @@ def test_engine_por_posicao_ou_por_nome(engine: Engine, monkeypatch: pytest.Monk
     assert executar(engine, extra=2) == 2
     assert executar(engine=engine, extra=3) == 3
     assert usados == [engine] * 3
+
+
+def test_passo_so_atualiza_a_presenca(owner_engine: Engine) -> None:
+    def linha() -> Any:
+        with owner_engine.connect() as conn:
+            return conn.execute(
+                text("SELECT * FROM robo_batimentos WHERE robo = 'excelsior'")
+            ).one_or_none()
+
+    @batimento.durante("excelsior")
+    def executar(_engine: Engine) -> None:
+        batimento.passo()
+
+    executar(owner_engine)  # o primeiro ponto da história do robô
+    primeira = linha()
+    assert primeira is not None and primeira.resultado == "ok"
+    batimento.bater(owner_engine, "excelsior", "erro", primeira.ultimo_em)
+    antes = linha()
+    executar(owner_engine)
+    depois = linha()
+    assert depois.ultimo_em > antes.ultimo_em
+    assert depois.resultado == "erro" and depois.proxima_em == antes.proxima_em
+    assert depois.resultado_desde == antes.resultado_desde

@@ -103,6 +103,20 @@ def registrar_batimento(
 
 # --- durante a execução (spec 047, regra 13) ---
 
+
+def presenca(engine: Engine, robo: str) -> None:
+    """Diz que o robô está vivo sem mexer no resultado do ciclo (robo_bater troca o resultado)."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO robo_batimentos (robo, resultado, versao, resultado_desde)"
+                " VALUES (:robo, 'ok', :versao, now())"
+                " ON CONFLICT (robo, etapa) DO UPDATE SET ultimo_em = now(), versao = :versao"
+            ),
+            {"robo": robo, "versao": VERSAO},
+        )
+
+
 _BATER: ContextVar[Callable[[], None] | None] = ContextVar("batimento_bater", default=None)
 
 
@@ -120,6 +134,10 @@ class Passos(list[str]):
         super().append(nome)
         passo()
 
+    def anotar(self, nome: str) -> None:
+        """Só anota. Entre a intenção de envio e a confirmação nada pode atrasar o robô."""
+        super().append(nome)
+
 
 def durante[**P, R](robo: Robo) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """Dentro da função decorada, cada passo() bate o ponto do robô. A função recebe a engine como
@@ -130,7 +148,7 @@ def durante[**P, R](robo: Robo) -> Callable[[Callable[P, R]], Callable[P, R]]:
         def executar(*args: P.args, **kwargs: P.kwargs) -> R:
             def f() -> None:
                 try:
-                    bater(cast(Engine, args[0] if args else kwargs["engine"]), robo, "ok")
+                    presenca(cast(Engine, args[0] if args else kwargs["engine"]), robo)
                 except Exception as erro:  # noqa: BLE001 — o ponto nunca muda o preparo nem o envio
                     log.warning("robô %s: batimento falhou (%s)", robo, type(erro).__name__)
 
