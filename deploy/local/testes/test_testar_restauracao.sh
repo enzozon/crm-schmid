@@ -42,7 +42,16 @@ ALTER TABLE corretores OWNER TO crm_owner;
 INSERT INTO inquilinos VALUES (1);
 INSERT INTO usuarios VALUES (1), (2);
 INSERT INTO corretores VALUES (1);
+CREATE TABLE justos_provas (tenant_id text, sha256 text);
 SQL
+
+# duas coletas da mesma prova fictícia, um parcial que não entra na cópia
+provas="$CRM_RAIZ/justos-prova/inquilino-1"
+mkdir -p "$provas"
+sha_prova=$(printf 'prova ficticia' | sha256sum | cut -d' ' -f1)
+printf 'prova ficticia' > "$provas/$sha_prova.json"
+printf 'x' > "$provas/.resto.parcial"
+sql -d "$CRM_BANCO" -c "INSERT INTO justos_provas SELECT 'inquilino-1', '$sha_prova' FROM generate_series(1, 2)"
 
 # Mantém os clientes reais e injeta somente os pontos de falha do dump.
 cp "$origem/testar-restauracao.sh" "$tmp/"
@@ -73,11 +82,12 @@ destino_existe() {
 }
 sucesso() {
   "$tmp/testar-restauracao.sh" > "$tmp/contagens"
-  diff -u <(printf 'inquilinos 1\nusuarios 2\ncorretores 1\n') "$tmp/contagens"
+  diff -u <(printf 'inquilinos 1\nusuarios 2\ncorretores 1\nprovas_justos 1\n') "$tmp/contagens"
   if destino_existe; then
     echo 'banco de teste permaneceu após sucesso' >&2
     exit 1
   fi
+  [[ -z $(find "$CRM_RAIZ" -name '.restauro-provas.*') ]]
   tail -n 1 "$tmp/historico" | grep -q 'robo-rodada backup ok .*teste semanal de restauração'
 }
 falha_esperada() {
@@ -97,6 +107,15 @@ sql -d "$CRM_BANCO" -c 'DELETE FROM corretores'
 falha_esperada 'tabela principal vazia: corretores'
 ! destino_existe || exit 1
 sql -d "$CRM_BANCO" -c 'INSERT INTO corretores VALUES (1)'
+
+mv "$provas/$sha_prova.json" "$tmp/prova"
+falha_esperada 'prova do índice sem arquivo'
+! destino_existe || exit 1
+printf 'outra' > "$provas/$sha_prova.json"
+falha_esperada 'prova alterada na cópia'
+[[ -z $(find "$CRM_RAIZ" -name '.restauro-provas.*') ]]
+mv "$tmp/prova" "$provas/$sha_prova.json"
+sucesso
 
 sql -d postgres -c 'CREATE DATABASE crm_restauro_teste'
 sql -d crm_restauro_teste -c 'CREATE TABLE sentinela(id int)'
@@ -142,4 +161,4 @@ for sinal in TERM KILL; do
   fi
 done
 
-echo 'teste de restauração: sucesso, dump truncado, tabela vazia, banco alheio, travas, ACL e interrupções OK'
+echo 'teste de restauração: sucesso, dump truncado, tabela vazia, provas, banco alheio, travas, ACL e interrupções OK'
