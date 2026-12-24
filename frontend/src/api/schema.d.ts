@@ -4339,6 +4339,11 @@ export interface components {
             falha?: string | null;
             pendencias?: components["schemas"]["PendenciasJustos"] | null;
             /**
+             * Meses Com Defeito
+             * @default []
+             */
+            meses_com_defeito: components["schemas"]["MesComDefeitoJustos"][];
+            /**
              * Publicar Automatico
              * @default false
              */
@@ -7934,6 +7939,16 @@ export interface components {
             /** Regras Falhas */
             regras_falhas: string[];
         };
+        /** MesComDefeitoJustos */
+        MesComDefeitoJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Motivo */
+            motivo: string;
+        };
         /** MesCorretoraJustos */
         MesCorretoraJustos: {
             /**
@@ -8948,6 +8963,16 @@ export interface components {
              * @default 0
              */
             anuais_com_estorno: number;
+            /**
+             * Meses Com Defeito
+             * @default 0
+             */
+            meses_com_defeito: number;
+            /**
+             * Mensais A Conferir
+             * @default 0
+             */
+            mensais_a_conferir: number;
         };
         /** PessoaMetas */
         PessoaMetas: {

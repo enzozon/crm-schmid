@@ -1,0 +1,166 @@
+# ruff: noqa: F811, E402
+"""Defeito do portal em mês já fechado (spec 046, regra 15, #490): portal falso, só dados fictícios,
+PostgreSQL com RLS."""
+
+import os
+from datetime import date, datetime
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from app.justos import coleta
+from app.justos.apolices import SEGREDO
+from app.justos.coletor import FUSO, extrato, meses_ate
+from app.robos import avisos
+from tests.test_justos_apolices_db import cancelamentos
+from tests.test_justos_automatica_db import publicar, realizado
+from tests.test_justos_coleta_db import configurar, outro_dia, portal, posicoes  # noqa: F401
+from tests.test_justos_coletor import bruto, linha
+from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, oficializar, sql
+from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
+
+VELHA = linha("velha", "100.00", str(FECHADA), (1, 10), "7.00")
+MENSAL = linha("mensal", "30.00", str(FECHADA), None, "3.00")
+DE_AGORA = [
+    linha("anual", "20.00", str(ABERTA), (1, 2), None),
+    linha("mensal", "30.00", str(ABERTA), None, None),
+    linha("mensal-de-agora", "40.00", str(ABERTA), None, None),
+]
+BOA = {FECHADA: [VELHA, MENSAL], ABERTA: DE_AGORA}
+# a linha repetida tomou o lugar da "velha", e entrou uma anual nova no mês aberto
+RUIM = {
+    FECHADA: [MENSAL, MENSAL],
+    ABERTA: [*DE_AGORA, linha("outra", "50", str(ABERTA), (1, 3), None)],
+}
+
+
+def coletar(
+    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]]
+) -> bool:
+    outro_dia(engine)
+    # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
+    sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
+    sql(engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
+    portal(
+        [
+            extrato(m, bruto(f"{m:%Y-%m}", por_mes.get(m, []), provisorio=m == ABERTA))
+            for m in meses_ate(datetime.now(FUSO).date())
+        ]
+    )
+    return coleta.rodar(engine, time.tenant)
+
+
+def vigente(engine: Engine, time: Time) -> Any:
+    return next(p for p in posicoes(engine, time.tenant) if p.ativa)
+
+
+def fechados(posicao: Any) -> Any:
+    return [
+        [x for x in posicao.payload[lista] if x[campo] < str(ANTERIOR)]
+        for lista, campo in (("months", "month"), ("days", "date"))
+    ]
+
+
+def preparar(engine: Engine, time: Time, portal: Any) -> Any:
+    configurar(time)
+    assert coletar(engine, time, portal, BOA) is True
+    p = vigente(engine, time)
+    publicar(time, p)
+    oficializar(engine, time, p.id, FECHADA)
+    assert (realizado(time, mes=FECHADA), realizado(time)) == (103000, 8000)
+    return p
+
+
+def test_mes_fechado_com_defeito_mantem_os_numeros_e_o_atual_avanca(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    antes = preparar(owner_engine, time_a, portal)
+    emitidas = cancelamentos(time_a, ano=FECHADA.year)["meses"][0]
+    detalhe = "SELECT * FROM justos_corretoras WHERE competencia=:m ORDER BY documento"
+    corretoras = sql(owner_engine, detalhe, m=FECHADA)
+    for _ in range(2):  # repetir não muda nada
+        assert coletar(owner_engine, time_a, portal, RUIM) is True
+        assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 23000)
+        assert fechados(vigente(owner_engine, time_a)) == fechados(antes) != [[], []]
+        assert cancelamentos(time_a, ano=FECHADA.year)["meses"][0] == emitidas
+        assert sql(owner_engine, detalhe, m=FECHADA) == corretoras != []
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["falha"] is None and estado["pendencias"]["meses_com_defeito"] == 1
+    motivo = f"O portal entregou uma linha repetida em {FECHADA:%Y-%m}."
+    assert estado["meses_com_defeito"] == [{"competencia": str(FECHADA), "motivo": motivo}]
+    assert portal.avisos[0] == ("justos_mes_antigo", f"{FECHADA:%m/%Y}: {motivo}")
+    # o portal corrigiu: a pendência some e os números são os mesmos
+    assert coletar(owner_engine, time_a, portal, RUIM | {FECHADA: BOA[FECHADA]}) is True
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert (estado["meses_com_defeito"], estado["pendencias"]["meses_com_defeito"]) == ([], 0)
+    assert fechados(vigente(owner_engine, time_a)) == fechados(antes)
+    assert realizado(time_a) == 23000
+    assert sql(owner_engine, "SELECT 1 FROM justos_apolices_movimentos") == []
+
+
+def test_defeito_antigo_avisa_uma_vez(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    enviados: list[str] = []
+    monkeypatch.setattr(coleta, "avisar", avisos.avisar)
+    monkeypatch.setattr(avisos, "configuracao", lambda: ("token-ficticio", "1"))
+
+    def enviar(texto: str, _cliente: Any = None) -> bool:
+        enviados.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    for _ in range(2):
+        assert coletar(owner_engine, time_a, portal, RUIM) is True
+        sql(owner_engine, "UPDATE robo_avisos SET enviado_em=enviado_em-interval '2 days'")
+    [texto] = enviados
+    assert f"{FECHADA:%m/%Y}" in texto and "linha repetida" in texto
+    assert "mensal" not in texto and "velha" not in texto
+
+
+def test_defeito_no_mes_aberto_ou_sem_numeros_guardados_recusa(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    assert coletar(owner_engine, time_a, portal, RUIM | {ABERTA: []}) is False  # nada a manter
+    assert posicoes(owner_engine, time_a.tenant) == []
+    antes = preparar(owner_engine, time_a, portal)
+    assert coletar(owner_engine, time_a, portal, BOA | {ABERTA: [DE_AGORA[1]] * 2}) is False
+    assert vigente(owner_engine, time_a).id == antes.id
+    assert realizado(time_a) == 8000
+
+
+def test_sem_o_segredo_nao_adivinha_a_mensal(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    antes = preparar(owner_engine, time_a, portal)
+    monkeypatch.delenv(SEGREDO)
+    assert coletar(owner_engine, time_a, portal, RUIM) is False
+    assert vigente(owner_engine, time_a).id == antes.id
+
+
+def test_numeros_mantidos_sao_do_proprio_tenant(
+    time_a: Time, time_b: Time, owner_engine: Engine, portal: Any
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    configurar(time_b)
+    # B não tem números guardados: não pode pegar os de A
+    assert coletar(owner_engine, time_b, portal, RUIM | {ABERTA: []}) is False
+    assert posicoes(owner_engine, time_b.tenant) == []
+
+
+def test_estorno_anual_grava_e_nao_muda_as_metas(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    estorno = linha("velha", "-100.00", str(FECHADA), (1, 10), None)
+    assert coletar(owner_engine, time_a, portal, BOA | {ABERTA: [*DE_AGORA, estorno]}) is True
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000)
+    assert portal.avisos == []
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["pendencias"]["anuais_com_estorno"] == 1

@@ -11,6 +11,7 @@ CNPJ.
 import argparse
 import sys
 from collections import defaultdict
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -30,6 +31,8 @@ PRIMEIRO_MES = date(2025, 4, 1)  # começo do histórico no portal
 METAS_DESDE = date(2026, 1, 1)
 PESSOA_FISICA = "pf"  # corretora com CPF: o número fica na página
 _CENTAVO = Decimal("0.01")
+# Sessão ou portal: valem para a leitura toda, não são defeito de um mês.
+_DA_LEITURA = {"navegador_sem_login", "erro_portal"}
 
 # Os números saem como texto (a menor forma decimal exata) para a conta nunca passar por float.
 _LER_MES = """async (mes) => {
@@ -104,6 +107,8 @@ class Extrato:
     premio: Decimal
     comissao: Decimal
     provisorio: bool
+    # Mês fechado que não deu para ler inteiro: as linhas só dizem que apólices já existiam.
+    defeito: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +134,8 @@ class Apuracao:
     mensais_com_duas_cobrancas: int  # no primeiro mês; só a primeira entra nas Metas
     anuais_com_estorno: int  # a devolução reduz a comissão; nas Metas fica a conferir
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
+    mensais_a_conferir: int  # podem ter começado em um mês antigo que não foi lido inteiro
+    defeitos: dict[date, str]  # mês fechado e motivo: os números dele não saem desta leitura
     emissoes: list[Emissao] = field(repr=False)  # para os detalhes das specs 051 e 052
 
 
@@ -199,9 +206,28 @@ def meses_ate(fim: date) -> list[date]:
     return meses
 
 
-def ler_extratos(pagina: Page, hoje: date) -> list[Extrato]:
+def _aproveitar(mes: date, bruto: dict[str, Any], defeito: str) -> Extrato:
+    """O que deu para ler de um mês fechado com defeito."""
+    linhas = []
+    for bruta in bruto.get("linhas", []):
+        with suppress(FalhaLista):
+            linhas.append(_linha(bruta))
+    return Extrato(mes, linhas, len(linhas), Decimal(0), Decimal(0), False, defeito)
+
+
+def ler_extratos(pagina: Page, hoje: date, abertura: date | None = None) -> list[Extrato]:
+    """Defeito em mês anterior a `abertura`, já fechado, fica no próprio mês; nos outros, recusa."""
     listas._sessao(pagina)
-    return [extrato(mes, pagina.evaluate(_LER_MES, f"{mes:%Y-%m}")) for mes in meses_ate(hoje)]
+    extratos = []
+    for mes in meses_ate(hoje):
+        bruto = pagina.evaluate(_LER_MES, f"{mes:%Y-%m}")
+        try:
+            extratos.append(extrato(mes, bruto))
+        except FalhaLista as falha:
+            if abertura is None or mes >= abertura or str(falha) in _DA_LEITURA:
+                raise
+            extratos.append(_aproveitar(mes, bruto, str(falha)))
+    return extratos
 
 
 def _centavos(valor: Decimal) -> int:
@@ -237,71 +263,131 @@ def _conferir(e: Extrato) -> None:
         raise FalhaLista(f"comissao_diverge_do_resumo {e.mes:%Y-%m}")
 
 
-def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
-    """Metas de 2026 em diante pelas regras 1 a 8. Falha inteira, nunca resultado parcial."""
+def apurar(
+    extratos: list[Extrato],
+    hoje: date,
+    abertura: date | None = None,
+    guardadas: dict[str, date] | None = None,
+) -> Apuracao:
+    """Metas de 2026 em diante pelas regras 1 a 8. Defeito em mês aberto recusa tudo, nunca há
+    resultado parcial. Em mês anterior a `abertura`, já fechado, vai para `defeitos` (regra 15), e
+    quem grava mantém os números que o mês já tem. `guardadas` é a emissão das apólices que o CRM já
+    conhece: sem ela não dá para dizer se uma mensal é nova quando falta parte do histórico."""
     if [e.mes for e in extratos] != meses_ate(hoje):
         raise FalhaLista("mes_faltando")
+
+    def fechado(dia: date) -> bool:
+        return abertura is not None and dia < abertura
+
+    defeitos: dict[date, str] = {}
+    ilegiveis: set[date] = set()  # as linhas podem faltar ou ter valor errado
     apolices: dict[str, list[tuple[date, Linha]]] = defaultdict(list)
     for e in extratos:
-        _conferir(e)
-        for li in e.linhas:
+        try:
+            if e.defeito:
+                raise FalhaLista(e.defeito)
+            _conferir(e)
+        except FalhaLista as falha:
+            if not fechado(e.mes):
+                raise
+            defeitos[e.mes] = str(falha)
+            if not str(falha).startswith("comissao_"):  # o prêmio e as linhas já conferiram
+                ilegiveis.add(e.mes)
+        for li in dict.fromkeys(e.linhas) if e.mes in ilegiveis else e.linhas:
             apolices[li.apolice].append((e.mes, li))
 
     emissoes: list[Emissao] = []
-    sem_parcela_1 = sem_cobranca = duas_cobrancas = com_estorno = 0
+    sem_parcela_1 = sem_cobranca = duas_cobrancas = com_estorno = a_conferir = 0
     for movimentos in apolices.values():
-        if len({li.tipo for _, li in movimentos}) != 1:
-            raise FalhaLista("apolice_anual_e_mensal")
-        primeiro_mes = movimentos[0][0]  # os extratos vêm em ordem de mês
-        depois: list[Linha] = []
-        if movimentos[0][1].tipo == "annual":
-            # No mesmo mês a ordem não diz nada: a cobrança vem antes do estorno dela.
-            primeiras = [
-                li
-                for _, li in sorted(movimentos, key=lambda m: (m[0], -m[1].premio))
-                if li.parcela and li.parcela[0] == 1
-            ]
-            if len(primeiras) > 1 and not (
-                primeiras[0].premio > 0 and _estornada([li.premio for li in primeiras])
-            ):
-                raise FalhaLista("parcela_1_repetida")
-            if not primeiras:
-                sem_parcela_1 += primeiro_mes >= METAS_DESDE
-                continue
-            emissao = primeiras[0]
-            if emissao.premio <= 0:
-                raise FalhaLista("parcela_1_sem_premio")
-            parcelas = emissao.parcela[1] if emissao.parcela else 1
-            com_estorno += emissao.dia >= METAS_DESDE and any(li.premio < 0 for _, li in movimentos)
-        else:
-            cobrancas = [li for mes, li in movimentos if mes == primeiro_mes and li.premio > 0]
-            if not cobrancas:
-                sem_cobranca += primeiro_mes >= METAS_DESDE
-                continue
-            duas_cobrancas += len(cobrancas) > 1 and primeiro_mes >= METAS_DESDE
-            emissao = min(cobrancas, key=lambda li: (li.movido_em, li.premio))
-            parcelas = 1
-            depois = sorted(
-                (li for _, li in movimentos if li is not emissao),
-                key=lambda li: li.movido_em,
-            )
-            depois = [li for li in depois if li.movido_em >= emissao.movido_em]
-        if emissao.dia > hoje:
-            raise FalhaLista("emissao_futura")
-        if emissao.dia >= METAS_DESDE:
-            devolvida = bool(depois) and depois[0].premio == -emissao.premio
-            emissoes.append(
-                Emissao(
-                    corretora=emissao.corretora,
-                    dia=emissao.dia,
-                    centavos=_centavos(emissao.premio * parcelas),
-                    apolice=emissao.apolice,
-                    anual=emissao.tipo == "annual",
-                    parcelas=parcelas,
-                    devolvida_em=min(depois[0].dia, hoje) if devolvida else None,
-                    cobrada_de_novo=devolvida and any(li.premio > 0 for li in depois),
+        try:
+            if len({li.tipo for _, li in movimentos}) != 1:
+                raise FalhaLista("apolice_anual_e_mensal")
+            primeiro_mes = movimentos[0][0]  # os extratos vêm em ordem de mês
+            anual = movimentos[0][1].tipo == "annual"
+            depois: list[Linha] = []
+            if anual:
+                # No mesmo mês a ordem não diz nada: a cobrança vem antes do estorno dela.
+                primeiras = [
+                    (mes, li)
+                    for mes, li in sorted(movimentos, key=lambda m: (m[0], -m[1].premio))
+                    if li.parcela and li.parcela[0] == 1
+                ]
+                if len(primeiras) > 1 and not (
+                    primeiras[0][1].premio > 0 and _estornada([li.premio for _, li in primeiras])
+                ):
+                    raise FalhaLista("parcela_1_repetida")
+                # Só o estorno, com a cobrança em um mês que não foi lido inteiro.
+                orfa = bool(primeiras) and (
+                    primeiras[0][1].premio < 0 and any(m < primeiras[0][0] for m in ilegiveis)
                 )
+                if not primeiras or orfa:
+                    sem_parcela_1 += primeiro_mes >= METAS_DESDE
+                    continue
+                mes_emissao, emissao = primeiras[0]
+                if emissao.premio <= 0:
+                    raise FalhaLista("parcela_1_sem_premio")
+                parcelas = emissao.parcela[1] if emissao.parcela else 1
+                com_estorno += emissao.dia >= METAS_DESDE and any(
+                    li.premio < 0 for _, li in movimentos
+                )
+            else:
+                mes_emissao = primeiro_mes
+                cobrancas = [li for mes, li in movimentos if mes == primeiro_mes and li.premio > 0]
+                if not cobrancas:
+                    sem_cobranca += primeiro_mes >= METAS_DESDE
+                    continue
+                duas_cobrancas += len(cobrancas) > 1 and primeiro_mes >= METAS_DESDE
+                emissao = min(cobrancas, key=lambda li: (li.movido_em, li.premio))
+                parcelas = 1
+                depois = sorted(
+                    (li for _, li in movimentos if li is not emissao),
+                    key=lambda li: li.movido_em,
+                )
+                depois = [li for li in depois if li.movido_em >= emissao.movido_em]
+            if emissao.dia > hoje:
+                raise FalhaLista("emissao_futura")
+            if emissao.dia < METAS_DESDE:
+                continue
+            # O valor não é confiável ou, na mensal, a devolução pode estar no que faltou ler.
+            if mes_emissao in ilegiveis or (not anual and any(m > mes_emissao for m in ilegiveis)):
+                if not fechado(emissao.dia):
+                    raise FalhaLista(defeitos.get(mes_emissao) or defeitos[max(ilegiveis)])
+                continue
+            if any(m < mes_emissao for m in ilegiveis):  # pode ter começado no que faltou ler
+                conhecida = (guardadas or {}).get(emissao.apolice)
+                if conhecida and conhecida.replace(day=1) != emissao.dia.replace(day=1):
+                    if anual:
+                        raise FalhaLista("parcela_1_repetida")
+                    continue
+                if conhecida is None and not anual:
+                    if not fechado(emissao.dia):
+                        if not guardadas:
+                            raise FalhaLista(defeitos[min(ilegiveis)])
+                        a_conferir += 1
+                    continue
+        except FalhaLista as falha:
+            # Só a cobrança mensal e a parcela 1 viram venda: o defeito é dos meses em que estão.
+            de_venda = [
+                (mes, li) for mes, li in movimentos if li.parcela is None or li.parcela[0] == 1
+            ]
+            if not all(fechado(mes) and fechado(li.dia) for mes, li in de_venda):
+                raise
+            for mes, _ in de_venda:
+                defeitos.setdefault(mes, str(falha))
+            continue
+        devolvida = bool(depois) and depois[0].premio == -emissao.premio
+        emissoes.append(
+            Emissao(
+                corretora=emissao.corretora,
+                dia=emissao.dia,
+                centavos=_centavos(emissao.premio * parcelas),
+                apolice=emissao.apolice,
+                anual=anual,
+                parcelas=parcelas,
+                devolvida_em=min(depois[0].dia, hoje) if devolvida else None,
+                cobrada_de_novo=devolvida and any(li.premio > 0 for li in depois),
             )
+        )
 
     dias, meses = somar(extratos, emissoes, {})
     return Apuracao(
@@ -318,6 +404,8 @@ def apurar(extratos: list[Extrato], hoje: date) -> Apuracao:
             for li in e.linhas
             if li.parcela is None or (li.parcela[0] == 1 and li.premio > 0)
         ),
+        mensais_a_conferir=a_conferir,
+        defeitos=dict(sorted(defeitos.items())),
         emissoes=emissoes,
     )
 

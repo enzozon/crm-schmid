@@ -7,6 +7,7 @@ aviso levam só somas, contagens e código do motivo.
 import hashlib
 import json
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
@@ -23,10 +24,10 @@ from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
 from app.cadastros.listas import FalhaLista, _reservar_login
 from app.justos import apolices
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
-from app.justos.configuracao import texto_falha
+from app.justos.configuracao import com_defeito, texto_falha
 from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
 from app.justos.rotas import CONFIGURACAO_MUDOU, abertura_justos, gravar
-from app.justos.schemas import PacoteJustos, PendenciasJustos
+from app.justos.schemas import DiaJustos, MesJustos, PacoteJustos, PendenciasJustos
 from app.metas.contexto import Contexto
 from app.robos.avisos import avisar
 
@@ -86,18 +87,20 @@ def pendencias(apuracao: Apuracao, hoje: date) -> PendenciasJustos:
         provisorios_antigos=sum(
             m.commission_provisional and m.month < mes_passado for m in apuracao.meses
         ),
+        meses_com_defeito=len(apuracao.defeitos),
+        mensais_a_conferir=apuracao.mensais_a_conferir,
     )
 
 
 def _ler_portal(
-    engine: Engine, tenant: UUID, hoje: date, com_lista: bool
+    engine: Engine, tenant: UUID, hoje: date, com_lista: bool, abertura: date | None = None
 ) -> tuple[list[Extrato], apolices.Lista | None]:
     """Extratos e, com `com_lista`, a situação das apólices: sem ela a coleta segue (spec 052)."""
     tela: list[str] = []
 
     def leitor(pagina: Page) -> tuple[list[Extrato], apolices.Lista | None]:
         tela.append(pagina.url)
-        extratos = ler_extratos(pagina, hoje)
+        extratos = ler_extratos(pagina, hoje, abertura)
         lista = apolices.ler_lista(pagina, hoje) if com_lista else None
         if pagina.url != tela[0]:
             # O login troca a tela; a lista de corretoras lê a que estava aberta.
@@ -162,6 +165,52 @@ def _iniciar(engine: Engine, tenant: UUID) -> tuple[UUID, UUID, bool] | str:
         return c.titular_id, c.atualizado_por, c.ativo
 
 
+def _emissoes_guardadas(db: Session, tenant: UUID, extratos: list[Extrato]) -> dict[str, date]:
+    """Emissão das apólices do extrato que o CRM já conhece; vazio sem o segredo."""
+    chave = apolices.segredo()
+    if chave is None:
+        return {}
+    emissoes: dict[str, date] = {
+        r.codigo: r.emissao
+        for r in db.execute(
+            text("SELECT codigo,emissao FROM justos_apolices WHERE tenant_id=:t"), {"t": tenant}
+        )
+    }
+    codigos = {
+        li.apolice: apolices._codigo(chave, tenant, li.apolice) for e in extratos for li in e.linhas
+    }
+    return {a: emissoes[codigo] for a, codigo in codigos.items() if codigo in emissoes}
+
+
+def _manter_fechados(
+    db: Session, tenant: UUID, apuracao: Apuracao, fechados: set[date]
+) -> Apuracao:
+    """Troca os meses fechados pelos números que já estão no banco: os oficiais ou, sem publicação,
+    os da posição vigente do portal. Sem nenhum dos dois não há o que manter, e a coleta recusa."""
+    dias = [d for d in apuracao.dias if d.date.replace(day=1) not in fechados]
+    meses = [m for m in apuracao.meses if m.month not in fechados]
+    for mes in sorted(fechados):
+        payload = db.scalar(
+            text("""
+            SELECT i.payload FROM justos_renda_importacoes i
+              LEFT JOIN justos_renda_competencias c ON c.tenant_id=i.tenant_id
+                   AND c.importacao_id=i.id AND c.competencia=:m
+             WHERE i.tenant_id=:t AND i.payload->'months' @> CAST(:tem AS jsonb)
+               AND (c.importacao_id IS NOT NULL OR i.ativa AND i.origem='portal')
+             ORDER BY c.importacao_id IS NULL LIMIT 1"""),
+            {"t": tenant, "m": mes, "tem": json.dumps([{"month": str(mes)}])},
+        )
+        if payload is None:
+            raise FalhaLista(next(iter(apuracao.defeitos.values())))
+        meses += [MesJustos(**m) for m in payload["months"] if m["month"] == str(mes)]
+        dias += [DiaJustos(**d) for d in payload["days"] if d["date"][:7] == f"{mes:%Y-%m}"]
+    return replace(
+        apuracao,
+        dias=sorted(dias, key=lambda d: d.date),
+        meses=sorted(meses, key=lambda m: m.month),
+    )
+
+
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
     apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos, agora: datetime,
@@ -175,10 +224,30 @@ def _gravar(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))"), {"k": f"justos:{tenant}"}
         )
         abertura = abertura_justos(db, tenant)
+        # Com defeito em mês antigo, nenhum mês fechado sai desta leitura (regra 15).
+        fechados = {m.month for m in apuracao.meses if apuracao.defeitos and m.month < abertura}
+        motivos = db.execute(
+            text(
+                "SELECT codigo AS c,a_conferir AS m FROM justos_apolices WHERE tenant_id=:t"
+                " AND emissao<:a AND a_conferir IS DISTINCT FROM 'fora_do_extrato'"
+            ),
+            {"t": tenant, "a": abertura},
+        ).mappings().all() if fechados else []  # fmt: skip
         apuracao, falha_apolices, conferida = apolices.aplicar(
             db, tenant, titular, extratos, apuracao, lista, agora, abertura
         )
-        detalhes = _detalhar(extratos, apuracao)
+        if motivos:  # a apólice que faltou ler não saiu do extrato: a emitida dela não zera
+            db.execute(
+                text(
+                    "UPDATE justos_apolices SET a_conferir=:m WHERE tenant_id=:t AND codigo=:c"
+                    " AND a_conferir='fora_do_extrato'"
+                ),
+                [{"t": tenant, **m} for m in motivos],
+            )
+        abertos = [m for m in apuracao.meses if m.month not in fechados]
+        detalhes = _detalhar(extratos, replace(apuracao, meses=abertos))
+        if fechados:
+            apuracao = _manter_fechados(db, tenant, apuracao, fechados)
         pacote = montar_pacote(apuracao, hoje, agora)
         try:
             ident = gravar(
@@ -222,7 +291,10 @@ def _gravar(
             ),
             {
                 "t": tenant,
-                "p": contagens.model_dump_json(),
+                "p": json.dumps(
+                    contagens.model_dump()
+                    | {"defeitos": {str(m): c for m, c in apuracao.defeitos.items()}}
+                ),
                 "d": falha_detalhe,
                 "a": falha_apolices,
                 "m": None if puladas is None else json.dumps(puladas),
@@ -269,16 +341,36 @@ def _avisar_preso(engine: Engine, tenant: UUID) -> None:
         )  # fmt: skip
 
 
+def _avisar_defeitos(engine: Engine, tenant: UUID, defeitos: dict[str, str]) -> None:
+    """Defeito antigo não se resolve sozinho: um aviso só por conjunto de meses e motivos."""
+    codigos = " ".join(f"{mes[:7]}:{c.split()[0]}" for mes, c in sorted(defeitos.items()))
+    print(f"justos_renda: meses com defeito {codigos}")
+    avisar(
+        engine, tenant, ROBO, "justos_mes_antigo",
+        "\n".join(f"{d.competencia:%m/%Y}: {d.motivo}" for d in com_defeito(defeitos)),
+        chave=codigos, desde=datetime.min.replace(tzinfo=UTC),
+    )  # fmt: skip
+
+
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
-) -> tuple[PendenciasJustos, int, str | None, str | None]:
+) -> tuple[PendenciasJustos, dict[str, str], int, str | None, str | None]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
-    extratos, lista = _ler_portal(engine, tenant, hoje, com_lista=apolices.segredo() is not None)
-    apuracao = apurar(extratos, hoje)
+    with Session(engine) as db:
+        abertura = abertura_justos(db, tenant)
+    extratos, lista = _ler_portal(
+        engine, tenant, hoje, com_lista=apolices.segredo() is not None, abertura=abertura
+    )
+    with Session(engine) as db:
+        guardadas = _emissoes_guardadas(db, tenant, extratos)
+    apuracao = apurar(extratos, hoje, abertura, guardadas)
     contagens = pendencias(apuracao, hoje)
-    return contagens, *_gravar(
-        engine, tenant, titular, por, extratos, apuracao, lista, contagens, agora
+    defeitos = {str(mes): codigo for mes, codigo in apuracao.defeitos.items()}
+    return (
+        contagens,
+        defeitos,
+        *_gravar(engine, tenant, titular, por, extratos, apuracao, lista, contagens, agora),
     )
 
 
@@ -294,7 +386,9 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens, pulados, sem_detalhe, sem_apolices = _coletar(engine, tenant, titular, por)
+            contagens, defeitos, pulados, sem_detalhe, sem_apolices = _coletar(
+                engine, tenant, titular, por
+            )
         except FalhaLista as erro:
             falha = str(erro)
         except SQLAlchemyError:
@@ -303,6 +397,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             falha = "falha_na_coleta"
         else:
             print(f"justos_renda: concluida {contagens.model_dump_json()}")
+            if defeitos:
+                _avisar_defeitos(engine, tenant, defeitos)
             if pulados:
                 print(f"justos_renda: meses pulados na publicação {pulados}")
             if sem_detalhe:

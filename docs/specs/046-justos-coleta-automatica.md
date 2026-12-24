@@ -14,7 +14,7 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
 3. **Renovação anual conta** como emissão nova, igual às demais.
 4. **Comissão** = total do extrato mensal do portal (`statement_gross`), com todas as parcelas. O mês corrente é provisório até o portal fechar. Nunca é calculada por percentual.
 5. Valor negativo nas apólices mensais (estorno) reduz a comissão, porque já vem no extrato, e não reduz as Metas.
-6. **Conferência antes de aceitar:** a soma das linhas precisa bater com o resumo do portal em cada mês, até 1 centavo por linha, e o número de linhas com o total informado. Divergência recusa a coleta inteira e avisa. No mês provisório o portal deixa a comissão vazia em todas as linhas: nesse caso conferem o prêmio e o número de linhas, e a comissão é a do resumo. Comissão vazia em mês fechado, ou em só parte das linhas, recusa.
+6. **Conferência antes de aceitar:** a soma das linhas precisa bater com o resumo do portal em cada mês, até 1 centavo por linha, e o número de linhas com o total informado. Divergência em mês aberto recusa a coleta inteira e avisa; em mês fechado vale a regra 15. No mês provisório o portal deixa a comissão vazia em todas as linhas: nesse caso conferem o prêmio e o número de linhas, e a comissão é a do resumo. Comissão vazia em mês fechado, ou em só parte das linhas, recusa.
 7. Apólice anual de 2026 sem a parcela 1 no extrato não entra nas Metas. A coleta mostra a quantidade como pendência e não bloqueia o resto.
 8. O histórico é lido desde o primeiro mês do portal (04/2025), só para saber o que já foi emitido antes. As Metas recebem de janeiro/2026 em diante.
 9. **Titular escolhido uma vez** pelo editor de Metas. Sem titular, a coleta não grava.
@@ -23,6 +23,12 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
 12. **Uma fonte por vez.** Com a coleta automática ligada, a importação do JSON do bot externo é recusada com o motivo.
 13. **Fechamento do mês (#488).** Vale a regra 7 da spec 045: o mês anterior fecha na primeira coleta conferida do primeiro dia útil, na mesma transação que publica. Não fecham o mês: coleta com falha (o aviso do Telegram diz qual mês segue aberto), atualização automática suspensa (fecha quando o editor publicar a leitura) e, com apólices já guardadas (spec 052), coleta ou arquivo importado que não as conferiu: fechar assim descontaria ou creditaria em dobro quando o segredo voltasse. Mês pulado por lançamento manual ou por outro titular fecha como está e aparece em `meses_pulados`, salvo se a leitura publicada do outro titular não conferiu as apólices.
 14. **Estorno de apólice anual (#490).** A linha negativa que repete apólice e parcela de uma cobrança, com o mesmo valor e uma vez só, é o estorno dela: no mesmo mês, ou na parcela 1 também em mês seguinte. Reduz a comissão, que já vem no extrato, e nunca conta como venda. A emissão continua inteira nas Metas, e a apólice aparece na pendência "a conferir": o dono ainda não decidiu se a parcela devolvida desconta. Repetição positiva, valor diferente do cobrado, segundo estorno e estorno anterior à cobrança seguem recusados.
+15. **Defeito em mês já fechado não impede o atual (#490).** Linha repetida, soma que não bate, página faltando, formato novo ou apólice incoerente em mês fechado fica no próprio mês, que vira pendência e um aviso só, com o motivo. Enquanto houver defeito antigo:
+    - todos os meses fechados mantêm os números do banco (os oficiais ou, sem publicação, os da posição vigente do portal), também na divisão por corretora e nas emitidas da spec 052. Sem números guardados, a coleta recusa;
+    - as anuais entram no mês aberto normalmente. A mensal só entra se o CRM já a tinha visto nascer naquele mês: ela pode ter começado no que faltou ler. A desconhecida fica a conferir, fora das Metas. Sem o segredo das apólices não há como separar, e a coleta recusa;
+    - cancelamento de apólice do mês ilegível, e de mensal anterior a ele, espera o portal corrigir.
+
+    Defeito que toca o mês aberto segue recusando tudo, assim como sessão vencida e portal fora do ar.
 
 Desde a [spec 052](052-justos-cancelamentos.md), o número de parcelas da emissão é o original guardado, não o que o portal mostra depois de cancelar, e o cancelamento de apólice que já contou desconta das Metas.
 
@@ -52,7 +58,7 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 - Virada do mês → cada coleta conferida ainda atualiza o mês anterior; a primeira do primeiro dia útil atualiza e fecha (regra 13).
 - Coleta do primeiro dia útil falhou, ou o servidor estava desligado → o mês segue aberto e fecha na próxima coleta conferida.
 - Coleta iniciada antes da meia-noite (São Paulo) → vale o dia em que começou.
-- Apólice com parcela 1 repetida ou sem prêmio, linha repetida no mesmo mês (salvo o estorno da regra 14) ou emissão com data futura → recusa a coleta e avisa.
+- Apólice com parcela 1 repetida ou sem prêmio, linha repetida no mesmo mês (salvo o estorno da regra 14) ou emissão com data futura → recusa a coleta e avisa, salvo se tudo estiver em mês fechado (regra 15).
 - Mensal com mais de uma cobrança no primeiro mês → conta a primeira e aparece como pendência.
 
 ## Permissões

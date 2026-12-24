@@ -373,6 +373,138 @@ def test_data_sem_fuso_e_resumo_de_outro_mes() -> None:
             extrato(abril, bruto("2025-04", [], **resumo))
 
 
+# --- defeito em mês já fechado (regra 15): junho é o mês aberto ---
+
+ABERTO = date(2026, 6, 1)
+MARCO = date(2026, 3, 1)
+
+
+def isolar(
+    por_mes: dict[str, list[dict[str, Any]]],
+    guardadas: dict[str, date] | None = None,
+    resumo: dict[str, str] | None = None,
+) -> Apuracao:
+    """Como `calcular`, com os meses antes de junho fechados; `resumo` muda o de março."""
+    extratos = [
+        extrato(
+            m,
+            bruto(
+                f"{m:%Y-%m}", por_mes.get(f"{m:%Y-%m}", []), **(resumo or {} if m == MARCO else {})
+            ),
+        )
+        for m in meses_ate(HOJE)
+    ]
+    return apurar(extratos, HOJE, ABERTO, guardadas)
+
+
+NOVA = linha("nova", "20.00", "2026-06-10", (1, 2), None)
+REPETIDA = linha("x", "10.00", "2026-03-04", (3, 10))
+
+
+@pytest.mark.parametrize(
+    ("linhas", "resumo", "motivo"),
+    [
+        ([REPETIDA] * 2, {}, "linha_repetida 2026-03"),
+        ([REPETIDA], {"premio": "99"}, "premio_diverge_do_resumo 2026-03"),
+        ([REPETIDA], {"comissao": "99"}, "comissao_diverge_do_resumo 2026-03"),
+        ([REPETIDA | {"comissao": None}], {}, "comissao_vazia 2026-03"),
+        ([linha("x", "0.00", "2026-03-04", (1, 1))], {}, "parcela_1_sem_premio"),
+        ([REPETIDA, linha("x", "10.00", "2026-03-04")], {}, "apolice_anual_e_mensal"),
+    ],
+)
+def test_defeito_em_mes_fechado_nao_impede_o_atual(
+    linhas: list[dict[str, Any]], resumo: dict[str, str], motivo: str
+) -> None:
+    a = isolar({"2026-03": linhas, "2026-06": [NOVA]}, resumo=resumo)
+    assert a.defeitos == {MARCO: motivo}
+    assert metas(a) == {"2026-06-10": 4000}
+
+
+def test_defeito_no_mes_aberto_recusa_mesmo_com_os_outros_fechados() -> None:
+    for linhas, motivo in (
+        ([linha("x", "10.00", "2026-06-04", (3, 10), None)] * 2, "linha_repetida 2026-06"),
+        ([linha("x", "0.00", "2026-06-04", (1, 1), None)], "parcela_1_sem_premio"),
+    ):
+        with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+            isolar({"2026-06": linhas})
+    # a parcela 1 repetida chega ao mês aberto: contaria como venda nova
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        isolar({"2026-03": [linha("a", "9", "2026-03-04", (1, 2))], "2026-06": [
+            linha("a", "9", "2026-06-04", (1, 2), None)]})  # fmt: skip
+    # a linha do mês com defeito cai, em São Paulo, no mês aberto
+    with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
+        isolar({"2026-03": [REPETIDA, REPETIDA, linha("a", "9", "2026-06-01", (1, 2))]})
+
+
+def test_sem_defeito_o_mes_fechado_nao_muda_a_conta() -> None:
+    por_mes = {
+        "2026-03": [linha("a", "10.00", "2026-03-04", (1, 10)), linha("m", "5.00", "2026-03-05")],
+        "2026-06": [NOVA, linha("m", "5.00", "2026-06-05", comissao=None)],
+    }
+    assert isolar(por_mes) == calcular(por_mes)
+    assert calcular(por_mes).defeitos == {}
+
+
+def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
+    mensais = ("lida", "velha", "ja", "?")
+    junho = [NOVA, *(linha(a, "50.00", "2026-06-05", comissao=None) for a in mensais)]
+    por_mes = {
+        "2026-03": [REPETIDA, REPETIDA, linha("lida", "50.00", "2026-03-05")],
+        "2026-06": junho,
+    }
+    guardadas = {"velha": date(2026, 3, 9), "ja": date(2026, 6, 5)}
+    a = isolar(por_mes, guardadas)
+    # só a que o CRM já tinha visto nascer em junho; a que ninguém conhece fica a conferir
+    assert metas(a) == {"2026-06-05": 5000, "2026-06-10": 4000}
+    assert a.mensais_a_conferir == 1
+    with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
+        isolar(por_mes)  # sem o que já foi guardado, não há como separar
+    # a anual conhecida de outro mês não é venda nova
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        isolar(por_mes, guardadas | {"nova": date(2026, 3, 1)})
+
+
+def test_estorno_com_a_cobranca_em_mes_ilegivel_nao_recusa_o_atual() -> None:
+    estorno = linha("a", "-9.00", "2026-06-04", (1, 2), None)
+    a = isolar({"2026-03": [REPETIDA] * 2, "2026-06": [estorno, NOVA]})
+    assert metas(a) == {"2026-06-10": 4000}
+    with pytest.raises(FalhaLista, match="^parcela_1_sem_premio$"):
+        isolar({"2026-06": [estorno, NOVA]})
+
+
+def test_mensal_com_devolucao_em_mes_ilegivel_sai_da_conferencia() -> None:
+    """Sem a linha da devolução, o cancelamento já descontado voltaria como crédito."""
+    a = isolar({"2026-02": [linha("m", "50.00", "2026-02-05")], "2026-03": [REPETIDA] * 2})
+    assert a.emissoes == []
+
+
+def test_leitura_isola_so_o_mes_fechado() -> None:
+    def pagina(ruim: str, resposta: dict[str, Any]) -> MagicMock:
+        pg = MagicMock(url="https://assessorias.justos.com.br/producao")
+        pg.locator.return_value.count.return_value = 0
+        pg.evaluate.side_effect = lambda _js, mes: resposta if mes == ruim else bruto(mes, [])
+        return pg
+
+    sem_data = bruto("2026-03", [REPETIDA, REPETIDA | {"apolice": "y", "movido_em": None}])
+    [e] = [e for e in coletor.ler_extratos(pagina("2026-03", sem_data), HOJE, ABERTO) if e.defeito]
+    assert (e.mes, e.defeito, [li.apolice for li in e.linhas]) == (
+        MARCO,
+        "formato_novo data",
+        ["x"],
+    )
+    faltou = {"erro": "paginacao_incompleta"}
+    extratos = coletor.ler_extratos(pagina("2026-03", faltou), HOJE, ABERTO)
+    assert apurar(extratos, HOJE, ABERTO).defeitos == {MARCO: "paginacao_incompleta"}
+    for mes, resposta, abertura in (
+        ("2026-06", faltou, ABERTO),
+        ("2026-03", faltou, None),
+        ("2026-03", {"erro": "erro_portal"}, ABERTO),
+        ("2026-03", {"erro": "navegador_sem_login"}, ABERTO),
+    ):
+        with pytest.raises(FalhaLista, match=f"^{resposta['erro']}$"):
+            coletor.ler_extratos(pagina(mes, resposta), HOJE, abertura)
+
+
 # --- leitura na página (Chromium real, API simulada, sem rede) ---
 
 SEGREDOS = ("Segurado Fictício", "ABC1D23", "00000000191", "token-ficticio", "Corretora Fictícia")

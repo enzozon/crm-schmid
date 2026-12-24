@@ -11,6 +11,7 @@ from app.justos.schemas import (
     CompetenciaPulada,
     ConfigurarColetaJustos,
     FechamentoPendenteJustos,
+    MesComDefeitoJustos,
 )
 from app.metas.contexto import Contexto, Ctx
 
@@ -80,6 +81,14 @@ def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
     return [
         CompetenciaPulada.model_validate({"competencia": mes, "motivo": motivo})
         for mes, motivo in sorted((meses or {}).items())
+    ]
+
+
+def com_defeito(defeitos: dict[str, str] | None) -> list[MesComDefeitoJustos]:
+    """`defeitos` é o mês (AAAA-MM-01) e o código do motivo."""
+    return [
+        MesComDefeitoJustos.model_validate({"competencia": mes, "motivo": texto_falha(codigo)})
+        for mes, codigo in sorted((defeitos or {}).items())
     ]
 
 
@@ -155,6 +164,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
         dict(r)
         | {
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
+            "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
             "meses_pulados": pulados(r["meses_pulados"]),
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]

@@ -21,6 +21,8 @@ const PENDENCIA = {
   dia_fora_do_extrato: 'Emissões com data fora do mês do extrato',
   provisorios_antigos: 'Meses anteriores ao mês passado com comissão ainda provisória no portal',
   anuais_com_estorno: 'Anuais com parcela devolvida, a conferir (a comissão caiu, as Metas não)',
+  meses_com_defeito: 'Meses fechados com defeito no portal, mantidos com os números que já tinham',
+  mensais_a_conferir: 'Mensais que podem ter começado em um mês com defeito (fora das Metas)',
 } satisfies Record<keyof Pendencias, string>;
 
 const SUSPENSA = {
@@ -122,6 +124,9 @@ function ColetaAutomatica({ coleta, titulares, ocupado, larga, salvar }: {
             <ul className="just-lista">
               {pendencias.map((k) => (
                 <li key={k}>{PENDENCIA[k]}: <strong>{coleta.pendencias?.[k]}</strong></li>
+              ))}
+              {coleta.meses_com_defeito.map((m) => (
+                <li key={m.competencia}>{formatarData(m.competencia).slice(3)}: {m.motivo}</li>
               ))}
             </ul>
           </div>
