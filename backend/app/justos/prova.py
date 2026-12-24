@@ -149,7 +149,7 @@ def _perdidas(db: Session, tenant: UUID) -> set[date]:
 
 def guardar(
     db: Session, tenant: UUID, importacao: UUID, extratos: list[Extrato],
-    defeitos: dict[date, str], agora: datetime,
+    defeitos: dict[date, str], agora: datetime, falha_apolices: str | None,
 ) -> list[str]:  # fmt: skip
     """Grava os arquivos e depois o índice, na transação e com a trava da coleta. Nunca derruba a
     coleta: devolve os códigos do que ficou sem prova. Se a transação cair depois, sobra arquivo sem
@@ -157,6 +157,8 @@ def guardar(
     chave = segredo()
     if chave is None:
         return ["prova_sem_segredo"]
+    if falha_apolices == "segredo_mudou":  # o HMAC não cruzaria com justos_apolices
+        return ["prova_segredo_mudou"]
     falhas = []
     try:
         provas, sem_disco = [], set()
@@ -191,14 +193,17 @@ def guardar(
                     ),
                     provas,
                 )
+    except SQLAlchemyError:
+        return [*falhas, "prova_sem_indice"]
+    except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
+        return [*falhas, "prova_falhou"]
+    try:
         with db.begin_nested():
             perdidas = _perdidas(db, tenant)
-        if perdidas:
-            falhas.append(_codigo_dos_meses("prova_perdida", perdidas))
-    except SQLAlchemyError:
-        falhas.append("prova_sem_indice")
-    except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
-        falhas.append("prova_falhou")
+    except Exception:  # noqa: BLE001 — o índice desta coleta já entrou: só a conferência falhou
+        return [*falhas, "prova_nao_conferida"]
+    if perdidas:
+        falhas.append(_codigo_dos_meses("prova_perdida", perdidas))
     return falhas
 
 

@@ -70,6 +70,10 @@ FALHAS = {
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
     "prova_sem_segredo": "Falta no servidor o segredo que protege o código das apólices. Nenhum "
     "mês desta coleta ficou com arquivo de prova.",
+    "prova_segredo_mudou": "O segredo que protege o código das apólices mudou. Nenhum mês desta "
+    "coleta ficou com arquivo de prova.",
+    "prova_nao_conferida": "A prova desta coleta foi guardada, mas não deu para conferir se os "
+    "arquivos das coletas anteriores continuam no disco.",
     "prova_sem_disco": "O arquivo de prova não pôde ser gravado no disco",
     "prova_sem_indice": "O arquivo de prova não entrou no índice. Nenhum mês desta coleta ficou "
     "com prova.",

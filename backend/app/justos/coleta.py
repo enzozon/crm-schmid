@@ -300,7 +300,9 @@ def _gravar(
                 "m": None if puladas is None else json.dumps(puladas),
             },
         )
-        falhas_prova = prova.guardar(db, tenant, ident, extratos, apuracao.defeitos, agora)
+        falhas_prova = prova.guardar(
+            db, tenant, ident, extratos, apuracao.defeitos, agora, falha_apolices
+        )
     return len(puladas or {}), falha_detalhe, falha_apolices, falhas_prova
 
 
