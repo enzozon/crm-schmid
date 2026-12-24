@@ -4242,6 +4242,8 @@ export interface components {
             /** Rodando */
             rodando: boolean;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
+            /** Ultima Previa Em */
+            ultima_previa_em: string | null;
         };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {

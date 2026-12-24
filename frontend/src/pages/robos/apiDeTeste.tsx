@@ -45,6 +45,7 @@ export function cartao(robo: NomeRobo, extra: Partial<Cartao> = {}): Cartao {
     envio_real: ehSeg ? false : null,
     pausado_motivo: null,
     versao: ehSeg ? { codigo: 'bb65b70', data: '2026-12-15', atual: true } : null,
+    ultima_previa_em: null,
     ...extra,
   };
 }

@@ -142,6 +142,15 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     expect(screen.getByRole('link', { name: 'Voltar para robôs' })).toHaveAttribute('href', '/robos');
   });
 
+  it.each([
+    ['2026-01-05T13:30:00Z', 'Última prévia pronta: 05/01, 10:30'],
+    [null, 'Última prévia pronta: nenhuma ainda'],
+  ])('mostra a última prévia pronta da seguradora (%s)', async (ultima_previa_em, texto) => {
+    mudar('excelsior', { ultima_previa_em });
+    api.montar('gestor', '/robos/excelsior');
+    expect(await screen.findByRole('article', { name: 'Excelsior' })).toHaveTextContent(texto);
+  });
+
   it('filtra Falhas de 30 dias entre Todas, Abertas e Resolvidas incluindo tipo dado (todos=true) sem expor código técnico', async () => {
     api.diagnostico = {
       causa: 'layout_mudou',
