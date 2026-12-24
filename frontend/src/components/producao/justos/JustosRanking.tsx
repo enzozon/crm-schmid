@@ -1,4 +1,5 @@
 import type { FiltrosJustos, NaoVinculadasJustos, RankingJustos, ValoresApolicesJustos } from '../../../api/justos';
+import { IconBarChart } from '../../Icons';
 import { reais } from '../../../pages/metas/api';
 import { Link } from '../../../router';
 import { formatarCnpj } from '../../../utils/documentos';
@@ -181,7 +182,12 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
         <section className="surface-card" aria-labelledby="justos-ranking-insights">
           <h3 id="justos-ranking-insights" className="surface-card-title">Insights</h3>
           <ul className="insights-list">
-            {insights.map(({ regra, texto }) => <li key={regra} className="insights-item">{texto}</li>)}
+            {insights.map(({ regra, texto }) => (
+              <li key={regra} className="insights-item">
+                <span className="insights-badge" aria-hidden="true">{IconBarChart}</span>
+                <span>{texto}</span>
+              </li>
+            ))}
           </ul>
         </section>
       )}
