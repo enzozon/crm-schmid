@@ -29,9 +29,13 @@ from tests.test_publico_pedido import tenant as tenant
 from tests.test_publico_pedido import zera_limites as zera_limites
 
 INDISPONIVEL = (422, {"detail": {"campo": "remocao_indisponivel"}})
+# SQL de `aprovada_em` para o documento anexado depois da aprovação
+DEPOIS_DA_APROVACAO = "d.criado_em - interval '1 microsecond'"
 
 
-def execucao(owner: Engine, documento: str, situacao: str, aprovada: str) -> None:
+def execucao(
+    owner: Engine, documento: str, situacao: str, aprovada: str, seguradora: str | None = None
+) -> None:
     """Execução do par do pedido do documento; `aprovada` é SQL relativo a d.criado_em."""
     sql(
         owner,
@@ -42,9 +46,10 @@ def execucao(owner: Engine, documento: str, situacao: str, aprovada: str) -> Non
         " CASE WHEN :s = 'rodando' THEN now() + interval '5 minutes' END,"
         f" {aprovada} FROM pedido_seguradoras s"
         " JOIN pedido_documentos d ON (d.tenant_id, d.pedido_id) = (s.tenant_id, s.pedido_id)"
-        " WHERE d.id = :d LIMIT 1",
+        " WHERE d.id = :d AND s.seguradora = coalesce(:g, s.seguradora) LIMIT 1",
         s=situacao,
         d=documento,
+        g=seguradora,
     )
 
 
@@ -58,14 +63,22 @@ def token(portal: TestClient, tenant: uuid.UUID, equipe: dict[str, Pessoa]) -> s
 
 
 @pytest.mark.parametrize(
-    "situacao, aprovada, esperado",
+    "status, situacao, aprovada, esperado",
     [
-        ("faltam_documentos", "d.criado_em + interval '1 microsecond'", INDISPONIVEL),
-        ("faltam_documentos", "d.criado_em", INDISPONIVEL),
-        ("faltam_documentos", "NULL", INDISPONIVEL),
+        # o par segue pronto_para_envio enquanto a Youse espera documento (0064)
+        (
+            "pronto_para_envio",
+            "faltam_documentos",
+            "d.criado_em + interval '1 microsecond'",
+            INDISPONIVEL,
+        ),
+        ("pronto_para_envio", "faltam_documentos", "d.criado_em", INDISPONIVEL),
+        ("pronto_para_envio", "faltam_documentos", "NULL", INDISPONIVEL),
         # anexado depois da aprovação: fora da lista
-        ("faltam_documentos", "d.criado_em - interval '1 microsecond'", (204, None)),
-        ("revisao_manual", "NULL", (204, None)),
+        ("pronto_para_envio", "faltam_documentos", DEPOIS_DA_APROVACAO, (204, None)),
+        # só a espera de documentos abre a exceção do par liberado
+        ("pronto_para_envio", "revisao_manual", DEPOIS_DA_APROVACAO, INDISPONIVEL),
+        ("em_analise", "revisao_manual", "NULL", (204, None)),
     ],
 )
 def test_portal_nao_remove_o_que_a_retomada_usa(
@@ -73,11 +86,13 @@ def test_portal_nao_remove_o_que_a_retomada_usa(
     token: str,
     owner_engine: Engine,
     raiz: Path,
+    status: str,
     situacao: str,
     aprovada: str,
     esperado: tuple[int, Any],
 ) -> None:
     documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, "excelsior", status)
     execucao(owner_engine, documento, situacao, aprovada)
     assert resposta(remover(portal, token, documento)) == esperado
     sobra = 1 if esperado == INDISPONIVEL else 0
@@ -353,6 +368,56 @@ def test_um_par_liberado_basta_para_recusar(
     assert sql(owner_engine, "SELECT count(*), count(DISTINCT status) FROM pedido_seguradoras") == [
         (2, 2)
     ]
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+    assert ids(owner_engine) == {documento} and len(arquivos(raiz)) == 1
+
+
+def test_youse_aprovado_fica_e_anexado_depois_sai(
+    portal: TestClient,
+    tenant: uuid.UUID,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    raiz: Path,
+) -> None:
+    sql(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " SELECT tenant_id, 'youse', requisitos FROM seguradora_config"
+        " WHERE tenant_id = :t AND seguradora = 'bradesco'",
+        t=tenant,
+    )
+    token = criar_no_portal(portal, ("youse", "mapfre"))
+    aprovado = enviar(portal, token, cartao()).json()["id"]
+    a_mais = enviar(portal, token, cartao() + b"\n").json()["id"]
+    _status(owner_engine, "youse", "pronto_para_envio")
+    # a execução da Youse só nasce com o serviço batendo (0064)
+    sql(
+        owner_engine,
+        "INSERT INTO robo_batimentos (robo, resultado, ultimo_em) VALUES ('youse', 'ok', now())",
+    )
+    # aprovada entre os dois anexos
+    execucao(owner_engine, a_mais, "faltam_documentos", DEPOIS_DA_APROVACAO, "youse")
+    # outra seguradora liberada no mesmo pedido segura os dois
+    _status(owner_engine, "mapfre", "pronto_para_envio")
+    assert resposta(remover(portal, token, a_mais)) == INDISPONIVEL
+    assert ids(owner_engine) == {aprovado, a_mais} and len(arquivos(raiz)) == 2
+    _status(owner_engine, "mapfre", "em_analise")
+    assert resposta(remover(portal, token, aprovado)) == INDISPONIVEL
+    assert remover(portal, token, a_mais).status_code == 204
+    assert ids(owner_engine) == {aprovado} and len(arquivos(raiz)) == 1
+
+
+def test_execucao_reconciliada_nao_solta_o_par_liberado(
+    portal: TestClient, token: str, owner_engine: Engine, raiz: Path
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    _status(owner_engine, "excelsior", "pronto_para_envio")
+    execucao(owner_engine, documento, "faltam_documentos", DEPOIS_DA_APROVACAO)
+    sql(
+        owner_engine,
+        "UPDATE robo_execucoes SET reconciliada_em = now(),"
+        " reconciliada_por = (SELECT id FROM usuarios LIMIT 1)",
+    )
     assert resposta(remover(portal, token, documento)) == INDISPONIVEL
     assert ids(owner_engine) == {documento} and len(arquivos(raiz)) == 1
 
