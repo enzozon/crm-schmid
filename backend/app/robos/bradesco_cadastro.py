@@ -2219,8 +2219,19 @@ def registrar_sondagem(
 ) -> None:
     """Grava no par; ja_cadastrado conclui sozinho só com a flag ligada (fase automática)."""
     concluiu = False
+    concluir = resultado == "ja_cadastrado" and fixos.get("sondagem_conclui_sozinha") is True
     with Session(engine) as s, s.begin():
         ids = {"t": tenant, "p": par}
+        if concluir:
+            # #541: CNPJ antes do par, como cadastro_mudar_status e a remoção pelo portal
+            s.execute(
+                text(
+                    "SELECT pg_advisory_xact_lock(hashtextextended("
+                    "format('cadastro:%s:%s', tenant_id, cnpj), 0))"
+                    " FROM pedido_seguradoras WHERE tenant_id = :t AND id = :p"
+                ),
+                ids,
+            )
         anterior = s.execute(
             text(
                 "SELECT sondagem_resultado FROM pedido_seguradoras"
@@ -2236,7 +2247,7 @@ def registrar_sondagem(
             ),
             {**ids, "r": resultado, "agora": agora},
         )
-        if resultado == "ja_cadastrado" and fixos.get("sondagem_conclui_sozinha") is True:
+        if concluir:
             # transição oficial do robô (0055): trava do CNPJ, histórico, auditoria e carteira
             concluiu = bool(
                 s.execute(

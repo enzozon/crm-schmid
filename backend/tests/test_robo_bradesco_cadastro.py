@@ -1064,6 +1064,48 @@ def _ids(owner_engine: Engine) -> tuple[uuid.UUID, uuid.UUID]:
     return linha.tenant_id, linha.id
 
 
+def test_sondagem_que_conclui_pega_a_trava_do_cnpj_antes_do_par(
+    par: str, owner_engine: Engine
+) -> None:
+    """#541: a equipe e o portal travam o CNPJ e depois o par; a sondagem na ordem inversa dava
+    deadlock."""
+    _enviado(owner_engine)
+    ids = _ids(owner_engine)
+    erros: list[BaseException] = []
+
+    def sondagem() -> None:
+        try:
+            robo.registrar_sondagem(
+                owner_engine, *ids, "ja_cadastrado",
+                {**FIXOS, "sondagem_conclui_sozinha": True},
+            )  # fmt: skip
+        except BaseException as erro:  # noqa: BLE001 — conferido na thread principal
+            erros.append(erro)
+
+    fio = threading.Thread(target=sondagem)
+    with owner_engine.connect() as outra, outra.begin():
+        outra.execute(
+            text(
+                "SELECT pg_advisory_xact_lock(hashtextextended("
+                "format('cadastro:%s:%s', tenant_id, cnpj), 0)) FROM pedido_seguradoras"
+            )
+        )
+        fio.start()
+        limite = time.monotonic() + 10
+        while not _owner(
+            owner_engine,
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+            " AND :pid = ANY (pg_blocking_pids(pid))",
+            pid=outra.scalar(text("SELECT pg_backend_pid()")),
+        ).scalar_one():
+            assert time.monotonic() < limite, "a sondagem não chegou a esperar a trava"
+            time.sleep(0.05)
+        outra.execute(text("SELECT 1 FROM pedido_seguradoras FOR UPDATE"))
+    fio.join(timeout=10)
+    assert not fio.is_alive() and not erros, erros
+    assert status_par(owner_engine, par)[0] == "concluido"
+
+
 def test_sondagem_respeita_limite_diario(
     par: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
