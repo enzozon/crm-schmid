@@ -59,12 +59,13 @@ function mockApi(respostas: { patch?: Response; put?: Response } = {}) {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
     chamadas.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (url.endsWith('/bancarios/mascarados')) {
+    if (method === 'GET' && url.endsWith('/bancarios')) {
       return json({
         banco_codigo: '000',
-        agencia: '•••00',
-        conta: '•••12',
-        digito: '•••',
+        agencia: '0000',
+        conta: '11112',
+        digito: '0',
+        agencia_digito: 'X',
         pix_tipo: null,
         pix_chave: null,
       });
@@ -109,7 +110,7 @@ describe('EditarPedidoDialog', () => {
     abrir();
     expect(screen.getByText('11.444.777/0001-61')).toBeInTheDocument();
     expect(screen.queryByLabelText('CNPJ')).not.toBeInTheDocument();
-    expect(await screen.findByText('•••12')).toBeInTheDocument();
+    expect(await screen.findByText('11112')).toBeInTheDocument();
   });
 
   it('autopreenche pelo CEP, envia só o que mudou e recarrega', async () => {
@@ -135,26 +136,32 @@ describe('EditarPedidoDialog', () => {
     expect(chamadas.some((c) => c.method === 'PUT')).toBe(false);
   });
 
-  it('troca os bancários redigitando tudo', async () => {
+  it('preenche a conta atual e envia somente o campo alterado', async () => {
     const chamadas = mockApi();
     const { onClose } = abrir();
-    await screen.findByText('•••12');
-    fireEvent.click(screen.getByLabelText('Trocar dados bancários'));
-    fireEvent.change(screen.getByLabelText('Banco (código)'), { target: { value: '001' } });
-    fireEvent.change(screen.getByLabelText('Agência'), { target: { value: '1234' } });
+    fireEvent.click(await screen.findByLabelText('Trocar dados bancários'));
+    expect(screen.getByLabelText('Banco (código)')).toHaveValue('000');
+    expect(screen.getByLabelText('Agência')).toHaveValue('0000');
+    expect(screen.getByLabelText('Dígito da agência')).toHaveValue('X');
+    expect(screen.getByLabelText('Conta')).toHaveValue('11112');
+    expect(screen.getByLabelText('Dígito')).toHaveValue('0');
     fireEvent.change(screen.getByLabelText('Conta'), { target: { value: '98765' } });
-    fireEvent.change(screen.getByLabelText('Dígito'), { target: { value: '0' } });
-    fireEvent.change(screen.getByLabelText('Dígito da agência'), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(chamadas.some((c) => c.method === 'PATCH')).toBe(false);
-    expect(chamadas.find((c) => c.method === 'PUT')?.body).toEqual({
-      banco_codigo: '001',
-      agencia: '1234',
-      conta: '98765',
-      digito: '0',
-      agencia_digito: 'x',
-    });
+    expect(chamadas.filter((c) => c.method !== 'GET')).toEqual([
+      expect.objectContaining({ method: 'PATCH', url: expect.stringMatching(/\/bancarios$/), body: { conta: '98765' } }),
+    ]);
+  });
+
+  it('marca no diálogo o campo da conta que falta', async () => {
+    mockApi({ patch: json({ detail: { campo: 'banco_codigo' } }, 422) });
+    const { onClose } = abrir();
+    fireEvent.click(await screen.findByLabelText('Trocar dados bancários'));
+    fireEvent.change(screen.getByLabelText('Conta'), { target: { value: '555' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Revise o campo “Banco (código)”.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Banco \(código\)/)).toHaveAttribute('aria-invalid', 'true');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('marca o campo do 422 e explica o 409 do robô', async () => {

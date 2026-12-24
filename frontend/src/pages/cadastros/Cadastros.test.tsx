@@ -11,7 +11,7 @@ const PAR_INDET = 'bbbbbbbb-0000-4000-8000-000000000002';
 const DOCUMENTO_ID = 'dddddddd-0000-4000-8000-000000000001';
 const CAMINHO_DOWNLOAD = '/cadastros/documentos/baixar/token-ficticio';
 
-type Papel = 'gestor' | 'administrativo' | 'comercial';
+type Papel = 'gestor' | 'administrativo' | 'comercial' | 'corretor';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -290,7 +290,7 @@ function mockApi({
       return anexarDocumento ? anexarDocumento(url, init) : json({ id: 'dddddddd-0000-4000-8000-000000000099' }, 201);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/bancarios`)) {
-      return bancarios ? bancarios() : json({}, 500);
+      return bancarios ? bancarios() : json({}, 404);
     }
     if (url.endsWith(`/cadastros/pedidos/${PEDIDO_ID}/robos`) && method === 'GET') {
       if (robos) return robos();
@@ -620,18 +620,13 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(await within(dialogo).findByRole('alert')).toHaveTextContent(/não tem permissão/);
   });
 
-  it('dados bancários só são lidos depois de confirmar o aviso de auditoria', async () => {
+  it.each(['administrativo', 'gestor'] as const)('%s vê os dados bancários ao abrir o pedido', async (papel) => {
     const bancarios = vi.fn(() =>
       json({ banco_codigo: '001', agencia: '0000', conta: '12345', digito: '6', pix_tipo: null, pix_chave: null }),
     );
-    await abrirPedido({ papel: 'administrativo', bancarios });
-    fireEvent.click(screen.getByRole('button', { name: 'Ver dados bancários' }));
-    const dialogo = await screen.findByRole('dialog');
-    expect(within(dialogo).getByText(/fica registrada na auditoria/)).toBeInTheDocument();
-    expect(bancarios).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ver dados e registrar leitura' }));
-    expect(await within(dialogo).findByText('12345')).toBeInTheDocument();
+    await abrirPedido({ papel, bancarios });
+    expect(await screen.findByText('12345')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver dados bancários' })).not.toBeInTheDocument();
     expect(bancarios).toHaveBeenCalledTimes(1);
   });
 
@@ -730,30 +725,21 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(campo).toHaveFocus();
   });
 
-  it('fechar os dados bancários devolve o foco e descarta os dados', async () => {
-    const bancarios = vi.fn(() =>
-      json({ banco_codigo: '001', agencia: '0000', conta: '12345', digito: '6', pix_tipo: null, pix_chave: null }),
-    );
-    await abrirPedido({ papel: 'gestor', bancarios });
-    const botao = screen.getByRole('button', { name: 'Ver dados bancários' });
-    botao.focus();
-    fireEvent.click(botao);
-    let dialogo = await screen.findByRole('dialog');
-    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ver dados e registrar leitura' }));
-    expect(await within(dialogo).findByText('12345')).toBeInTheDocument();
-
-    // O polyfill do jsdom não move o foco: simula o foco dentro do diálogo antes de fechar.
-    const fechar = within(dialogo).getByRole('button', { name: 'Fechar' });
-    fechar.focus();
-    fireEvent.click(fechar);
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(botao).toHaveFocus();
+  it('comercial não vê nem solicita dados bancários', async () => {
+    const bancarios = vi.fn(() => json({ conta: '12345' }, 403));
+    await abrirPedido({ papel: 'comercial', bancarios });
+    expect(screen.queryByRole('heading', { name: 'Dados bancários' })).not.toBeInTheDocument();
     expect(screen.queryByText('12345')).not.toBeInTheDocument();
+    expect(bancarios).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(botao);
-    dialogo = await screen.findByRole('dialog');
-    expect(within(dialogo).queryByText('12345')).not.toBeInTheDocument();
-    expect(within(dialogo).getByText(/fica registrada na auditoria/)).toBeInTheDocument();
+  it('corretor é redirecionado ao portal antes de solicitar dados bancários', async () => {
+    const bancarios = vi.fn(() => json({ conta: '12345' }, 403));
+    renderPedido({ papel: 'corretor', bancarios });
+    await waitFor(() => expect(window.location.pathname).toBe('/portal'));
+    expect(screen.queryByRole('heading', { name: 'Dados bancários' })).not.toBeInTheDocument();
+    expect(screen.queryByText('12345')).not.toBeInTheDocument();
+    expect(bancarios).not.toHaveBeenCalled();
   });
 
   it('habilitar seguradora: gestor vê o botão no estado vazio e no topo; administrativo não vê', async () => {

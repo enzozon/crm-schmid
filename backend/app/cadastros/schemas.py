@@ -250,6 +250,26 @@ class Bancarios(BaseModel):
     agencia_digito: str | None = None
 
 
+class EditarBancarios(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    banco_codigo: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)
+    ] = Field(default_factory=str)
+    agencia: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)
+    ] = Field(default_factory=str)
+    conta: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)] = (
+        Field(default_factory=str)
+    )
+    digito: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5)] = (
+        Field(default_factory=str)
+    )
+    agencia_digito: (
+        Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9Xx]$")] | None
+    ) = None
+
+
 class AlterarStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
