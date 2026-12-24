@@ -115,6 +115,10 @@ def test_senha_atual_errada_nao_muda_nada_e_conta_no_limite(
     assert len(espiao.hashes) == 5
     assert outra.get("/auth/me").status_code == 200
     assert eventos(owner_engine, "senha_trocada") == []
+    # o bloqueio não gera registro: o volume tem o teto do limite de tentativas
+    falhas = eventos(owner_engine, "senha_falha")
+    assert [f["usuario_id"] for f in falhas] == [gestor] * 5
+    assert {f["email_mascarado"] for f in falhas} == {"g***@e***.test"}
 
 
 @pytest.mark.parametrize(
@@ -176,6 +180,42 @@ def test_mudanca_durante_a_troca_nao_grava(
     assert trocar(gestor_logado).status_code == status
     assert eventos(owner_engine, "senha_trocada") == []
     assert entra(GESTORA, SENHA) == 202
+
+
+# --- senha errada no login ---
+
+
+def test_login_errado_registra_so_conta_real_com_a_mesma_resposta(
+    cliente: TestClient, owner_engine: Engine, tenant: uuid.UUID, espiao: EspiaoHasher
+) -> None:
+    ativa = criar_usuario(owner_engine, tenant, "ativa@exemplo.test")
+    inativa = criar_usuario(owner_engine, tenant, "inativa@exemplo.test", ativo=False)
+    respostas = [
+        cliente.post("/auth/login", json={"email": e, "senha": ERRADA})
+        for e in (" Ativa@Exemplo.TEST ", "ninguem@exemplo.test", "inativa@exemplo.test")
+    ]
+    assert {(r.status_code, r.text) for r in respostas} == {(401, respostas[0].text)}
+    assert len(espiao.hashes) == 3
+    falhas = eventos(owner_engine, "login_falha")
+    assert [(f["tenant_id"], f["usuario_id"], f["email_mascarado"]) for f in falhas] == [
+        (tenant, ativa, "a***@e***.test"),
+        (tenant, inativa, "i***@e***.test"),
+    ]
+
+
+def test_login_bloqueado_nao_aumenta_a_auditoria(
+    cliente: TestClient, gestor: uuid.UUID, owner_engine: Engine
+) -> None:
+    status = [
+        cliente.post("/auth/login", json={"email": GESTORA, "senha": ERRADA}).status_code
+        for _ in range(9)
+    ]
+    assert status == [401] * 5 + [429] * 4
+    assert len(eventos(owner_engine, "login_falha")) == 5
+
+
+def test_login_certo_nao_registra_falha(gestor_logado: TestClient, owner_engine: Engine) -> None:
+    assert eventos(owner_engine, "login_falha", "senha_falha") == []
 
 
 # --- banco: isolamento, privilégios e migração ---

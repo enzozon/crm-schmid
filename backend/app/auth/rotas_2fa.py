@@ -291,6 +291,17 @@ def cancelar(request: Request, response: Response, db: DbAuthDep) -> None:
     apagar_cookie_desafio(response)
 
 
+def auditar_senha_errada(
+    db: Session, email: str, evento: Literal["login_falha", "senha_falha"], ip: str
+) -> None:
+    """Spec 056: confirma o registro antes do 401. A chamada é a mesma com ou sem conta."""
+    db.execute(
+        text("SELECT auth_senha_errada(:e, :ev, :ip)"),
+        {"e": seguranca.canonizar_email(email), "ev": evento, "ip": seguranca.truncar_ip(ip)},
+    )
+    db.commit()
+
+
 def reautenticar(db: Session, usuario: UsuarioAtual, senha: str, ip: str) -> int:
     """Senha atual com o limite do login (spec 013, regra 7); Argon2 fora da transação. Devolve a
     versão da credencial conferida (spec 056)."""
@@ -313,6 +324,7 @@ def reautenticar(db: Session, usuario: UsuarioAtual, senha: str, ip: str) -> int
         or credencial is None
         or credencial.usuario_id != usuario.id
     ):
+        auditar_senha_errada(db, usuario.email, "senha_falha", ip)
         raise HTTPException(401, detail="Senha ou código inválido")
     # Acerto zera o contador do e-mail, como no login: reautenticar não pode bloquear a conta.
     db.execute(text("SELECT auth_reautenticacao_ok(:c)"), {"c": chave})

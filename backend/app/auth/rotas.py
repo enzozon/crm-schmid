@@ -22,7 +22,7 @@ from app.auth.deps import (
     gravar_cookie_desafio,
     token_do_cookie,
 )
-from app.auth.rotas_2fa import reautenticar, user_agent
+from app.auth.rotas_2fa import auditar_senha_errada, reautenticar, user_agent
 from app.ip import grupo_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -147,6 +147,7 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     db.commit()
     senha_hash = credencial.senha_hash if credencial else None
     if not seguranca.verificar_senha(senha_hash, dados.senha) or credencial is None:
+        auditar_senha_errada(db, dados.email, "login_falha", ip)
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
     # Transação 2: recusa se a credencial mudou durante o Argon2.
     desafio = seguranca.novo_token()
