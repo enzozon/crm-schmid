@@ -1,4 +1,4 @@
-import type { FiltrosJustos, NaoVinculadasJustos, RankingJustos } from '../../../api/justos';
+import type { FiltrosJustos, NaoVinculadasJustos, RankingJustos, ValoresApolicesJustos } from '../../../api/justos';
 import { reais } from '../../../pages/metas/api';
 import { Link } from '../../../router';
 import { formatarCnpj } from '../../../utils/documentos';
@@ -19,6 +19,35 @@ const SELO = {
 
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+export const NOTA_APOLICES = 'Emitida, cancelada e líquida vêm das apólices. Em mês fechado o prêmio emitido não muda mais e pode diferir da emitida. O cancelamento entra no mês em que aparece.';
+
+export function CabecalhoApolices() {
+  return (
+    <>
+      <th scope="col" className="num-col">Emitida</th>
+      <th scope="col" className="num-col">Cancelada</th>
+      <th scope="col" className="num-col">Líquida</th>
+      <th scope="col" className="num-col">% cancelado</th>
+    </>
+  );
+}
+
+export function CelulasApolices({ valores }: { valores?: ValoresApolicesJustos | null }) {
+  const pct = valores?.cancelado_bp;
+  return (
+    <>
+      <td role="cell" className="num-col" data-rotulo={valores ? 'Emitida' : undefined}>{valores && reais(valores.emitida_centavos)}</td>
+      <td role="cell" className="num-col" data-rotulo={valores ? 'Cancelada' : undefined}>{valores && reais(valores.cancelada_centavos)}</td>
+      <td role="cell" className="num-col" data-rotulo={valores ? 'Líquida' : undefined}>
+        {valores && <strong>{reais(valores.liquida_centavos)}</strong>}
+      </td>
+      <td role="cell" className="num-col" data-rotulo={pct != null ? '% cancelado' : undefined}>
+        {pct != null && formatarPctPontos(pct / 100)}
+      </td>
+    </>
+  );
+}
+
 export function JustosRanking({ dados, filtros, busca, comercial }: {
   dados: RankingJustos;
   filtros: FiltrosJustos;
@@ -35,9 +64,19 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
   const comissao = !comercial && dados.comissao_visivel && itens.some((item) => item.comissao_centavos != null);
   const participacao = !comercial && itens.some((item) => item.participacao_bp != null);
   const situacao = comparar && itens.some((item) => item.situacao != null);
+  const total = comercial ? null : dados.apolices_total;
+  const semCorretora = dados.apolices_sem_corretora;
+  // A busca é por nome: com ela, as linhas que fecham a soma não fazem sentido.
+  const somas = total && !termo ? [
+    ...(semCorretora && (semCorretora.emitida_centavos || semCorretora.cancelada_centavos)
+      ? [{ nome: 'Sem corretora', valores: semCorretora }] : []),
+    { nome: 'Total das apólices', valores: total },
+  ] : [];
+  const temSoma = somas.some(({ valores }) => valores.emitida_centavos || valores.cancelada_centavos);
   const insights = incompleto ? [] : (dados.insights ?? []).filter(
     (insight) => !comercial || insight.regra === 'a' || insight.regra === 'e',
   );
+  const extras = [participacao, situacao, comissao].filter(Boolean).length;
   const query = new URLSearchParams(filtros);
   const ficha = (id: string) => `${CAMINHO_CORRETORAS_JUSTOS}/${encodeURIComponent(id)}?${query}`;
 
@@ -61,7 +100,8 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
           {dados.mes_base && <> × {mesAno(dados.mes_base)}</>}).
         </p>
       )}
-      {itens.length === 0 ? (
+      {total && <p className="chart-note">{NOTA_APOLICES}</p>}
+      {itens.length === 0 && !temSoma ? (
         <ProducaoVazio
           titulo={dados.itens.length > 0 ? 'Nenhuma corretora encontrada' : 'Nenhuma corretora no ranking'}
           descricao={dados.itens.length > 0 ? 'Ajuste o nome na busca.'
@@ -79,6 +119,7 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
                   <th scope="col">Corretora</th>
                   <th scope="col" className="num-col">Prêmio emitido</th>
                   <th scope="col" className="num-col">Quantidade</th>
+                  {total && <CabecalhoApolices />}
                   {participacao && <th scope="col" className="num-col">Participação</th>}
                   {situacao && <th scope="col">Situação</th>}
                   {comissao && <th scope="col" className="num-col">Comissão</th>}
@@ -95,12 +136,13 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
                         <NomeCorretora nome={item.nome} />
                       </Link>
                     </td>
-                    <td role="cell" className="num-col" data-rotulo={item.premio_centavos != null ? 'Prêmio emitido' : undefined}>
-                      {item.premio_centavos != null && reais(item.premio_centavos)}
+                    <td role="cell" className="num-col" data-rotulo={item.premio_centavos != null && !mesFaltando ? 'Prêmio emitido' : undefined}>
+                      {item.premio_centavos != null && !mesFaltando && reais(item.premio_centavos)}
                     </td>
-                    <td role="cell" className="num-col" data-rotulo={item.quantidade != null ? 'Quantidade' : undefined}>
-                      {item.quantidade != null && formatarInteiro(item.quantidade)}
+                    <td role="cell" className="num-col" data-rotulo={item.quantidade != null && !mesFaltando ? 'Quantidade' : undefined}>
+                      {item.quantidade != null && !mesFaltando && formatarInteiro(item.quantidade)}
                     </td>
+                    {total && <CelulasApolices valores={item.apolices} />}
                     {participacao && (
                       <td role="cell" className="num-col" data-rotulo={item.participacao_bp != null ? 'Participação' : undefined}>
                         {item.participacao_bp != null && formatarPctPontos(item.participacao_bp / 100)}
@@ -121,6 +163,13 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
                         {item.comissao_centavos != null && reais(item.comissao_centavos)}
                       </td>
                     )}
+                  </tr>
+                ))}
+                {somas.map(({ nome, valores }) => (
+                  <tr role="row" key={nome}>
+                    <td role="cell" colSpan={4} data-rotulo="Corretora">{nome}</td>
+                    <CelulasApolices valores={valores} />
+                    {extras > 0 && <td role="cell" colSpan={extras} />}
                   </tr>
                 ))}
               </tbody>
