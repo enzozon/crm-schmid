@@ -81,7 +81,12 @@ DELETE FROM pedido_dados_bancarios b USING pedidos_cadastro c
             WHERE a.tenant_id = c.tenant_id AND a.pedido_id = c.id
               -- Decisão de 23/12/2026: mexer no pedido reinicia o prazo; só ler não conta.
               AND a.acao IN ('editar_complemento', 'remover_documento', 'editar_pedido',
-                             'editar_bancarios', 'pedido_gerar_link', 'disparar_robo')),
+                             'editar_bancarios', 'pedido_gerar_link', 'disparar_robo',
+                             'confirmar_envio')),
+          (SELECT max(m.em) FROM metlife_auditoria m JOIN pedido_seguradoras s
+             ON (s.tenant_id, s.id) = (m.tenant_id, m.par_id)
+            WHERE s.tenant_id = c.tenant_id AND s.pedido_id = c.id
+              AND m.acao NOT IN ('ler_complemento', 'baixar_artefato')),
           c.documentos_expurgados_em - make_interval(months => :abandono),
           CASE WHEN NOT coalesce((
                  SELECT bool_and(s.status IN ('concluido', 'recusado', 'cancelado'))

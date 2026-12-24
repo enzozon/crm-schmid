@@ -6,7 +6,7 @@ Sem mudança, campos fica NULL: o gatilho auditoria_historico_equipe (0074) escr
 'dados bancários'.
 
 Revision ID: 0095
-Revises: 0092
+Revises: 0093
 """
 
 from sqlalchemy import text
@@ -14,7 +14,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0095"
-down_revision = "0092"
+down_revision = "0093"
 branch_labels = None
 depends_on = None
 

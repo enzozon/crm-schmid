@@ -290,6 +290,7 @@ def test_prazo_dos_dados_bancarios(
         ("editar_bancarios", 0),
         ("pedido_gerar_link", 0),
         ("disparar_robo", 0),
+        ("confirmar_envio", 0),
         ("ler_bancarios", 1),
     ],
 )
@@ -356,6 +357,47 @@ def test_bancarios_depois_do_expurgo_de_documentos(
         p=nove,
     )
     assert expurgo.executar(owner_engine).bancarios == 1
+
+
+@pytest.mark.parametrize(
+    ("acao", "vence"),
+    [
+        ("editar_complemento", 0),
+        ("solicitar_gerar", 0),
+        ("ler_complemento", 1),
+        ("baixar_artefato", 1),
+    ],
+)
+def test_bancarios_mexer_no_complemento_metlife_reinicia_o_prazo(
+    portal: TestClient,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    acao: str,
+    vence: int,
+) -> None:
+    monkeypatch.setenv("CRM_RAIZ", str(tmp_path))
+    par = criar_metlife(portal, tenant, owner_engine)
+    with owner_engine.connect() as conn:
+        pid = conn.execute(
+            text("SELECT pedido_id FROM pedido_seguradoras WHERE id=:p"), {"p": par}
+        ).scalar_one()
+    _envelhecer(owner_engine, pid, "13 months")
+    _sql(owner_engine, "UPDATE metlife_auditoria SET em = now() - interval '13 months'")
+    assert _vence(owner_engine) == 1
+    gestor = Pessoa(owner_engine, tenant, "gestor-expurgo@exemplo.test", "gestor")
+    _sql(
+        owner_engine,
+        "INSERT INTO metlife_auditoria (tenant_id, par_id, usuario_id, acao)"
+        " VALUES (:t, :p, :u, :a)",
+        t=tenant,
+        p=par,
+        u=gestor.id,
+        a=acao,
+    )
+    assert expurgo.executar(owner_engine).bancarios == vence
+    assert _bancarios(owner_engine) == (set() if vence else {pid})
 
 
 @pytest.mark.parametrize(
