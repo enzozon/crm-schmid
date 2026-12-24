@@ -6,6 +6,9 @@ Create Date: 2026-12-23
 
 - orcamento_ia.uso: a leitura de documentos ('extracao') e a recuperação com o diagnóstico dos
   robôs ('recuperacao') têm tetos separados no mesmo mês. As linhas existentes são da extração.
+- orcamento_ia.liquidado: soma do uso real já acertado, base do aviso de 80%. 'reservado' continua
+  valendo para o teto e inclui as chamadas em curso. Conta a partir daqui: o gasto anterior da
+  extração não é preenchido (ela não usa este aviso).
 - cadastro_dashboard_ia (0028): lê só o teto da extração, para o painel não mudar.
 - robo_execucoes.recuperacoes: itens da regra 11, sem dado pessoal. RLS e permissões não mudam.
 - A descida recusa se houver gasto ou registro da recuperação (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1).
@@ -38,6 +41,7 @@ def upgrade() -> None:
         ALTER TABLE orcamento_ia
           ADD COLUMN uso text NOT NULL DEFAULT 'extracao'
               CHECK (uso IN ('extracao', 'recuperacao')),
+          ADD COLUMN liquidado numeric(12, 6) NOT NULL DEFAULT 0 CHECK (liquidado >= 0),
           DROP CONSTRAINT orcamento_ia_pkey,
           ADD CONSTRAINT orcamento_ia_pkey PRIMARY KEY (tenant_id, mes, uso)
     """)
@@ -69,5 +73,6 @@ def downgrade() -> None:
         ALTER TABLE orcamento_ia
           DROP CONSTRAINT orcamento_ia_pkey,
           DROP COLUMN uso,
+          DROP COLUMN liquidado,
           ADD CONSTRAINT orcamento_ia_pkey PRIMARY KEY (tenant_id, mes)
     """)

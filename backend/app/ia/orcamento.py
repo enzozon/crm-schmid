@@ -42,9 +42,11 @@ def acertar(
     real: Decimal,
     uso: Uso = "extracao",
 ) -> None:
+    """Troca a reserva pelo uso real, inteiro mesmo se passar da reserva ou do teto."""
     conn.execute(
         text(
-            "UPDATE orcamento_ia SET reservado = greatest(reservado - :r + :real, 0)"
+            "UPDATE orcamento_ia SET reservado = greatest(reservado - :r + :real, 0),"
+            " liquidado = liquidado + :real"
             " WHERE tenant_id = :t AND mes = :m AND uso = :uso"
         ),
         {"t": tenant, "m": mes, "uso": uso, "r": reservado, "real": real},

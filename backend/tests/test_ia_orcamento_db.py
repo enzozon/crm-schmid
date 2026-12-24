@@ -73,13 +73,19 @@ def test_usos_tem_tetos_separados(tenant: uuid.UUID, owner_engine: Engine) -> No
         mes = orcamento.reservar(s, tenant, um, um, "recuperacao")
         assert mes is not None
         orcamento.acertar(s, tenant, mes, um, Decimal("0.25"), "recuperacao")
-    assert _linhas(owner_engine, "uso, reservado") == [
-        ("extracao", dois),
-        ("recuperacao", Decimal("0.25")),
+    assert _linhas(owner_engine, "uso, reservado, liquidado") == [
+        ("extracao", dois, Decimal(0)),  # reserva aberta ainda não é gasto
+        ("recuperacao", Decimal("0.25"), Decimal("0.25")),
     ]
 
 
 def test_app_segue_sem_ler_as_colunas_novas(app_engine: Engine) -> None:
-    for sql in ("SELECT uso FROM orcamento_ia", "SELECT recuperacoes FROM robo_execucoes"):
-        with app_engine.connect() as conn, pytest.raises(ProgrammingError):
-            conn.execute(text(sql))
+    for tabela, coluna in (
+        ("orcamento_ia", "uso"),
+        ("orcamento_ia", "liquidado"),
+        ("robo_execucoes", "recuperacoes"),
+    ):
+        with app_engine.connect() as conn, pytest.raises(ProgrammingError) as erro:
+            conn.execute(text(f"SELECT {coluna} FROM {tabela}"))
+        # 42501 é falta de permissão; coluna ausente seria 42703
+        assert getattr(erro.value.orig, "sqlstate", None) == "42501", coluna

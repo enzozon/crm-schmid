@@ -274,9 +274,9 @@ def diagnosticar_execucao(
                 ),
                 {"id": execucao_id, "d": json.dumps(dados)},
             )
-            if real is not None:
-                gasto_ia.acertar(db, reserva, real)
-        gasto_ia.avisar_limite(engine, reserva.tenant)
+            real = reserva.valor if real is None else real  # sem o uso, conta a reserva toda
+            gasto_ia.acertar(db, reserva, real)
+        gasto_ia.avisar_acerto(engine, reserva, real)
     except Exception as erro:  # noqa: BLE001 — o diagnóstico nunca derruba o robô
         log.warning("diagnóstico IA %s: não gravado (%s)", execucao_id, type(erro).__name__)
         return None

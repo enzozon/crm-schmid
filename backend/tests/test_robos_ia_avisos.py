@@ -323,6 +323,10 @@ def test_diagnostico_gasta_do_teto_da_recuperacao(
     )
     esperado = Decimal(custo) if custo is not None else pior
     assert abs(_gasto(owner_engine) - esperado) < Decimal("0.0001")
+    with owner_engine.connect() as conn:  # chamada encerrada conta para o aviso de 80%
+        assert conn.execute(
+            text("SELECT bool_and(liquidado = reservado) FROM orcamento_ia")
+        ).scalar()
 
 
 def test_diagnostico_sem_saldo_no_mes_grava_so_o_passo(

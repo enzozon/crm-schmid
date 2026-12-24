@@ -1,6 +1,7 @@
 """Gasto da IA dos robôs (spec 048, regra 9): um teto mensal para a recuperação e o diagnóstico.
 
-Reserva pelo pior caso antes da chamada e acerta pelo uso real. Aos 80%, um aviso por mês.
+Reserva pelo pior caso antes da chamada e acerta pelo uso real. Aos 80% já gastos, um aviso por
+mês; se o uso passar da reserva, o excedente entra inteiro no gasto e sai outro aviso.
 """
 
 import logging
@@ -42,7 +43,8 @@ def custo(modelo: str, entrada: int, saida: int) -> Decimal:
 
 
 def pior_caso(modelo: str, textos: str, max_saida: int) -> Decimal:
-    """Um token tem pelo menos um byte: o uso real nunca passa daqui."""
+    """`textos` é tudo o que o pedido leva. Um token tem pelo menos um byte e a saída para em
+    max_tokens: o uso real não deve passar daqui. Se passar, `avisar_acerto` avisa."""
     return custo(modelo, len(textos.encode()) + FOLGA_ENTRADA, max_saida)
 
 
@@ -55,24 +57,46 @@ def acertar(db: Session, reserva: Reserva, real: Decimal) -> None:
     orcamento.acertar(db, reserva.tenant, reserva.mes, reserva.valor, real, "recuperacao")
 
 
-def avisar_limite(engine: Engine, tenant: UUID, cliente: httpx.Client | None = None) -> bool:
-    """Aviso de 80% do mês corrente. Se o envio falhar, a próxima chamada tenta de novo."""
+def avisar_acerto(
+    engine: Engine, reserva: Reserva, real: Decimal, cliente: httpx.Client | None = None
+) -> None:
+    """Depois do acerto gravado: o aviso de 80% e, se o uso passou da reserva, o do excedente."""
+    if real > reserva.valor:
+        log.error("gasto da IA: uso real US$ %.6f acima da reserva US$ %.6f", real, reserva.valor)
+        _avisar(engine, reserva.tenant, reserva.mes, "ia_excedente", cliente)
+    avisar_limite(engine, reserva.tenant, reserva.mes, cliente)
+
+
+def avisar_limite(
+    engine: Engine, tenant: UUID, mes: date | None = None, cliente: httpx.Client | None = None
+) -> bool:
+    """Aviso de 80% do gasto liquidado no mês da reserva (sem mês, o corrente); reserva aberta não
+    conta. Se o envio falhar, a próxima chamada tenta de novo."""
     try:
         with Session(engine) as db:
-            mes = db.execute(
+            passou = db.execute(
                 text(
                     "SELECT mes FROM orcamento_ia WHERE tenant_id = :t AND uso = 'recuperacao'"
-                    " AND mes = date_trunc('month', now())::date AND reservado >= teto * :parte"
+                    " AND mes = coalesce(CAST(:mes AS date), date_trunc('month', now())::date)"
+                    " AND liquidado >= teto * :parte"
                 ),
-                {"t": tenant, "parte": AVISO},
+                {"t": tenant, "mes": mes, "parte": AVISO},
             ).scalar_one_or_none()
-        if mes is None:
-            return False
+    except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
+        log.warning("gasto da IA: limite não conferido (%s)", type(erro).__name__)
+        return False
+    return passou is not None and _avisar(engine, tenant, passou, "ia_gasto", cliente)
+
+
+def _avisar(
+    engine: Engine, tenant: UUID, mes: date, motivo: str, cliente: httpx.Client | None
+) -> bool:
+    try:
         return avisos.avisar(
             engine,
             tenant,
             "cadastro",
-            "ia_gasto",
+            motivo,
             "",
             cliente,
             chave=f"ia-{mes:%Y-%m}",  # o mês na chave garante um aviso só
