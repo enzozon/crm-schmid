@@ -2223,12 +2223,21 @@ def registrar_sondagem(
     with Session(engine) as s, s.begin():
         ids = {"t": tenant, "p": par}
         if concluir:
-            # #541: CNPJ antes do par, como cadastro_mudar_status e a remoção pelo portal
+            # #541: CNPJ, pedido e só então o par, como em conciliar_base; a promoção à carteira
+            # trava o pedido
             s.execute(
                 text(
                     "SELECT pg_advisory_xact_lock(hashtextextended("
                     "format('cadastro:%s:%s', tenant_id, cnpj), 0))"
                     " FROM pedido_seguradoras WHERE tenant_id = :t AND id = :p"
+                ),
+                ids,
+            )
+            s.execute(
+                text(
+                    "SELECT 1 FROM pedidos_cadastro WHERE (tenant_id, id) ="
+                    " (SELECT tenant_id, pedido_id FROM pedido_seguradoras"
+                    " WHERE tenant_id = :t AND id = :p) FOR UPDATE"
                 ),
                 ids,
             )
