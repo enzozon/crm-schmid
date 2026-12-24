@@ -7,10 +7,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import IntegrityError
 
 from app.cli import main as cli
@@ -467,10 +468,40 @@ def test_ultima_previa_pronta_por_seguradora(
         """),
             {"previa": previa},
         )
-    vistas = ultimas("administrativo")
+    consultas: list[str] = []
+
+    def anotar(_c: Any, _cur: Any, sql: str, *_: Any) -> None:
+        consultas.append(sql)
+
+    event.listen(Engine, "before_cursor_execute", anotar)
+    try:
+        vistas = ultimas("administrativo")
+    finally:
+        event.remove(Engine, "before_cursor_execute", anotar)
+    # uma leitura dos eventos, e nunca a lista de todos os envios
+    assert sum("robos_eventos()" in sql for sql in consultas) == 1
+    assert not any("cadastro_envios_robo" in sql for sql in consultas)
     assert datetime.fromisoformat(vistas.pop("excelsior") or "") == recente
     assert set(vistas.values()) == {None}
     assert set(ultimas("gestor_t2").values()) == {None}
+    # conciliado pelo robô e seguido de outra finalização do par: continua não sendo prévia
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE robo_execucoes SET motivo='reconciliado_auto', criado_em=now()-interval '1 hour'
+             WHERE etapa='finalizar'
+        """)
+        )
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,etapa,situacao,motivo,concluido_em,
+                previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash)
+            SELECT tenant_id,par_id,'finalizar','abortada','tela',now(),previa_execucao_id,
+                aprovada_por,now(),aprovada_hash
+            FROM robo_execucoes WHERE etapa='finalizar'
+        """)
+        )
+    assert datetime.fromisoformat(ultimas("gestor")["excelsior"] or "") == recente
 
 
 def _envio(owner_engine: Engine, previa: str, situacao: str) -> None:

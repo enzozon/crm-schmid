@@ -227,9 +227,26 @@ def quadro_saude(db: Session) -> Quadro:
     ultimas = {
         r.robo: r
         for r in db.execute(
+            # previa_em: sucesso é prévia pronta (vencida também conta) ou envio feito. O envio é
+            # sempre a última finalização do par (dali o par não volta à fila); só o conciliado
+            # pelo robô pode ter outra depois, e o código o denuncia. Do mais novo para o mais
+            # antigo, para no primeiro que não é envio.
             text("""
-        SELECT DISTINCT ON (robo) robo,em,codigo FROM robos_eventos()
-        WHERE origem <> 'pedido' ORDER BY robo,em DESC,id DESC
+        WITH eventos AS MATERIALIZED (SELECT * FROM robos_eventos() WHERE origem <> 'pedido'),
+        ultimos AS (
+            SELECT DISTINCT ON (robo) robo,em,codigo FROM eventos ORDER BY robo,em DESC,id DESC
+        )
+        SELECT u.*, p.em AS previa_em FROM ultimos u LEFT JOIN LATERAL (
+            SELECT s.em FROM (
+                SELECT e.id,e.par_id,e.em FROM eventos e
+                 WHERE e.robo = u.robo AND e.origem = 'execucao' AND e.sucesso
+                   AND e.codigo IS DISTINCT FROM 'reconciliado_auto'
+                 ORDER BY e.em DESC OFFSET 0
+            ) s
+             WHERE NOT EXISTS (
+                SELECT FROM cadastro_ler_finalizacao(s.par_id) f WHERE f.id::text = s.id)
+             ORDER BY s.em DESC LIMIT 1
+        ) p ON true
     """)
         )
     }
@@ -306,19 +323,6 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         ORDER BY robo, terminada_em DESC, id DESC
     """),
             {"t": usuario.tenant_id},
-        )
-    }
-    # sucesso é prévia pronta ou envio feito; sem os envios, sobra a prévia (vencida também conta)
-    previas = {
-        r.robo: r.em
-        for r in db.execute(
-            text("""
-        WITH envios AS MATERIALIZED (SELECT id::text FROM cadastro_envios_robo())
-        SELECT e.robo, max(e.em) em FROM robos_eventos() e
-         WHERE e.origem = 'execucao' AND e.sucesso
-           AND NOT EXISTS (SELECT FROM envios WHERE id = e.id)
-         GROUP BY e.robo
-    """)
         )
     }
     etapas: dict[str, dict[str, int]] = {}
@@ -412,7 +416,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 )
                 if rodada
                 else None,
-                ultima_previa_em=previas.get(robo),
+                ultima_previa_em=ultima.previa_em if ultima else None,
             )
         )
     return cartoes
