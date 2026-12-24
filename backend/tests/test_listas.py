@@ -445,10 +445,19 @@ draw();
 </script>"""  # noqa: E501
 
 
-def test_justos_total_ver_n_itens_th_na_linha_e_volta_a_pagina_1(navegador) -> None:  # type: ignore[no-untyped-def]
+def test_justos_sai_de_outra_tela_le_o_total_e_volta_a_pagina_1(navegador) -> None:  # type: ignore[no-untyped-def]
     pg = navegador.new_page()
     pg.set_default_timeout(3000)
-    pg.set_content(_JUSTOS)
+    # a tela das apólices também tem tabela e "Ver N itens"
+    apolices = "<p>Ver 670 itens</p><table><thead><tr><th>Corretora</th></tr></thead></table>"
+    pg.route(
+        "https://assessorias.justos.com.br/**",
+        lambda rota: rota.fulfill(
+            content_type="text/html; charset=utf-8",
+            body=_JUSTOS if rota.request.url.endswith("/relatorios") else apolices,
+        ),
+    )
+    pg.goto("https://assessorias.justos.com.br/apolices")
     linhas, total = listas.ler_justos(pg)
     assert total == 3
     assert [linha[1] for linha in linhas] == ["Corretora A", "Corretora B", "Pessoa Fictícia"]

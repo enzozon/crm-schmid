@@ -419,6 +419,7 @@ def ler_suhai(pagina: Page) -> Coleta:
     return linhas, len(linhas)
 
 
+_JUSTOS_LISTA = "https://assessorias.justos.com.br/relatorios"
 _JUSTOS_TABELA = r"""() => {
     for (const tabela of document.querySelectorAll('table, [role="table"], [role="grid"]')) {
         const cab = [...tabela.querySelectorAll('thead th, [role="columnheader"]')];
@@ -451,6 +452,10 @@ _JUSTOS_TROCOU = f"""anterior => {{
 
 def ler_justos(pagina: Page) -> Coleta:
     _sessao(pagina)
+    # a coleta da produção usa a mesma aba e pode deixá-la em outra tabela
+    if urlsplit(pagina.url).path.rstrip("/") != urlsplit(_JUSTOS_LISTA).path:
+        pagina.goto(_JUSTOS_LISTA, wait_until="domcontentloaded")
+    pagina.wait_for_function(_JUSTOS_TROCOU, arg=None)
     total = _total_texto(
         pagina,
         re.compile(
