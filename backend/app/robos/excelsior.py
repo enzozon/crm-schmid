@@ -58,7 +58,8 @@ from sqlalchemy.orm import Session
 from app.db import sqlalchemy_url
 from app.robos import batimento, configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
-from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
+from app.robos.catalogo import CATALOGO
+from app.robos.diagnostico import Falha, diagnosticar_execucao
 from app.robos.previa import (
     UrlRecusada,
     caminho_print,
@@ -71,7 +72,7 @@ from app.robos.previa import (
     rastreador,
     validar_url,
 )
-from app.robos.saneador import retrato
+from app.robos.saneador import retrato, retrato_numerado, seletor_do_erro, seletores_fixos
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -994,6 +995,23 @@ def reiniciar_prints() -> None:
         shutil.rmtree(pasta_prints(execucao), ignore_errors=True)
 
 
+# O campo ou o botão procurado não está onde estava: a única parada em que a IA aponta um elemento
+MOTIVOS_ELEMENTO = frozenset(
+    {"seletor", "formulario_mudou", "campo_nao_apareceu", "botao_inesperado"}
+)
+# Spec 048, regra 7. Só o visível: o hCaptcha invisível fica no DOM da página normal.
+LOGIN_OU_CAPTCHA = ", ".join(
+    f"{alvo}:visible"
+    for alvo in (
+        "input[type=password]",
+        "input[autocomplete=one-time-code]",
+        "input[name*=captcha i]",
+        "iframe[src*=captcha i][src*=challenge i]",
+        "iframe[title*='captcha challenge' i]",
+    )
+)
+
+
 def guardar_retrato(
     page: Page,
     snap: dict[str, Any],
@@ -1001,17 +1019,27 @@ def guardar_retrato(
     motivo: str | None,
     erro: BaseException,
     com_texto: bool = True,
+    preparo: bool = False,
 ) -> None:
-    """Retrato saneado da página (sem valores, sem dados do par) para diagnosticar depois."""
+    """Retrato saneado da página (sem valores, sem dados do par) para diagnosticar depois. No
+    preparo, sem login nem captcha na tela, e numerado se a parada for por campo ou botão."""
     falhas = _FALHAS.get()
     if falhas is None:
         return
     try:
+        if preparo and page.locator(LOGIN_OU_CAPTCHA).count():
+            return
         html = page.content()
     except PlaywrightError:
         html = ""
-    arvore = retrato(html, snap, com_texto=com_texto)
-    falhas.append(Falha(passo, motivo or "tela", arvore, seletor_do_erro(erro, snap)))
+    if preparo and motivo in MOTIVOS_ELEMENTO:
+        arvore, elementos = retrato_numerado(html, snap, com_texto)
+    else:
+        arvore, elementos = retrato(html, snap, com_texto=com_texto), ()
+    seletor = seletor_do_erro(erro, snap)
+    falhas.append(
+        Falha(passo, motivo or "tela", arvore, seletor, seletor in seletores_fixos(), elementos)
+    )
 
 
 def diagnosticar_falhas(engine: Engine, execucao_id: uuid.UUID, falhas: list[Falha]) -> None:
@@ -1206,7 +1234,9 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                         ultima or motivo not in MOTIVOS_TRANSITORIOS
                     ):
                         _print_da_falha(page)
-                        guardar_retrato(page, snap, passos[-1], motivo, erro)
+                        guia = CATALOGO.get(f"excelsior.{motivo}") or CATALOGO.get(str(motivo))
+                        if guia is None or guia.tipo == "tecnico":  # dado e recusa não vão à IA
+                            guardar_retrato(page, snap, passos[-1], motivo, erro, preparo=True)
                         _guardar_falha(page, contexto, passos[-1], motivo)
                     elif situacao == "revisao_manual":  # vai ser refeita: print só no disco
                         _print_local(page, f"tentativa-{n}-falha.png")

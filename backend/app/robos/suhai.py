@@ -714,8 +714,9 @@ def gravar_diagnostico(
         s.execute(
             text(
                 "UPDATE robo_execucoes SET diagnostico ="
-                " CASE WHEN diagnostico IS NULL THEN CAST(:d AS jsonb)"
-                " ELSE diagnostico || CAST(:x AS jsonb) END WHERE id = :id"
+                " CASE WHEN diagnostico ? 'causa' THEN diagnostico || CAST(:x AS jsonb)"
+                # sem IA, ou com a IA fora do ar, vale a explicação do catálogo
+                " ELSE coalesce(diagnostico, '{}') || CAST(:d AS jsonb) END WHERE id = :id"
             ),
             {"id": execucao_id, "d": json.dumps(diagnostico), "x": json.dumps(extra or {})},
         )
@@ -1055,7 +1056,10 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     situacao = erro.situacao if isinstance(erro, base.Parada) else "revisao_manual"
                     if situacao == "revisao_manual" and (ultima or motivo not in TRANSITORIOS):
                         base._print_da_falha(page)
-                        base.guardar_retrato(page, valores, passos[-1], motivo, erro)
+                        if motivo in base.MOTIVOS_ELEMENTO:
+                            base.guardar_retrato(
+                                page, valores, passos[-1], motivo, erro, preparo=True
+                            )
                         _guardar_falha(page, contexto, passos[-1], motivo)
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")

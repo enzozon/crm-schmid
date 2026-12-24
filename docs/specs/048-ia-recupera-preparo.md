@@ -40,6 +40,10 @@ No aviso de erro da execução (pedido e tela de robôs), junto da análise auto
 - Página com instrução escrita para a IA → no pior caso, uma sugestão errada que uma pessoa confere.
 - Execução antiga, sem o campo → a tela não muda.
 
+## Onde vale
+- Preparo da Excelsior, da Suhai, do Bradesco e da Youse, quando o motivo é campo ou botão não encontrado (`seletor`, `formulario_mudou`, `campo_nao_apareceu`, `botao_inesperado`). Nos outros motivos técnicos a Excelsior mantém o diagnóstico da spec 022, sem indicação.
+- Zurich e MAPFRE ficam de fora: o preparo delas monta os dados e não abre página do portal, então não há retrato.
+
 ## Critérios de aceite
 - **Dado** um campo renomeado na página falsa **então** o robô para, e o aviso mostra o campo provável.
 - **Dado** que a IA aponta o botão de envio **então** nada é clicado, o servidor falso recebe zero gravação e o aviso traz o alerta.

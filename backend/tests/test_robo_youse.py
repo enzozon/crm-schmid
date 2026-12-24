@@ -30,6 +30,8 @@ from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada
+from tests.ia_falsa import IAFalsa
+from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -712,6 +714,33 @@ def test_retrato_do_preparo_nao_leva_nome_a_ia(
     assert "PRÓXIMO" in retrato
     for nome in nomes:
         assert nome.lower() not in retrato.lower()
+
+
+@pytest.mark.navegador
+def test_ia_aponta_o_botao_de_envio_e_nada_e_gravado(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, ia_falsa: IAFalsa
+) -> None:
+    falsa.modos = {"sem_termo": True}
+    ia_falsa.procurar = "PRÓXIMO"
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    assert exe["diagnostico"]["elemento_provavel"]["nome"] == "PRÓXIMO"
+    assert len(ia_falsa.pedidos) == 1 and falsa.criados == []
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("recusa", [{"sem_cep": True}, {"outro_termo": True}])
+def test_recusa_ou_termo_nao_chama_a_ia(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    ia_falsa: IAFalsa,
+    recusa: dict[str, Any],
+) -> None:
+    falsa.modos = recusa
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    assert ia_falsa.pedidos == []
 
 
 # --- enviar e anexar ---

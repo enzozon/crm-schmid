@@ -19,7 +19,8 @@ from sqlalchemy import Engine, text
 from app import cli
 from app.robos import avisos, diagnostico, excelsior, gasto_ia, suhai, youse
 from app.robos.diagnostico import Diagnostico, Falha
-from app.robos.saneador import VOCABULARIO, retrato, so_vocabulario
+from app.robos.saneador import retrato, seletor_do_erro
+from app.robos.vocabulario import VOCABULARIO, so_vocabulario
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -133,7 +134,7 @@ def test_pessoa_fora_do_pedido_nao_sai(
         "conta_zuleica",
         "erro_brandolim",
         retrato(PAGINA_OUTRA, SNAP, com_texto=com_texto),
-        diagnostico.seletor_do_erro(erro, SNAP),
+        seletor_do_erro(erro, SNAP),
     )
     cliente = _resposta(_texto(IA_OK))
     assert diagnostico.diagnosticar_execucao(owner_engine, execucao, falha, cliente)
@@ -203,7 +204,7 @@ def test_seletores_fixos_e_ids_da_pagina() -> None:
     ]
     for seletor in seletores:
         erro = Exception(f'waiting for locator("{seletor}")')
-        falha = Falha("empresa", "tela", "", diagnostico.seletor_do_erro(erro))
+        falha = Falha("empresa", "tela", "", seletor_do_erro(erro), seletor_fixo=True)
         assert f"Seletor esperado: {seletor}\n" in diagnostico._pedido(falha)
         assert f'id="{seletor[1:]}"' in retrato(f'<input id="{seletor[1:]}">')
 
@@ -260,7 +261,7 @@ IA_OK = {
     "seletor_sugerido": "#btnAvancar",
     "confianca": 0.85,
 }
-FALHA = Falha("empresa", "seletor", retrato(PAGINA, SNAP), "#btnProximo")
+FALHA = Falha("empresa", "seletor", retrato(PAGINA, SNAP), "#btnProximo", seletor_fixo=True)
 
 
 def test_diagnosticar_sem_chave_nao_chama(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -332,14 +333,12 @@ def test_diagnosticar_loga_status_quando_corpo_nao_e_json(
 
 
 def test_seletor_do_erro() -> None:
-    assert diagnostico.seletor_do_erro(Exception('waiting for locator("#btnProximo")')) == (
-        "#btnProximo"
-    )
-    assert diagnostico.seletor_do_erro(Exception("locator('#x12345')")) is None
-    assert diagnostico.seletor_do_erro(Exception("sem seletor")) is None
+    assert seletor_do_erro(Exception('waiting for locator("#btnProximo")')) == ("#btnProximo")
+    assert seletor_do_erro(Exception("locator('#x12345')")) is None
+    assert seletor_do_erro(Exception("sem seletor")) is None
     erro = Exception('locator("text=Maria Ficticia")')
-    assert diagnostico.seletor_do_erro(erro, SNAP) is None  # palavra de nome do snapshot
-    assert diagnostico.seletor_do_erro(Exception('locator("#btnProximo")'), SNAP) == "#btnProximo"
+    assert seletor_do_erro(erro, SNAP) is None  # palavra de nome do snapshot
+    assert seletor_do_erro(Exception('locator("#btnProximo")'), SNAP) == "#btnProximo"
 
 
 def test_prompt_delimita_retrato_e_valida_seletor(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -392,19 +391,19 @@ def test_diagnostico_limites_e_rotas(
     tenant_id = equipe["gestor"].tenant
     primeira, segunda, terceira = (_execucao(owner_engine, tenant_id, par) for _ in range(3))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA) is False
     assert tuple(_gravado(owner_engine, primeira)) == ("empresa", None)  # passo sem chave
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
     monkeypatch.setattr(diagnostico, "TETO_DIA", 2)
     cliente = _resposta(_texto(IA_OK))
     assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente)
-    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente) is False
     assert len(cliente.pedidos) == 1  # type: ignore[attr-defined]  # 1 por execução
     falhou = _resposta({}, 503)
-    assert diagnostico.diagnosticar_execucao(owner_engine, segunda, FALHA, falhou) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, segunda, FALHA, falhou) is False
     assert _gravado(owner_engine, segunda).diagnostico["estado"] == "erro"  # conta no teto
-    assert diagnostico.diagnosticar_execucao(owner_engine, terceira, FALHA, cliente) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, terceira, FALHA, cliente) is False
     assert len(cliente.pedidos) == 1  # type: ignore[attr-defined]  # teto do dia
     assert _gravado(owner_engine, terceira).diagnostico is None
 
@@ -484,7 +483,7 @@ def test_diagnostico_sem_saldo_no_mes_grava_so_o_passo(
             {"t": tenant_id},
         )
     cliente = _resposta(_texto(IA_OK))
-    assert diagnostico.diagnosticar_execucao(owner_engine, execucao, FALHA, cliente) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, execucao, FALHA, cliente) is False
     assert cliente.pedidos == []  # type: ignore[attr-defined]
     assert tuple(_gravado(owner_engine, execucao)) == ("empresa", None)
     assert _gasto(owner_engine) == 20

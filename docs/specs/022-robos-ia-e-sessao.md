@@ -45,6 +45,7 @@ Reduzir as falhas dos robôs (Excelsior e Bradesco) e o tempo até alguém agir 
      - `causa`: uma de layout_mudou, lentidao, login, captcha, site_fora, dado_invalido, outro;
      - `explicacao_pt`: até 300 caracteres;
      - `seletor_sugerido`: opcional;
+     - `elemento`: opcional, o número do campo ou botão provável no retrato (spec 048);
      - `confianca`: 0 a 1;
    - o resultado fica na execução e aparece na tela Saúde dos robôs, em "Últimos erros".
 5. **Seletor proposto:**
