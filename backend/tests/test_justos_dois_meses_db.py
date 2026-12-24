@@ -371,6 +371,35 @@ def test_desconto_em_mes_fechado_nao_muda_com_a_regra_do_valor_pago(aberto: Cena
     assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
 
 
+def test_estorno_ja_no_extrato_na_primeira_comparacao_fica_a_conferir(aberto: Cenario) -> None:
+    """Janeiro fechou descontando 70,00 pela regra anterior, e a primeira coleta com a regra nova já
+    traz um estorno. Não dá para saber se ele veio antes do fechamento: o desconto fica como está, a
+    conferir em toda coleta, e nem ele nem um estorno novo viram diferença ou desconto."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    sql(c.engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    linhas = [
+        *pagas("a", "10.00", "2026-12-10", 3),
+        linha("a", "-10.00", "2027-01-20", (3, 3)),
+    ]
+    novo = [*linhas, linha("a", "-5.00", "2027-02-04", (2, 3))]
+    for dia, extrato in (
+        (date(2027, 2, 2), linhas),
+        (date(2027, 2, 3), linhas),
+        (date(2027, 2, 4), novo),
+        (date(2027, 2, 5), novo),
+        (MAR, novo),
+        (date(2027, 3, 2), novo),
+    ):
+        assert c.coletar(dia, extrato, CANCELADA) is True
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [10000, -7000, 0]
+        [guardada] = sql(c.engine, "SELECT a_conferir,diferenca_regra FROM justos_apolices")
+        assert tuple(guardada) == ("pagamento_sem_prova", None)
+    assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
+
+
 def test_vista_ausente_no_fechamento_e_de_volta_cancelada_nao_desconta(aberto: Cenario) -> None:
     """#489: a leitura que fechou dezembro não tinha a apólice, que volta cancelada em fevereiro.
     Nada sai das Metas, e a tela de produção mostra o cancelado junto com a emitida."""

@@ -308,6 +308,15 @@ def _conciliar(
         antes = guardadas.get(codigo)
         situacao = (lista or {}).get(e.apolice)
         pago = pago_comprovado(por_apolice[e.apolice], e.parcelas)
+        if (
+            antes
+            and antes.diferenca is None
+            and antes.em_mes_fechado
+            and antes.cancelado
+            and any(li.premio < 0 for li in por_apolice[e.apolice])
+        ):
+            # Não dá para saber se o estorno veio antes do fechamento: o desconto fica, a conferir.
+            pago = None
         nova = situar(e, situacao, lista is not None, antes, pago)
         saida.append(replace(e, centavos=nova.emitido))
         linhas.append(
