@@ -132,6 +132,24 @@ def test_so_vale_o_que_o_extrato_prova_que_foi_pago(
 
 
 @pytest.mark.parametrize(
+    ("parcela_2", "pago"),
+    [
+        (["100.00", "100.00", "-1.00"], None),
+        (["100.00", "100.00", "-10.00", "-10.00"], None),
+        (["100.00", "-100.00", "100.00"], 30000),  # devolvida inteira e cobrada de novo
+    ],
+)
+def test_parcela_nao_vale_mais_que_a_maior_cobranca_dela(
+    parcela_2: list[str], pago: int | None
+) -> None:
+    """Uma linha por mês: no mesmo mês a coleta já recusa a parcela repetida."""
+    linhas = [linha("a", "100.00", "2026-03-02", (n, 3)) for n in (1, 3)] + [
+        linha("a", v, f"2026-{mes:02}-02", (2, 3)) for mes, v in enumerate(parcela_2, start=3)
+    ]
+    assert pago_comprovado([_linha(li) for li in linhas], 3) == pago
+
+
+@pytest.mark.parametrize(
     ("pago", "antes", "esperado"),
     [
         (40000, VISTA, Guardada(10, 100000, 60000, None)),
