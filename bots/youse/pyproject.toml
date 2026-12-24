@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bot-youse-renda"
+version = "0.1.0"
+description = "Coletor dos relatórios de produção do portal de parcerias da Youse para o CRM Schmid"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "pydantic>=2.10,<3",
+  "pydantic-settings>=2.6,<3",
+  "playwright>=1.49,<2",
+  "tzdata>=2024.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.9", "mypy>=1.14"]
+
+[project.scripts]
+bot-youse-renda = "bot_youse_renda.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bot_youse_renda"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["browser: usa Chromium local contra o portal falso"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]

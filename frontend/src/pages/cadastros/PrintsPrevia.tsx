@@ -3,7 +3,7 @@ import { naFilaDePrints } from '../../api/filaPrints';
 import { ModalDialog } from '../../components/ModalDialog';
 import { lerPrint } from './api';
 
-// Spec 024: prints que o robô tirou da página da Excelsior já preenchida, para conferir
+// Spec 024: prints que o robô tirou da página da seguradora já preenchida, para conferir
 // junto da tabela antes de "Confirmar envio"; na revisão manual, os da falha.
 const ROTULO: Record<string, string> = {
   documento: 'Documento',
@@ -18,7 +18,7 @@ const ROTULO: Record<string, string> = {
 export function PrintsPrevia({
   execucaoId,
   prints,
-  titulo = 'Prints da página da Excelsior já preenchida (clique para ampliar)',
+  titulo = 'Prints da página da seguradora já preenchida (clique para ampliar)',
   rotuloSecao = 'Prints da prévia',
   roboNome,
   situacao,

@@ -102,6 +102,31 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
     );
   }
 
+  if (/^\/producao\/youse\/?$/.test(path)) {
+    return (
+      <div className="producao-subnav">
+        <SubnavLinks ariaLabel="Navegação da Youse">
+          <Link to="/producao" className="producao-subnav-link">
+            ← Trocar seguradora
+          </Link>
+        </SubnavLinks>
+        {atualizadoAte !== undefined ? (
+          <div className="producao-freshness" aria-live="polite">
+            <span
+              className={atualizadoAte ? 'producao-freshness-dot ok' : 'producao-freshness-dot'}
+              aria-hidden="true"
+            />
+            <span>
+              {atualizadoAte
+                ? `Atualizado até ${formatarData(atualizadoAte)}`
+                : 'Sem dados importados'}
+            </span>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   const isVisao = path === '/producao/bradesco' || path === '/producao/bradesco/';
   const isCorretoras =
     path === '/producao/bradesco/corretoras' ||
