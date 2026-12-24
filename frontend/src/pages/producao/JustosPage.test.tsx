@@ -64,7 +64,7 @@ describe('página da Justos', () => {
   };
 
   const envios: string[] = [];
-  const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null,
+  const DESLIGADA: Coleta = { titular_id: null, ligada: false, ultima_coleta_em: null, ultima_tentativa_em: null, falha: null, pendencias: null, meses_com_defeito: [], meses_a_conferir: [],
     publicar_automatico: false, suspensa_por: null, meses_pulados: [], corretoras_falha: null, apolices_falha: null,
     fechamento_pendente: null };
   const SEM_CANCELAMENTOS: Cancelamentos = { ano: 2026, atualizado_em: null, meses: [],
@@ -255,13 +255,20 @@ describe('página da Justos', () => {
     abrir(true, { aba: '/configurar', coleta: { ...DESLIGADA,
       titular_id: 'owner', ligada: true, ultima_coleta_em: '2026-02-01T12:00:00Z', ultima_tentativa_em: '2026-02-02T12:00:00Z',
       falha: 'O portal da Justos está fora do ar ou respondeu com erro.',
-      pendencias: { anuais_sem_parcela_1: 3, mensais_sem_cobranca: 0, mensais_com_duas_cobrancas: 0, dia_fora_do_extrato: 0, provisorios_antigos: 1 },
+      pendencias: { anuais_sem_parcela_1: 3, mensais_sem_cobranca: 0, mensais_com_duas_cobrancas: 0, dia_fora_do_extrato: 0, provisorios_antigos: 1, anuais_com_estorno: 0, estornos_sem_cobranca: 0, meses_com_defeito: 1, mensais_a_conferir: 3 },
+      meses_com_defeito: [{ competencia: '2026-03-01', motivo: 'O portal entregou uma linha repetida em 2026-03.' }],
+      meses_a_conferir: [{ competencia: '2026-05-01', quantidade: 1 }, { competencia: '2026-06-01', quantidade: 2 }],
     } });
     const regiao = await screen.findByRole('region', { name: 'Coleta automática Justos' });
     expect(regiao).toHaveTextContent(/Última coleta: 01\/02\/2026/);
     expect(within(regiao).getByRole('alert')).toHaveTextContent(/02\/02\/2026.*fora do ar.*última posição foi mantida/);
     expect(within(regiao).getAllByRole('listitem').map((l) => l.textContent)).toEqual([
       expect.stringMatching(/sem a parcela 1.*: 3$/), expect.stringMatching(/ainda provisória no portal: 1$/),
+      expect.stringMatching(/mantidos com os números que já tinham: 1$/),
+      expect.stringMatching(/em conferência.*: 3$/),
+      '03/2026: O portal entregou uma linha repetida em 2026-03.',
+      '05/2026: tem 1 venda mensal em conferência, fora das Metas.',
+      '06/2026: tem 2 vendas mensais em conferência, fora das Metas.',
     ]);
     expect(screen.queryByLabelText(/Arquivo agregado/)).not.toBeInTheDocument();
   });

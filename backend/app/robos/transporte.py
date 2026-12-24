@@ -30,8 +30,12 @@ from typing import Literal, Protocol
 log = logging.getLogger(__name__)
 
 Motivo = Literal[
-    "transporte_desligado", "transporte_auth", "transporte_fora", "transporte_recusou"
-]  # fmt: skip
+    "transporte_desligado",
+    "transporte_auth",
+    "transporte_senha_nao_ascii",
+    "transporte_fora",
+    "transporte_recusou",
+]
 
 
 class TransporteErro(Exception):
@@ -170,12 +174,18 @@ class TransporteSmtp:
                 timeout=TIMEOUT_S,
             )
             try:
+                resposta = None
                 try:
-                    status, _ = caixa.login(_aspas_imap(self.usuario), self.senha)
+                    resposta = caixa.login(_aspas_imap(self.usuario), self.senha)
                 except imaplib.IMAP4.abort:
                     raise
                 except imaplib.IMAP4.error:
                     raise TransporteErro("transporte_auth") from None
+                except UnicodeEncodeError:
+                    pass  # fora do except: o erro original (com a senha) não fica encadeado
+                if resposta is None:
+                    raise TransporteErro("transporte_senha_nao_ascii")
+                status, _ = resposta
                 if status != "OK":
                     raise TransporteErro("transporte_auth")
                 dados = _ok_imap(caixa.capability())
@@ -201,10 +211,15 @@ class TransporteSmtp:
                 timeout=TIMEOUT_S,
             )
             try:
+                senha_ascii = True
                 try:
                     smtp.login(self.usuario, self.senha)
                 except (smtplib.SMTPAuthenticationError, smtplib.SMTPNotSupportedError):
                     raise TransporteErro("transporte_auth") from None
+                except UnicodeEncodeError:
+                    senha_ascii = False  # fora do except: não encadeia o erro com a senha
+                if not senha_ascii:
+                    raise TransporteErro("transporte_senha_nao_ascii")
                 yield smtp
             finally:
                 with suppress(OSError):

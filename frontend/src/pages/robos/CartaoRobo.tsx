@@ -225,12 +225,18 @@ export function CartaoRobo({
           <strong>Última rodada:</strong> {resumoUltimaRodada(cartao, leitura)}
         </div>
         {ehSeguradora ? (
-          <div className="robot-info-row">
-            <strong>Últimos 7 dias:</strong>{' '}
-            {seteDias
-              ? `${contar(seteDias.preparados, 'preparado', 'preparados')} · ${contar(seteDias.enviados, 'enviado', 'enviados')} · ${contar(seteDias.falhas, 'falha', 'falhas')}`
-              : 'dados indisponíveis no momento'}
-          </div>
+          <>
+            <div className="robot-info-row">
+              <strong>Última prévia pronta:</strong>{' '}
+              {cartao.ultima_previa_em ? quando(cartao.ultima_previa_em) : 'nenhuma ainda'}
+            </div>
+            <div className="robot-info-row">
+              <strong>Últimos 7 dias:</strong>{' '}
+              {seteDias
+                ? `${contar(seteDias.preparados, 'preparado', 'preparados')} · ${contar(seteDias.enviados, 'enviado', 'enviados')} · ${contar(seteDias.falhas, 'falha', 'falhas')}`
+                : 'dados indisponíveis no momento'}
+            </div>
+          </>
         ) : null}
         <div className="robot-info-row">
           <strong>Próxima vez:</strong>{' '}

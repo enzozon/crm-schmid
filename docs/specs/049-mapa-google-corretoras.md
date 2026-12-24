@@ -71,6 +71,10 @@ O arquivo do IBGE fica fora do repositório e do banco. Migração reversível; 
 ## Dados pessoais envolvidos
 Endereço e posição de corretora. CPF nunca com ponto exato. Acesso pela RLS da corretora, apagado na anonimização.
 
+## Limites conhecidos
+- **Contador por inquilino:** a cota de 300 aberturas do Google é do projeto todo, mas o contador é de cada inquilino. Com um só inquilino dá no mesmo. Antes de entrar um segundo, o contador precisa ser global.
+- **Posição em outra região (risco aceito):** o comercial pode trocar a cidade de uma corretora da própria carteira e ver a posição que ela teria em outra região. Recebe só o número, sem nome, valor ou total das vizinhas.
+
 ## Critérios de aceite
 - Soma do ranking, com "Fora do ES" e "sem localização", igual à Visão Geral.
 - Comercial não recebe linha, nome, valor nem coordenada fora da carteira, testado na API.

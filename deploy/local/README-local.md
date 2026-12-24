@@ -51,6 +51,8 @@ desenvolvimento (por exemplo `python3 -c "import secrets; print(secrets.token_ur
 - `PUBLICO_DATABASE_URL` (papel `crm_publico`, banco `crm_producao`; spec 017e, portal público)
 - `TURNSTILE_SECRET_KEY` (chave secreta do widget Turnstile do portal; sem ela, a API pública
   responde 503)
+- `GOOGLE_MAPS_BROWSER_KEY` (chave do Google Maps para o navegador, restrita por site e à Maps
+  JavaScript API; spec 049; sem ela, o mapa do Google não abre)
 
 `~/.config/secrets/crm-producao-migracao.env` (lido só pelos scripts `atualizar.sh` e
 `carregar_dados.sh`, nunca pela API):

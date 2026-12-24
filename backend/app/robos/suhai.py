@@ -49,7 +49,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos.campos import CampoComErro, diagnostico_campos
@@ -1093,6 +1093,7 @@ def dados_sha256_atual(engine: Engine, execucao: base.Execucao) -> bytes:
         )
 
 
+@batimento.durante("suhai")
 def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
     """Situação final, 'lease_perdida' ou None (fila vazia)."""
     dono = dono or uuid.uuid4()
@@ -1213,6 +1214,7 @@ def _protocolo(resposta: tuple[int, Any] | None) -> str:
 def anexar(page: Page, anexos: list[Anexo], envio: Envio) -> None:
     """Um arquivo por vez, escopado ao campo; espera o nome na lista do campo (60 s cada)."""
     for anexo in anexos:
+        batimento.passo()  # até 60 s cada
         bloco = page.locator(f"#publicForm-Attachment-{anexo.campo}")
         bloco.locator("[data-testid=attachments-input-file]").set_input_files(
             {"name": anexo.nome, "mimeType": anexo.mime, "buffer": anexo.dados}
@@ -1324,12 +1326,14 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
 
                     contexto.route("**/*", guarda)
                     page = contexto.new_page()
-                    passos = ["abrir"]
+                    passos = batimento.Passos()
                     try:
+                        passos.append("abrir")
                         schema = abrir(page, url)
                         conferir_schema(schema, valores)
                         passos.append("preencher")
-                        conferir(preencher_pagina(page, valores))
+                        # as seções batem o ponto numa lista à parte: a falha grava "preencher"
+                        conferir(preencher_pagina(page, valores, batimento.Passos()))
                         passos.append("anexos")
                         anexar(page, anexos, envio)
                         passos.append("enviar")
@@ -1379,6 +1383,7 @@ def _previa_aprovada(engine: Engine, execucao: fin.Finalizacao) -> Previa:
     return list(previa or [])
 
 
+@batimento.durante("suhai")
 def enviar_um(
     engine: Engine, enviar: Callable[[Envio], Enviar], dono: uuid.UUID | None = None
 ) -> str | None:

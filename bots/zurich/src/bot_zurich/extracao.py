@@ -51,6 +51,15 @@ SISTEMA = (
 PEDIDO = "Extraia os campos do documento acima conforme o esquema."
 
 
+def falha_passageira(erro: Exception) -> bool:
+    """Rede, tempo esgotado ou erro do lado do serviço: a mesma leitura pode dar certo depois."""
+    import anthropic
+
+    if isinstance(erro, anthropic.APIStatusError):
+        return erro.status_code == 408 or erro.status_code >= 500
+    return isinstance(erro, anthropic.APIConnectionError)
+
+
 class ExtratorAnthropic:
     """Cliente e modelo vêm do ambiente do CRM, com orçamento reservado pelo chamador."""
 

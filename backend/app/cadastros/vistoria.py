@@ -165,7 +165,7 @@ class Youse:
                 or (paginas == 0 and total != 0)
             ):
                 raise ValueError
-            coletados = 0
+            ids: set[str] = set()
             for numero in range(1, max(1, paginas) + 1):
                 if numero > 1:
                     pagina = await self._pagina_nossas(numero)
@@ -177,7 +177,6 @@ class Youse:
                     or not isinstance(itens, list)
                 ):
                     raise ValueError
-                coletados += len(itens)
                 for item in itens:
                     cnpj = _cnpj(item["documentNumber"])
                     codigo, nome = item["regulatoryCode"], item["name"]
@@ -189,8 +188,14 @@ class Youse:
                         or not nome.strip()
                     ):
                         raise ValueError
-                    registros[cnpj] = CorretoraPortal(str(codigo).strip(), nome.strip())
-            if coletados != total or len(registros) != total:
+                    if item["id"] in ids:  # a mesma página lida duas vezes
+                        raise ValueError
+                    ids.add(item["id"])
+                    # o portal aceita dois pré-cadastros da mesma corretora: conta uma vez
+                    novo = CorretoraPortal(str(codigo).strip(), nome.strip())
+                    if registros.setdefault(cnpj, novo).codigo != novo.codigo:
+                        raise ValueError
+            if len(ids) != total:
                 raise ValueError
         except (KeyError, TypeError, ValueError):
             raise FalhaVistoria("lista_inesperada") from None

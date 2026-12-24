@@ -29,8 +29,8 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.robos import batimento, historico
 from app.robos import excelsior as base
-from app.robos import historico
 from app.robos.campos import diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha
 from app.robos.previa import previa_sha256, validar_url
@@ -250,16 +250,16 @@ def finalizar_pagina(
     page: Page,
     snap: dict[str, Any],
     barreira: Barreira,
-    passos: list[str] | None = None,
+    passos: batimento.Passos | None = None,
     recarregar: base.Recarregar | None = None,
 ) -> str:
-    passos = passos if passos is not None else []
+    passos = passos if passos is not None else batimento.Passos()
     previa = base.preencher_pagina(page, snap, passos, recarregar=recarregar)
     passos.append("barreira")
     barreira(previa)
-    passos.append("finalizar")
+    passos.anotar("finalizar")  # intenção gravada: daqui até o protocolo não bate o ponto
     page.click("#btnFinalizar")
-    passos.append("protocolo")
+    passos.anotar("protocolo")
     padrao = (snap["config"]["valores_fixos"] or {}).get("protocolo_regex") or PROTOCOLO_PADRAO
     return ler_protocolo(page, str(padrao))
 
@@ -275,8 +275,9 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
                 contexto.set_default_timeout(base.TIMEOUT_MS)
                 base.instalar_guarda(contexto, url, app_env)
                 page = contexto.new_page()
-                passos = ["abrir"]
+                passos = batimento.Passos()
                 try:
+                    passos.append("abrir")
                     base.abrir_pagina(page, url, situacao="abortada")
                     return finalizar_pagina(
                         page,
@@ -302,6 +303,7 @@ def finalizar_no_navegador(url: str, app_env: str) -> Finalizar:
 # --- ciclo ---
 
 
+@batimento.durante("excelsior")
 def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = None) -> str | None:
     """Situação final, 'lease_perdida' ou None (nada na fila)."""
     dono = dono or uuid.uuid4()

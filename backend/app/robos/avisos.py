@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import proxima_visita
 from app.db import sqlalchemy_url
+from app.justos.lembrete import pendentes
 from app.robos.batimento import LIMITES
 from app.robos.catalogo import CATALOGO
 from app.settings import get_settings
@@ -58,11 +59,16 @@ MOTIVOS = {
     "leitura_falha": "falhou duas vezes hoje",
     "leitura_freio": "freio: novos demais, todos foram à revisão",
     "leitura_cadastros": "cadastros novos criados",
+    "chrome_ocupado": "o Chrome dos robôs ficou ocupado e a leitura não rodou",
     # spec 046: só o motivo e contagens
     "justos_login": "a coleta da renda Justos precisa de login no portal",
     "justos_falha": "a coleta da renda Justos falhou e nada foi gravado",
     "justos_corretoras": "a produção da Justos por corretora não foi atualizada",
     "justos_apolices": "os cancelamentos da Justos não foram conferidos",
+    "justos_mes_antigo": "a Justos veio com defeito em mês já fechado. Ele segue com os números "
+    "que já tinha, e o mês atual foi atualizado",
+    "justos_a_conferir": "a Justos tem venda mensal em conferência, fora das Metas. O mês fecha "
+    "sem ela se nada mudar. Quantidade por mês",
     "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",
 }
 
@@ -268,6 +274,40 @@ def _avisar_pendencias(engine: Engine, cliente: httpx.Client | None) -> int:
     return enviados
 
 
+def _lembrar_justos(engine: Engine, cliente: httpx.Client | None, agora: datetime) -> int:
+    """Um aviso por titular por dia útil (a data vai na chave); se o envio falhar, nada fica
+    registrado e o próximo ciclo tenta de novo."""
+    hoje = agora.astimezone(FUSO).date()
+    enviados = 0
+    with Session(engine) as db:
+        achados = pendentes(db, hoje)
+    for tenant in dict.fromkeys(t for t, _ in achados):
+        with Session(engine) as db:
+            db.execute(TRAVA_AVISOS)
+            titulares = [u for t, u in achados if t == tenant]
+            novos = [
+                db.execute(
+                    REGISTRAR,
+                    {
+                        "tenant": tenant,
+                        "robo": "leitura_portais",  # canal comum, aceito por robo_avisos
+                        "motivo": "justos_publicar",
+                        "chave": f"{hoje}:{u}",
+                        "desde": datetime.min.replace(tzinfo=FUSO),
+                    },
+                ).first()
+                for u in titulares
+            ]
+            if any(novos) and enviar(
+                f"Justos: {len(titulares)} titular(es) com o mês sem publicar nas Metas.\n"
+                f"{CRM}/producao/justos",
+                cliente,
+            ):
+                db.commit()
+                enviados += 1
+    return enviados
+
+
 def configuracao() -> tuple[str, str] | None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -429,7 +469,9 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
                     )
         for tenant in filtros:
             enviados += avisar(engine, tenant, "bradesco", "filtros_bi", "", cliente, desde=hoje)
-        return enviados + _avisar_pendencias(engine, cliente)
+        enviados += _avisar_pendencias(engine, cliente)
+        # por último: falha no lembrete não segura os avisos dos robôs
+        return enviados + _lembrar_justos(engine, cliente, agora)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
         log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
         return 0
