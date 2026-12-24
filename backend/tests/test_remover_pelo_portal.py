@@ -1,14 +1,17 @@
-"""Portal: remoção de documento com a Youse à espera de retomada (#522). Só dados fictícios."""
+"""Portal: remoção de documento com o robô usando a lista (#522, #529). Só dados fictícios."""
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
+from app.publico.pedido import hash_token
 from tests.test_cadastro_db import _alembic
+from tests.test_carteira_db import contexto
 from tests.test_documento_repetido import ids
 from tests.test_documento_repetido import pedido_id as pedido_id
 from tests.test_pedido_equipe import adm as adm
@@ -32,8 +35,11 @@ def execucao(owner: Engine, documento: str, situacao: str, aprovada: str) -> Non
     """Execução do par do pedido do documento; `aprovada` é SQL relativo a d.criado_em."""
     sql(
         owner,
-        "INSERT INTO robo_execucoes (tenant_id, par_id, pedido_por, situacao, aprovada_em)"
-        " SELECT s.tenant_id, s.id, (SELECT id FROM usuarios LIMIT 1), :s,"
+        "INSERT INTO robo_execucoes (tenant_id, par_id, pedido_por, situacao, trava_dono,"
+        " trava_ate, aprovada_em) SELECT s.tenant_id, s.id,"
+        " (SELECT u.id FROM usuarios u WHERE u.tenant_id = s.tenant_id LIMIT 1), :s,"
+        " CASE WHEN :s = 'rodando' THEN gen_random_uuid() END,"
+        " CASE WHEN :s = 'rodando' THEN now() + interval '5 minutes' END,"
         f" {aprovada} FROM pedido_seguradoras s"
         " JOIN pedido_documentos d ON (d.tenant_id, d.pedido_id) = (s.tenant_id, s.pedido_id)"
         " WHERE d.id = :d LIMIT 1",
@@ -141,4 +147,154 @@ def test_migracao_sobe_desce_e_sobe(
     # só o corpo muda: dono, SECURITY DEFINER, search_path e permissões são os de antes
     assert antiga[1:] == nova[1:]
     assert sql(owner_engine, funcao) == [nova]
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+
+
+FUNCAO = (
+    "SELECT pg_get_functiondef(p.oid), p.proowner::regrole::text, p.proacl::text"
+    " FROM pg_proc p WHERE p.oid = 'publico_remover_documento(bytea, uuid)'::regprocedure"
+)
+
+
+@pytest.mark.parametrize("situacao", ["pendente", "rodando"])
+@pytest.mark.parametrize("fim", ["previa_pronta", "erro"])
+def test_portal_espera_o_robo_terminar(
+    portal: TestClient, token: str, owner_engine: Engine, raiz: Path, situacao: str, fim: str
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    sql(owner_engine, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio'")
+    execucao(owner_engine, documento, situacao, "NULL")
+    assert resposta(remover(portal, token, documento)) == INDISPONIVEL
+    assert len(ids(owner_engine)) == len(arquivos(raiz)) == 1
+    # documento que não existe continua com a resposta dele
+    inexistente = resposta(remover(portal, token, str(uuid.uuid4())))
+    assert inexistente == (422, {"detail": {"campo": "documento"}})
+    previa = (
+        ", previa = '[]', dados_sha256 = sha256('a'), previa_sha256 = sha256('b'),"
+        " config_versao = 1, expira_em = now() + interval '1 hour'"
+    )
+    sql(
+        owner_engine,
+        "UPDATE robo_execucoes SET situacao = :s, trava_dono = NULL, trava_ate = NULL,"
+        f" concluido_em = now(){previa if fim == 'previa_pronta' else ''}",
+        s=fim,
+    )
+    assert remover(portal, token, documento).status_code == 204
+    assert ids(owner_engine) == set() and arquivos(raiz) == []
+
+
+def test_robo_de_outro_pedido_ou_inquilino_nao_interfere(
+    portal: TestClient,
+    token: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    tenant: uuid.UUID,
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    vizinho = portal.post("/publico/pedidos", json=pedido(cnpj=CNPJ_B)).json()["token"]
+    execucao(owner_engine, enviar(portal, vizinho, cartao()).json()["id"], "pendente", "NULL")
+    # o mesmo CNPJ no outro inquilino, criado pelo portal dele
+    outro = equipe["gestor_t2"].tenant
+    sql(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " SELECT :o, seguradora, requisitos FROM seguradora_config WHERE tenant_id = :t",
+        o=outro,
+        t=tenant,
+    )
+    sql(owner_engine, "UPDATE portal_inquilino SET tenant_id = :o", o=outro)
+    alheio = enviar(portal, criar_no_portal(portal), cartao()).json()["id"]
+    sql(owner_engine, "UPDATE portal_inquilino SET tenant_id = :t", t=tenant)
+    execucao(owner_engine, alheio, "rodando", "NULL")
+    assert sql(owner_engine, "SELECT count(DISTINCT tenant_id) FROM robo_execucoes") == [(2,)]
+    # nem aparece: documento de fora responde como inexistente
+    assert resposta(remover(portal, token, alheio)) == (422, {"detail": {"campo": "documento"}})
+    assert remover(portal, token, documento).status_code == 204
+
+
+def test_documento_da_equipe_nao_revela_o_robo(
+    adm: TestClient, portal: TestClient, pedido_id: str, owner_engine: Engine
+) -> None:
+    documento = anexar(adm, owner_engine, pedido_id, cartao())
+    execucao(owner_engine, documento, "rodando", "NULL")
+    r = remover(portal, link(adm, pedido_id), documento)
+    assert resposta(r) == (422, {"detail": {"campo": "documento"}})
+
+
+def _par_na_fila(owner: Engine) -> str:
+    [(par,)] = sql(owner, "UPDATE pedido_seguradoras SET status = 'pronto_para_envio' RETURNING id")
+    return str(par)
+
+
+def test_execucao_nascendo_segura_a_remocao(
+    portal: TestClient,
+    token: str,
+    owner_engine: Engine,
+    app_engine: Engine,
+    raiz: Path,
+    equipe: dict[str, Pessoa],
+) -> None:
+    """Disparo ainda sem commit: a remoção espera e então vê a execução."""
+    documento = enviar(portal, token, cartao()).json()["id"]
+    par = _par_na_fila(owner_engine)
+    with ThreadPoolExecutor(1) as grupo:
+        with app_engine.begin() as conn:
+            contexto(conn, equipe["gestor"].tenant, equipe["gestor"].token)
+            conn.execute(text("SELECT cadastro_disparar_robo(:p)"), {"p": par})
+            remocao = grupo.submit(remover, portal, token, documento)
+            with pytest.raises(TimeoutError):
+                remocao.result(timeout=0.5)
+        assert resposta(remocao.result(timeout=20)) == INDISPONIVEL
+    assert len(ids(owner_engine)) == len(arquivos(raiz)) == 1
+
+
+def test_disparo_espera_a_remocao_aberta(
+    portal: TestClient,
+    token: str,
+    owner_engine: Engine,
+    app_engine: Engine,
+    publico_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    """Remoção ainda sem commit: a execução só nasce depois, já com a lista nova."""
+    documento = enviar(portal, token, cartao()).json()["id"]
+    par = _par_na_fila(owner_engine)
+
+    def disparar() -> None:
+        with app_engine.begin() as conn:
+            contexto(conn, equipe["gestor"].tenant, equipe["gestor"].token)
+            conn.execute(text("SELECT cadastro_disparar_robo(:p)"), {"p": par})
+
+    with ThreadPoolExecutor(1) as grupo:
+        with publico_engine.begin() as conn:
+            conn.execute(
+                text("SELECT publico_remover_documento(:h, :d)"),
+                {"h": hash_token(token), "d": documento},
+            )
+            disparo = grupo.submit(disparar)
+            with pytest.raises(TimeoutError):
+                disparo.result(timeout=0.5)
+        disparo.result(timeout=20)
+    assert ids(owner_engine) == set()
+    assert sql(owner_engine, "SELECT situacao FROM robo_execucoes") == [("pendente",)]
+
+
+def test_migracao_0106_sobe_desce_e_sobe(
+    portal: TestClient, token: str, owner_engine: Engine, raiz: Path
+) -> None:
+    documento = enviar(portal, token, cartao()).json()["id"]
+    execucao(owner_engine, documento, "pendente", "NULL")
+    [nova] = sql(owner_engine, FUNCAO)
+    try:
+        assert _alembic("downgrade", "0104").returncode == 0
+        [antiga] = sql(owner_engine, FUNCAO)
+        assert "metlife_acoes" in nova[0] and "metlife_acoes" not in antiga[0]
+        assert "remocao_indisponivel" in antiga[0]
+        # dono, permissões e cabeçalho (SECURITY DEFINER, search_path) são os de antes
+        assert antiga[1:] == nova[1:]
+        assert antiga[0].split("$function$")[0] == nova[0].split("$function$")[0]
+    finally:
+        sobe = _alembic("upgrade", "head")
+    assert sobe.returncode == 0, sobe.stderr
+    assert sql(owner_engine, FUNCAO) == [nova]
     assert resposta(remover(portal, token, documento)) == INDISPONIVEL
