@@ -139,17 +139,21 @@ class Guardada:
 def pago_comprovado(linhas: Iterable[Linha], parcelas: int) -> int | None:
     """Soma das parcelas da anual que o extrato prova como pagas, já com os estornos. Cada linha
     positiva é uma cobrança paga: a parcela em atraso não aparece no extrato. None quando falta
-    alguma das `parcelas` que o portal mostra, quando uma aparece cobrada duas vezes sem estorno
-    ou quando o estorno não tem a cobrança."""
+    alguma das `parcelas` que o portal mostra, quando alguma linha traz outro total, quando uma
+    aparece cobrada duas vezes sem o estorno inteiro ou quando o estorno não tem a cobrança."""
     por_parcela: dict[int, list[Decimal]] = defaultdict(list)
     for li in linhas:
         if li.parcela:
+            if li.parcela[1] != parcelas:
+                return None
             por_parcela[li.parcela[0]].append(li.premio)
     if not por_parcela.keys() >= set(range(1, parcelas + 1)):
         return None
     for premios in por_parcela.values():
         cobrancas = sum(p > 0 for p in premios)
-        if not cobrancas or cobrancas - sum(p < 0 for p in premios) > 1 or sum(premios) < 0:
+        if not cobrancas or cobrancas - sum(p < 0 for p in premios) > 1:
+            return None
+        if not 0 <= sum(premios) <= max(premios):
             return None
     return _centavos(sum((sum(p, Decimal(0)) for p in por_parcela.values()), Decimal(0)))
 
@@ -201,9 +205,11 @@ def situar(
         diferenca = antes.diferenca
         if pago is None:
             return Guardada(original, emitido, fechado, "pagamento_sem_prova", diferenca)
+        devido = max(0, emitido - pago)
         if diferenca is None:
-            diferenca = fechado - (emitido - pago) if fechado else 0
-        return Guardada(original, emitido, max(0, emitido - pago + diferenca), None, diferenca)
+            diferenca = fechado - devido if fechado else 0
+        cancelado = min(emitido, max(0, devido + diferenca))
+        return Guardada(original, emitido, cancelado, None, diferenca)
     motivo = "sem_reducao" if e.parcelas == original else "parcelas_mudaram"
     return Guardada(original, emitido, 0, motivo)
 
@@ -320,9 +326,18 @@ def _conciliar(
         if fixa and antes and not e.anual:
             e = replace(e, centavos=antes.emitido)
         situacao = (lista or {}).get(e.apolice)
-        pago = (
-            None if e.apolice in sem_prova else pago_comprovado(por_apolice[e.apolice], e.parcelas)
-        )
+        pago = pago_comprovado(por_apolice[e.apolice], e.parcelas)
+        if (
+            antes
+            and antes.diferenca is None
+            and antes.em_mes_fechado
+            and antes.cancelado
+            and any(li.premio < 0 for li in por_apolice[e.apolice])
+        ):
+            # Não dá para saber se o estorno veio antes do fechamento: o desconto fica, a conferir.
+            pago = None
+        if e.apolice in sem_prova:
+            pago = None
         nova = situar(e, situacao, lista is not None, antes, pago)
         saida.append(replace(e, centavos=nova.emitido))
         if not fixa:

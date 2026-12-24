@@ -132,6 +132,32 @@ def test_so_vale_o_que_o_extrato_prova_que_foi_pago(
 
 
 @pytest.mark.parametrize(
+    ("parcela_2", "pago"),
+    [
+        (["100.00", "100.00", "-1.00"], None),
+        (["100.00", "100.00", "-10.00", "-10.00"], None),
+        (["100.00", "-100.00", "100.00"], 30000),  # devolvida inteira e cobrada de novo
+    ],
+)
+def test_parcela_nao_vale_mais_que_a_maior_cobranca_dela(
+    parcela_2: list[str], pago: int | None
+) -> None:
+    """Uma linha por mês: no mesmo mês a coleta já recusa a parcela repetida."""
+    linhas = [linha("a", "100.00", "2026-03-02", (n, 3)) for n in (1, 3)] + [
+        linha("a", v, f"2026-{mes:02}-02", (2, 3)) for mes, v in enumerate(parcela_2, start=3)
+    ]
+    assert pago_comprovado([_linha(li) for li in linhas], 3) == pago
+
+
+@pytest.mark.parametrize(
+    "parcelas", [[(1, 3), (2, 10), (3, 10)], [(1, 3), (2, 3), (3, 3), (4, 10)]]
+)
+def test_totais_de_parcelas_diferentes_nao_provam_o_pago(parcelas: list[tuple[int, int]]) -> None:
+    linhas = [_linha(linha("a", "100.00", "2026-03-02", p)) for p in parcelas]
+    assert pago_comprovado(linhas, 3) is None
+
+
+@pytest.mark.parametrize(
     ("pago", "antes", "esperado"),
     [
         (40000, VISTA, Guardada(10, 100000, 60000, None)),
@@ -164,6 +190,23 @@ def test_cancelado_e_o_emitido_menos_o_pago(
     pago: int | None, antes: Guardada, esperado: Guardada
 ) -> None:
     assert situar(TRES, "cancelada", True, antes, pago) == esperado
+
+
+@pytest.mark.parametrize(
+    ("primeiro", "depois", "cancelado"),
+    [(46000, 10000, 100000), (120000, 110000, 70000)],
+    ids=["nunca_passa_do_emitido", "pago_ainda_cobre_o_emitido"],
+)
+def test_estorno_depois_do_mes_fechado_respeita_o_emitido(
+    primeiro: int, depois: int, cancelado: int
+) -> None:
+    """Emitido 1.000,00 e 700,00 já descontados em mês fechado pela regra anterior."""
+    antes = Guardada(10, 100000, 70000, None, None, True)
+    comparada = situar(TRES, "cancelada", True, antes, primeiro)
+    assert comparada.cancelado == 70000
+    for _ in range(2):  # repetir a coleta não muda
+        comparada = situar(TRES, "cancelada", True, replace(comparada, em_mes_fechado=True), depois)
+        assert (comparada.cancelado, comparada.a_conferir) == (cancelado, None)
 
 
 def test_sem_lista_mantem_o_que_ja_se_sabia() -> None:
