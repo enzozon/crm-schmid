@@ -69,6 +69,14 @@ class _NoCrm:
 
     emissao: date
     parcelas: int | None
+    mudaram: bool  # o número de parcelas mudou sem cancelamento: não se sabe qual vale
+
+    @property
+    def duvida(self) -> str | None:
+        """Por que a emitida desta anual não pode sair "confere"."""
+        if self.mudaram:
+            return "parcelas_mudaram"
+        return None if self.parcelas else "original_desconhecido"
 
 
 @dataclass(frozen=True)
@@ -188,14 +196,15 @@ def _anteriores(db: Session, tenant: UUID, mes: date, antes: datetime) -> Iterat
 
 
 def _provadas(
-    db: Session, tenant: UUID, vendas: list[_Venda], agora: datetime
+    db: Session, tenant: UUID, vendas: list[_Venda], crm: dict[str, _NoCrm], agora: datetime
 ) -> dict[str, _Lancamento]:
     """O portal encolhe as parcelas quando cancela, e a emitida é pelo número original (spec 052).
     A parcela 1 das anuais que um arquivo de coleta passada mostra com mais parcelas do que hoje:
-    vale a maior, e a procura não depende do que o CRM diz ter guardado."""
+    vale a maior, e a procura não depende do original que o CRM guardou. Se elas mudaram sem
+    cancelamento, o arquivo antigo não prova nada."""
     vistas: dict[date, dict[str, int]] = defaultdict(dict)
     for v in vendas:
-        if v.anual:
+        if v.anual and not (v.apolice in crm and crm[v.apolice].mudaram):
             vistas[v.extrato][v.apolice] = v.parcelas
     provadas: dict[str, _Lancamento] = {}
     for mes, parcelas in vistas.items():
@@ -252,7 +261,7 @@ def _comissao(m: _Mes, portal: int, banco: int | None) -> tuple[str, str | None,
 
 def _medir_mes(
     mes: date, m: _Mes, banco: dict[str, Any], pela_prova: dict[str, int],
-    pelo_crm: dict[str, int], n_vendas: int, em_duvida: bool, sem_original: bool, conferida: bool,
+    pelo_crm: dict[str, int], n_vendas: int, em_duvida: bool, original: str | None, conferida: bool,
 ) -> list[Resultado]:  # fmt: skip
     do_banco = {
         "emitida": banco["premium_cents"],
@@ -304,8 +313,8 @@ def _medir_mes(
             situacao[medida] = "parcial", "cancelamentos_sem_conferir"
         elif em_duvida:
             situacao[medida] = "parcial", "historico_incompleto"
-        elif medida == "emitida" and sem_original:
-            situacao[medida] = "parcial", "original_desconhecido"
+        elif medida == "emitida" and original:
+            situacao[medida] = "parcial", original
         else:
             situacao[medida] = "confere", None
     return [
@@ -355,17 +364,17 @@ def _calcular(
     provadas: dict[str, _Lancamento] = {}
     if conferida:  # senão o CRM publica o que o portal mostra hoje, sem o número original
         crm = {
-            r.codigo: _NoCrm(r.emissao, r.parcelas_originais)
+            r.codigo: _NoCrm(r.emissao, r.parcelas_originais, r.a_conferir == "parcelas_mudaram")
             for r in db.execute(
                 text(
-                    "SELECT codigo,emissao,parcelas_originais FROM justos_apolices"
+                    "SELECT codigo,emissao,parcelas_originais,a_conferir FROM justos_apolices"
                     " WHERE tenant_id=:t"
                 ),
                 {"t": tenant},
             )
         }
         provadas = _provadas(
-            db, tenant, [v for v in vendas if v.dia.replace(day=1) in do_banco], agora
+            db, tenant, [v for v in vendas if v.dia.replace(day=1) in do_banco], crm, agora
         )
 
     def depois_de(falhos: set[date]) -> set[str]:
@@ -380,11 +389,15 @@ def _calcular(
             _somar_vendas(mes, do_mes, provadas, crm, suspeitas, com_crm)
             for com_crm in (False, True)
         )
+        originais = {
+            crm[v.apolice].duvida if v.apolice in crm else "original_desconhecido"
+            for v in do_mes
+            if v.anual
+        }
         resultados += _medir_mes(
             mes, meses[mes], banco, pela_prova, pelo_crm, len(do_mes),
             any(v.apolice in duvidas for v in do_mes),
-            any(v.anual and not (v.apolice in crm and crm[v.apolice].parcelas) for v in do_mes),
-            conferida,
+            max(filter(None, originais), default=None), conferida,
         )  # fmt: skip
     no_extrato = {li.apolice for m in meses.values() for li in m.lancamentos}
     return resultados, None if ruins else no_extrato

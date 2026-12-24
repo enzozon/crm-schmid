@@ -374,6 +374,32 @@ def test_sem_a_lista_a_anual_nova_e_parcial(
     assert r == MES_CERTO | {"emitida": ("parcial", "original_desconhecido")}
 
 
+@pytest.mark.parametrize("hoje", [12, 7], ids=["aumentou", "diminuiu"])
+def test_parcelas_que_mudaram_sem_cancelar_sao_parciais(
+    time_a: Time, owner_engine: Engine, portal: Any, hoje: int
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    mudou = BOA | {FECHADA: [linha("anual", "100.00", str(FECHADA), (1, hoje), "7.77"), MENSAL]}
+    for _ in range(2):  # na segunda, o arquivo de antes já mostra o número novo
+        coletar(owner_engine, time_a, portal, mudou)
+        assert emitida(owner_engine, time_a) == (
+            "parcial", "so_o_crm_prova", hoje * 10000 + 3010, 103010,
+        )  # fmt: skip
+
+
+def test_parcelas_mudaram_ainda_a_conferir_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    """O número voltou, mas sem a lista o CRM mantém a dúvida."""
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    mudou = BOA | {FECHADA: [linha("anual", "100.00", str(FECHADA), (1, 12), "7.77"), MENSAL]}
+    coletar(owner_engine, time_a, portal, mudou)
+    coletar(owner_engine, time_a, portal, lista=None)
+    assert emitida(owner_engine, time_a) == ("parcial", "parcelas_mudaram", 103010, 103010)
+
+
 def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:
