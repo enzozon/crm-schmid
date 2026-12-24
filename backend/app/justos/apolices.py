@@ -28,7 +28,8 @@ MINIMO_SEGREDO = 32
 # Contrato de um ano: o portal grava o fim natural com poucos dias de diferença.
 DIAS_FIM_NATURAL = 355
 
-Situacao = Literal["vigente", "cancelada"]
+# "vigente" é a suspensa ou a que chegou ao fim do contrato: não foi cancelada, mas não está ativa.
+Situacao = Literal["ativa", "vigente", "cancelada"]
 Lista = dict[str, Situacao]  # policy_uuid da anual, só na memória
 
 _LER_LISTA = """async (ano) => {
@@ -100,6 +101,9 @@ def interpretar(bruto: dict[str, Any]) -> Lista:
             raise FalhaLista("linha_repetida")
         vistas.add(li["apolice"])
         if li["tipo"] == "monthly":  # a mensal se resolve pelo extrato
+            continue
+        if li["situacao"] == "active":
+            lista[li["apolice"]] = "ativa"
             continue
         cancelada = (
             li["situacao"] == "inactive"
@@ -185,7 +189,7 @@ def situar(
         if situacao == "cancelada" or sem_original:
             return Guardada(None, e.centavos, 0, "original_desconhecido")
         original = e.parcelas
-    if situacao == "vigente":
+    if situacao != "cancelada":
         if e.parcelas != original:
             return Guardada(original, emitido, 0, "parcelas_mudaram")
         return Guardada(original, e.centavos, 0, None)
@@ -231,6 +235,8 @@ def aplicar(
                 )
                 ajustes = _descontos(db, tenant, titular, abertura)
                 dias, meses = somar(extratos, emissoes, ajustes)
+                if lista is not None:
+                    _contar_sem_linha(db, tenant, extratos, lista)
             conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
             return conferida, None if lista is not None else "lista_indisponivel", True
         except FalhaLista as erro:
@@ -245,6 +251,16 @@ def aplicar(
             ajustes[e.devolvida_em] = ajustes.get(e.devolvida_em, 0) - e.centavos
     dias, meses = somar(extratos, apuracao.emissoes, ajustes)
     return replace(apuracao, dias=dias, meses=meses), falha, False
+
+
+def _contar_sem_linha(db: Session, tenant: UUID, extratos: list[Extrato], lista: Lista) -> None:
+    """Anual ativa na lista e sem nenhuma linha no extrato: só pendência, não soma nada."""
+    no_extrato = {li.apolice for e in extratos for li in e.linhas}
+    n = sum(s == "ativa" and apolice not in no_extrato for apolice, s in lista.items())
+    db.execute(
+        text("UPDATE justos_coleta_config SET anuais_sem_linha=:n WHERE tenant_id=:t"),
+        {"t": tenant, "n": n},
+    )
 
 
 def _conciliar(

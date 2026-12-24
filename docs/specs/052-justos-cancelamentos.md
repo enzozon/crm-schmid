@@ -23,6 +23,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 9. **Falha não derruba a coleta.** Sem o segredo, com o segredo trocado ou com erro, a emissão volta a ser a que o portal mostra, os descontos de emissões de meses fechados continuam e sai aviso. A mensal devolvida em mês aberto continua descontando, lida do próprio extrato. Enquanto a conferência não volta, o mês não fecha (spec 045, regra 7): é isso que impede desconto ou crédito em dobro. Sem a lista de apólices, valem os originais guardados e os cancelamentos novos esperam a próxima coleta.
 10. **A publicação do editor fecha um mês por vez, o mais antigo** (#505). O desconto é calculado na coleta: se o editor libera um mês depois dela e publica essa mesma leitura, o mês seguinte ainda está sem o desconto. Ele espera a próxima coleta, que recalcula e fecha; publicar a mesma leitura de novo não o fecha. Vale para a leitura que conferiu as apólices; a coleta automática segue fechando todos os meses pendentes.
 11. **Mês preso avisa no Telegram** (#505). Se a coleta conclui do primeiro dia útil em diante e o mês passado não fecha, sai um aviso por mês preso, só com o mês, sem repetir a cada coleta. Com a conferência em falha vale o aviso da regra 9.
+12. **Anual ativa sem nenhuma linha no extrato é pendência** (#491), com contagem própria (`anuais_sem_linha`), separada da anual sem a parcela 1. Não soma nada à produção nem às Metas. Suspensa, encerrada ou cancelada não conta. Sem a lista de apólices, fica a contagem da última coleta que a leu.
 
 ## Modelo de dados (migração 0090, reversível)
 | Tabela | Conteúdo |
@@ -34,6 +35,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 | justos_apolices.corretora (0096) | CNPJ de 14 dígitos, `pf` ou vazio. Emissão de mês aberto usa a última corretora lida; de mês fechado mantém a que já tinha e só preenche se estiver vazia (#499) |
 | justos_apolices.diferenca_regra (0101) | quanto o desconto de mês fechado feito pela regra anterior (parcela 1 × quantidade) difere da regra 2; vazio até a primeira coleta com a regra nova |
 | justos_fechamentos.importacao_id (0093) | a leitura que fechou o último mês |
+| justos_coleta_config.anuais_sem_linha (0101) | anuais ativas sem nenhuma linha no extrato (regra 12); vazio se a lista nunca foi lida |
 | justos_coleta_config.apolices_falha | código do motivo da última coleta sem conferência |
 
 No pacote v1, `premium_cents` é a emitida e `adjustment_cents` o desconto. Com apólice guardada a descida recusa, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`: o portal não informa mais o original das canceladas.
@@ -43,7 +45,7 @@ No pacote v1, `premium_cents` é a emitida e `adjustment_cents` o desconto. Com 
 |---|---|---|---|
 | GET | /justos/cancelamentos?ano= | gestor, administrativo, comercial, com acesso às Metas | emitida, cancelada, líquida e quantas a conferir, por mês e no ano |
 
-Só o editor de Metas e o titular da posição vigente recebem valores; os demais recebem a lista vazia. `/justos/coleta` ganha `apolices_falha`.
+Só o editor de Metas e o titular da posição vigente recebem valores; os demais recebem a lista vazia. `/justos/coleta` ganha `apolices_falha` e `pendencias.anuais_sem_linha`.
 
 Por corretora, os valores saem em `/justos/corretoras` (spec [054](054-justos-tela-por-corretora.md), #499), com a mesma conta desta rota.
 
@@ -64,6 +66,7 @@ Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessã
 - **Dado** um desconto de mês fechado feito pela regra anterior **quando** a coleta roda com a regra nova **então** nada muda, e um estorno posterior desconta só o valor dele.
 - **Dado** uma apólice que nunca contou em mês publicado **quando** é cancelada em outro mês **então** aparece na cancelada e não desconta das Metas.
 - **Dado** dezembro e janeiro pendentes e uma anual de 100 cancelada com 3 de 10 parcelas **quando** o editor libera dezembro e publica a última leitura **então** só dezembro fecha, e a coleta seguinte leva o total a 30.
+- **Dado** uma anual ativa na lista e sem nenhuma linha no extrato **então** aparece como pendência e nada soma.
 - **Dado** uma apólice à vista cancelada, ou já encolhida na primeira vista **então** fica a conferir, sem desconto.
 - **Dado** atraso, suspensão, fim natural ou mensal não renovada **então** nada desconta.
 - **Dado** a coleta sem o segredo **então** ela termina, avisa e não desconta duas vezes.

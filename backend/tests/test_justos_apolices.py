@@ -48,7 +48,7 @@ def item(**campos: Any) -> dict[str, Any]:
         ({"fim": "2027-03-02T03:00:00Z"}, "vigente"),  # fim natural
         ({"fim": "2027-02-25"}, "vigente"),
         ({"situacao": "suspended"}, "vigente"),
-        ({"situacao": "active", "fim": None}, "vigente"),
+        ({"situacao": "active", "fim": None}, "ativa"),
     ],
 )
 def test_situacao_da_anual(campos: dict[str, Any], esperado: str) -> None:
@@ -222,7 +222,7 @@ def test_le_a_lista_inteira_e_falha_sem_derrubar(
     hoje = date(2026, 6, 15)
     lista = ler_lista(pagina, hoje)
     assert lista and len(lista) == 101
-    assert (lista["uuid-0"], lista["uuid-1"]) == ("vigente", "cancelada")
+    assert (lista["uuid-0"], lista["uuid-1"]) == ("ativa", "cancelada")
     assert len(api.pedidos) == 2 and "created_to=2026-12-31" in api.pedidos[0][0]
     api.cortar_pagina_2 = True
     assert ler_lista(pagina, hoje) is None

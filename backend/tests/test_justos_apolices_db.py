@@ -293,6 +293,29 @@ def test_lista_fora_do_ar_mantem_os_originais_e_avisa(
     assert estado(time_a)["apolices_falha"] is None
 
 
+def test_anual_ativa_sem_nenhuma_linha_no_extrato_vira_pendencia(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    def sem_linha() -> Any:
+        return estado(time_a)["pendencias"]["anuais_sem_linha"]
+
+    configurar(time_a)
+    # suspensa, encerrada no fim do contrato e cancelada sem linha não são ativas
+    lista = {APOLICE: "ativa", "sem-linha": "ativa", "suspensa": "vigente", "fim": "cancelada"}
+    publicar(time_a, coletar(owner_engine, time_a, portal, 10, lista, ABERTA))
+    assert sem_linha() == 1
+    assert realizado(time_a) == 100000  # não soma nada
+    r = cancelamentos(time_a)
+    assert (r["emitida_centavos"], r["a_conferir"]) == (100000, 0)
+    assert len(sql(owner_engine, "SELECT 1 FROM justos_apolices")) == 1
+    coletar(owner_engine, time_a, portal, 10, None, ABERTA)  # sem a lista, vale a última contagem
+    assert sem_linha() == 1
+    linhas = [linha_portal(a, "100.00", str(ABERTA), (1, 10), None) for a in (APOLICE, "sem-linha")]
+    coletar(owner_engine, time_a, portal, 10, lista, ABERTA, linhas)
+    assert sem_linha() == 0
+    assert realizado(time_a) == 200000
+
+
 def test_isolamento_e_permissoes(
     time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine, portal: Any
 ) -> None:

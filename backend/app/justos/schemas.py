@@ -153,6 +153,9 @@ class PendenciasJustos(BaseModel):
     mensais_com_duas_cobrancas: int
     dia_fora_do_extrato: int
     provisorios_antigos: int  # meses provisórios anteriores ao mês passado
+    # Anuais ativas na lista de apólices e sem nenhuma linha no extrato, na última coleta que leu a
+    # lista; nulo se ela nunca foi lida (spec 052).
+    anuais_sem_linha: int | None = None
 
 
 class CompetenciaPulada(BaseModel):

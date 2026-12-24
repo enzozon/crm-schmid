@@ -30199,6 +30199,17 @@
           "provisorios_antigos": {
             "type": "integer",
             "title": "Provisorios Antigos"
+          },
+          "anuais_sem_linha": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anuais Sem Linha"
           }
         },
         "type": "object",
