@@ -4,6 +4,7 @@
 
 import os
 import subprocess
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 
 from app.base_corretores.dias_uteis import feriados_nacionais
 from app.cadastros.listas import FalhaLista
-from app.justos import apolices, coleta
+from app.justos import apolices, coleta, configuracao
 from app.justos.coletor import FUSO, extrato, meses_ate
 from app.robos import avisos
 from tests.conftest import criar_sessao
@@ -157,6 +158,124 @@ def dezembro(
     return c
 
 
+ANUAL_NOV = linha_portal("a", "10.00", "2026-11-10", (1, 10))
+MENSAL_NOV = [linha_portal("m", "30.00", dia) for dia in ("2026-11-24", "2026-12-01")]
+OUTUBRO = linha_portal("x", "5.00", "2026-10-05", (3, 10))
+ILEGIVEL = [OUTUBRO, OUTUBRO]
+
+
+@pytest.fixture
+def novembro(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> Cenario:
+    """Novembro/2026 publicado no dia 20, com a atualização automática ligada."""
+    c = Cenario(owner_engine, time_a, portal, monkeypatch, aberta=NOV)
+    assert c.coletar(date(2026, 11, 20), [ANUAL_NOV, OUTUBRO]) is True
+    assert c.publicar() == 200
+    assert (c.nas_metas(NOV), c.aberta) == (10000, NOV)
+    return c
+
+
+def na_tela(c: Cenario, hoje: date) -> Any:
+    """A tela no dia `hoje`: o relógio da API é outro que não o da coleta."""
+    with pytest.MonkeyPatch.context() as mp:
+        original = configuracao._fechamento
+        mp.setattr(configuracao, "_fechamento", lambda ctx, r: original(replace(ctx, hoje=hoje), r))
+        return c.time.cliente("editor").get("/justos/coleta").json()
+
+
+def test_mes_antigo_ilegivel_segura_o_fechamento_ate_o_portal_corrigir(novembro: Cenario) -> None:
+    c = novembro
+    # outubro ficou ilegível e a mensal apareceu: pode ter começado nele
+    assert c.coletar(date(2026, 11, 25), [ANUAL_NOV, MENSAL_NOV[0], *ILEGIVEL]) is True
+    # o mês corrente não está atrasado
+    assert na_tela(c, date(2026, 11, 25))["fechamento_pendente"] is None
+    # primeiro dia útil: não fecha, e os meses abertos seguem atualizando
+    dezembro = linha_portal("d", "20.00", "2026-12-01", (1, 2))
+    linhas = [ANUAL_NOV, *MENSAL_NOV, dezembro]
+    for dia in (1, 2):
+        assert c.coletar(date(2026, 12, dia), [*linhas, *ILEGIVEL]) is True
+        assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (NOV, 10000, 4000)
+    pendente = na_tela(c, date(2026, 12, 2))["fechamento_pendente"]
+    assert pendente["competencias"] == [str(NOV)]
+    assert "O fechamento de 11/2026 está parado" in pendente["motivo"]
+    assert "10/2026 com defeito" in pendente["motivo"]
+    # nem o editor fecha publicando a leitura, com a automática ligada ou suspensa
+    assert (c.publicar(), c.aberta) == (200, NOV)
+    sql(c.engine, "UPDATE justos_coleta_config SET publicar_automatico=false")
+    motivo = na_tela(c, date(2026, 12, 2))["fechamento_pendente"]["motivo"]
+    assert "suspensa" in motivo and "11/2026 está parado" in motivo
+    assert (c.publicar(), c.aberta) == (200, NOV)
+    # o portal corrigiu: a venda entra em novembro, que fecha
+    assert c.coletar(date(2026, 12, 3), [*linhas, OUTUBRO]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 13000, 4000)
+    r = na_tela(c, date(2026, 12, 3))
+    assert (r["fechamento_pendente"], r["meses_a_conferir"]) == (None, [])
+    # fechado, não muda mais, nem com outubro ilegível de novo
+    assert c.coletar(date(2026, 12, 4), [*linhas, *ILEGIVEL]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 13000, 4000)
+
+
+def test_portal_corrigido_mostra_que_a_mensal_e_antiga_e_o_mes_fecha(novembro: Cenario) -> None:
+    c = novembro
+    assert c.coletar(date(2026, 12, 1), [ANUAL_NOV, *MENSAL_NOV, *ILEGIVEL]) is True
+    assert c.aberta == NOV
+    antiga = linha_portal("m", "30.00", "2026-10-24")
+    assert c.coletar(date(2026, 12, 2), [ANUAL_NOV, antiga, *MENSAL_NOV, OUTUBRO]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 10000, 0)
+
+
+@pytest.mark.parametrize("caso", ["so_anual", "mensal_conhecida", "mensal_do_mes_novo"])
+def test_mes_ilegivel_que_nao_esconde_venda_do_mes_nao_segura(novembro: Cenario, caso: str) -> None:
+    c = novembro
+    linhas, esperado = [ANUAL_NOV], 10000
+    if caso == "mensal_conhecida":
+        linhas, esperado = [ANUAL_NOV, *MENSAL_NOV], 13000
+        assert c.coletar(date(2026, 11, 25), [*linhas[:2], OUTUBRO]) is True
+    elif caso == "mensal_do_mes_novo":  # fica a conferir em dezembro, que ainda é o corrente
+        linhas = [ANUAL_NOV, MENSAL_NOV[1]]
+    assert c.coletar(date(2026, 12, 1), [*linhas, *ILEGIVEL]) is True
+    assert (c.aberta, c.nas_metas(NOV)) == (DEZ, esperado)
+    assert na_tela(c, date(2026, 12, 1))["fechamento_pendente"] is None
+
+
+@pytest.mark.parametrize("dia_da_mensal", ["2026-11-24", "2026-12-15"])
+def test_dois_meses_pendentes_so_fecha_o_que_nao_depende_do_ilegivel(
+    novembro: Cenario, dia_da_mensal: str
+) -> None:
+    c = novembro
+    de_dezembro = linha_portal("d", "20.00", "2026-12-10", (1, 2))
+    linhas = [ANUAL_NOV, de_dezembro, linha_portal("m", "30.00", dia_da_mensal)]
+    assert c.coletar(UTIL, [*linhas, *ILEGIVEL]) is True
+    em_novembro = dia_da_mensal < str(DEZ)
+    presos = [NOV, DEZ] if em_novembro else [DEZ]
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (presos[0], 10000, 4000)
+    pendente = na_tela(c, UTIL)["fechamento_pendente"]
+    assert pendente["competencias"] == [str(m) for m in presos]
+    nomes = ", ".join(f"{m:%m/%Y}" for m in presos)
+    assert f"O fechamento de {nomes} está parado" in pendente["motivo"]
+    assert c.coletar(date(2027, 1, 5), [*linhas, OUTUBRO]) is True
+    valores = (13000, 4000) if em_novembro else (10000, 7000)
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (JAN, *valores)
+
+
+def test_mensal_que_muda_de_mes_segura_desde_o_mes_em_que_contava(novembro: Cenario) -> None:
+    c = novembro
+    assert c.coletar(date(2026, 11, 25), [ANUAL_NOV, MENSAL_NOV[0], OUTUBRO]) is True
+    assert c.nas_metas(NOV) == 13000
+    # a cobrança de novembro sumiu e outubro está ilegível: fechar perderia a venda
+    assert c.coletar(date(2026, 12, 1), [ANUAL_NOV, MENSAL_NOV[1], *ILEGIVEL]) is True
+    assert c.aberta == NOV
+    assert c.coletar(date(2026, 12, 2), [ANUAL_NOV, *MENSAL_NOV, OUTUBRO]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 13000, 0)
+
+
+def fechar_como_antes(c: Cenario) -> None:
+    """Até a 0111 o mês fechava sem a mensal a conferir: pode haver registro assim no banco."""
+    assert c.aberta == NOV
+    sql(c.engine, "UPDATE justos_fechamentos SET aberta_desde=:m", m=DEZ)
+
+
 def test_mensal_a_conferir_continua_registrada_depois_da_virada(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,8 +296,8 @@ def test_mensal_a_conferir_continua_registrada_depois_da_virada(
     assert c.coletar(date(2026, 11, 25), [anual, mensal[0], outubro, outubro]) is True
     assert (em_conferencia(), c.nas_metas(NOV)) == (novembro, 10000)
     assert ("justos_a_conferir", "11/2026: 1") in portal.avisos
-    # primeiro dia útil: novembro fecha sem ela, e ela segue registrada
     assert c.coletar(date(2026, 12, 1), [anual, *mensal, outubro, outubro]) is True
+    fechar_como_antes(c)
     assert (c.aberta, em_conferencia(), c.nas_metas(NOV)) == (DEZ, novembro, 10000)
     # o portal continua com defeito, depois corrige: o oficial segue sem a venda
     for dia, linhas in ((2, [outubro, outubro]), (3, [outubro])):
@@ -204,7 +323,8 @@ def test_mensal_a_conferir_nao_conta_em_dois_meses(
     assert c.coletar(date(2026, 11, 20), [anual, outubro]) is True
     assert c.publicar() == 200
     assert c.coletar(date(2026, 12, 1), [anual, *mensal, outubro, outubro]) is True
-    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 10000, 0)
+    fechar_como_antes(c)
+    assert (c.nas_metas(NOV), c.nas_metas(DEZ)) == (10000, 0)
     # novembro, já fechado, fica ilegível: em dezembro só se vê a segunda cobrança
     assert c.coletar(date(2026, 12, 2), [anual, *mensal, mensal[0], outubro]) is True
     r = time_a.cliente("editor").get("/justos/coleta").json()
@@ -605,11 +725,28 @@ def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
         assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
         assert sql(c.engine, permissoes) == antes
     finally:
-        alembic("upgrade", "0093")
+        alembic("upgrade", "head")
     assert sql(c.engine, FUNCOES) == funcoes
     assert sql(c.engine, permissoes) == antes
     assert c.coletar(date(2027, 2, 1), UMA) is True
     assert (c.aberta, c.nas_metas(DEZ)) == (date(2027, 2, 1), 10000)
+
+
+def test_0111_desce_e_sobe_sem_mexer_no_que_esta_aberto(novembro: Cenario) -> None:
+    c = novembro
+    assert c.coletar(date(2026, 12, 1), [ANUAL_NOV, *MENSAL_NOV, *ILEGIVEL]) is True
+    permissoes = "SELECT proowner,prosecdef,proacl::text,proconfig FROM pg_proc"
+    permissoes += " WHERE oid='public.justos_fechar(uuid,uuid,text)'::regprocedure"
+    funcoes, antes = sql(c.engine, FUNCOES), sql(c.engine, permissoes)
+    try:
+        alembic("downgrade", "0095")
+        assert sql(c.engine, permissoes) == antes and sql(c.engine, FUNCOES) != funcoes
+        assert (c.aberta, c.nas_metas(NOV)) == (NOV, 10000)
+    finally:
+        alembic("upgrade", "head")
+    assert (sql(c.engine, FUNCOES), sql(c.engine, permissoes)) == (funcoes, antes)
+    assert c.coletar(date(2026, 12, 2), [ANUAL_NOV, *MENSAL_NOV, *ILEGIVEL]) is True
+    assert (c.aberta, c.nas_metas(NOV)) == (NOV, 10000)
 
 
 def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) -> None:
