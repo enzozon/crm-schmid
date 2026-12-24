@@ -71,7 +71,7 @@ _LER_MES = """async (mes) => {
         if (pagina === 1) {
             total = t;
             resumo = {mes: txt(s.month), comissao: num(s.statement_gross),
-                premio: num(s.signed_premium_base_total),
+                premio: num(s.signed_premium_base_total), emissoes: num(s.bilhetes_issued),
                 provisorio: typeof s.is_provisional === 'boolean' ? s.is_provisional : null};
         }
         if (t !== total || corpo.data.length !== Math.min(100, total - linhas.length)) {
@@ -113,6 +113,8 @@ class Extrato:
     provisorio: bool
     # Mês fechado que não deu para ler inteiro: as linhas só dizem que apólices já existiam.
     defeito: str | None = None
+    # `bilhetes_issued` do resumo, só para a prova: cobranças mensais e parcelas 1 das anuais.
+    emissoes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +195,12 @@ def _linha(bruta: dict[str, Any]) -> Linha:
     )
 
 
+def _quantas(valor: Any) -> int | None:
+    """Fora do formato vale como ausente: a produção não depende deste número."""
+    lido = isinstance(valor, str) and valor.isascii() and valor.isdigit() and len(valor) < 10
+    return int(valor) if lido else None
+
+
 def extrato(mes: date, bruto: dict[str, Any]) -> Extrato:
     """Valida o que veio da página; qualquer campo fora do esperado recusa a coleta."""
     if "erro" in bruto:
@@ -207,6 +215,7 @@ def extrato(mes: date, bruto: dict[str, Any]) -> Extrato:
         premio=_numero(resumo["premio"], "resumo"),
         comissao=_numero(resumo["comissao"], "resumo"),
         provisorio=resumo["provisorio"],
+        emissoes=_quantas(resumo.get("emissoes")),
     )
 
 

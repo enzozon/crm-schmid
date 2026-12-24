@@ -700,6 +700,8 @@ class Api:
         self.total_pagina_2: int | None = None
         self.sem_resumo = False
         self.corpo: str | None = None  # resposta 200 que não é o JSON esperado
+        self.emitidos: int | None = None
+        self.apolices: list[dict[str, Any]] | None = None  # a lista, se não for a de `itens`
         self.quedas = 0  # quantas consultas a rede ainda derruba
         self.pedidos: list[tuple[str, str | None]] = []
 
@@ -722,18 +724,21 @@ class Api:
             rota.fulfill(headers={"access-control-allow-origin": "*"}, body=self.corpo)
             return
         n = int(q["page"])
-        dados = self.itens[(n - 1) * 100 : n * 100]
+        da_lista = self.apolices is not None and url.path.endswith("/policies")
+        itens = (self.apolices or []) if da_lista else self.itens
+        dados = itens[(n - 1) * 100 : n * 100]
         if self.cortar_pagina_2 and n == 2:
             dados = []
-        total = self.total_pagina_2 if n == 2 and self.total_pagina_2 else len(self.itens)
+        total = self.total_pagina_2 if n == 2 and self.total_pagina_2 else len(itens)
         corpo: dict[str, Any] = {"data": dados, "meta": {"total": total}}
         if not self.sem_resumo:
             corpo["summary"] = {
-                "month": q["month"],
+                "month": q.get("month"),
                 "rate": 0.1,
                 "statement_gross": round(1.01 * len(self.itens), 2),
                 "signed_premium_base_total": round(10.1 * len(self.itens), 2),
                 "is_provisional": False,
+                "bilhetes_issued": self.emitidos,
             }
         rota.fulfill(
             status=self.status,
@@ -899,8 +904,50 @@ def test_queda_de_rede_nao_faz_login(
     monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
     monkeypatch.setattr(listas, "entrar", lambda _: pytest.fail("não deveria entrar"))
     monkeypatch.setattr(coleta, "_reservar_login", lambda *_: pytest.fail("não deveria reservar"))
-    extratos, _ = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
+    extratos, *_ = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
     assert [e.total for e in extratos] == [101]
+
+
+@pytest.mark.parametrize(
+    ("valor", "lido"), [("12", 12), (None, None), ("1.5", None), ("-1", None), ("9" * 30, None)]
+)
+def test_emissoes_do_portal_nunca_recusam_a_leitura(valor: str | None, lido: int | None) -> None:
+    assert extrato(date(2026, 1, 1), bruto("2026-01", [], emissoes=valor)).emissoes == lido
+    assert extrato(date(2026, 1, 1), bruto("2026-01", [])).emissoes is None
+
+
+def test_le_a_situacao_crua_junto_com_a_lista(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.itens = []
+    api.emitidos = 7
+    monkeypatch.setattr(listas, "ler_na_aba", lambda _s, leitor, **_: leitor(pagina))
+
+    def ler() -> Any:
+        return coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=True)
+
+    [lido], lista, situacoes = ler()
+    assert (lido.emissoes, lista, situacoes) == (7, {}, {})
+    api.apolices = [
+        {
+            "policy_uuid": tipo,
+            "policy_type": tipo,
+            "status": "active",
+            "valid_from": "2026-03-02T03:00:00Z",
+            "valid_until": "2027-03-02T03:00:00Z",
+            "insured": {"name": "Segurado Fictício"},
+        }
+        for tipo in ("annual", "monthly")
+    ]
+    _, lista, situacoes = ler()
+    crua = ("active", "2026-03-02T03:00:00Z", "2027-03-02T03:00:00Z")
+    assert lista == {"annual": "ativa"} and situacoes == {"annual": crua, "monthly": crua}
+    api.apolices[0]["status"] = "outro"  # a lista recusada também não vira prova
+    assert ler()[1:] == (None, None)
 
 
 def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
@@ -925,8 +972,10 @@ def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
     monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
     monkeypatch.setattr(listas, "entrar", entrar)
     monkeypatch.setattr(coleta, "_reservar_login", lambda *_: logins.append("reserva"))
-    extratos, lista = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
-    assert lista is None
+    extratos, *listas_lidas = coleta._ler_portal(
+        MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False
+    )
+    assert listas_lidas == [None, None]
     assert [e.mes for e in extratos] == [date(2025, 4, 1)]
     assert logins == ["reserva", "https://assessorias.justos.com.br/login"]
     assert pagina.url == "https://assessorias.justos.com.br/producao"

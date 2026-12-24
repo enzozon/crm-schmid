@@ -9,7 +9,8 @@ import json
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -93,21 +94,40 @@ def pendencias(apuracao: Apuracao, hoje: date) -> PendenciasJustos:
     )
 
 
+Leitura = tuple[list[Extrato], apolices.Lista | None, prova.Situacoes | None]
+
+
+def _ler_lista(pagina: Page, hoje: date) -> tuple[apolices.Lista | None, prova.Situacoes | None]:
+    """A lista de apólices e, da mesma resposta, a situação e a vigência cruas para a prova."""
+    respostas: list[dict[str, Any]] = []
+
+    def evaluate(*args: Any) -> Any:
+        respostas.append(pagina.evaluate(*args))
+        return respostas[-1]
+
+    lista = apolices.ler_lista(cast(Page, SimpleNamespace(evaluate=evaluate)), hoje)
+    if lista is None:
+        return None, None
+    return lista, {
+        li["apolice"]: (li["situacao"], li["inicio"], li["fim"]) for li in respostas[-1]["linhas"]
+    }
+
+
 def _ler_portal(
     engine: Engine, tenant: UUID, hoje: date, com_lista: bool, abertura: date | None = None
-) -> tuple[list[Extrato], apolices.Lista | None]:
+) -> Leitura:
     """Extratos e, com `com_lista`, a situação das apólices: sem ela a coleta segue (spec 052)."""
     tela: list[str] = []
 
-    def leitor(pagina: Page) -> tuple[list[Extrato], apolices.Lista | None]:
+    def leitor(pagina: Page) -> Leitura:
         tela.append(pagina.url)
         extratos = ler_extratos(pagina, hoje, abertura)
-        lista = apolices.ler_lista(pagina, hoje) if com_lista else None
+        lista, situacoes = _ler_lista(pagina, hoje) if com_lista else (None, None)
         if pagina.url != tela[0]:
             # O login troca a tela; a lista de corretoras lê a que estava aberta.
             with suppress(PlaywrightError):
                 pagina.goto(tela[0], wait_until="domcontentloaded")
-        return extratos, lista
+        return extratos, lista, situacoes
 
     def voltar(pagina: Page) -> None:
         try:
@@ -248,7 +268,8 @@ def _manter_fechados(
 
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
-    apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos,
+    apuracao: Apuracao, lista: apolices.Lista | None,
+    situacoes: prova.Situacoes | None, contagens: PendenciasJustos,
     a_conferir: dict[str, list[str]], agora: datetime,
 ) -> tuple[int, str | None, str | None, list[str]]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
@@ -289,7 +310,7 @@ def _gravar(
             )
         # Antes de publicar: a prova é o que o segundo cálculo lê. Nenhum dos dois muda valor.
         falhas_prova = prova.guardar(
-            db, tenant, ident, extratos, apuracao.defeitos, agora, falha_apolices
+            db, tenant, ident, extratos, apuracao.defeitos, agora, falha_apolices, situacoes
         )
         falhas_prova += conferencia.conferir(
             db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista)
@@ -409,7 +430,7 @@ def _coletar(
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db:
         abertura = abertura_justos(db, tenant)
-    extratos, lista = _ler_portal(
+    extratos, lista, situacoes = _ler_portal(
         engine, tenant, hoje, com_lista=apolices.segredo() is not None, abertura=abertura
     )
     with Session(engine) as db:
@@ -429,7 +450,17 @@ def _coletar(
         defeitos,
         quantas,
         *_gravar(
-            engine, tenant, titular, por, extratos, apuracao, lista, contagens, a_conferir, agora
+            engine,
+            tenant,
+            titular,
+            por,
+            extratos,
+            apuracao,
+            lista,
+            situacoes,
+            contagens,
+            a_conferir,
+            agora,
         ),
     )
 

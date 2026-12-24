@@ -31,6 +31,7 @@ from app.justos.coletor import FUSO, Extrato, Linha, extrato, meses_ate
 from tests.conftest import criar_sessao, criar_usuario
 from tests.test_carteira_db import contexto
 from tests.test_justos_coleta_db import (
+    CRUA,
     configurar,
     outro_dia,
     portal,  # noqa: F401
@@ -110,8 +111,16 @@ def test_guarda_cada_mes_sem_dado_pessoal(
         doc = json.loads(cru)
         assert set(doc) == {
             "formato", "seguradora", "regra", "versao", "mes", "defeito", "resumo", "linhas",
+            "lista_lida", "apolices",
         }  # fmt: skip
-        assert set(doc["resumo"]) == {"linhas", "premio", "comissao", "provisorio"}
+        assert set(doc["resumo"]) == {"linhas", "premio", "comissao", "provisorio", "emissoes"}
+        assert doc["formato"] == 2 and doc["lista_lida"] is True
+        assert {a["apolice"] for a in doc["apolices"]} == {li["apolice"] for li in doc["linhas"]}
+        for a in doc["apolices"]:
+            assert a == {
+                "apolice": a["apolice"], "situacao": "inactive",
+                "inicio": "2025-01-01T00:00:00-03:00", "fim": "2026-01-01T00:00:00-03:00",
+            }  # fmt: skip
         for li in doc["linhas"]:
             assert set(li) == {
                 "tipo", "apolice", "corretora", "parcela", "movido_em", "premio", "comissao",
@@ -136,6 +145,42 @@ def test_campo_novo_nao_entra_sozinho() -> None:
     com_campo = replace(e, linhas=[LinhaNova(**vars(li)) for li in e.linhas])
     chave, tenant = b"segredo-ficticio" * 2, uuid4()
     assert prova.conteudo(com_campo, None, chave, tenant) == prova.conteudo(e, None, chave, tenant)
+
+
+def test_situacao_so_das_apolices_do_mes_e_so_o_que_foi_lido() -> None:
+    e = next(e for e in leitura() if e.mes == FECHADA)
+    chave, tenant = b"segredo-ficticio" * 2, uuid4()
+
+    def ler(situacoes: Any, extrato_: Extrato = e) -> Any:
+        doc = json.loads(prova.conteudo(extrato_, None, chave, tenant, situacoes))
+        return doc["lista_lida"], doc["apolices"], doc["resumo"]["emissoes"]
+
+    assert ler(None) == (False, None, None)  # sem a lista, nunca uma lista vazia
+    assert ler({"sem-linha": CRUA["ativa"]}) == (True, [], None)
+    lista: prova.Situacoes = {
+        MENSAL: CRUA["ativa"],
+        APOLICE: ("suspended", "2026-02-03", SENSIVEIS["nome"]),
+    }
+    lida, apolices, _ = ler(lista)
+    assert lida and [a["apolice"] for a in apolices] == sorted(a["apolice"] for a in apolices)
+    [suspensa] = [a for a in apolices if a["situacao"] == "suspended"]
+    # o que não é data não entra no arquivo
+    assert (suspensa["inicio"], suspensa["fim"]) == ("2026-02-03T00:00:00", None)
+    ao_contrario = dict(reversed(lista.items()))
+    assert prova.conteudo(e, None, chave, tenant, lista) == prova.conteudo(
+        e, None, chave, tenant, ao_contrario
+    )
+    assert ler(lista, replace(e, emissoes=2))[2] == 2
+
+
+def test_sem_a_lista_o_arquivo_diz_que_ela_nao_foi_lida(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    portal(leitura(), None)
+    assert coleta.rodar(owner_engine, time_a.tenant) is True
+    docs = [json.loads(a.read_bytes()) for a in arquivos()]
+    assert docs and all((d["lista_lida"], d["apolices"]) == (False, None) for d in docs)
 
 
 def test_mesma_leitura_mesmo_sha_e_sem_arquivo_repetido(
@@ -268,7 +313,7 @@ def test_duas_coletas_ao_mesmo_tempo(
 
     def ler(*_: Any, **__: Any) -> Any:
         juntas.wait()
-        return lidos, lista
+        return lidos, lista, {a: CRUA[s] for a, s in lista.items()}
 
     monkeypatch.setattr(listas, "ler_na_aba", ler)
     with ThreadPoolExecutor(2) as fila:

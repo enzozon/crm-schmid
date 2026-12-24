@@ -27,12 +27,16 @@ from app.justos.apolices import _codigo, segredo
 from app.justos.coletor import FUSO, PESSOA_FISICA, Extrato, Linha
 from app.robos.previa import raiz_estado
 
-FORMATO = 1
+FORMATO = 2  # o 1 não tinha as apólices nem as emissões do portal
 # Regra de cálculo da spec 046; a versão sobe quando a conta de coletor.py ou apolices.py mudar.
 REGRA, VERSAO = "premio_liquido_por_emissao", 1
 IDADE_PARCIAL = 3600.0
 # Só o que _gravar_arquivo cria; a limpeza não toca em mais nada.
 PROVA, PARCIAL = re.compile(r"[0-9a-f]{64}\.json"), re.compile(r"\..*\.parcial")
+
+
+# policy_uuid: situação, início e fim da vigência, como o portal mostra; só na memória.
+Situacoes = dict[str, tuple[str, str | None, str | None]]
 
 
 def raiz_provas() -> Path:
@@ -67,8 +71,38 @@ def _linha(li: Linha, chave: bytes, tenant: UUID) -> dict[str, Any]:
     }
 
 
-def conteudo(e: Extrato, defeito: str | None, chave: bytes, tenant: UUID) -> bytes:
-    """A hora fica só no índice: com ela aqui, a mesma leitura mudaria de SHA-256 todo dia."""
+def _momento(valor: str | None) -> str | None:
+    """Só data entra no arquivo; outro texto do portal vira ausente."""
+    try:
+        quando = datetime.fromisoformat(valor or "")
+    except ValueError:
+        return None
+    return (quando.astimezone(FUSO) if quando.tzinfo else quando).isoformat()
+
+
+def _apolices(
+    e: Extrato, situacoes: Situacoes, chave: bytes, tenant: UUID
+) -> list[dict[str, str | None]]:
+    """As que têm linha no mês e estão na lista do portal."""
+    saida = []
+    for apolice in {li.apolice for li in e.linhas} & situacoes.keys():
+        situacao, inicio, fim = situacoes[apolice]
+        saida.append(
+            {
+                "apolice": _codigo(chave, tenant, apolice),
+                "situacao": situacao,
+                "inicio": _momento(inicio),
+                "fim": _momento(fim),
+            }
+        )
+    return sorted(saida, key=_json)
+
+
+def conteudo(
+    e: Extrato, defeito: str | None, chave: bytes, tenant: UUID, situacoes: Situacoes | None = None
+) -> bytes:
+    """A hora fica só no índice: com ela aqui, a mesma leitura mudaria de SHA-256 todo dia.
+    `situacoes` é None quando a lista de apólices não foi lida nesta coleta."""
     linhas = sorted((_linha(li, chave, tenant) for li in e.linhas), key=_json)
     documento = {
         "formato": FORMATO,
@@ -85,7 +119,10 @@ def conteudo(e: Extrato, defeito: str | None, chave: bytes, tenant: UUID) -> byt
             "premio": _decimal(e.premio),
             "comissao": _decimal(e.comissao),
             "provisorio": e.provisorio,
+            "emissoes": e.emissoes,
         },
+        "lista_lida": situacoes is not None,
+        "apolices": None if situacoes is None else _apolices(e, situacoes, chave, tenant),
         "linhas": linhas,
     }
     return (_json(documento) + "\n").encode()
@@ -154,6 +191,7 @@ def _perdidas(db: Session, tenant: UUID) -> set[date]:
 def guardar(
     db: Session, tenant: UUID, importacao: UUID, extratos: list[Extrato],
     defeitos: dict[date, str], agora: datetime, falha_apolices: str | None,
+    situacoes: Situacoes | None,
 ) -> list[str]:  # fmt: skip
     """Grava os arquivos e depois o índice, na transação e com a trava da coleta. Nunca derruba a
     coleta: devolve os códigos do que ficou sem prova. Se a transação cair depois, sobra arquivo sem
@@ -167,7 +205,7 @@ def guardar(
     try:
         provas, sem_disco = [], set()
         for e in extratos:
-            dados = conteudo(e, defeitos.get(e.mes), chave, tenant)
+            dados = conteudo(e, defeitos.get(e.mes), chave, tenant, situacoes)
             try:
                 sha256 = _gravar_arquivo(tenant, dados)
             except OSError:

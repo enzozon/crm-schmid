@@ -106,7 +106,10 @@ def _documento(tenant: UUID, mes: date, sha256: str) -> dict[str, Any]:
         raise _SemProva("arquivo_alterado")
     try:
         doc: dict[str, Any] = json.loads(dados)
-        certo = (doc["formato"], doc["seguradora"], doc["mes"]) == (1, SEGURADORA, f"{mes:%Y-%m}")
+        certo = doc["formato"] in (1, 2) and (doc["seguradora"], doc["mes"]) == (
+            SEGURADORA,
+            f"{mes:%Y-%m}",
+        )
     except (ValueError, KeyError, TypeError):
         certo = False
     if not certo:
