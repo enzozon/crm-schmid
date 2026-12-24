@@ -60,6 +60,9 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 - **Coleta sem conferir os cancelamentos** (spec 052, regra 9): emitida e emissões "parcial". **Mês provisório:** só a comissão é "parcial".
 - **O portal não trouxe:** anual ativa na lista e sem linha nos arquivos. Com algum mês sem ler ou sem a lista, fica a relação anterior.
 - **Falha não derruba a coleta:** os meses ficam sem prova e sai o aviso `conferencia_falhou`. Vale também para a montagem dos códigos das anuais ativas.
+- **Exigências para a parte 3 (trava e tela):**
+  - A trava só aceita conferência com `importacao_id` **e** `conferida_em` da coleta atual. Se a gravação da conferência falha, fica a da coleta anterior, e `importacao_id` sozinho não mostra isso: a posição é reaproveitada quando os números não mudam.
+  - A tela diz que, em movimento e comissão, portal e banco vêm do mesmo resumo: ali só o arquivo confere de fato.
 
 ## Quem vê
 Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433). Nas linhas da **Justos** em `conferencias` e `conferencia_faltas` vale a regra de `justos_apolices` (0090): só o editor de Metas e o titular da posição vigente, e a comissão continua só do editor. O gestor que não edita Metas não lê nada da Justos.
