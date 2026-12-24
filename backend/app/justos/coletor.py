@@ -139,9 +139,14 @@ class Apuracao:
     anuais_com_estorno: int  # a devolução reduz a comissão; nas Metas fica a conferir
     estornos_sem_cobranca: int  # anual: devolução sem a cobrança dela no extrato, a conferir
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
-    mensais_a_conferir: int  # podem ter começado em um mês antigo que não foi lido inteiro
     defeitos: dict[date, str]  # mês fechado e motivo: os números dele não saem desta leitura
     emissoes: list[Emissao] = field(repr=False)  # para os detalhes das specs 051 e 052
+    # Mensal e o mês em que seria venda: pode ter começado em um mês que não foi lido inteiro.
+    a_conferir: dict[str, date] = field(repr=False)
+
+    @property
+    def mensais_a_conferir(self) -> int:
+        return len(self.a_conferir)
 
 
 def _numero(valor: Any, campo: str) -> Decimal:
@@ -249,6 +254,10 @@ def _estornada(premios: list[Decimal]) -> bool:
     return len(premios) == 2 and max(premios) > 0 and sum(premios) == 0
 
 
+def _instante(li: Linha) -> tuple[datetime, Decimal]:
+    return li.movido_em, li.premio
+
+
 def _estornos(
     movimentos: list[tuple[date, Linha]],
 ) -> tuple[list[tuple[date, Linha]], list[tuple[date, Linha]]]:
@@ -339,8 +348,9 @@ def apurar(
             apolices[li.apolice].append((e.mes, li))
 
     emissoes: list[Emissao] = []
-    sem_parcela_1 = sem_cobranca = duas_cobrancas = com_estorno = a_conferir = 0
+    sem_parcela_1 = sem_cobranca = duas_cobrancas = com_estorno = 0
     estornos_sem_cobranca = 0
+    a_conferir: dict[str, date] = {}
     for movimentos in apolices.values():
         try:
             if len({li.tipo for _, li in movimentos}) != 1:
@@ -359,7 +369,8 @@ def apurar(
                 if guardadas is None:
                     raise FalhaLista(defeitos[min(ilegiveis)])
                 if conhecida is None:
-                    a_conferir += 1
+                    primeira = min((li for _, li in lidos if li.premio > 0), key=_instante)
+                    a_conferir[primeira.apolice] = primeira.dia.replace(day=1)
                     continue
                 if not fechado(conhecida):
                     movimentos = lidos
@@ -395,7 +406,7 @@ def apurar(
                     sem_cobranca += primeiro_mes >= METAS_DESDE
                     continue
                 duas_cobrancas += len(cobrancas) > 1 and primeiro_mes >= METAS_DESDE
-                emissao = min(cobrancas, key=lambda li: (li.movido_em, li.premio))
+                emissao = min(cobrancas, key=_instante)
                 parcelas = 1
                 depois = sorted(
                     (li for _, li in movimentos if li is not emissao),
@@ -415,13 +426,14 @@ def apurar(
                 if conhecida and conhecida.replace(day=1) != emissao.dia.replace(day=1):
                     if anual:
                         raise FalhaLista("parcela_1_repetida")
-                    a_conferir += not fechado(conhecida)  # contou em outro mês ainda aberto
+                    if not fechado(conhecida):  # contou em outro mês ainda aberto
+                        a_conferir[emissao.apolice] = emissao.dia.replace(day=1)
                     continue
                 if conhecida is None and not anual:
                     if not fechado(emissao.dia):
                         if guardadas is None:
                             raise FalhaLista(defeitos[min(ilegiveis)])
-                        a_conferir += 1
+                        a_conferir[emissao.apolice] = emissao.dia.replace(day=1)
                     continue
         except FalhaLista as falha:
             # Só a cobrança mensal e a parcela 1 viram venda: o defeito é dos meses em que estão.
@@ -480,9 +492,9 @@ def apurar(
             for li in e.linhas
             if li.parcela is None or (li.parcela[0] == 1 and li.premio > 0)
         ),
-        mensais_a_conferir=a_conferir,
         defeitos=dict(sorted(defeitos.items())),
         emissoes=emissoes,
+        a_conferir=a_conferir,
     )
 
 

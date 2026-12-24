@@ -15293,6 +15293,14 @@
             "title": "Meses Com Defeito",
             "default": []
           },
+          "meses_a_conferir": {
+            "items": {
+              "$ref": "#/components/schemas/MesAConferirJustos"
+            },
+            "type": "array",
+            "title": "Meses A Conferir",
+            "default": []
+          },
           "publicar_automatico": {
             "type": "boolean",
             "title": "Publicar Automatico",
@@ -26858,6 +26866,25 @@
           "papel"
         ],
         "title": "MeOut"
+      },
+      "MesAConferirJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "quantidade"
+        ],
+        "title": "MesAConferirJustos"
       },
       "MesCancelamentosJustos": {
         "properties": {

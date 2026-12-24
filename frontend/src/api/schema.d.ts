@@ -4344,6 +4344,11 @@ export interface components {
              */
             meses_com_defeito: components["schemas"]["MesComDefeitoJustos"][];
             /**
+             * Meses A Conferir
+             * @default []
+             */
+            meses_a_conferir: components["schemas"]["MesAConferirJustos"][];
+            /**
              * Publicar Automatico
              * @default false
              */
@@ -7902,6 +7907,16 @@ export interface components {
              * @default false
              */
             mfa_dispensado: boolean;
+        };
+        /** MesAConferirJustos */
+        MesAConferirJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Quantidade */
+            quantidade: number;
         };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {

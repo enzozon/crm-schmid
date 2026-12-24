@@ -185,6 +185,33 @@ def _emissoes_guardadas(
     return {a: emissoes[codigo] for a, codigo in codigos.items() if codigo in emissoes}
 
 
+def _a_conferir(
+    db: Session, tenant: UUID, extratos: list[Extrato], apuracao: Apuracao, abertura: date
+) -> dict[str, list[str]]:
+    """Código das mensais em conferência, por competência. Nos meses abertos vale esta leitura. No
+    mês que fechou sem a venda ela continua registrada, mesmo com o portal corrigido, até um mês
+    lido inteiro mostrar que a apólice é mais antiga."""
+    guardado: dict[str, list[str]] = (
+        db.scalar(
+            text("SELECT pendencias->'a_conferir' FROM justos_coleta_config WHERE tenant_id=:t"),
+            {"t": tenant},
+        )
+        or {}
+    )
+    por_mes = {mes: set(c) for mes, c in guardado.items() if mes < str(abertura)}
+    if chave := apolices.segredo():
+        for mes, codigos in por_mes.items():
+            codigos -= {
+                apolices._codigo(chave, tenant, li.apolice)
+                for e in extratos
+                for li in e.linhas
+                if str(e.mes) < mes and e.mes not in apuracao.defeitos and li.premio > 0
+            }
+        for apolice, dia in apuracao.a_conferir.items():
+            por_mes.setdefault(str(dia), set()).add(apolices._codigo(chave, tenant, apolice))
+    return {mes: sorted(codigos) for mes, codigos in sorted(por_mes.items()) if codigos}
+
+
 def _manter_fechados(
     db: Session, tenant: UUID, apuracao: Apuracao, fechados: set[date]
 ) -> Apuracao:
@@ -216,7 +243,8 @@ def _manter_fechados(
 
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
-    apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos, agora: datetime,
+    apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos,
+    a_conferir: dict[str, list[str]], agora: datetime,
 ) -> tuple[int, str | None, str | None]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
     se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
@@ -284,6 +312,7 @@ def _gravar(
                 "p": json.dumps(
                     contagens.model_dump()
                     | {"defeitos": {str(m): c for m, c in apuracao.defeitos.items()}}
+                    | {"a_conferir": a_conferir}
                 ),
                 "d": falha_detalhe,
                 "a": falha_apolices,
@@ -342,9 +371,19 @@ def _avisar_defeitos(engine: Engine, tenant: UUID, defeitos: dict[str, str]) -> 
     )  # fmt: skip
 
 
+def _avisar_a_conferir(engine: Engine, tenant: UUID, a_conferir: dict[str, int]) -> None:
+    """A venda fica fora das Metas até alguém decidir: um aviso só por conjunto de meses."""
+    avisar(
+        engine, tenant, ROBO, "justos_a_conferir",
+        "\n".join(f"{date.fromisoformat(mes):%m/%Y}: {n}" for mes, n in a_conferir.items()),
+        chave=" ".join(f"{mes[:7]}:{n}" for mes, n in a_conferir.items()),
+        desde=datetime.min.replace(tzinfo=UTC),
+    )  # fmt: skip
+
+
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
-) -> tuple[PendenciasJustos, dict[str, str], int, str | None, str | None]:
+) -> tuple[PendenciasJustos, dict[str, str], dict[str, int], int, str | None, str | None]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db:
@@ -354,13 +393,20 @@ def _coletar(
     )
     with Session(engine) as db:
         guardadas = _emissoes_guardadas(db, tenant, extratos)
-    apuracao = apurar(extratos, hoje, abertura, guardadas)
-    contagens = pendencias(apuracao, hoje)
+        apuracao = apurar(extratos, hoje, abertura, guardadas)
+        a_conferir = _a_conferir(db, tenant, extratos, apuracao, abertura)
+    quantas = {mes: len(codigos) for mes, codigos in a_conferir.items()}
+    contagens = pendencias(apuracao, hoje).model_copy(
+        update={"mensais_a_conferir": sum(quantas.values())}
+    )
     defeitos = {str(mes): codigo for mes, codigo in apuracao.defeitos.items()}
     return (
         contagens,
         defeitos,
-        *_gravar(engine, tenant, titular, por, extratos, apuracao, lista, contagens, agora),
+        quantas,
+        *_gravar(
+            engine, tenant, titular, por, extratos, apuracao, lista, contagens, a_conferir, agora
+        ),
     )
 
 
@@ -376,7 +422,7 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens, defeitos, pulados, sem_detalhe, sem_apolices = _coletar(
+            contagens, defeitos, a_conferir, pulados, sem_detalhe, sem_apolices = _coletar(
                 engine, tenant, titular, por
             )
         except FalhaLista as erro:
@@ -389,6 +435,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             print(f"justos_renda: concluida {contagens.model_dump_json()}")
             if defeitos:
                 _avisar_defeitos(engine, tenant, defeitos)
+            if a_conferir:
+                _avisar_a_conferir(engine, tenant, a_conferir)
             if pulados:
                 print(f"justos_renda: meses pulados na publicação {pulados}")
             if sem_detalhe:

@@ -167,6 +167,11 @@ def ler(ctx: Ctx) -> ColetaJustos:
         | {
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
             "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
+            # No banco ficam os códigos das apólices; a tela só recebe a quantidade.
+            "meses_a_conferir": [
+                {"competencia": mes, "quantidade": len(codigos)}
+                for mes, codigos in ((r["pendencias"] or {}).get("a_conferir") or {}).items()
+            ],
             "meses_pulados": pulados(r["meses_pulados"]),
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]

@@ -157,6 +157,43 @@ def dezembro(
     return c
 
 
+def test_mensal_a_conferir_continua_registrada_depois_da_virada(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = Cenario(owner_engine, time_a, portal, monkeypatch, aberta=NOV)
+    anual = linha_portal("a", "10.00", "2026-11-10", (1, 10))
+    mensal = [linha_portal("m", "30.00", dia) for dia in ("2026-11-24", "2026-12-01")]
+    outubro = linha_portal("x", "5.00", "2026-10-05", (3, 10))
+
+    def em_conferencia() -> tuple[Any, int]:
+        r = time_a.cliente("editor").get("/justos/coleta").json()
+        return r["meses_a_conferir"], r["pendencias"]["mensais_a_conferir"]
+
+    novembro = ([{"competencia": "2026-11-01", "quantidade": 1}], 1)
+    assert c.coletar(date(2026, 11, 20), [anual, outubro]) is True
+    assert c.publicar() == 200
+    assert em_conferencia() == ([], 0)
+    # outubro ficou ilegível e a mensal apareceu: pode ter começado nele
+    assert c.coletar(date(2026, 11, 25), [anual, mensal[0], outubro, outubro]) is True
+    assert (em_conferencia(), c.nas_metas(NOV)) == (novembro, 10000)
+    assert ("justos_a_conferir", "11/2026: 1") in portal.avisos
+    # primeiro dia útil: novembro fecha sem ela, e ela segue registrada
+    assert c.coletar(date(2026, 12, 1), [anual, *mensal, outubro, outubro]) is True
+    assert (c.aberta, em_conferencia(), c.nas_metas(NOV)) == (DEZ, novembro, 10000)
+    # o portal continua com defeito, depois corrige: o oficial segue sem a venda
+    for dia, linhas in ((2, [outubro, outubro]), (3, [outubro])):
+        assert c.coletar(date(2026, 12, dia), [anual, *mensal, *linhas]) is True
+        assert (em_conferencia(), c.nas_metas(NOV)) == (novembro, 10000)
+    assert c.publicar() == 200
+    assert em_conferencia() == novembro
+    [(guardado,)] = sql(owner_engine, "SELECT pendencias::text FROM justos_coleta_config")
+    assert '"m"' not in guardado  # só o código irreversível
+    # um mês lido inteiro mostra que ela já existia antes de novembro
+    antiga = linha_portal("m", "30.00", "2026-10-24")
+    assert c.coletar(date(2026, 12, 4), [anual, antiga, *mensal, outubro]) is True
+    assert (em_conferencia(), c.nas_metas(NOV)) == (([], 0), 10000)
+
+
 def test_primeiro_dia_util_igual_ao_do_codigo(owner_engine: Engine) -> None:
     meses = [date(a, m, 1) for a in range(2025, 2101) for m in range(1, 13)]
     do_banco = dict(
