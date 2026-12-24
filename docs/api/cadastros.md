@@ -672,6 +672,46 @@ Content-Type: application/json
 {"id": "11111111-1111-4111-8111-111111111111"}
 ```
 
+### POST /cadastros/pares/{id}/robo/cancelar
+
+Tira da fila a execução do robô que ainda não começou, em qualquer etapa e seguradora.
+
+**Acesso.** `gestor` e `administrativo`.
+
+**Parâmetros e corpo.**
+- `id` no caminho · texto (uuid) · obrigatório.
+
+**Resposta.**
+- `200` · `application/json` de [`RoboCancelado`](#robocancelado).
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
+- `409` · `robo_em_execucao`: o robô já começou, e nada muda. `sem_execucao_pendente`: não há execução na fila. Corpo de tipo [`CancelamentoRecusado`](#cancelamentorecusado).
+- `422` · Campo ou combinação de valores fora das regras.
+
+**Efeitos.** A execução fica no histórico como `cancelada`, com o motivo `cancelada_pela_equipe`, e o status do par não muda. Grava o histórico do par e a auditoria `cancelar_robo`. Nada volta à fila sozinho: o preparo exige novo disparo, e o envio exige nova confirmação do gestor. Na Youse, quando o cadastro já foi criado, a execução volta a `faltam_documentos`, e o novo disparo só anexa os documentos pendentes; se havia uma falha antes do disparo, o motivo e a hora dela voltam, e ela segue contando. O cancelamento em si não conta como falha do robô.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/cadastros/pares/11111111-1111-4111-8111-111111111111/robo/cancelar HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Cookie: __Host-crm_sessao=<sessão fictícia>
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{"id": "11111111-1111-4111-8111-111111111111", "situacao": "cancelada"}
+```
+
 ### GET /cadastros/pares/{id}/previa
 
 Mostra a prévia preparada pelo robô.
@@ -1439,6 +1479,15 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `versao` (inteiro; obrigatório).
 - `envio_real_ativo` (booleano; obrigatório).
 - `execucoes_canceladas` (inteiro; obrigatório).
+
+#### RoboCancelado
+
+- `id` (texto (uuid); obrigatório).
+- `situacao` (texto (`cancelada` ou `faltam_documentos`); obrigatório). `faltam_documentos`: o cadastro já existe na Youse e o novo disparo só anexa.
+
+#### CancelamentoRecusado
+
+- `detail` (texto (`robo_em_execucao` ou `sem_execucao_pendente`); obrigatório).
 
 #### RoboDisparado
 

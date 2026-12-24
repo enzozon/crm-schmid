@@ -234,7 +234,9 @@ def quadro_saude(db: Session) -> Quadro:
             text("""
         WITH eventos AS MATERIALIZED (SELECT * FROM robos_eventos() WHERE origem <> 'pedido'),
         ultimos AS (
-            SELECT DISTINCT ON (robo) robo,em,codigo FROM eventos ORDER BY robo,em DESC,id DESC
+            SELECT DISTINCT ON (robo) robo,em,codigo FROM eventos
+             WHERE codigo IS DISTINCT FROM 'cancelada_pela_equipe'
+             ORDER BY robo,em DESC,id DESC
         )
         SELECT u.*, p.em AS previa_em FROM ultimos u LEFT JOIN LATERAL (
             SELECT s.em FROM (

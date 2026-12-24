@@ -38,6 +38,8 @@ uv run python -m app.cli producao-completar-segmentos [--tenant <id>] [--dry-run
     (completa segmentos do grupo no histórico BI e reprocessa leituras pendentes)
 uv run python -m app.cli corrigir-susep-uuid --tenant <id> [--aplicar]
     (troca o UUID interno da SUSEP gravado como número; padrão é ensaio; só contagens)
+uv run python -m app.cli localizar-corretoras --arquivo <csv do IBGE> [--tenant <id>] [--gravar]
+    (spec 049; padrão é ensaio; imprime só contagens)
 
 Atômico e único: auth_criar_primeiro_gestor usa pg_advisory_xact_lock e recusa se já existir
 qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta como crm_owner
@@ -45,6 +47,7 @@ qualquer gestor; cria o inquilino Schmid se faltar. Só o operador roda: conecta
 """
 
 import argparse
+import csv
 import getpass
 import hashlib
 import json
@@ -1635,6 +1638,36 @@ def regioes_cobertura(tenant: UUID) -> int:
             dono.dispose()
 
 
+def localizar_corretoras(arquivo: Path, tenant: UUID | None, gravar: bool) -> int:
+    """Spec 049: só contagens na saída; erro nunca leva conteúdo do arquivo nem do banco."""
+    from app.producao.regioes.localizacao import ArquivoInvalido, localizar
+
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    dono = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        if tenant is None:
+            with dono.connect() as conn:
+                tenants = conn.execute(text("SELECT id FROM inquilinos LIMIT 2")).scalars().all()
+            if len(tenants) != 1:
+                print("Informe --tenant: o banco não tem um único inquilino.", file=sys.stderr)
+                return 2
+            tenant = tenants[0]
+        print(json.dumps(localizar(dono, tenant, arquivo, gravar)))
+        return 0
+    except ArquivoInvalido as erro:
+        print(erro, file=sys.stderr)
+    except (OSError, csv.Error):
+        print("Não foi possível ler o arquivo.", file=sys.stderr)
+    except DBAPIError:
+        print("Falha de banco na localização.", file=sys.stderr)
+    finally:
+        dono.dispose()
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     comandos = parser.add_subparsers(dest="comando", required=True)
@@ -1851,7 +1884,15 @@ def main(argv: list[str] | None = None) -> int:
     revinculo.add_argument("--dry-run", action="store_true")
     cobertura = comandos.add_parser("regioes-cobertura")
     cobertura.add_argument("--tenant", required=True, type=UUID)
+    localizacao = comandos.add_parser(
+        "localizar-corretoras", help="posição das corretoras pelo CNEFE do IBGE (spec 049)"
+    )
+    localizacao.add_argument("--arquivo", required=True, type=Path)
+    localizacao.add_argument("--tenant", type=UUID)
+    localizacao.add_argument("--gravar", action="store_true")
     args = parser.parse_args(argv)
+    if args.comando == "localizar-corretoras":
+        return localizar_corretoras(args.arquivo, args.tenant, args.gravar)
     if args.comando == "regioes-cobertura":
         return regioes_cobertura(args.tenant)
     if args.comando == "resumo-diario":

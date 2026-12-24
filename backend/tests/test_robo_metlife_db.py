@@ -17,7 +17,8 @@ from app.robos.batimento import bater
 from app.robos.metlife_worker import preparar_um, processar_acao
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
-from tests.test_publico_documentos import interno, remover
+from tests.test_publico_documentos import PDF, arquivos, enviar, interno, remover
+from tests.test_publico_documentos import raiz as raiz
 from tests.test_publico_pedido import pedido
 from tests.test_publico_pedido import portal as portal
 from tests.test_publico_pedido import siteverify as siteverify
@@ -877,11 +878,24 @@ def test_expurgo_passa_com_acao_metlife_viva(
     assert restam() == (0, 0, 0)
 
 
-def test_portal_com_acao_metlife_viva_pede_para_repetir(
+@pytest.mark.parametrize(
+    ("colunas", "valores"),
+    [
+        ("situacao", "'pendente'"),
+        (
+            "situacao,dono,trava_ate",
+            "'rodando',gen_random_uuid(),now()+interval '5 minutes'",
+        ),
+    ],
+)
+def test_portal_com_acao_metlife_viva_nao_muda_documentos(
     portal: TestClient,
     tenant: UUID,
     owner_engine: Engine,
     equipe: dict[str, Pessoa],
+    raiz: Path,
+    colunas: str,
+    valores: str,
 ) -> None:
     par = criar_metlife(portal, tenant, owner_engine)
     token = "token-ficticio-" + "x" * 20
@@ -894,11 +908,27 @@ def test_portal_com_acao_metlife_viva_pede_para_repetir(
             ),
             {"h": hash_token(token), "p": par},
         )
+        conn.execute(
+            text(
+                "UPDATE seguradora_config SET requisitos=jsonb_set(requisitos,'{documentos}',"
+                "CAST(:r AS jsonb)) WHERE tenant_id=:t AND seguradora='metlife'"
+            ),
+            {"t": tenant, "r": json.dumps([{"tipo": "contrato_social", "max": 2}])},
+        )
     assert pedido_id is not None
     documento = _documento(owner_engine, tenant, pedido_id)
-    acao = _acao(owner_engine, tenant, par, equipe["gestor"].id, "situacao", "'pendente'")
+    acao = _acao(owner_engine, tenant, par, equipe["gestor"].id, colunas, valores)
+    # fora de pronto_para_envio, que já recusa sozinho (#538): aqui quem barra é a ação viva
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE pedido_seguradoras SET status='em_analise' WHERE id=:p"), {"p": par}
+        )
+    # a remoção recusa sem citar o robô (#529); o envio continua parando no gatilho
     r = remover(portal, token, str(documento))
+    assert (r.status_code, r.json()) == (422, {"detail": {"campo": "remocao_indisponivel"}})
+    r = enviar(portal, token, PDF)
     assert (r.status_code, r.json()) == (503, {"detail": "repetir"})
+    assert arquivos(raiz) == []
     with owner_engine.begin() as conn:
         assert conn.scalar(
             text("SELECT count(*) FROM pedido_documentos WHERE id=:d"), {"d": documento}

@@ -478,6 +478,17 @@ class RoboRecusado(BaseModel):
     ]
 
 
+class RoboCancelado(BaseModel):
+    id: UUID
+    situacao: Literal["cancelada", "faltam_documentos"] = Field(
+        description="faltam_documentos: o cadastro já existe na Youse e o novo disparo só anexa"
+    )
+
+
+class CancelamentoRecusado(BaseModel):
+    detail: Literal["robo_em_execucao", "sem_execucao_pendente"]
+
+
 # --- spec 017j (F4b): confirmar, finalizar, reconciliar e canário ---
 
 CodigoRecusaEnvio = Literal[
