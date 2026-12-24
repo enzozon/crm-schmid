@@ -1362,9 +1362,7 @@ def enviar_um(
     finally:
         base._FALHAS.reset(marca)
         base._EXECUCAO.reset(marca_execucao)
-    if situacao == "pendente":
-        return situacao  # robô pausado: voltou à fila
-    historico.registrar_execucao(engine, execucao.tenant_id, SEGURADORA, inicio, "envio", situacao)
+    fin.registrar_rodada_envio(engine, execucao, SEGURADORA, inicio, situacao)
     if situacao not in fin.SEM_FALHA:
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao

@@ -257,8 +257,14 @@ def sql(owner_engine: Engine, comando: str, **params: Any) -> Any:
         return conn.execute(text(comando), params)
 
 
-def documento(owner_engine: Engine, tipo: str, conteudo: bytes) -> None:
-    linha = sql(owner_engine, "SELECT tenant_id, id FROM pedidos_cadastro").one()
+def documento(
+    owner_engine: Engine, tipo: str, conteudo: bytes, pedido_id: uuid.UUID | None = None
+) -> None:
+    linha = sql(
+        owner_engine,
+        "SELECT tenant_id, id FROM pedidos_cadastro WHERE id = coalesce(:p, id)",
+        p=pedido_id,
+    ).one()
     chave = f"{linha.tenant_id}/{uuid.uuid4()}"
     caminho = raiz_uploads() / chave
     caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -1245,3 +1251,62 @@ def test_cai_no_preenchimento_sem_login_nem_print(
         comecar({"cnpj": "11122233000181"}, {})
     assert not prints
     assert falsa.operacoes == ["queryCnpjValidator"]
+
+
+def test_cada_rodada_de_envio_leva_o_motivo_da_propria_execucao(
+    disparado: str,
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#333: dois workers do robô; o segundo roda no meio do envio do primeiro."""
+    monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"\x89PNG\r\n\x1a\nficticio")
+    sql(owner_engine, "DELETE FROM robo_rodadas")
+    primeiro = sql(owner_engine, "SELECT id FROM pedidos_cadastro").scalar_one()
+    pares = criar_par(portal, owner_engine, tenant, cnpj="11444777000161", **NAO)
+    assert pares["youse"]  # dois pares Youse agora; o dicionário guarda um deles
+    mudar_pedido(owner_engine, **EXTRA)
+    sql(owner_engine, "UPDATE pedido_dados_bancarios SET agencia_digito = '9'")
+    segundo, par_2 = sql(
+        owner_engine,
+        "SELECT pedido_id, id FROM pedido_seguradoras WHERE pedido_id <> :p",
+        p=primeiro,
+    ).one()
+    for tipo in robo.DOCUMENTOS:
+        documento(owner_engine, tipo, f"%PDF-1.4 {tipo} ficticio 2\n%%EOF".encode(), segundo)
+    disparar(equipe["gestor"], str(par_2))
+    for _ in range(2):
+        assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
+    for par_id in (disparado, str(par_2)):
+        aprovar(owner_engine, equipe["gestor"], par_id)
+
+    def parar(motivo: str, antes: Callable[[], object] = lambda: None) -> Any:
+        def para(_envio: robo.Envio) -> robo.Enviar:
+            def enviar_falso(*_args: Any) -> str:
+                antes()
+                raise base.Parada("abortada", motivo)
+
+            return enviar_falso
+
+        return para
+
+    def outro_worker() -> None:
+        assert robo.enviar_um(owner_engine, parar("documento_parcial")) == "abortada"
+
+    primeira = parar("formulario_mudou", outro_worker)
+    assert robo.enviar_um(owner_engine, primeira) == "abortada"
+
+    gravados = sql(
+        owner_engine,
+        "SELECT p.pedido_id::text, e.motivo FROM robo_execucoes e JOIN pedido_seguradoras p"
+        " ON p.id = e.par_id WHERE e.etapa = 'finalizar'",
+    ).all()
+    historicos = sql(
+        owner_engine,
+        "SELECT detalhe->>'pedido_id', motivo FROM robo_rodadas WHERE resumo LIKE 'envio:%'",
+    ).all()
+    assert sorted(map(tuple, historicos)) == sorted(map(tuple, gravados))
+    assert {m for _, m in historicos} == {"formulario_mudou", "documento_parcial"}
+    sql(owner_engine, "DELETE FROM robo_rodadas")
