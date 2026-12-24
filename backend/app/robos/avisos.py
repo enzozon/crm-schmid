@@ -464,8 +464,9 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
                     )
         for tenant in filtros:
             enviados += avisar(engine, tenant, "bradesco", "filtros_bi", "", cliente, desde=hoje)
-        enviados += _lembrar_justos(engine, cliente, agora)
-        return enviados + _avisar_pendencias(engine, cliente)
+        enviados += _avisar_pendencias(engine, cliente)
+        # por último: falha no lembrete não segura os avisos dos robôs
+        return enviados + _lembrar_justos(engine, cliente, agora)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
         log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
         return 0

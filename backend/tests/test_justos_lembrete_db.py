@@ -2,7 +2,7 @@
 """Lembrete do último corte da Justos (#430, item 3). Só dados fictícios, PostgreSQL com RLS."""
 
 import os
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -128,3 +128,49 @@ def test_telegram_um_por_dia_sem_dados(pendente: Cenario, time_b: Time) -> None:
     assert [UUID(str(d[0])) for d in donos] == [c.time.tenant] * 2
     assert c.publicar() == 200
     assert rodar(31) == 0
+
+
+def test_telegram_dois_inquilinos_e_fuso(
+    pendente: Cenario, time_b: Time, owner_engine: Engine, portal: Any
+) -> None:
+    c = pendente
+    b = Cenario(owner_engine, time_b, portal, c.mp)
+    assert b.coletar(date(2026, 12, 22), EMISSOES) is True
+    c.mp.setenv("TELEGRAM_BOT_TOKEN", "token-ficticio")
+    c.mp.setenv("TELEGRAM_CHAT_ID", "1")
+    textos: list[str] = []
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        textos.append(request.content.decode())
+        return httpx.Response(200)
+
+    cliente = httpx.Client(transport=httpx.MockTransport(responder))
+    # 29/12 em UTC ainda é 28/12 em São Paulo
+    assert avisos._lembrar_justos(c.engine, cliente, datetime(2026, 12, 29, 2, tzinfo=UTC)) == 0
+    # e 01/01 em UTC ainda é 31/12
+    virada = datetime(2027, 1, 1, 2, tzinfo=UTC)
+    assert avisos._lembrar_justos(c.engine, cliente, virada) == 2
+    assert len(textos) == 2 and all("1 titular(es)" in t for t in textos)
+    assert avisos._lembrar_justos(c.engine, cliente, virada) == 0
+    donos = sql(c.engine, "SELECT tenant_id FROM robo_avisos WHERE motivo='justos_publicar'")
+    assert {UUID(str(d[0])) for d in donos} == {c.time.tenant, time_b.tenant}
+
+
+def test_falha_no_lembrete_nao_segura_os_outros_avisos(
+    owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chamados: list[str] = []
+
+    def falhar(*_: Any) -> int:
+        raise RuntimeError
+
+    def vinculos(*_: Any) -> int:
+        chamados.append("vinculos")
+        return 0
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(avisos, "pendentes", falhar)
+    monkeypatch.setattr(avisos, "_avisar_pendencias", vinculos)
+    assert avisos.verificar(owner_engine) == 0
+    assert chamados == ["vinculos"]

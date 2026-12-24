@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
@@ -138,9 +138,13 @@ describe('HomePage (/) — lembrete da Justos', () => {
   it.each([
     ['nada pendente', () => json({ pendentes: 0 })],
     ['erro na consulta', () => json({ detail: 'erro' }, 500)],
+    ['sem acesso às Metas', () => json({ detail: 'erro' }, 403)],
   ])('não avisa nem quebra a tela: %s', async (_caso, resposta) => {
-    abrir(resposta);
+    const respondida = vi.fn(resposta);
+    abrir(respondida);
     expect(await screen.findByText('API: ok')).toBeInTheDocument();
+    await waitFor(() => expect(respondida).toHaveBeenCalled());
+    await act(() => new Promise((r) => setTimeout(r)));
     expect(screen.queryByText(/ainda não foi publicada nas Metas/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
