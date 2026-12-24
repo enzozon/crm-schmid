@@ -157,6 +157,7 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
       explicacao_pt: 'O botão Próximo mudou de seletor.',
       seletor_sugerido: '#btnAvancar',
       confianca: 0.88,
+      elemento_provavel: { nome: 'Enviar', tipo: 'botao', alerta_envio: true },
     };
     api.montar('gestor', '/robos/excelsior');
 
@@ -197,6 +198,9 @@ describe('Página do robô (/robos/:robo — spec 035 tarefa 5)', () => {
     fireEvent.click(within(secao).getByRole('button', { name: 'Diagnóstico' }));
     const diag = await screen.findByRole('dialog');
     expect(await within(diag).findByText('O botão Próximo mudou de seletor.')).toBeInTheDocument();
+    expect(diag).toHaveTextContent(
+      'Provável: botão «Enviar». Confira no portal antes de clicar: pode enviar a proposta.',
+    );
     expect(within(diag).queryByText('banco_nao_encontrado')).toBeNull();
   });
 

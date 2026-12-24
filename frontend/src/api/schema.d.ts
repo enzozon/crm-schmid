@@ -5997,6 +5997,8 @@ export interface components {
             seletor_sugerido?: string | null;
             /** Confianca */
             confianca: number;
+            /** @description Campo ou botão que o robô provavelmente procurava. Uma pessoa confere */
+            elemento_provavel?: components["schemas"]["ElementoProvavel"] | null;
         };
         /** Disparo */
         Disparo: {
@@ -6238,6 +6240,25 @@ export interface components {
             multicalculo?: string[] | null;
             /** Producao Ano */
             producao_ano?: number | null;
+        };
+        /**
+         * ElementoProvavel
+         * @description Só para a tela. Nome e tipo saem do retrato saneado, nunca do texto da IA.
+         */
+        ElementoProvavel: {
+            /** Nome */
+            nome: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "botao" | "link" | "campo" | "lista" | "marcacao" | "arquivo";
+            /**
+             * Alerta Envio
+             * @description Parece enviar a proposta
+             * @default false
+             */
+            alerta_envio: boolean;
         };
         /** Endereco */
         Endereco: {

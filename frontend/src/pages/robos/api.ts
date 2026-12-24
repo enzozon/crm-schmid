@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
+import type { Elemento } from '../../components/ElementoProvavel';
 import type { CampoComErro } from '../cadastros/api';
 
 export type NomeRobo =
@@ -151,6 +152,7 @@ export interface DiagnosticoIA {
   explicacao_pt: string;
   seletor_sugerido?: string | null;
   confianca: number;
+  elemento_provavel?: Elemento | null;
 }
 
 export interface DetalheErro extends ErroRobo {
