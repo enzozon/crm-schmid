@@ -244,6 +244,8 @@ def _conciliar(
                 "v": agora,
                 "f": agora if lista is not None else None,
                 "a": nova.a_conferir,
+                "co": e.corretora,
+                "ab": abertura,
             }
         )
         delta = nova.cancelado - (antes.cancelado if antes else 0)
@@ -256,12 +258,15 @@ def _conciliar(
         db.execute(
             text("""
             INSERT INTO justos_apolices AS a (tenant_id,codigo,anual,emissao,parcelas_originais,
-                emitido_centavos,vista_em,conferida_em,a_conferir)
-            VALUES(:t,:c,:n,:d,:p,:e,:v,:f,:a)
+                emitido_centavos,vista_em,conferida_em,a_conferir,corretora)
+            VALUES(:t,:c,:n,:d,:p,:e,:v,:f,:a,:co)
             ON CONFLICT (tenant_id,codigo) DO UPDATE SET emissao=EXCLUDED.emissao,
                 parcelas_originais=EXCLUDED.parcelas_originais,
                 emitido_centavos=EXCLUDED.emitido_centavos,a_conferir=EXCLUDED.a_conferir,
-                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em)"""),
+                conferida_em=coalesce(EXCLUDED.conferida_em,a.conferida_em),
+                corretora=CASE WHEN a.emissao<:ab  -- mês fechado não troca de corretora
+                    THEN coalesce(a.corretora,EXCLUDED.corretora)
+                    ELSE coalesce(EXCLUDED.corretora,a.corretora) END"""),
             linhas,
         )
     if movimentos:

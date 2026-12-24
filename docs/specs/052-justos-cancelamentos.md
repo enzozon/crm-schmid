@@ -28,6 +28,7 @@ Mostrar emitida, cancelada e líquida da Justos por mês e ano, e descontar das 
 | justos_apolices_movimentos | variação do cancelado por apólice e dia; a reativação entra com sinal contrário |
 | justos_renda_importacoes.com_apolices | se a posição usa a emitida original |
 | justos_apolices.nunca_contou (0091) | fora do extrato na última leitura conferida publicada no mês da emissão; só a publicação muda (0093) |
+| justos_apolices.corretora (0096) | CNPJ de 14 dígitos, `pf` ou vazio. Emissão de mês aberto usa a última corretora lida; de mês fechado mantém a que já tinha e só preenche se estiver vazia (#499) |
 | justos_fechamentos.importacao_id (0093) | a leitura que fechou o último mês |
 | justos_coleta_config.apolices_falha | código do motivo da última coleta sem conferência |
 
@@ -39,6 +40,8 @@ No pacote v1, `premium_cents` é a emitida e `adjustment_cents` o desconto. Com 
 | GET | /justos/cancelamentos?ano= | gestor, administrativo, comercial, com acesso às Metas | emitida, cancelada, líquida e quantas a conferir, por mês e no ano |
 
 Só o editor de Metas e o titular da posição vigente recebem valores; os demais recebem a lista vazia. `/justos/coleta` ganha `apolices_falha`.
+
+Por corretora, os valores saem em `/justos/corretoras` (spec [054](054-justos-tela-por-corretora.md), #499), com a mesma conta desta rota.
 
 ## Tela
 Visão geral da Justos: tabela com emitida, cancelada e líquida do mês e do ano, a contagem a conferir e o aviso de falha ao editor.
@@ -62,4 +65,4 @@ Lista de apólices do portal (`consulting/policies`), lida na mesma aba e sessã
 - **Dado** a coleta inteira **então** nenhum identificador de apólice aparece em banco, log ou aviso. A migração sobe e desce.
 
 ## Fora do escopo
-- Cancelada por corretora (a spec 051 segue só com a emitida), valor das que estão a conferir e mudança em mês fechado.
+- Valor das que estão a conferir e mudança em mês fechado.

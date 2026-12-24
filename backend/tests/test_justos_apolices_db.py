@@ -305,6 +305,8 @@ def test_migracao_recusa_descer_com_dados(
     configurar(time_a)
     coletar(owner_engine, time_a, portal, 10, mes=ABERTA)
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    alembic("downgrade", "0093", recusa="0096 recusado")
+    sql(owner_engine, "UPDATE justos_apolices SET corretora=NULL")
     alembic("downgrade", "0089", recusa="0090 recusado")
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
