@@ -160,6 +160,29 @@ def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
         assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000 - 73000)
 
 
+def test_total_fora_do_limite_no_mes_fechado_nao_impede_o_atual(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    preparar(owner_engine, time_a, portal)
+    guardados = "SELECT codigo,emitido_centavos FROM justos_apolices WHERE emissao<:m ORDER BY 1"
+    antes = sql(owner_engine, guardados, m=ABERTA)
+
+    def absurda(mes: date) -> dict[str, Any]:
+        return linha("velha", "99999999.00", str(mes), (1, 12), None if mes == ABERTA else "1.00")
+
+    ruim = {FECHADA: [absurda(FECHADA), MENSAL], ABERTA: RUIM[ABERTA]}
+    assert coletar(owner_engine, time_a, portal, ruim) is True
+    assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 23000)
+    assert sql(owner_engine, guardados, m=ABERTA) == antes
+    estado = time_a.cliente("editor").get("/justos/coleta").json()
+    assert estado["meses_com_defeito"] == [
+        {"competencia": str(FECHADA), "motivo": "Um valor passou do limite aceito pelo CRM."}
+    ]
+    ruim = {FECHADA: [MENSAL], ABERTA: [*DE_AGORA, absurda(ABERTA)]}
+    assert coletar(owner_engine, time_a, portal, ruim) is False
+    assert realizado(time_a) == 23000
+
+
 def test_defeito_antigo_avisa_uma_vez(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

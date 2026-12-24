@@ -59,8 +59,10 @@ _LER_MES = """async (mes) => {
             if (resposta.status === 429) return {erro: 'excesso_de_consultas'};
             if (!resposta.ok) return {erro: 'erro_portal'};
             corpo = await resposta.json();
-        } catch {
-            return {erro: 'erro_portal', rede: true};
+        } catch (e) {
+            // Corpo inteiro que não é JSON é formato novo; queda no transporte tem outro erro.
+            return e instanceof SyntaxError ? {erro: 'formato_novo resposta'}
+                : {erro: 'erro_portal', rede: true};
         }
         const s = corpo?.summary, t = corpo?.meta?.total;
         if (!Array.isArray(corpo?.data) || !s || !Number.isInteger(t) || t < 0) {
@@ -310,9 +312,9 @@ def apurar(
 ) -> Apuracao:
     """Metas de 2026 em diante pelas regras 1 a 8. Defeito em mês aberto recusa tudo, nunca há
     resultado parcial. Em mês anterior a `abertura`, já fechado, vai para `defeitos` (regra 15), e
-    quem grava mantém os números que o mês já tem. `guardadas` é a emissão das apólices que o CRM já
-    conhece, e None sem o segredo: aí, quando falta parte do histórico, não dá para dizer se uma
-    mensal é nova."""
+    quem grava mantém os números que o mês já tem; o que passa do limite nem entra em `meses`.
+    `guardadas` é a emissão das apólices que o CRM já conhece, e None sem o segredo: aí, quando
+    falta parte do histórico, não dá para dizer se uma mensal é nova."""
     if [e.mes for e in extratos] != meses_ate(hoje):
         raise FalhaLista("mes_faltando")
 
@@ -450,7 +452,19 @@ def apurar(
             )
         )
 
-    dias, meses = somar(extratos, emissoes, {})
+    dias: list[DiaJustos] = []
+    meses: list[MesJustos] = []
+    for e in extratos:
+        try:
+            do_mes = somar([e], emissoes, {})
+        except FalhaLista as falha:
+            if not fechado(e.mes):
+                raise
+            defeitos.setdefault(e.mes, str(falha))
+            emissoes = [em for em in emissoes if em.dia.replace(day=1) != e.mes]
+        else:
+            dias += do_mes[0]
+            meses += do_mes[1]
     return Apuracao(
         dias=dias,
         meses=meses,
@@ -475,11 +489,13 @@ def apurar(
 def somar(
     extratos: list[Extrato], emissoes: list[Emissao], ajustes: dict[date, int]
 ) -> tuple[list[DiaJustos], list[MesJustos]]:
-    """Dias e meses das Metas; `ajustes` traz o desconto (negativo) de cada dia, em centavos."""
+    """Dias e meses das Metas, só dos meses em `extratos`; `ajustes` traz o desconto (negativo) de
+    cada dia, em centavos."""
     por_dia: dict[date, list[int]] = defaultdict(list)
     for emissao in emissoes:
         por_dia[emissao.dia].append(emissao.centavos)
     do_ano = [e for e in extratos if e.mes >= METAS_DESDE]
+    lidos = {e.mes for e in do_ano}
     try:
         dias = [
             DiaJustos(
@@ -489,6 +505,7 @@ def somar(
                 documents=len(por_dia.get(dia, [])),
             )
             for dia in sorted({*por_dia, *ajustes})
+            if dia.replace(day=1) in lidos
         ]
         meses = []
         for e in do_ano:

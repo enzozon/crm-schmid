@@ -570,6 +570,27 @@ def test_segredo_valido_sem_apolice_conhecida_nao_derruba_a_anual() -> None:
         isolar(por_mes, None)
 
 
+@pytest.mark.parametrize(
+    ("linhas", "resumo", "motivo"),
+    [
+        # resumo absurdo, que não bate com as linhas
+        ([REPETIDA], {"premio": "999999999.00"}, "premio_diverge_do_resumo 2026-03"),
+        ([REPETIDA], {"comissao": "999999999.00"}, "comissao_diverge_do_resumo 2026-03"),
+        # tudo bate, mas a emissão passa do teto: 99.999.999 x 12
+        ([linha("x", "99999999.00", "2026-03-04", (1, 12))], {}, "valor_fora_do_limite"),
+    ],
+)
+def test_total_fora_do_limite_em_mes_fechado_fica_no_mes(
+    linhas: list[dict[str, Any]], resumo: dict[str, str], motivo: str
+) -> None:
+    abril = linha("b", "10.00", "2026-04-04", (1, 2))
+    a = isolar({"2026-03": linhas, "2026-04": [abril], "2026-06": [NOVA]}, resumo=resumo)
+    assert a.defeitos == {MARCO: motivo}
+    assert metas(a) == {"2026-04-04": 2000, "2026-06-10": 4000}
+    with pytest.raises(FalhaLista, match="^valor_fora_do_limite$"):
+        isolar({"2026-06": [linha("x", "99999999.00", "2026-06-04", (1, 12), None)]})
+
+
 def test_mudanca_de_tipo_olha_todas_as_linhas_da_apolice() -> None:
     mensal, anual = linha("a", "10.00", "2026-03-04"), linha("a", "10.00", "2026-06-04", (2, 3))
     with pytest.raises(FalhaLista, match="^apolice_anual_e_mensal$"):
@@ -654,6 +675,7 @@ class Api:
         self.cortar_pagina_2 = False
         self.total_pagina_2: int | None = None
         self.sem_resumo = False
+        self.corpo: str | None = None  # resposta 200 que não é o JSON esperado
         self.quedas = 0  # quantas consultas a rede ainda derruba
         self.pedidos: list[tuple[str, str | None]] = []
 
@@ -671,6 +693,9 @@ class Api:
         if self.quedas:
             self.quedas -= 1
             rota.abort("connectionreset")
+            return
+        if self.corpo is not None:
+            rota.fulfill(headers={"access-control-allow-origin": "*"}, body=self.corpo)
             return
         n = int(q["page"])
         dados = self.itens[(n - 1) * 100 : n * 100]
@@ -818,6 +843,20 @@ def test_resposta_de_erro_nao_repete_na_hora(
     with pytest.raises(FalhaLista, match=f"^{motivo}$"):
         coletor.ler_extratos(pagina, date(2025, 5, 1), date(2025, 5, 1))
     assert len(api.pedidos) == 1
+
+
+@pytest.mark.parametrize("corpo", ["<html>manutenção</html>", '{"data": [', "", "null"])
+def test_resposta_200_que_nao_e_json_valido_nao_e_queda_de_rede(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch, corpo: str
+) -> None:
+    monkeypatch.setattr(pagina, "wait_for_timeout", lambda _: pytest.fail("não deveria esperar"))
+    api.corpo = corpo
+    abril, maio = date(2025, 4, 1), date(2025, 5, 1)
+    with pytest.raises(FalhaLista, match="^formato_novo resposta$"):
+        coletor.ler_extratos(pagina, abril, abril)  # mês aberto
+    assert len(api.pedidos) == 1
+    [e] = coletor.ler_extratos(pagina, abril, maio)  # mês fechado
+    assert (e.defeito, len(api.pedidos)) == ("formato_novo resposta", 2)
 
 
 def test_queda_de_rede_nao_faz_login(

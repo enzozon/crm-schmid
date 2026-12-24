@@ -26,7 +26,7 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
     - Devolução sem cobrança demonstrável não vale como estorno: fica na pendência "devoluções sem a cobrança correspondente". Mês ilegível não prova que a cobrança existiu.
     - Na parcela 1, que decide a venda, seguem recusados a repetição positiva, o valor diferente do cobrado, o segundo estorno e o estorno anterior à cobrança. A parcela 1 só com a devolução também recusa, salvo se um mês anterior não foi lido inteiro: aí fica a conferir.
     - Na mesma parcela e no mesmo mês, linha repetida que não seja uma cobrança e a devolução dela recusa.
-15. **Defeito em mês já fechado não impede o atual (#490).** Linha repetida, soma que não bate, página faltando, formato novo ou apólice incoerente em mês fechado fica no próprio mês, que vira pendência e um aviso só, com o motivo. Enquanto houver defeito antigo:
+15. **Defeito em mês já fechado não impede o atual (#490).** Linha repetida, soma que não bate, página faltando, formato novo (também a resposta 200 que não é JSON válido), valor acima do limite ou apólice incoerente em mês fechado fica no próprio mês, que vira pendência e um aviso só, com o motivo. Enquanto houver defeito antigo:
     - todos os meses fechados mantêm os números do banco (os oficiais ou, sem publicação, os da posição vigente do portal), também na divisão por corretora e nas emitidas da spec 052. Sem números guardados, a coleta recusa;
     - as anuais entram no mês aberto normalmente. A mensal só entra se o CRM já a tinha visto nascer naquele mês: ela pode ter começado no que faltou ler. Conhecida desse mês, conta mesmo que uma linha dela apareça no mês ilegível. A desconhecida fica a conferir, fora das Metas, também quando aparece no mês ilegível. Sem o segredo das apólices não há como separar, e a coleta recusa; com o segredo e nenhuma apólice reconhecida, só as mensais ficam a conferir;
     - apólice que aparece como anual e mensal põe em defeito todos os meses em que tem linha; se um deles estiver aberto, a coleta recusa;
@@ -58,7 +58,7 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 
 ## Casos de borda
 - Sessão vencida → um login por clique, como nos outros portais; captcha, código ou senha recusada → para e avisa.
-- Queda de rede → espera 30 segundos e repete o mês que caiu, uma vez por leitura, na mesma tentativa do dia e sem novo login; se cair de novo, a coleta falha (#490).
+- Queda de rede → espera 30 segundos e repete o mês que caiu, uma vez por leitura, na mesma tentativa do dia e sem novo login; se cair de novo, a coleta falha (#490). Resposta inteira que não é JSON válido não é queda: não repete e vale como formato novo.
 - Bloqueio por excesso de consultas (429) → motivo próprio, sem repetir na hora; a próxima rodada do dia ainda pode tentar (#490).
 - Chrome dos robôs ocupado por mais de 10 minutos → a rodada sai sem ler, registra o batimento em falha e avisa uma vez por dia; não gasta tentativa (#490).
 - Portal fora do ar, página faltando ou formato novo → nada é gravado; continua a última posição.

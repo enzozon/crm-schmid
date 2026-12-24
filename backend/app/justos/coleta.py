@@ -188,10 +188,10 @@ def _emissoes_guardadas(
 def _manter_fechados(
     db: Session, tenant: UUID, apuracao: Apuracao, fechados: set[date]
 ) -> Apuracao:
-    """Troca os meses fechados pelos números que já estão no banco: os oficiais ou, sem publicação,
-    os da posição vigente do portal. Sem nenhum dos dois não há o que manter, e a coleta recusa."""
-    dias = [d for d in apuracao.dias if d.date.replace(day=1) not in fechados]
-    meses = [m for m in apuracao.meses if m.month not in fechados]
+    """Junta à apuração, que só tem os meses abertos, os fechados com os números que já estão no
+    banco: os oficiais ou, sem publicação, os da posição vigente do portal. Sem nenhum dos dois não
+    há o que manter, e a coleta recusa."""
+    dias, meses = list(apuracao.dias), list(apuracao.meses)
     for mes in sorted(fechados):
         payload = db.scalar(
             text("""
@@ -228,12 +228,14 @@ def _gravar(
         )
         abertura = abertura_justos(db, tenant)
         # Com defeito em mês antigo, nenhum mês fechado sai desta leitura (regra 15).
-        fechados = {m.month for m in apuracao.meses if apuracao.defeitos and m.month < abertura}
+        fechados = {
+            e.mes for e in extratos if apuracao.defeitos and METAS_DESDE <= e.mes < abertura
+        }
+        abertos = [e for e in extratos if e.mes not in fechados]
         apuracao, falha_apolices, conferida = apolices.aplicar(
-            db, tenant, titular, extratos, apuracao, lista, agora, abertura, bool(fechados)
+            db, tenant, titular, abertos, apuracao, lista, agora, abertura, bool(fechados)
         )
-        abertos = [m for m in apuracao.meses if m.month not in fechados]
-        detalhes = _detalhar(extratos, replace(apuracao, meses=abertos))
+        detalhes = _detalhar(abertos, apuracao)
         if fechados:
             apuracao = _manter_fechados(db, tenant, apuracao, fechados)
         pacote = montar_pacote(apuracao, hoje, agora)
