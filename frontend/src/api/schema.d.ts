@@ -3525,7 +3525,8 @@ export interface paths {
         /**
          * Remover Documento
          * @description Mesmo token e Turnstile do envio. Só documento do próprio pedido, antes de ir à
-         *     seguradora; o arquivo sai do armazenamento depois do commit do banco.
+         *     seguradora; o arquivo sai do armazenamento depois do commit do banco. 422
+         *     `remocao_indisponivel`: o documento não pode ser removido agora.
          */
         delete: operations["remover_documento_publico_documentos__documento__delete"];
         options?: never;
