@@ -327,44 +327,52 @@ def test_estorno_anual_grava_e_nao_muda_as_metas(
     assert estado["pendencias"]["anuais_com_estorno"] == 1
 
 
-def test_parcela_em_mes_com_defeito_nao_comprova_o_pago(
-    time_a: Time, owner_engine: Engine, portal: Any
-) -> None:
-    """O valor da linha pode estar errado: a cancelada fica a conferir até o portal corrigir."""
-    antiga = (FECHADA - timedelta(days=1)).replace(day=1)
+def sem_linha(engine: Engine) -> Any:
+    return sql(engine, "SELECT anuais_sem_linha FROM justos_coleta_config")[0][0]
 
-    def ler(parcelas: int, situacao: str, resumo: dict[str, str]) -> Any:
-        por_mes = {
-            m: [linha("velha", v, str(antiga), (n, parcelas))]
-            for m, n, v in ((antiga, 1, "100.00"), (FECHADA, 2, "150.00"))
-            if n <= parcelas and (n == 1 or situacao == "cancelada")
-        }
+
+@pytest.mark.parametrize("caso", ["linha_errada", "estorno_perdido", "so_a_comissao"])
+def test_mes_ilegivel_desde_a_emissao_nao_comprova_o_pago(
+    time_a: Time, owner_engine: Engine, portal: Any, caso: str
+) -> None:
+    """Emitida em ANTIGA e cancelada com 2 de 10 parcelas pagas. O defeito está em FECHADA: se o
+    prêmio dela não é confiável, pode faltar ali um estorno que ninguém vê, e nada desconta até o
+    portal corrigir. Defeito só na comissão não mexe no prêmio, e desconta."""
+
+    def ler(situacao: str, de_fechada: list[dict[str, Any]], **resumo: str) -> tuple[Any, int]:
+        por_mes = {ANTIGA: inteira if situacao == "ativa" else pagas("velha", "100.00", dia, 2)}
+        por_mes[FECHADA] = de_fechada
         outro_dia(owner_engine)
         sql(
             owner_engine,
             "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'",
         )
         sql(owner_engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
-        lidos = [
-            extrato(
-                m,
-                bruto(
-                    f"{m:%Y-%m}",
-                    por_mes.get(m, []),
-                    **({"provisorio": m == ABERTA} | (resumo if m == FECHADA else {})),
-                ),
-            )
-            for m in meses_ate(datetime.now(FUSO).date())
-        ]
-        portal(lidos, {"velha": situacao})
+        lidos = []
+        for m in meses_ate(datetime.now(FUSO).date()):
+            muda = {"provisorio": m == ABERTA} | (resumo if m == FECHADA else {})
+            lidos.append(extrato(m, bruto(f"{m:%Y-%m}", por_mes.get(m, []), **muda)))
+        portal(lidos, {"velha": situacao, "fora": "ativa"})
         assert coleta.rodar(owner_engine, time_a.tenant) is True
-        [a] = sql(owner_engine, "SELECT a_conferir FROM justos_apolices")
-        cancelado = sql(
-            owner_engine, "SELECT coalesce(sum(centavos),0) FROM justos_apolices_movimentos"
-        )[0][0]
-        return a.a_conferir, int(cancelado)
+        [(movido,)] = sql(
+            owner_engine,
+            "SELECT coalesce(sum(centavos),0)::bigint FROM justos_apolices_movimentos",
+        )
+        return sem_linha(owner_engine), movido
 
+    dia = str(ANTIGA)
+    inteira = [linha("velha", "100.00", dia, (1, 10))]
+    outra = linha("outra", "50.00", str(FECHADA), (1, 1))
+    fora = linha("fora", "10.00", str(FECHADA), (3, 10))
+    estorno = linha("velha", "-40.00", str(FECHADA), (2, 2))
     configurar(time_a)
-    assert ler(10, "vigente", {}) == (None, 0)
-    assert ler(2, "cancelada", {"premio": "100.00"}) == ("pagamento_sem_prova", 0)
-    assert ler(2, "cancelada", {}) == (None, 75000)
+    assert ler("ativa", [outra, fora]) == (0, 0)
+    if caso == "so_a_comissao":
+        # a linha que falta na lista é contada: o extrato do mês foi lido
+        assert ler("cancelada", [outra], comissao="999.00") == (1, 80000)
+        assert ler("cancelada", [outra]) == (1, 80000)
+        return
+    ruim = [outra, estorno] if caso == "linha_errada" else [outra]
+    for _ in range(2):  # nem desconta, nem conta como sem linha a que está no mês ilegível
+        assert ler("cancelada", ruim, premio="999.00") == (0, 0)
+    assert ler("cancelada", [outra, fora, estorno]) == (0, 84000)

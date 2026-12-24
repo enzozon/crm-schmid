@@ -244,7 +244,7 @@ def aplicar(
                 )
                 ajustes = _descontos(db, tenant, titular, abertura)
                 dias, meses = somar(abertos, emissoes, ajustes)
-                if lista is not None:
+                if lista is not None and not apuracao.ilegiveis:  # a linha pode estar no ilegível
                     _contar_sem_linha(db, tenant, extratos, lista)
             conferida = replace(apuracao, emissoes=emissoes, dias=dias, meses=meses)
             return conferida, None if lista is not None else "lista_indisponivel", True
@@ -310,11 +310,11 @@ def _conciliar(
         raise FalhaLista("segredo_mudou")
     hoje = agora.astimezone(FUSO).date()
     por_apolice: dict[str, list[Linha]] = defaultdict(list)
-    sem_prova: set[str] = set()  # tem linha em mês com defeito, que pode estar com valor errado
+    sem_prova: set[str] = set()  # tem linha em mês ilegível, que pode estar com valor errado
     for x in extratos:
         for li in x.linhas:
             por_apolice[li.apolice].append(li)
-            if x.mes in apuracao.defeitos:
+            if x.mes in apuracao.ilegiveis:
                 sem_prova.add(li.apolice)
     saida, linhas, movimentos = [], [], []
     for codigo, e in atuais.items():
@@ -336,7 +336,8 @@ def _conciliar(
         ):
             # Não dá para saber se o estorno veio antes do fechamento: o desconto fica, a conferir.
             pago = None
-        if e.apolice in sem_prova:
+        # O estorno pode ter sumido de qualquer mês ilegível desde a emissão, sem deixar linha.
+        if e.apolice in sem_prova or any(m >= e.dia.replace(day=1) for m in apuracao.ilegiveis):
             pago = None
         nova = situar(e, situacao, lista is not None, antes, pago)
         saida.append(replace(e, centavos=nova.emitido))
