@@ -413,6 +413,42 @@ def test_cancelada_com_mais_de_um_numero_anterior_e_parcial(
     assert emitida(owner_engine, time_a) == ("parcial", "parcelas_mudaram", 33010, 33010)
 
 
+@pytest.mark.parametrize(
+    ("parcelas", "premio", "arquivo"),
+    [(12, "90.00", 108000), (12, "83.33", 99996), (5, "210.00", 105000)],
+)
+def test_premio_que_mudou_junto_com_as_parcelas_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any, parcelas: int, premio: str, arquivo: int
+) -> None:
+    """O CRM segue com a emitida de antes, 10 x 100,00: o prêmio de hoje não a refaz."""
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    mudou = [linha("anual", premio, str(FECHADA), (1, parcelas), "7.77"), MENSAL]
+    coletar(owner_engine, time_a, portal, BOA | {FECHADA: mudou})
+    esperado = ("parcial", "so_o_crm_prova", arquivo + 3010, 103010)
+    assert emitida(owner_engine, time_a) == esperado
+
+
+def test_cancelada_com_outro_premio_e_sem_os_arquivos_antigos_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    menor = BOA | {FECHADA: [*pagas("anual", "90.00", str(FECHADA), 3), MENSAL]}
+    coletar(owner_engine, time_a, portal, menor, CANCELADA)
+    assert emitida(owner_engine, time_a) == ("confere", None, 103010, 103010)  # 10 x 100,00
+    [atual] = sql(
+        owner_engine,
+        "SELECT sha256 FROM justos_provas WHERE mes=:m ORDER BY lida_em DESC LIMIT 1",
+        m=FECHADA,
+    )
+    for r in sql(owner_engine, "SELECT DISTINCT sha256 FROM justos_provas WHERE mes=:m", m=FECHADA):
+        if r.sha256 != atual.sha256:
+            (prova.raiz_provas() / str(time_a.tenant) / f"{r.sha256}.json").unlink()
+    coletar(owner_engine, time_a, portal, menor, CANCELADA)
+    assert emitida(owner_engine, time_a) == ("parcial", "so_o_crm_prova", 30010, 103010)
+
+
 def test_parcelas_mudaram_ainda_a_conferir_e_parcial(
     time_a: Time, owner_engine: Engine, portal: Any
 ) -> None:

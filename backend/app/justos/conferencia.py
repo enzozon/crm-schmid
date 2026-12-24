@@ -240,9 +240,11 @@ def _somar_vendas(
         provada = provadas.get(v.apolice)
         premio, parcelas = (provada or v).premio, (provada or v).parcelas
         original = guardada.parcelas if pelo_crm and guardada and v.anual else None
-        if original and (provada is None or original > parcelas):
-            premio, parcelas = v.premio, original
-        centavos += _em_centavos(premio * parcelas)
+        if guardada and original and (original > parcelas or original < parcelas and not provada):
+            # O prêmio pode ter mudado junto com as parcelas: vale a emitida guardada.
+            centavos += guardada.emitido
+        else:
+            centavos += _em_centavos(premio * parcelas)
         emissoes += 1
     if pelo_crm and lidas is not None:
         contadas = lidas | {v.apolice for v in vendas}
