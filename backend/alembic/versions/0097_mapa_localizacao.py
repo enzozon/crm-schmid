@@ -1,7 +1,7 @@
 """Localização das corretoras, posição no ranking e contador de aberturas do mapa (spec 049)
 
 Revision ID: 0097
-Revises: 0093
+Revises: 0104
 Create Date: 2026-12-23
 
 - corretor_localizacao: uma coordenada por corretor, gravada só pelo operador (crm_owner). A
@@ -16,7 +16,7 @@ Create Date: 2026-12-23
 from alembic import op
 
 revision = "0097"
-down_revision = "0093"
+down_revision = "0104"
 branch_labels = None
 depends_on = None
 
