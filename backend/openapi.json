@@ -4114,6 +4114,34 @@
         }
       }
     },
+    "/producao/regioes/mapa": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Abrir Mapa",
+        "description": "Conta uma abertura do Google Maps e s\u00f3 ent\u00e3o entrega a chave (spec 049).",
+        "operationId": "abrir_mapa_producao_regioes_mapa_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AberturaMapa"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/producao/regioes.xlsx": {
       "get": {
         "tags": [
@@ -12571,7 +12599,7 @@
           "publico"
         ],
         "summary": "Remover Documento",
-        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco.",
+        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco. 422\n`remocao_indisponivel`: o documento n\u00e3o pode ser removido agora.",
         "operationId": "remover_documento_publico_documentos__documento__delete",
         "parameters": [
           {
@@ -12947,6 +12975,48 @@
   },
   "components": {
     "schemas": {
+      "AberturaMapa": {
+        "properties": {
+          "pode_abrir": {
+            "type": "boolean",
+            "title": "Pode Abrir"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "limite",
+                  "sem_chave",
+                  "indisponivel"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "chave": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chave"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pode_abrir",
+          "motivo",
+          "chave"
+        ],
+        "title": "AberturaMapa"
+      },
       "AceitarConviteIn": {
         "properties": {
           "token": {
@@ -19595,6 +19665,197 @@
           "quantidade"
         ],
         "title": "CorretoraJustos"
+      },
+      "CorretoraRanking": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "responsavel_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Responsavel Id"
+          },
+          "responsavel_nome": {
+            "type": "string",
+            "title": "Responsavel Nome"
+          },
+          "municipio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipio"
+          },
+          "grupo": {
+            "type": "string",
+            "enum": [
+              "regiao",
+              "fora_es",
+              "sem_localizacao"
+            ],
+            "title": "Grupo"
+          },
+          "regiao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regiao"
+          },
+          "realizado": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado"
+          },
+          "objetivo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objetivo"
+          },
+          "pct_real_obj": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj"
+          },
+          "cresc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cresc"
+          },
+          "alerta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queda",
+                  "sem_producao"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alerta"
+          },
+          "posicao_geral": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posicao Geral"
+          },
+          "posicao_regiao": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posicao Regiao"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          },
+          "precisao": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precisao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "responsavel_id",
+          "responsavel_nome",
+          "municipio",
+          "grupo",
+          "regiao",
+          "realizado",
+          "objetivo",
+          "pct_real_obj",
+          "cresc",
+          "alerta",
+          "posicao_geral",
+          "posicao_regiao",
+          "lat",
+          "lng",
+          "precisao"
+        ],
+        "title": "CorretoraRanking",
+        "description": "Corretora no ranking do mapa (spec 049). Sem produ\u00e7\u00e3o na refer\u00eancia, os valores s\u00e3o nulos."
       },
       "CorretoraSemProducaoJustos": {
         "properties": {
@@ -32070,6 +32331,13 @@
             "type": "array",
             "title": "Corretores"
           },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraRanking"
+            },
+            "type": "array",
+            "title": "Ranking"
+          },
           "responsaveis": {
             "items": {
               "$ref": "#/components/schemas/ResponsavelRegiao"
@@ -32091,6 +32359,7 @@
           "kpis",
           "regioes",
           "corretores",
+          "ranking",
           "responsaveis",
           "faixas"
         ],

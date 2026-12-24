@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conferirArquivo, extensaoDe, MAX_BYTES, mensagemDoEnvio } from "./documentos";
+import { conferirArquivo, extensaoDe, MAX_BYTES, mensagemDaRemocao, mensagemDoEnvio } from "./documentos";
 import { ErroPublico } from "./publico";
 
 describe("documentos (spec 017g)", () => {
@@ -27,5 +27,9 @@ describe("documentos (spec 017g)", () => {
     expect(mensagemDoEnvio(new ErroPublico(422, "cota"))).toMatch(/limite de arquivos ou de tamanho total/);
     expect(mensagemDoEnvio(new ErroPublico(422, "tipo"))).toMatch(/não é pedido/);
     expect(mensagemDoEnvio(new ErroPublico(503))).toMatch(/fora do ar/);
+  });
+
+  it("remoção recusada agora: texto próprio, sem detalhe interno", () => {
+    expect(mensagemDaRemocao(new ErroPublico(422, "remocao_indisponivel"))).toBe("Este documento não pode ser removido agora. Fale com a equipe da Schmid.");
   });
 });

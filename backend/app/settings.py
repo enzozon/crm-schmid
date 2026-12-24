@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     dominio_email_interno: str = ""
     # IP do proxy reverso confiável; só com ele o X-Forwarded-For é lido.
     trusted_proxy: str | None = None
+    # Chave do Google Maps para o navegador (spec 049): pública, restrita por site e API no
+    # console do Google. Sem ela, o mapa não abre.
+    google_maps_browser_key: str | None = None
 
 
 @lru_cache

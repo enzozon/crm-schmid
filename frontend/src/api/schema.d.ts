@@ -1090,6 +1090,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/regioes/mapa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abrir Mapa
+         * @description Conta uma abertura do Google Maps e só então entrega a chave (spec 049).
+         */
+        post: operations["abrir_mapa_producao_regioes_mapa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/regioes.xlsx": {
         parameters: {
             query?: never;
@@ -3545,7 +3565,8 @@ export interface paths {
         /**
          * Remover Documento
          * @description Mesmo token e Turnstile do envio. Só documento do próprio pedido, antes de ir à
-         *     seguradora; o arquivo sai do armazenamento depois do commit do banco.
+         *     seguradora; o arquivo sai do armazenamento depois do commit do banco. 422
+         *     `remocao_indisponivel`: o documento não pode ser removido agora.
          */
         delete: operations["remover_documento_publico_documentos__documento__delete"];
         options?: never;
@@ -3675,6 +3696,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AberturaMapa */
+        AberturaMapa: {
+            /** Pode Abrir */
+            pode_abrir: boolean;
+            /** Motivo */
+            motivo: ("limite" | "sem_chave" | "indisponivel") | null;
+            /** Chave */
+            chave: string | null;
+        };
         /** AceitarConviteIn */
         AceitarConviteIn: {
             /** Token */
@@ -5633,6 +5663,55 @@ export interface components {
             quantidade: number;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+        };
+        /**
+         * CorretoraRanking
+         * @description Corretora no ranking do mapa (spec 049). Sem produção na referência, os valores são nulos.
+         */
+        CorretoraRanking: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Responsavel Id
+             * Format: uuid
+             */
+            responsavel_id: string;
+            /** Responsavel Nome */
+            responsavel_nome: string;
+            /** Municipio */
+            municipio: string | null;
+            /**
+             * Grupo
+             * @enum {string}
+             */
+            grupo: "regiao" | "fora_es" | "sem_localizacao";
+            /** Regiao */
+            regiao: string | null;
+            /** Realizado */
+            realizado: number | null;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Cresc */
+            cresc: number | null;
+            /** Alerta */
+            alerta: ("queda" | "sem_producao") | null;
+            /** Posicao Geral */
+            posicao_geral: number | null;
+            /** Posicao Regiao */
+            posicao_regiao: number | null;
+            /** Lat */
+            lat: number | null;
+            /** Lng */
+            lng: number | null;
+            /** Precisao */
+            precisao: number | null;
         };
         /** CorretoraSemProducaoJustos */
         CorretoraSemProducaoJustos: {
@@ -9652,6 +9731,8 @@ export interface components {
             regioes: components["schemas"]["RegiaoProducao"][];
             /** Corretores */
             corretores: components["schemas"]["CorretorRegiao"][];
+            /** Ranking */
+            ranking: components["schemas"]["CorretoraRanking"][];
             /** Responsaveis */
             responsaveis: components["schemas"]["ResponsavelRegiao"][];
             faixas: components["schemas"]["FaixasRegioes"];
@@ -14481,6 +14562,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    abrir_mapa_producao_regioes_mapa_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AberturaMapa"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -284,8 +284,9 @@ def mudar_status(
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
     with erros_cadastro():
+        lidos = None
         if dados.para == "pronto_para_envio":
-            equipe.ler_pendentes(db, id, identidade)
+            lidos = equipe.ler_pendentes(db, id, identidade)
         try:
             db.execute(
                 text(
@@ -315,6 +316,7 @@ def mudar_status(
                 raise
             db.rollback()
             return JSONResponse(status_code=409, content=s.TransicaoInvalida().model_dump())
+        equipe.conferir_documentos(db, lidos)
     return s.StatusAlterado(
         par=s.Par.model_validate(q.par(db, id)), historico=q.ultimo_historico(db, id)
     )
