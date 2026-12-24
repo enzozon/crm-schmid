@@ -37,8 +37,10 @@ Reduzir as falhas dos robôs (Excelsior e Bradesco) e o tempo até alguém agir 
    - na falha final de uma execução, o robô monta um **retrato saneado** da página:
      - árvore de elementos com tag, id, name, classes, role, rótulos e textos de títulos e botões;
      - **sem** valores de inputs, **sem** texto de nós com dígitos, e-mail ou nome próprio vindo dos dados do par;
+     - só saem palavras da lista fixa do saneador, os ids exatos usados nos seletores dos nossos robôs, espaço e pontuação ASCII; o resto vira "…" (#526);
      - **sem** screenshot;
    - o retrato vai para a API da Anthropic, junto com o passo em que parou, o seletor esperado e o erro;
+     - seletor que é constante dos nossos robôs vai inteiro, só por igualdade exata; os demais passam pela mesma lista;
    - a resposta é JSON com:
      - `causa`: uma de layout_mudou, lentidao, login, captcha, site_fora, dado_invalido, outro;
      - `explicacao_pt`: até 300 caracteres;
@@ -76,6 +78,7 @@ Reduzir as falhas dos robôs (Excelsior e Bradesco) e o tempo até alguém agir 
 - Nenhum dado de corretora ou cliente sai para a IA nem para o canal de aviso:
   - o saneador tem teste com página fictícia cheia de CPF, CNPJ, e-mail e telefone, que prova que nada passa;
   - o saneador também remove os valores conhecidos do snapshot do par (correspondência exata).
+  - nome que não esteja no snapshot também não sai, porque só passam palavras da lista fixa; as que também são nome ou sobrenome ficam fora dela.
 - Traces e prints locais, da t207, ficam fora da IA.
 
 ## Critérios de aceite
