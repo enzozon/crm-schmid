@@ -3111,6 +3111,38 @@
         }
       }
     },
+    "/producao/youse/conferencia": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Conferencia",
+        "description": "Meses ativos contra os relat\u00f3rios guardados. Calculado na hora, sem gravar.",
+        "operationId": "conferencia_producao_youse_conferencia_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MesConferido"
+                  },
+                  "type": "array",
+                  "title": "Response Conferencia Producao Youse Conferencia Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -26927,6 +26959,90 @@
         ],
         "title": "MeOut"
       },
+      "MedidaConferida": {
+        "properties": {
+          "medida": {
+            "type": "string",
+            "enum": [
+              "vendas_novas",
+              "premio_emitido",
+              "premio_liquido",
+              "apolices_ativas",
+              "vendas_realizadas",
+              "cotacoes_realizadas",
+              "renovacoes",
+              "cancelamento_valor",
+              "cancelamentos_qtd"
+            ],
+            "title": "Medida"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "confere",
+              "diverge",
+              "parcial",
+              "sem_prova"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "diferente",
+                  "linhas_fora_do_indicador",
+                  "linhas_fora_sem_explicacao",
+                  "relatorio_ausente",
+                  "relatorio_excluido",
+                  "relatorio_alterado",
+                  "relatorio_ilegivel",
+                  "relatorio_de_outro_periodo",
+                  "indicador_fora_dos_relatorios"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "publicado": {
+            "type": "string",
+            "title": "Publicado"
+          },
+          "refeito": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refeito"
+          },
+          "diferenca": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca"
+          }
+        },
+        "type": "object",
+        "required": [
+          "medida",
+          "situacao",
+          "publicado"
+        ],
+        "title": "MedidaConferida"
+      },
       "MedidaConferidaBradesco": {
         "properties": {
           "medida": {
@@ -27153,6 +27269,45 @@
           "regras_falhas"
         ],
         "title": "MesColetaYouse"
+      },
+      "MesConferido": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "periodo_fim": {
+            "type": "string",
+            "format": "date",
+            "title": "Periodo Fim"
+          },
+          "fechado": {
+            "type": "boolean",
+            "title": "Fechado"
+          },
+          "coletado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletado Em"
+          },
+          "medidas": {
+            "items": {
+              "$ref": "#/components/schemas/MedidaConferida"
+            },
+            "type": "array",
+            "title": "Medidas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "periodo_fim",
+          "fechado",
+          "coletado_em",
+          "medidas"
+        ],
+        "title": "MesConferido"
       },
       "MesCorretoraJustos": {
         "properties": {
