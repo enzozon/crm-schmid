@@ -1122,6 +1122,9 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
     finally:
         engine.dispose()
     print(dict(contagem))
+    if contagem["nao_consultado"] and not contagem["consultado"]:
+        print("Nenhuma consulta à Receita deu certo; nada foi atualizado.", file=sys.stderr)
+        return 1
     return 0
 
 
