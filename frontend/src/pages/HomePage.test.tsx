@@ -111,3 +111,37 @@ describe('HomePage (/) — aviso de inativações', () => {
     expect(screen.queryByText(/situação irregular na Receita/)).not.toBeInTheDocument();
   });
 });
+
+describe('HomePage (/) — lembrete da Justos', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function abrir(resposta: () => Response) {
+    window.history.replaceState(null, '', '/');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return json({ id: 'u-1', nome: 'Pessoa Fictícia', email: 'p@exemplo.test', papel: 'comercial' });
+      }
+      if (url.endsWith('/health')) return json({ status: 'ok' });
+      if (url.endsWith('/justos/renda/lembrete')) return resposta();
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+  }
+
+  it('avisa com link para a Justos quando há pendência', async () => {
+    abrir(() => json({ pendentes: 1 }));
+    expect(await screen.findByText(/ainda não foi publicada nas Metas/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Abrir a Justos' })).toHaveAttribute('href', '/producao/justos');
+  });
+
+  it.each([
+    ['nada pendente', () => json({ pendentes: 0 })],
+    ['erro na consulta', () => json({ detail: 'erro' }, 500)],
+  ])('não avisa nem quebra a tela: %s', async (_caso, resposta) => {
+    abrir(resposta);
+    expect(await screen.findByText('API: ok')).toBeInTheDocument();
+    expect(screen.queryByText(/ainda não foi publicada nas Metas/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
