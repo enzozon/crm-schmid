@@ -900,6 +900,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/bradesco/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferencia
+         * @description Importações ativas contra as linhas guardadas. Calculado na hora, sem gravar.
+         */
+        get: operations["conferencia_producao_bradesco_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -7055,6 +7075,31 @@ export interface components {
             /** Faltas */
             faltas?: components["schemas"]["Falta"][] | null;
         };
+        /** ImportacaoConferida */
+        ImportacaoConferida: {
+            /**
+             * Importacao Id
+             * Format: uuid
+             */
+            importacao_id: string;
+            /**
+             * Fonte
+             * @enum {string}
+             */
+            fonte: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls";
+            /**
+             * Referencia
+             * Format: date
+             */
+            referencia: string;
+            /**
+             * Confirmado Em
+             * Format: date-time
+             */
+            confirmado_em: string;
+            /** Medidas */
+            medidas: components["schemas"]["MedidaConferidaBradesco"][];
+        };
         /** ImportacaoItem */
         ImportacaoItem: {
             /**
@@ -7897,6 +7942,35 @@ export interface components {
              * @default false
              */
             mfa_dispensado: boolean;
+        };
+        /** MedidaConferidaBradesco */
+        MedidaConferidaBradesco: {
+            /**
+             * Medida
+             * @enum {string}
+             */
+            medida: "producao" | "metas" | "premio_aceito" | "premio_aceito_parcelas" | "comissao" | "cancelamento";
+            /** Periodo */
+            periodo?: ("mes" | "ano") | null;
+            /** Produto */
+            produto?: ("auto" | "residencial" | "demais_re" | "total" | "re_sem_classificacao") | null;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "confere" | "diverge" | "parcial" | "sem_prova";
+            /** Motivo */
+            motivo?: ("diferente" | "guardado_diferente" | "dentro_da_tolerancia_da_importacao" | "resumo_nao_cobre" | "resumo_ausente" | "metas_em_conferencia" | "sem_dado" | "sem_acesso_metas" | "leitura_ausente" | "leitura_pendente" | "acumulado_ausente" | "fora_do_arquivo" | "sem_vinculo" | "referencia_futura" | "competencia_fechada" | "vinculo_desabilitado" | "segmentos_incompletos" | "total_divergente" | "vendas_individuais" | "manual_existente" | "revisao_antiga" | "falha") | null;
+            /** Publicado */
+            publicado?: string | null;
+            /** Refeito */
+            refeito?: string | null;
+            /** Diferenca */
+            diferenca?: string | null;
+            /** Guardado */
+            guardado?: string | null;
+            /** Diferenca Guardado */
+            diferenca_guardado?: string | null;
         };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {
@@ -13757,6 +13831,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    conferencia_producao_bradesco_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportacaoConferida"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

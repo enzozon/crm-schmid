@@ -3079,6 +3079,38 @@
         }
       }
     },
+    "/producao/bradesco/conferencia": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Conferencia",
+        "description": "Importa\u00e7\u00f5es ativas contra as linhas guardadas. Calculado na hora, sem gravar.",
+        "operationId": "conferencia_producao_bradesco_conferencia_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportacaoConferida"
+                  },
+                  "type": "array",
+                  "title": "Response Conferencia Producao Bradesco Conferencia Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -24317,6 +24349,50 @@
         ],
         "title": "Ignorado"
       },
+      "ImportacaoConferida": {
+        "properties": {
+          "importacao_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Importacao Id"
+          },
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "mapa_pdf",
+              "bi_xlsx",
+              "premio_aceito_xls"
+            ],
+            "title": "Fonte"
+          },
+          "referencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Referencia"
+          },
+          "confirmado_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Confirmado Em"
+          },
+          "medidas": {
+            "items": {
+              "$ref": "#/components/schemas/MedidaConferidaBradesco"
+            },
+            "type": "array",
+            "title": "Medidas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "importacao_id",
+          "fonte",
+          "referencia",
+          "confirmado_em",
+          "medidas"
+        ],
+        "title": "ImportacaoConferida"
+      },
       "ImportacaoItem": {
         "properties": {
           "id": {
@@ -26850,6 +26926,161 @@
           "papel"
         ],
         "title": "MeOut"
+      },
+      "MedidaConferidaBradesco": {
+        "properties": {
+          "medida": {
+            "type": "string",
+            "enum": [
+              "producao",
+              "metas",
+              "premio_aceito",
+              "premio_aceito_parcelas",
+              "comissao",
+              "cancelamento"
+            ],
+            "title": "Medida"
+          },
+          "periodo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mes",
+                  "ano"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periodo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "residencial",
+                  "demais_re",
+                  "total",
+                  "re_sem_classificacao"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Produto"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "confere",
+              "diverge",
+              "parcial",
+              "sem_prova"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "diferente",
+                  "guardado_diferente",
+                  "dentro_da_tolerancia_da_importacao",
+                  "resumo_nao_cobre",
+                  "resumo_ausente",
+                  "metas_em_conferencia",
+                  "sem_dado",
+                  "sem_acesso_metas",
+                  "leitura_ausente",
+                  "leitura_pendente",
+                  "acumulado_ausente",
+                  "fora_do_arquivo",
+                  "sem_vinculo",
+                  "referencia_futura",
+                  "competencia_fechada",
+                  "vinculo_desabilitado",
+                  "segmentos_incompletos",
+                  "total_divergente",
+                  "vendas_individuais",
+                  "manual_existente",
+                  "revisao_antiga",
+                  "falha"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "publicado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicado"
+          },
+          "refeito": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refeito"
+          },
+          "diferenca": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca"
+          },
+          "guardado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardado"
+          },
+          "diferenca_guardado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca Guardado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "medida",
+          "situacao"
+        ],
+        "title": "MedidaConferidaBradesco"
       },
       "MesCancelamentosJustos": {
         "properties": {
