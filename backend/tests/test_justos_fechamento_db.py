@@ -225,6 +225,24 @@ def test_portal_corrigido_mostra_que_a_mensal_e_antiga_e_o_mes_fecha(novembro: C
     assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 10000, 0)
 
 
+def test_leitura_repetida_solta_o_mes_que_nada_mais_segura(novembro: Cenario) -> None:
+    c = novembro
+    linhas = [ANUAL_NOV, OUTUBRO]
+    assert c.coletar(datetime(2026, 11, 25, 8, tzinfo=FUSO), linhas) is True
+    # o mesmo conteúdo volta com o mesmo id: a marca da leitura anterior não pode ficar
+    sql(
+        c.engine,
+        "UPDATE justos_renda_importacoes SET segura_desde=:m WHERE tenant_id=:t AND ativa",
+        t=c.time.tenant,
+        m=NOV,
+    )
+    ativa = "SELECT id,segura_desde FROM justos_renda_importacoes WHERE tenant_id=:t AND ativa"
+    [(antes, presa)] = sql(c.engine, ativa, t=c.time.tenant)
+    assert presa == NOV
+    assert c.coletar(datetime(2026, 11, 25, 14, tzinfo=FUSO), linhas) is True
+    assert sql(c.engine, ativa, t=c.time.tenant) == [(antes, None)]
+
+
 @pytest.mark.parametrize("caso", ["so_anual", "mensal_conhecida", "mensal_do_mes_novo"])
 def test_mes_ilegivel_que_nao_esconde_venda_do_mes_nao_segura(novembro: Cenario, caso: str) -> None:
     c = novembro
@@ -257,6 +275,15 @@ def test_dois_meses_pendentes_so_fecha_o_que_nao_depende_do_ilegivel(
     assert c.coletar(date(2027, 1, 5), [*linhas, OUTUBRO]) is True
     valores = (13000, 4000) if em_novembro else (10000, 7000)
     assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (JAN, *valores)
+
+
+def test_duas_mensais_a_conferir_seguram_desde_a_mais_antiga(novembro: Cenario) -> None:
+    c = novembro
+    linhas = [ANUAL_NOV, MENSAL_NOV[0], linha_portal("n", "20.00", "2026-12-15")]
+    assert c.coletar(UTIL, [*linhas, *ILEGIVEL]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (NOV, 10000, 0)
+    assert c.coletar(date(2027, 1, 5), [*linhas, OUTUBRO]) is True
+    assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (JAN, 13000, 2000)
 
 
 def test_mensal_que_muda_de_mes_segura_desde_o_mes_em_que_contava(novembro: Cenario) -> None:
