@@ -425,6 +425,7 @@ def test_migracao_desce_e_sobe(
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     sql(owner_engine, "DELETE FROM justos_apolices")  # senão a 0090 recusa antes
+    sql(owner_engine, "DELETE FROM justos_provas")  # e a 0102 antes dela
     alembic("downgrade", "0087", recusa="0088 recusado")
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
     nova = configurar_sql()
