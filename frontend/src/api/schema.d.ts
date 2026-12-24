@@ -8964,6 +8964,11 @@ export interface components {
              */
             anuais_com_estorno: number;
             /**
+             * Estornos Sem Cobranca
+             * @default 0
+             */
+            estornos_sem_cobranca: number;
+            /**
              * Meses Com Defeito
              * @default 0
              */

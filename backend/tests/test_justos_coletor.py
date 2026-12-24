@@ -252,6 +252,83 @@ def test_parcela_1_em_outro_mes_que_nao_e_estorno(meses: tuple[str, ...]) -> Non
         )
 
 
+def test_segundo_estorno_da_mesma_parcela_em_outro_mes_fica_a_conferir() -> None:
+    maio = [
+        linha("a", "20.00", "2026-05-02", (1, 3), "2.00"),
+        linha("a", "20.00", "2026-05-03", (2, 3), "2.00"),
+        linha("a", "-20.00", "2026-05-04", (2, 3), "-2.00"),
+    ]
+    a = calcular(
+        {
+            "2026-05": maio,
+            "2026-06": [linha("a", "-20.00", "2026-06-04", (2, 3), None)],
+        }
+    )
+    assert metas(a) == {"2026-05-02": 6000}
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (1, 1)
+    # cada devolução com a própria cobrança, uma em cada mês
+    a = calcular(
+        {
+            "2026-04": [linha("a", "20.00", "2026-04-03", (2, 3), "2.00")],
+            "2026-05": maio,
+            "2026-06": [linha("a", "-20.00", "2026-06-04", (2, 3), None)],
+        }
+    )
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (1, 0)
+
+
+def test_estorno_da_parcela_2_vale_em_mes_seguinte_mesmo_com_outro_total() -> None:
+    a = calcular(
+        {
+            "2026-01": [linha("a", "20.00", "2026-01-10", (1, 10))],
+            "2026-02": [linha("a", "20.00", "2026-01-10", (2, 10))],
+            "2026-04": [linha("a", "-20.00", "2026-01-10", (2, 2), "-1.00")],
+        }
+    )
+    assert metas(a) == {"2026-01-10": 20000}
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "devolucao",
+    [
+        ("-19.99", "2026-04", "2026-04-01", 2),  # valor diferente
+        ("-20.00", "2026-04", "2026-04-01", 3),  # outra parcela
+        ("-20.00", "2026-04", "2026-01-31", 2),  # instante anterior ao da cobrança
+        ("-20.00", "2026-01", "2026-02-20", 2),  # extrato anterior ao da cobrança
+    ],
+)
+def test_devolucao_sem_cobranca_propria_fica_a_conferir(
+    devolucao: tuple[str, str, str, int],
+) -> None:
+    valor, mes, dia, parcela = devolucao
+    por_mes = {
+        "2026-01": [linha("a", "20.00", "2026-01-10", (1, 10))],
+        "2026-02": [linha("a", "20.00", "2026-02-10", (2, 10))],
+    }
+    por_mes[mes] = [*por_mes.get(mes, []), linha("a", valor, dia, (parcela, 10), "-1.00")]
+    a = calcular(por_mes)
+    assert metas(a) == {"2026-01-10": 20000}
+    assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (0, 1)
+
+
+def test_devolucao_da_parcela_1_anterior_a_cobranca_recusa() -> None:
+    linhas = [
+        linha("a", "-20.00", "2026-06-01", (1, 3), None),
+        linha("a", "20.00", "2026-06-09", (1, 3), None),
+    ]
+    for ordem in (linhas, linhas[::-1]):
+        with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+            calcular({"2026-06": ordem})
+    # no mesmo dia, o que vale é a hora, com o fuso
+    linhas = [
+        linha("a", "-20.00", "2026-06-09T12:00:00Z", (1, 3), None),
+        linha("a", "20.00", "2026-06-09T10:00:00-03:00", (1, 3), None),
+    ]
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        calcular({"2026-06": linhas})
+
+
 @pytest.mark.parametrize(
     ("linhas", "motivo"),
     [
@@ -464,10 +541,13 @@ def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
         isolar(por_mes, guardadas | {"nova": date(2026, 3, 1)})
 
 
-def test_estorno_com_a_cobranca_em_mes_ilegivel_nao_recusa_o_atual() -> None:
+def test_estorno_sem_cobranca_lida_fica_a_conferir_e_nao_vale_como_estorno() -> None:
     estorno = linha("a", "-9.00", "2026-06-04", (1, 2), None)
+    # a repetida é de outra apólice: março ilegível não prova que a "a" foi cobrada nele
     a = isolar({"2026-03": [REPETIDA] * 2, "2026-06": [estorno, NOVA]})
     assert metas(a) == {"2026-06-10": 4000}
+    assert (a.estornos_sem_cobranca, a.anuais_com_estorno) == (1, 0)
+    assert a.anuais_sem_parcela_1 == 1  # a "x"
     with pytest.raises(FalhaLista, match="^parcela_1_sem_premio$"):
         isolar({"2026-06": [estorno, NOVA]})
 

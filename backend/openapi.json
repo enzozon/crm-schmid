@@ -30200,6 +30200,11 @@
             "title": "Anuais Com Estorno",
             "default": 0
           },
+          "estornos_sem_cobranca": {
+            "type": "integer",
+            "title": "Estornos Sem Cobranca",
+            "default": 0
+          },
           "meses_com_defeito": {
             "type": "integer",
             "title": "Meses Com Defeito",

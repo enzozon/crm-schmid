@@ -135,6 +135,7 @@ class Apuracao:
     mensais_sem_cobranca: int  # primeiro mês só com estorno: não há prêmio para as Metas
     mensais_com_duas_cobrancas: int  # no primeiro mês; só a primeira entra nas Metas
     anuais_com_estorno: int  # a devolução reduz a comissão; nas Metas fica a conferir
+    estornos_sem_cobranca: int  # anual: devolução sem a cobrança dela no extrato, a conferir
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
     mensais_a_conferir: int  # podem ter começado em um mês antigo que não foi lido inteiro
     defeitos: dict[date, str]  # mês fechado e motivo: os números dele não saem desta leitura
@@ -246,12 +247,43 @@ def _estornada(premios: list[Decimal]) -> bool:
     return len(premios) == 2 and max(premios) > 0 and sum(premios) == 0
 
 
+def _estornos(
+    movimentos: list[tuple[date, Linha]],
+) -> tuple[list[tuple[date, Linha]], list[tuple[date, Linha]]]:
+    """Devoluções de uma anual: as que têm cobrança própria e as que não têm. A cobrança é da mesma
+    parcela (o total pode ter mudado) e do mesmo valor, ainda não devolvida, e não é posterior nem
+    no mês do extrato nem no instante. Instantes iguais valem: o portal repete a data da emissão."""
+    livres = [(mes, li) for mes, li in movimentos if li.premio > 0]
+    com: list[tuple[date, Linha]] = []
+    sem: list[tuple[date, Linha]] = []
+    for mes, li in sorted(movimentos, key=lambda m: (m[0], m[1].movido_em)):
+        if li.premio >= 0:
+            continue
+        cobranca = next(
+            (
+                c
+                for c in livres
+                if c[0] <= mes
+                and c[1].movido_em <= li.movido_em
+                and c[1].premio == -li.premio
+                and (c[1].parcela or (0,))[0] == (li.parcela or (0,))[0]
+            ),
+            None,
+        )
+        if cobranca:
+            livres.remove(cobranca)
+            com.append((mes, li))
+        else:
+            sem.append((mes, li))
+    return com, sem
+
+
 def _conferir(e: Extrato) -> None:
     """Regra 6: número de linhas e somas, até 1 centavo por linha."""
     if len(e.linhas) != e.total:
         raise FalhaLista(f"total_de_linhas_diverge {e.mes:%Y-%m}")
     # A ordem pode mudar entre páginas: uma linha repetida indica que outra se perdeu.
-    # A exceção é o estorno da anual, que repete a apólice e a parcela da cobrança.
+    # A exceção é o estorno da anual, que repete a apólice e a parcela; `apurar` confere a cobrança.
     iguais: dict[tuple[Any, ...], list[Decimal]] = defaultdict(list)
     for li in e.linhas:
         chave = (li.apolice, li.parcela) if li.parcela else (li.apolice, li.movido_em, li.premio)
@@ -305,6 +337,7 @@ def apurar(
 
     emissoes: list[Emissao] = []
     sem_parcela_1 = sem_cobranca = duas_cobrancas = com_estorno = a_conferir = 0
+    estornos_sem_cobranca = 0
     for movimentos in apolices.values():
         try:
             if len({li.tipo for _, li in movimentos}) != 1:
@@ -313,30 +346,28 @@ def apurar(
             anual = movimentos[0][1].tipo == "annual"
             depois: list[Linha] = []
             if anual:
-                # No mesmo mês a ordem não diz nada: a cobrança vem antes do estorno dela.
-                primeiras = [
-                    (mes, li)
-                    for mes, li in sorted(movimentos, key=lambda m: (m[0], -m[1].premio))
-                    if li.parcela and li.parcela[0] == 1
-                ]
-                if len(primeiras) > 1 and not (
-                    primeiras[0][1].premio > 0 and _estornada([li.premio for _, li in primeiras])
-                ):
+                primeiras = sorted(
+                    ((mes, li) for mes, li in movimentos if li.parcela and li.parcela[0] == 1),
+                    key=lambda m: -m[1].premio,
+                )
+                devolvidas, sem_par = _estornos(movimentos)
+                estornos_sem_cobranca += sum(mes >= METAS_DESDE for mes, _ in sem_par)
+                if len(primeiras) > 1 and not (len(primeiras) == 2 and primeiras[1] in devolvidas):
                     raise FalhaLista("parcela_1_repetida")
-                # Só o estorno, com a cobrança em um mês que não foi lido inteiro.
+                # Só o estorno, e a cobrança pode estar em um mês que não foi lido inteiro.
                 orfa = bool(primeiras) and (
                     primeiras[0][1].premio < 0 and any(m < primeiras[0][0] for m in ilegiveis)
                 )
-                if not primeiras or orfa:
+                if orfa:
+                    continue
+                if not primeiras:
                     sem_parcela_1 += primeiro_mes >= METAS_DESDE
                     continue
                 mes_emissao, emissao = primeiras[0]
                 if emissao.premio <= 0:
                     raise FalhaLista("parcela_1_sem_premio")
                 parcelas = emissao.parcela[1] if emissao.parcela else 1
-                com_estorno += emissao.dia >= METAS_DESDE and any(
-                    li.premio < 0 for _, li in movimentos
-                )
+                com_estorno += emissao.dia >= METAS_DESDE and bool(devolvidas)
             else:
                 mes_emissao = primeiro_mes
                 cobrancas = [li for mes, li in movimentos if mes == primeiro_mes and li.premio > 0]
@@ -404,6 +435,7 @@ def apurar(
         mensais_sem_cobranca=sem_cobranca,
         mensais_com_duas_cobrancas=duas_cobrancas,
         anuais_com_estorno=com_estorno,
+        estornos_sem_cobranca=estornos_sem_cobranca,
         # Da parcela 2 em diante, e no estorno, o moved_at pode repetir a data da emissão.
         dia_fora_do_extrato=sum(
             li.dia.replace(day=1) != e.mes
@@ -477,6 +509,7 @@ def imprimir(extratos: list[Extrato], apuracao: Apuracao, valores: bool) -> None
         f" mensais_sem_cobranca={apuracao.mensais_sem_cobranca}"
         f" mensais_com_duas_cobrancas={apuracao.mensais_com_duas_cobrancas}"
         f" anuais_com_estorno={apuracao.anuais_com_estorno}"
+        f" estornos_sem_cobranca={apuracao.estornos_sem_cobranca}"
         f" dia_fora_do_extrato={apuracao.dia_fora_do_extrato}"
     )
 

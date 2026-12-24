@@ -83,6 +83,7 @@ def pendencias(apuracao: Apuracao, hoje: date) -> PendenciasJustos:
         mensais_sem_cobranca=apuracao.mensais_sem_cobranca,
         mensais_com_duas_cobrancas=apuracao.mensais_com_duas_cobrancas,
         anuais_com_estorno=apuracao.anuais_com_estorno,
+        estornos_sem_cobranca=apuracao.estornos_sem_cobranca,
         dia_fora_do_extrato=apuracao.dia_fora_do_extrato,
         provisorios_antigos=sum(
             m.commission_provisional and m.month < mes_passado for m in apuracao.meses

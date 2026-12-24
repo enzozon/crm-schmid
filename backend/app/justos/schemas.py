@@ -155,6 +155,7 @@ class PendenciasJustos(BaseModel):
     provisorios_antigos: int  # meses provisórios anteriores ao mês passado
     # Com padrão: a última coleta guardada pode ser de antes destas contagens.
     anuais_com_estorno: int = 0  # parcela devolvida: a comissão cai, as Metas ficam a conferir
+    estornos_sem_cobranca: int = 0  # devolução de anual sem a cobrança dela no extrato
     meses_com_defeito: int = 0  # meses fechados com os números que já tinham
     mensais_a_conferir: int = 0  # podem ter começado em um mês com defeito: fora das Metas
 
