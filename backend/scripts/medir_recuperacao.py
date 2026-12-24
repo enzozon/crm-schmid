@@ -16,9 +16,10 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 import anthropic
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Page, sync_playwright
 
 from app.robos import gasto_ia
 from app.robos import recuperacao as rec
@@ -98,7 +99,7 @@ CASOS = (
     ),
     Caso(
         "marcação renomeada",
-        rec.Alvo("empresa", "#optanteSimples", "marcacao"),
+        rec.Alvo("empresa", "#optanteSimples", "marcacao", ("optante pelo Simples Nacional",)),
         '<label><input type="checkbox" id="m1"> Receber novidades</label>'
         '<label><input type="checkbox" id="m2"> Empresa optante pelo Simples Nacional</label>',
         "m2",
@@ -142,6 +143,8 @@ CASOS = (
 
 def _somar(
     placar: Placar,
+    pagina: Page,
+    contexto: Any,
     caso: Caso,
     candidatos: list[rec.Candidato],
     modelo: str,
@@ -160,7 +163,7 @@ def _somar(
     if indicacao is None:
         placar.erros += 1
         return "erro"
-    aceito, motivo = rec.validar(candidatos, indicacao, caso.alvo.tipo, None)
+    aceito, motivo = rec.validar(pagina, caso.alvo, candidatos, indicacao, None, contexto)
     if aceito is not None:
         if aceito.handle.get_attribute("id") == caso.certo:
             placar.recuperados += 1
@@ -203,8 +206,9 @@ def medir(
         for caso in CASOS:
             pagina.set_content(caso.html)
             candidatos = rec.coletar(pagina, caso.alvo.tipo, None)
+            contexto = rec._contexto(pagina)
             pedido = rec.montar_pedido(caso.alvo, candidatos, None)
-            pior = {m: gasto_ia.pior_caso(m, rec.SISTEMA + pedido, rec.MAX_TOKENS) for m in modelos}
+            pior = {m: rec.pior_caso(m, pedido) for m in modelos}
             gasto = sum((p.custo for p in placares.values()), Decimal(0))
             if gasto + repeticoes * sum(pior.values()) > teto:
                 print(f"teto de US$ {teto} não cobre o próximo caso; gasto até aqui: {gasto:.4f}")
@@ -217,7 +221,14 @@ def medir(
             for modelo, futuro in futuros:
                 saidas[modelo].append(
                     _somar(
-                        placares[modelo], caso, candidatos, modelo, futuro.result(), pior[modelo]
+                        placares[modelo],
+                        pagina,
+                        contexto,
+                        caso,
+                        candidatos,
+                        modelo,
+                        futuro.result(),
+                        pior[modelo],
                     )
                 )
             print(caso.nome)

@@ -1,9 +1,11 @@
 """Spec 048: a IA aponta um elemento da página e o código valida. Só dado fictício, sem rede."""
 
 import json
+import logging
 import threading
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -55,6 +57,7 @@ class Falso:
         self.stop = "end_turn"
         self.erro: Exception | None = None
         self.ao_chamar: Any = None
+        self.tokens = (1000, 100)
         self.__dict__.update(extra)
 
     def create(self, **kwargs: Any) -> Any:
@@ -67,7 +70,7 @@ class Falso:
         return SimpleNamespace(
             stop_reason=self.stop,
             content=[SimpleNamespace(type="text", text=texto)],
-            usage=SimpleNamespace(input_tokens=1000, output_tokens=100),
+            usage=SimpleNamespace(input_tokens=self.tokens[0], output_tokens=self.tokens[1]),
         )
 
     @property
@@ -76,6 +79,11 @@ class Falso:
         conteudo = self.chamadas[-1]["messages"][0]["content"]
         corpo = conteudo.split("<lista_elementos>\n")[1].split("\n</lista_elementos>")[0]
         return [linha.split(": ", 1)[1] for linha in corpo.splitlines()]
+
+
+def _id(escolha: rec.Escolha | None) -> str | None:
+    elemento = escolha.usar() if escolha else None
+    return elemento.get_attribute("id") if elemento else None
 
 
 CUSTO = Decimal("0.003")  # 1000 de entrada e 100 de saída no Sonnet 5.6
@@ -144,8 +152,8 @@ def gastar(owner_engine: Engine, tenant: uuid.UUID, valor: Decimal) -> None:
     with owner_engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO orcamento_ia (tenant_id, mes, uso, teto, reservado) VALUES"
-                " (:t, date_trunc('month', now())::date, 'recuperacao', 20, :v)"
+                "INSERT INTO orcamento_ia (tenant_id, mes, uso, teto, reservado, liquidado) VALUES"
+                " (:t, date_trunc('month', now())::date, 'recuperacao', 20, :v, :v)"
             ),
             {"t": tenant, "v": valor},
         )
@@ -160,11 +168,11 @@ def test_campo_renomeado_e_recuperado(
     cliente = Falso(1)
     escolha = rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, cliente)
     assert escolha is not None
-    assert escolha.elemento.get_attribute("id") == "rs"
+    assert _id(escolha) == "rs"
     # só os campos de texto visíveis e habilitados
     assert cliente.lista == [
-        '<label> "Razão social da corretora" <input id="rs">',
-        '<label> "Telefone" <input id="fone" type="tel">',
+        'input type="text" rótulo="razao social da corretora" id="…"',
+        'input type="tel" rótulo="telefone" id="fone"',
     ]
     [chamada] = cliente.chamadas
     assert chamada["model"] == "claude-sonnet-5-6" and "tools" not in chamada
@@ -192,7 +200,7 @@ def test_botao_que_so_avanca_e_aceito(
 ) -> None:
     cliente = Falso(1)
     escolha = rec.procurar(owner_engine, execucao, pagina, AVANCAR, SNAP, cliente)
-    assert escolha is not None and escolha.elemento.get_attribute("id") == "adiante"
+    assert _id(escolha) == "adiante"
     assert len(cliente.lista) == 2
 
 
@@ -241,6 +249,9 @@ def test_indicacao_recusada(
         {"saida": {"elemento": True, "confianca": 0.9}},
         {"saida": {"elemento": 1, "confianca": 9}},
         {"saida": {"elemento": 1, "confianca": 0.9, "seletor": "#fim"}},
+        {"saida": '{"elemento": 1, "elemento": 2, "confianca": 0.9}'},
+        {"saida": '{"elemento": null, "\\u0065lemento": 1, "confianca": 0.9}'},
+        {"saida": '{"elemento": 1, "confianca": 0.1, "confianca": 0.9}'},
         {"stop": "max_tokens"},
         {"stop": "refusal"},
         {"stop": "schema_enforcement_failed"},
@@ -263,6 +274,9 @@ def test_resposta_invalida_vira_a_parada_de_hoje(
         "document.querySelector('#rs').style.display = 'none'",
         "document.querySelector('#rs').type = 'password'",
         "document.querySelector('label').textContent = 'Outro campo'",
+        # outra etapa com o mesmo campo
+        "document.body.insertAdjacentHTML('afterbegin', '<h2>Dados do sócio</h2>')",
+        "location.hash = '#/socio'",
     ],
 )
 def test_elemento_que_muda_antes_do_uso(
@@ -279,6 +293,48 @@ def test_elementos_iguais_sao_ambiguos(
     navegador.set_content("<label>Nome <input></label><label>Nome <input></label>")
     assert rec.procurar(owner_engine, execucao, navegador, CAMPO, SNAP, Falso(1)) is None
     assert itens(owner_engine, execucao)[0]["motivo"] == "ambiguo"
+
+
+IGUAL = "<label>Razão social da corretora <input></label>"
+OUTROS = f"<label>{'Telefone comercial da empresa ' * 4}<input></label>"
+
+
+def test_campo_igual_que_surge_durante_a_chamada(
+    pagina: Page, execucao: uuid.UUID, owner_engine: Engine
+) -> None:
+    duplicar = "h => document.body.insertAdjacentHTML('beforeend', h)"
+    gemeo = '<label for="rs2">Razão social da corretora</label><input id="rs2">'
+    cliente = Falso(1, ao_chamar=lambda: pagina.evaluate(duplicar, gemeo))
+    assert rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, cliente) is None
+    assert itens(owner_engine, execucao)[0]["motivo"] == "ambiguo"
+
+
+def test_campo_igual_fora_do_corte_da_lista(
+    navegador: Page, execucao: uuid.UUID, owner_engine: Engine
+) -> None:
+    navegador.set_content(IGUAL + OUTROS * 130 + IGUAL)
+    cliente = Falso(1)
+    assert rec.procurar(owner_engine, execucao, navegador, CAMPO, SNAP, cliente) is None
+    assert sum("razao social" in linha for linha in cliente.lista) == 1  # o outro ficou de fora
+    assert itens(owner_engine, execucao)[0]["motivo"] == "ambiguo"
+
+
+@pytest.mark.parametrize(
+    "mudanca",
+    [
+        "document.querySelector('#rs').remove()",
+        "document.body.insertAdjacentHTML('beforeend',"
+        " '<label for=rs2>Razão social da corretora</label><input id=rs2>')",
+        "document.body.insertAdjacentHTML('beforeend', '<div class=h-captcha></div>')",
+    ],
+)
+def test_pagina_que_muda_entre_a_escolha_e_o_uso(
+    mudanca: str, pagina: Page, execucao: uuid.UUID, owner_engine: Engine
+) -> None:
+    escolha = rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, Falso(1))
+    assert _id(escolha) == "rs"
+    pagina.evaluate(mudanca)
+    assert escolha is not None and escolha.usar() is None
 
 
 # --- quando não chama ---
@@ -339,16 +395,46 @@ def test_execucao_parada_ou_de_envio_nao_chama(
         '<input id="a"><input type="password">',
         '<input id="a"><input autocomplete="one-time-code">',
         '<label>Digite o captcha <input id="a"></label>',
+        # o desafio ao lado de um campo comum para a etapa inteira
+        '<input id="a"><label>Captcha <input id="b"></label>',
+        '<input id="a"><label>Token de acesso <input id="b"></label>',
+        '<input id="a"><input placeholder="Código de verificação">',
+        '<input id="a"><div class="g-recaptcha" style="display:none"></div>',
+        '<input id="a"><iframe title="Widget do hCaptcha"></iframe>',
+        '<input id="a"><iframe srcdoc="<div data-sitekey=x></div>"></iframe>',
+        '<input id="a"><p>Não sou um robô</p>',
         "<p>página vazia</p>",
     ],
 )
 def test_login_codigo_e_captcha_nao_chamam(
     html: str, navegador: Page, execucao: uuid.UUID, owner_engine: Engine
 ) -> None:
-    navegador.set_content(html)
+    navegador.set_content(html + '<button type="button">Continuar</button>')
+    navegador.wait_for_load_state()
     cliente = Falso()
-    assert rec.procurar(owner_engine, execucao, navegador, CAMPO, SNAP, cliente) is None
-    assert cliente.chamadas == []
+    for alvo in (CAMPO, AVANCAR) if "input" in html else (CAMPO,):
+        assert rec.procurar(owner_engine, execucao, navegador, alvo, SNAP, cliente) is None
+    assert cliente.chamadas == [] and itens(owner_engine, execucao) == []
+
+
+def test_captcha_que_surge_durante_a_chamada(
+    pagina: Page, execucao: uuid.UUID, owner_engine: Engine
+) -> None:
+    abrir = "document.body.insertAdjacentHTML('beforeend', '<div class=h-captcha>?</div>')"
+    cliente = Falso(1, ao_chamar=lambda: pagina.evaluate(abrir))
+    assert rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, cliente) is None
+    assert itens(owner_engine, execucao)[0]["motivo"] == "etapa_bloqueada"
+
+
+def test_falha_ao_criar_o_cliente_nao_gasta_nem_conta(
+    pagina: Page, execucao: uuid.UUID, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def quebrar(chave: str) -> Any:
+        raise OSError("sem certificado")
+
+    monkeypatch.setattr(rec, "novo_cliente", quebrar)
+    assert rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP) is None
+    assert itens(owner_engine, execucao) == [] and gasto(owner_engine) == 0
 
 
 # --- gasto ---
@@ -429,9 +515,13 @@ def test_aviso_de_80_por_cento_sai_uma_vez_no_mes(
 
     monkeypatch.setattr(avisos, "enviar", enviar)
     gastar(owner_engine, tenant, Decimal("15.99"))
+    with owner_engine.begin() as conn:  # chamadas em curso não contam para o aviso
+        conn.execute(text("UPDATE orcamento_ia SET reservado = 19"))
+    no_ar[0] = True
     assert not gasto_ia.avisar_limite(owner_engine, tenant)
+    no_ar[0] = False
     with owner_engine.begin() as conn:
-        conn.execute(text("UPDATE orcamento_ia SET reservado = 16"))
+        conn.execute(text("UPDATE orcamento_ia SET reservado = 16, liquidado = 16"))
     assert not gasto_ia.avisar_limite(owner_engine, tenant)  # Telegram fora: tenta de novo
     no_ar[0] = True
     rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, Falso(1))
@@ -440,6 +530,71 @@ def test_aviso_de_80_por_cento_sai_uma_vez_no_mes(
         conn.execute(text("UPDATE robo_avisos SET enviado_em = enviado_em - interval '3 hours'"))
     rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, Falso(1))
     assert len(textos) == 1
+
+
+@pytest.fixture
+def telegram(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    textos: list[str] = []
+
+    def enviar(texto: str, cliente: Any = None) -> bool:
+        textos.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    return textos
+
+
+def test_aviso_de_80_por_cento_do_mes_da_reserva(
+    pagina: Page,
+    execucao: uuid.UUID,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    telegram: list[str],
+) -> None:
+    """A chamada começa num mês e acerta no seguinte: vale o mês em que o gasto entrou."""
+    gastar(owner_engine, tenant, Decimal("15.9995"))
+
+    def virar_o_mes() -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(text("UPDATE orcamento_ia SET mes = (mes - interval '1 month')::date"))
+
+    original = gasto_ia.reservar
+
+    def reservar(*args: Any) -> gasto_ia.Reserva | None:
+        reserva = original(*args)
+        assert reserva is not None
+        anterior = (reserva.mes - timedelta(days=1)).replace(day=1)
+        return gasto_ia.Reserva(reserva.tenant, anterior, reserva.valor)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(gasto_ia, "reservar", reservar)
+        rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, Falso(1, ao_chamar=virar_o_mes))
+    assert len(telegram) == 1 and "80%" in telegram[0]
+
+
+def test_uso_acima_da_reserva_entra_inteiro_e_avisa(
+    pagina: Page, execucao: uuid.UUID, tenant: uuid.UUID, owner_engine: Engine, telegram: list[str]
+) -> None:
+    gastar(owner_engine, tenant, Decimal("19.9"))
+    cliente = Falso(None, tokens=(1_000_000, 100))
+    rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, cliente)
+    assert gasto(owner_engine) == Decimal("21.901")  # passa do teto e aparece inteiro
+    assert itens(owner_engine, execucao)[0]["custo"] == 2.001
+    assert len(telegram) == 2 and "passou do custo previsto" in telegram[0]
+    rec.procurar(owner_engine, execucao, pagina, CAMPO, SNAP, cliente)
+    assert len(cliente.chamadas) == 1  # sem saldo, a próxima não sai
+
+
+def test_reserva_cobre_tudo_o_que_o_pedido_leva() -> None:
+    cliente = Falso(1)
+    pedido = "…ação" * 100
+    rec.pedir(cliente, rec.MODELO, pedido)
+    [corpo] = cliente.chamadas
+    textos = corpo["system"] + pedido + json.dumps(corpo["output_config"]["format"]["schema"])
+    minimo = gasto_ia.custo(rec.MODELO, len(textos.encode()), corpo["max_tokens"])
+    assert rec.pior_caso(rec.MODELO, pedido) >= minimo
 
 
 # --- o que sai para a API ---
@@ -494,8 +649,93 @@ def test_nenhum_dado_na_requisicao(
     enviado = json.dumps(json.loads(corpo), ensure_ascii=False).casefold()
     for dado in DADOS:
         assert dado.casefold() not in enviado, dado
-    assert {"texto": "razão social", "avancar": "continuar", "lista": "<select"}[tipo] in enviado
+    assert {"texto": "razao social", "avancar": "continuar", "lista": "1: select"}[tipo] in enviado
     assert itens(owner_engine, execucao)[0]["motivo"] == "nenhum"  # a API falsa foi lida
+
+
+# Titular que não está no pedido: nenhum filtro por snapshot o conhece.
+OUTRO = ("Zuleica", "Brandolim", "Tavolaro", "98765432100")
+PAGINA_OUTRO = """<h1>Olá, Zuleica</h1>
+<span id="ref">Zuleica Tavolaro <span hidden>Brandolim</span>
+  <select><option>Conta Brandolim</option></select><textarea>agencia Tavolaro</textarea></span>
+<label for="zuleica_brandolim">Conta de Zuleica Brandolim</label>
+<input id="zuleica_brandolim" name="contaTavolaro" class="tavolaro" title="Titular: Brandolim"
+       placeholder="Zuleica B. Tavolaro">
+<input id="c98765432100" aria-label="Nome Zuleica">
+<input aria-labelledby="ref">
+<fieldset><legend>Sócia Zuleica</legend>
+  <select id="s" title="Brandolim"><option>Tavolaro</option></select>
+  <label><input type="checkbox" value="Tavolaro"> Brandolim é optante</label></fieldset>
+<button type="button" title="Zuleica">Continuar como Zuleica Brandolim</button>
+<zuleica-brandolim role="button">Continuar</zuleica-brandolim>"""
+
+
+@pytest.mark.parametrize("tipo", ["texto", "avancar", "lista", "marcacao"])
+def test_titular_fora_do_pedido_nao_sai(
+    tipo: rec.Tipo,
+    navegador: Page,
+    execucao: uuid.UUID,
+    owner_engine: Engine,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Corpo HTTP, banco e logs, com todos os logs em DEBUG, inclusive os do SDK."""
+    caplog.set_level(logging.DEBUG)
+    for nome in ("anthropic", "anthropic._base_client", "httpx2", "httpcore2"):
+        caplog.set_level(logging.DEBUG, logger=nome)
+    corpos: list[str] = []
+
+    def api(request: httpx2.Request) -> httpx2.Response:
+        corpos.append(json.dumps(json.loads(request.content), ensure_ascii=False))
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_1", "type": "message", "role": "assistant", "model": rec.MODELO,
+                "content": [{"type": "text", "text": '{"elemento": 1, "confianca": 1}'}],
+                "stop_reason": "end_turn", "stop_sequence": None,
+                "usage": {"input_tokens": 1000, "output_tokens": 100},
+            },
+        )  # fmt: skip
+
+    navegador.set_content(PAGINA_OUTRO)
+    # nem o que vem do código do robô pode levar nome
+    alvo = rec.Alvo("conta_zuleica_98765432100", "#contaBrandolim", tipo, ("optante",))
+    with anthropic.Anthropic(
+        api_key="chave-ficticia",
+        max_retries=0,
+        http_client=httpx2.Client(transport=httpx2.MockTransport(api)),
+    ) as cliente:
+        escolha = rec.procurar(owner_engine, execucao, navegador, alvo, SNAP, cliente)
+    assert (escolha is not None) is (tipo in ("texto", "lista"))
+    [item] = itens(owner_engine, execucao)
+    assert item["passo"] == "desconhecido" and ("elemento" in item) is (escolha is not None)
+    assert corpos and "conta" in corpos[0]
+    logs = caplog.text + "".join(str(r.args) for r in caplog.records)
+    assert "HTTP Request" in logs  # os logs do SDK e do transporte estavam ligados
+    assert "lista_elementos" not in logs
+    for onde in (corpos[0], json.dumps(item, ensure_ascii=False), logs):
+        for dado in OUTRO:
+            assert dado.casefold() not in onde.casefold(), dado
+
+
+def test_rotulo_citado_nao_traz_conteudo_de_controle(navegador: Page) -> None:
+    """As palavras são todas conhecidas: só a exclusão do controle e do oculto as segura."""
+    navegador.set_content(
+        '<div id="r">Telefone <select><option>Banco</option></select><textarea>Conta</textarea>'
+        '<b hidden>Agência</b><i style="visibility:hidden">Pix</i></div>'
+        '<input aria-labelledby="r">'
+    )
+    candidato = rec.coletar(navegador, "texto", None)[-1]
+    assert candidato.linha == 'input type="text" rótulo="telefone"'
+
+
+def test_vocabulario_nao_tem_sobrenome() -> None:
+    comuns = "campos costa dias leal nascimento pais pessoa porto ramos reis rosa santos silva"
+    assert not rec.VOCABULARIO & set(comuns.split())
+
+
+@pytest.mark.parametrize("passo", ["empresa", "avancar_etapa3", "fiscal_bancario", "validar"])
+def test_passo_dos_robos_e_mantido(passo: str) -> None:
+    assert rec.passo_ok(passo) == passo
 
 
 def test_texto_da_pagina_nao_fecha_a_lista(

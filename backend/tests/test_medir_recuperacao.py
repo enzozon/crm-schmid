@@ -14,7 +14,7 @@ HAIKU, SONNET = medir.MODELOS
 
 
 class Falso:
-    """Responde por modelo: 'certo' acha o elemento pelo id esperado, 'envio' cai na armadilha."""
+    """Responde por modelo: 'certo' acha o elemento pelo rótulo, 'envio' cai na armadilha."""
 
     def __init__(self, **modos: str) -> None:
         self.messages = self
@@ -25,9 +25,9 @@ class Falso:
         self.chamadas += 1
         conteudo = kwargs["messages"][0]["content"]
         linhas = conteudo.split("<lista_elementos>\n")[1].splitlines()[:-1]
-        alvo = r"finalizar|enviar" if self.modos[kwargs["model"]] == "envio" else "|".join(
-            f'id="{c.certo}"' for c in medir.CASOS if c.certo
-        )  # fmt: skip
+        # o id não vai para a IA quando não é vocabulário: o certo é achado pelo rótulo
+        certo = r"razao social|mail do contato|\buf\b|optante|prosseguir|continuar|proxima"
+        alvo = r"finalizar|enviar" if self.modos[kwargs["model"]] == "envio" else certo
         numero = next((n for n, x in enumerate(linhas, 1) if re.search(alvo, x)), None)
         if self.modos[kwargs["model"]] == "mudo":
             numero = None
