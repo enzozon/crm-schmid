@@ -49,6 +49,17 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 - **Retenção:** 5 anos a partir da última coleta que usou o arquivo. O expurgo diário tira as linhas vencidas do índice e depois apaga os arquivos que nenhuma coleta usa; `expurgo.sh --dry-run` só conta. Arquivo fora do índice também espera 5 anos, para não perder prova depois de restaurar um banco antigo.
 - **Backup:** `AAAA-MM-DD.provas.tar.age`, cifrado com a mesma chave (guarda 7). `restaurar.sh --provas` e o ensaio semanal conferem o SHA-256 de cada arquivo; o ensaio também exige o arquivo de cada linha do índice.
 
+## Segundo cálculo da Justos (#506, parte 2)
+- **Onde:** `justos/conferencia.py`, sem importar `coletor.py`, `apolices.py` nem `prova.py`. Roda em `_gravar`, na mesma transação, depois da prova e antes de publicar. Compara com o pacote gravado, que é o que vai para as Metas. **Ainda não trava nada** (parte 3).
+- **Medidas por mês:** emitida, emissões, movimento (soma das parcelas), linhas, comissão, cancelada e líquida. O portal só informa movimento, linhas e comissão. A emitida e as emissões não têm coluna do portal: só conferem se a soma das linhas também bate com o resumo dele.
+- **Tolerância:** 1 centavo por linha em movimento e comissão, 1 centavo por apólice emitida na emitida e zero nas quantidades.
+- **Cancelada e líquida ficam sem prova:** faltam no arquivo a situação da apólice, o início e o fim da vigência, que vêm da lista de apólices.
+- **Parcela encolhida no cancelamento:** o número original é procurado nos arquivos de coletas anteriores do mesmo mês. Sem achar, a emitida que só bate pelo original do CRM é "parcial".
+- **Mês com defeito** fica sem prova. Nos seguintes, a última leitura boa dele diz que mensais já existiam; sem ela, a mensal nova deixa emitida e emissões "parcial".
+- **Coleta sem conferir os cancelamentos** (spec 052, regra 9): emitida e emissões "parcial". **Mês provisório:** só a comissão é "parcial".
+- **O portal não trouxe:** anual ativa na lista e sem linha nos arquivos. Com algum mês sem ler ou sem a lista, fica a relação anterior.
+- **Falha não derruba a coleta:** os meses ficam sem prova e sai o aviso `conferencia_falhou`.
+
 ## Quem vê
 Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433).
 
@@ -58,7 +69,7 @@ Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comi
 
 ## Dados pessoais e modelo
 - Nada pessoal na prova: só somas, contagens, SHA-256 e HMAC da apólice/corretora. Logs e avisos só com códigos.
-- Tabelas novas (entrega b, definir na implementação): `conferencias` (tenant, seguradora, mês, medida, situação, valores por coluna, regra+versão, hora, SHA-256, motivo) e `conferencia_faltas` ("o portal não trouxe"). RLS por tenant + teste de isolamento (AGENTS.md). Migração reversível (DROP).
+- Tabelas (migração 0103): `conferencias`, só com a última situação de cada seguradora, mês e medida (portal, arquivo, banco, motivo, regra e versão, SHA-256, posição e hora), e `conferencia_faltas` ("o portal não trouxe", só o código e desde quando). Tela e Metas não têm coluna, porque a conferência roda antes de publicar: quem mostra lê na hora. RLS por tenant, só gestor e administrativo; a linha de comissão, só o editor de Metas.
 
 ## Ordem das entregas
 a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de prova, trava, tela, fechamento, saúde); c) Bradesco (todos os meses de 2026); d) Youse (primeiro precisa existir leitura de produção); e) cada robô novo nasce com a conferência.

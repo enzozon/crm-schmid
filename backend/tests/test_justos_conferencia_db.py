@@ -1,0 +1,474 @@
+# ruff: noqa: F811, E402
+"""Segundo cálculo da Justos (spec 053): portal falso, só dados fictícios, PostgreSQL com RLS e
+disco temporário (CRM_RAIZ do conftest)."""
+
+import ast
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine, text
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from app.justos import apolices, coleta, conferencia, prova
+from app.justos.apolices import SEGREDO
+from app.justos.coletor import FUSO, extrato, meses_ate
+from app.justos.configuracao import texto_falha
+from tests.conftest import criar_sessao
+from tests.test_carteira_db import contexto
+from tests.test_justos_automatica_db import publicar, realizado
+from tests.test_justos_coleta_db import (
+    configurar,
+    outro_dia,
+    portal,  # noqa: F401
+    posicoes,
+)
+from tests.test_justos_coletor import bruto, linha, pagas
+from tests.test_justos_db import ABERTA, FECHADA, oficializar, sql
+from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
+
+RAIZ = Path(__file__).resolve().parents[1]
+ANUAL = linha("anual", "100.00", str(FECHADA), (1, 10), "7.77")
+MENSAL = linha("mensal", "30.10", str(FECHADA), None, "3.00")
+NOVA = linha("nova", "20.00", str(ABERTA), (1, 2), None)
+BOA = {FECHADA: [ANUAL, MENSAL], ABERTA: [NOVA, linha("mensal", "30.10", str(ABERTA), None, None)]}
+VIGENTES = "vigentes"
+SEM_SITUACAO = ("sem_prova", "falta_situacao_da_apolice")
+CERTO = ("confere", None)
+MES_CERTO = dict.fromkeys(("comissao", "emissoes", "emitida", "linhas", "movimento"), CERTO) | {
+    "cancelada": SEM_SITUACAO,
+    "liquida": SEM_SITUACAO,
+}
+PROVISORIO = MES_CERTO | {"comissao": ("parcial", "comissao_provisoria")}
+
+
+def coletar(
+    engine: Engine, time: Time, portal: Any, por_mes: dict[date, list[dict[str, Any]]] = BOA,
+    lista: Any = VIGENTES, resumo: dict[str, Any] | None = None,
+) -> Any:  # fmt: skip
+    """Coleta em um dia novo; `resumo` troca o resumo do portal em FECHADA. Devolve a vigente."""
+    outro_dia(engine)
+    # o relógio do WSL recua ~1 s: envelhece junto o que é comparado com a coleta nova
+    sql(engine, "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'")
+    sql(engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
+    sql(engine, "UPDATE justos_provas SET lida_em=lida_em-interval '2 days'")
+    lidos = []
+    for m in meses_ate(datetime.now(FUSO).date()):
+        muda = {"provisorio": m == ABERTA} | ((resumo or {}) if m == FECHADA else {})
+        lidos.append(extrato(m, bruto(f"{m:%Y-%m}", por_mes.get(m, []), **muda)))
+    portal(lidos, lista)
+    assert coleta.rodar(engine, time.tenant) is True
+    return next(p for p in posicoes(engine, time.tenant) if p.ativa)
+
+
+def conferido(engine: Engine, time: Time, mes: date) -> dict[str, tuple[str, str | None]]:
+    return {
+        r.medida: (r.situacao, r.motivo)
+        for r in sql(
+            engine,
+            "SELECT * FROM conferencias WHERE tenant_id=:t AND mes=:m",
+            t=time.tenant,
+            m=mes,
+        )
+    }
+
+
+def faltas(engine: Engine) -> list[Any]:
+    return sql(engine, "SELECT * FROM conferencia_faltas ORDER BY codigo")
+
+
+def mudar_arquivo(monkeypatch: Any, mudar: Callable[[dict[str, Any]], None]) -> None:
+    """O arquivo de FECHADA nasce diferente do que foi lido, com o SHA-256 do que foi gravado."""
+    original = prova.conteudo
+
+    def conteudo(e: Any, *resto: Any) -> bytes:
+        dados = original(e, *resto)
+        if e.mes != FECHADA:
+            return dados
+        doc = json.loads(dados)
+        mudar(doc)
+        return json.dumps(doc).encode()
+
+    monkeypatch.setattr(prova, "conteudo", conteudo)
+
+
+def depois_de_guardar(monkeypatch: Any, fazer: Callable[[Path], object]) -> None:
+    original = prova.guardar
+
+    def guardar(db: Any, tenant: Any, importacao: Any, *resto: Any) -> list[str]:
+        falhas = original(db, tenant, importacao, *resto)
+        sha256 = db.scalar(
+            text("SELECT sha256 FROM justos_provas WHERE mes=:m ORDER BY lida_em DESC LIMIT 1"),
+            {"m": FECHADA},
+        )
+        fazer(prova.raiz_provas() / str(tenant) / f"{sha256}.json")
+        return falhas
+
+    monkeypatch.setattr(prova, "guardar", guardar)
+
+
+def test_nao_usa_nada_do_primeiro_calculo() -> None:
+    fonte = (RAIZ / "app/justos/conferencia.py").read_text()
+    modulos = {n.module for n in ast.walk(ast.parse(fonte)) if isinstance(n, ast.ImportFrom)}
+    assert {m for m in modulos if m and m.startswith("app")} == {"app.robos.previa"}
+    codigo = (
+        "import sys, app.justos.conferencia as c;"
+        "print([m for m in sys.modules if m.startswith('app.justos.') and m != c.__name__])"
+    )
+    r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True)
+    assert r.stdout.strip() == "[]", r.stderr
+
+
+def test_mes_igual_confere_e_provisorio_trava_so_a_comissao(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    p = coletar(owner_engine, time_a, portal)
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO
+    assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
+    valores = {
+        r.medida: (r.portal, r.arquivo, r.banco)
+        for r in sql(owner_engine, "SELECT * FROM conferencias WHERE mes=:m", m=FECHADA)
+    }
+    assert valores == {
+        "emitida": (None, 103010, 103010),
+        "emissoes": (None, 2, 2),
+        "movimento": (13010, 13010, 13010),
+        "linhas": (2, 2, 2),
+        "comissao": (1077, 1077, 1077),
+        "cancelada": (None, None, 0),
+        "liquida": (None, None, 103010),
+    }
+    linhas = sql(owner_engine, "SELECT * FROM conferencias")
+    assert {(r.importacao_id, r.conferida_em, r.regra, r.versao) for r in linhas} == {
+        (p.id, p.gerado_em, conferencia.REGRA, conferencia.VERSAO)
+    }
+    assert {r.mes for r in linhas} == {date.fromisoformat(m["month"]) for m in p.payload["months"]}
+    shas = {r.mes: r.sha256 for r in sql(owner_engine, "SELECT mes,sha256 FROM justos_provas")}
+    assert all(r.sha256 == shas[r.mes] for r in linhas)
+    assert faltas(owner_engine) == [] and portal.avisos == []
+
+
+def test_coleta_repetida_nao_duplica(time_a: Time, owner_engine: Engine, portal: Any) -> None:
+    configurar(time_a)
+    lista = {"anual": "ativa", "sem-linha": "ativa"}
+    coletar(owner_engine, time_a, portal, lista=lista)
+    antes = sql(owner_engine, "SELECT mes,medida,situacao,arquivo FROM conferencias ORDER BY 1,2")
+    [falta] = faltas(owner_engine)
+    coletar(owner_engine, time_a, portal, lista=lista)
+    agora = sql(owner_engine, "SELECT mes,medida,situacao,arquivo FROM conferencias ORDER BY 1,2")
+    assert agora == antes
+    [de_novo] = faltas(owner_engine)
+    assert (de_novo.codigo, de_novo.desde) == (falta.codigo, falta.desde)
+    assert de_novo.vista_em > falta.vista_em
+
+
+@pytest.mark.parametrize("com_resumo", [False, True], ids=["so_a_linha", "linha_e_resumo"])
+def test_valor_alterado_no_arquivo_diverge(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any, com_resumo: bool
+) -> None:
+    def mudar(doc: dict[str, Any]) -> None:
+        [li] = [li for li in doc["linhas"] if li["premio"] == "100"]
+        li["premio"] = "101"
+        if com_resumo:
+            doc["resumo"]["premio"] = "131.1"
+
+    mudar_arquivo(monkeypatch, mudar)
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    motivo = "calculo" if com_resumo else "arquivo_diverge_do_portal"
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert (r["emitida"], r["movimento"]) == (("diverge", motivo), ("diverge", "soma_das_linhas"))
+    assert (r["comissao"], r["linhas"]) == (CERTO, CERTO)
+
+
+def test_comissao_ou_linha_a_menos_no_arquivo_diverge(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    configurar(time_a)
+    with monkeypatch.context() as mp:
+        mudar_arquivo(mp, lambda doc: doc["linhas"][0].update(comissao="9.99"))
+        coletar(owner_engine, time_a, portal)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert r == MES_CERTO | {"comissao": ("diverge", "soma_das_comissoes")}
+    mudar_arquivo(monkeypatch, lambda doc: doc["linhas"].pop())
+    coletar(owner_engine, time_a, portal)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert {r[m][0] for m in ("emitida", "emissoes", "linhas", "movimento")} == {"diverge"}
+
+
+def test_erro_do_primeiro_calculo_diverge_so_na_medida(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    """O CRM vai publicar R$ 5,00 a mais em FECHADA: o arquivo e o portal dizem outra coisa."""
+    original = coleta.montar_pacote
+
+    def errado(apuracao: Any, *resto: Any) -> Any:
+        mais = [
+            [
+                x.model_copy(update={"premium_cents": x.premium_cents + 500})
+                if getattr(x, campo) == FECHADA
+                else x
+                for x in itens
+            ]
+            for itens, campo in ((apuracao.dias, "date"), (apuracao.meses, "month"))
+        ]
+        return original(replace(apuracao, dias=mais[0], meses=mais[1]), *resto)
+
+    monkeypatch.setattr(coleta, "montar_pacote", errado)
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert r == MES_CERTO | {"emitida": ("diverge", "calculo")}
+    assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
+
+
+@pytest.mark.parametrize(
+    ("caso", "motivo"),
+    [
+        ("sem_arquivo", "sem_arquivo"),
+        ("sha_trocado", "arquivo_alterado"),
+        ("sem_resumo", "sem_resumo"),
+        ("invalido", "arquivo_invalido"),
+    ],
+)
+def test_sem_prova_nunca_confere(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any, caso: str, motivo: str
+) -> None:
+    if caso == "sem_arquivo":
+        depois_de_guardar(monkeypatch, Path.unlink)
+    elif caso == "sha_trocado":
+        depois_de_guardar(
+            monkeypatch,
+            lambda a: a.write_bytes(a.read_bytes().replace(b'"100"', b'"200"')),
+        )
+    elif caso == "sem_resumo":
+        mudar_arquivo(monkeypatch, lambda doc: doc.update(resumo=None))
+    else:
+        mudar_arquivo(monkeypatch, lambda doc: doc["linhas"][0].update(premio="abc"))
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert set(r) == set(conferencia.MEDIDAS) and set(r.values()) == {("sem_prova", motivo)}
+    # a mensal do mês seguinte pode ter nascido no que faltou ler; a comissão segue provisória
+    assert conferido(owner_engine, time_a, ABERTA)["movimento"] == CERTO
+
+
+def test_sem_o_segredo_tudo_sem_prova(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    configurar(time_a)
+    monkeypatch.delenv(SEGREDO)
+    coletar(owner_engine, time_a, portal)
+    linhas = sql(owner_engine, "SELECT situacao,motivo FROM conferencias")
+    assert set(map(tuple, linhas)) == {("sem_prova", "sem_arquivo")}
+
+
+def test_apolices_sem_conferir_deixam_o_premio_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any
+) -> None:
+    def quebra(*_: Any) -> None:
+        raise RuntimeError
+
+    configurar(time_a)
+    monkeypatch.setattr(apolices, "_conciliar", quebra)
+    coletar(owner_engine, time_a, portal)
+    parcial = ("parcial", "cancelamentos_sem_conferir")
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert r == MES_CERTO | {"emitida": parcial, "emissoes": parcial}
+
+
+def test_cancelada_usa_o_original_que_uma_coleta_anterior_prova(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    # o portal encolheu de 10 para 3 parcelas; o CRM segue publicando as 10
+    encolhida = BOA | {FECHADA: [*pagas("anual", "100.00", str(FECHADA), 3), MENSAL]}
+    lista = {"anual": "cancelada", "nova": "vigente"}
+    p = coletar(owner_engine, time_a, portal, encolhida, lista)
+    [mes] = [m for m in p.payload["months"] if m["month"] == str(FECHADA)]
+    assert mes["premium_cents"] == 103010
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO
+    # sem o arquivo antigo, só o CRM sabe o original
+    [atual] = sql(
+        owner_engine,
+        "SELECT sha256 FROM justos_provas WHERE mes=:m ORDER BY lida_em DESC LIMIT 1",
+        m=FECHADA,
+    )
+    for r in sql(owner_engine, "SELECT DISTINCT sha256 FROM justos_provas WHERE mes=:m", m=FECHADA):
+        if r.sha256 != atual.sha256:
+            (prova.raiz_provas() / str(time_a.tenant) / f"{r.sha256}.json").unlink()
+    coletar(owner_engine, time_a, portal, encolhida, lista)
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert r == MES_CERTO | {"emitida": ("parcial", "so_o_crm_prova")}
+
+
+def test_mes_com_defeito_nunca_confere_e_nao_estraga_os_outros(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    p = coletar(owner_engine, time_a, portal)
+    publicar(time_a, p)
+    oficializar(owner_engine, time_a, p.id, FECHADA)
+    coletar(owner_engine, time_a, portal, resumo={"premio": "999.00"})
+    r = conferido(owner_engine, time_a, FECHADA)
+    assert set(r.values()) == {("sem_prova", "mes_com_defeito")}
+    # a coleta anterior prova que a mensal já existia
+    assert conferido(owner_engine, time_a, ABERTA) == PROVISORIO
+    # uma mensal que o CRM nunca viu fica fora das Metas, a conferir: não é divergência
+    desconhecida = linha("quem", "40.00", str(ABERTA), None, None)
+    com_outra = BOA | {ABERTA: [*BOA[ABERTA], desconhecida]}
+    coletar(owner_engine, time_a, portal, com_outra, resumo={"premio": "999.00"})
+    parcial = ("parcial", "so_o_crm_prova")
+    r = conferido(owner_engine, time_a, ABERTA)
+    assert r == PROVISORIO | {"emitida": parcial, "emissoes": parcial}
+
+
+def test_sem_leitura_boa_do_mes_com_defeito_a_mensal_nova_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    por_mes = BOA | {ABERTA: [NOVA, linha("de-agora", "40.00", str(ABERTA), None, None)]}
+    p = coletar(owner_engine, time_a, portal, por_mes)
+    publicar(time_a, p)
+    oficializar(owner_engine, time_a, p.id, FECHADA)
+    for r in sql(owner_engine, "SELECT sha256 FROM justos_provas WHERE mes=:m", m=FECHADA):
+        (prova.raiz_provas() / str(time_a.tenant) / f"{r.sha256}.json").unlink()
+    coletar(owner_engine, time_a, portal, por_mes, resumo={"premio": "999.00"})
+    parcial = ("parcial", "historico_incompleto")
+    r = conferido(owner_engine, time_a, ABERTA)
+    assert r == PROVISORIO | {"emitida": parcial, "emissoes": parcial}
+
+
+def test_o_que_o_portal_nao_trouxe_fica_a_parte_ate_aparecer(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: Any, capsys: Any
+) -> None:
+    configurar(time_a)
+    lista = {"anual": "ativa", "sem-linha": "ativa", "suspensa": "vigente", "fim": "cancelada"}
+    coletar(owner_engine, time_a, portal, lista=lista)
+    [falta] = faltas(owner_engine)
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO  # não é divergência
+    saida = capsys.readouterr().out + str(portal.avisos)
+    assert falta.codigo not in saida and "sem-linha" not in saida + str(tuple(falta))
+    # sem a lista, ou com mês sem ler, vale o que já se sabia
+    coletar(owner_engine, time_a, portal, lista=None)
+    assert [f.codigo for f in faltas(owner_engine)] == [falta.codigo]
+    with monkeypatch.context() as mp:
+        depois_de_guardar(mp, Path.unlink)
+        coletar(owner_engine, time_a, portal, lista=lista | {"outra": "ativa"})
+    assert [f.codigo for f in faltas(owner_engine)] == [falta.codigo]
+    apareceu = BOA | {ABERTA: [*BOA[ABERTA], linha("sem-linha", "5.00", str(ABERTA), (1, 1), None)]}
+    coletar(owner_engine, time_a, portal, apareceu, lista)
+    assert faltas(owner_engine) == []
+
+
+@pytest.mark.parametrize("caso", ["diverge", "calculo_falha", "gravacao_falha"])
+def test_nada_do_que_e_publicado_muda(
+    time_a: Time, time_b: Time, owner_engine: Engine, portal: Any, monkeypatch: Any, capsys: Any,
+    caso: str,
+) -> None:  # fmt: skip
+    """O mesmo portal, em A sem conferência e em B com ela divergindo ou falhando."""
+    maior = BOA | {ABERTA: [*BOA[ABERTA], linha("b", "50.00", str(ABERTA), (1, 4), None)]}
+    vistos = []
+    for time in (time_a, time_b):
+        configurar(time)
+        with monkeypatch.context() as mp:
+            if time is time_a:
+                mp.setattr(conferencia, "conferir", lambda *_: [])
+            elif caso == "diverge":
+                mudar_arquivo(mp, lambda doc: doc["linhas"][0].update(premio="555"))
+            else:
+
+                def quebra(*_: Any) -> None:
+                    raise RuntimeError("R$ 1.030,10 da apolice anual")
+
+                mp.setattr(
+                    conferencia, "_calcular" if caso == "calculo_falha" else "_gravar", quebra
+                )
+            publicar(time, coletar(owner_engine, time, portal))
+            p = coletar(owner_engine, time, portal, maior)
+        publicadas = "SELECT competencia FROM justos_renda_competencias WHERE tenant_id=:t"
+        vistos.append(
+            (
+                p.payload["days"],
+                p.payload["months"],
+                p.com_apolices,
+                realizado(time),
+                sql(owner_engine, publicadas, t=time.tenant),
+            )
+        )
+    assert vistos[0] == vistos[1] and vistos[1][3] == 24000
+    assert conferido(owner_engine, time_a, FECHADA) == {}
+    do_b = conferido(owner_engine, time_b, FECHADA)
+    saida = capsys.readouterr().out
+    if caso == "diverge":
+        assert do_b["emitida"][0] == "diverge" and portal.avisos == []
+        return
+    assert "prova falha conferencia_falhou" in saida and "1.030,10" not in saida
+    aviso = ("justos_prova", texto_falha("conferencia_falhou"))
+    assert portal.avisos == [aviso, aviso] and "não previsto" in aviso[1]
+    if caso == "calculo_falha":
+        assert set(do_b.values()) == {("sem_prova", "conferencia_falhou")}
+    else:
+        assert do_b == {}
+
+
+def test_rls_entre_inquilinos_papeis_e_comissao(
+    time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine, portal: Any
+) -> None:
+    lista = {"anual": "ativa", "sem-linha": "ativa"}
+    for time in (time_a, time_b):
+        configurar(time)
+        coletar(owner_engine, time, portal, lista=lista)
+    [(meses,)] = sql(
+        owner_engine,
+        "SELECT count(DISTINCT mes) FROM conferencias WHERE tenant_id=:t",
+        t=time_a.tenant,
+    )
+    for time, quem, medidas, faltam in (
+        (time_a, "editor", 7, 1), (time_a, "gestor", 6, 1), (time_a, "davi", 0, 0),
+        (time_b, "editor", 7, 1),
+    ):  # fmt: skip
+        token = criar_sessao(owner_engine, time.tenant, time.ids[quem])
+        with app_engine.begin() as conn:
+            contexto(conn, time.tenant, token)
+            vistas = conn.execute(text("SELECT tenant_id,medida FROM conferencias")).all()
+            das_faltas = conn.scalars(text("SELECT tenant_id FROM conferencia_faltas")).all()
+        assert len(vistas) == medidas * meses and list(das_faltas) == [time.tenant] * faltam
+        assert {v.tenant_id for v in vistas} <= {time.tenant}
+        assert ("comissao" in {v.medida for v in vistas}) is (quem == "editor")
+    for tabela in ("conferencias", "conferencia_faltas"):
+        grants = sql(
+            owner_engine,
+            """SELECT p FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p
+            WHERE has_table_privilege('crm_app',:tab,p)""",
+            tab=tabela,
+        )
+        assert [g.p for g in grants] == ["SELECT"]
+
+
+def test_migracao_sobe_desce_sobe(time_a: Time, owner_engine: Engine, portal: Any) -> None:
+    def alembic(*args: str) -> None:
+        r = subprocess.run(["alembic", *args], cwd=RAIZ, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal)
+    try:
+        alembic("downgrade", "0102")
+        assert sql(owner_engine, "SELECT to_regclass('conferencias')")[0][0] is None
+        assert sql(owner_engine, "SELECT to_regclass('conferencia_faltas')")[0][0] is None
+    finally:
+        alembic("upgrade", "head")
+    coletar(owner_engine, time_a, portal)
+    assert conferido(owner_engine, time_a, FECHADA) == MES_CERTO

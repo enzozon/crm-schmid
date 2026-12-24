@@ -75,6 +75,8 @@ FALHAS = {
     "com prova.",
     "prova_perdida": "O arquivo de prova de uma coleta anterior sumiu ou mudou no disco",
     "prova_falhou": "O arquivo de prova falhou por um motivo não previsto.",
+    "conferencia_falhou": "O segundo cálculo da conferência falhou por um motivo não previsto. Os "
+    "meses ficam sem prova.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 

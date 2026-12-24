@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.cadastros import listas
 from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
 from app.cadastros.listas import FalhaLista, _reservar_login
-from app.justos import apolices, prova
+from app.justos import apolices, conferencia, prova
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import com_defeito, texto_falha
 from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
@@ -217,7 +217,7 @@ def _gravar(
 ) -> tuple[int, str | None, str | None, list[str]]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
     se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
-    quantos meses pulou, a falha do detalhe, a dos cancelamentos e as do arquivo de prova."""
+    quantos meses pulou, a falha do detalhe, a dos cancelamentos e as da prova e da conferência."""
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db, db.begin():
         db.execute(
@@ -264,6 +264,11 @@ def _gravar(
                 ),
                 {"t": tenant, "i": ident},
             )
+        # Antes de publicar: a prova é o que o segundo cálculo lê. Nenhum dos dois muda valor.
+        falhas_prova = prova.guardar(db, tenant, ident, extratos, apuracao.defeitos, agora)
+        falhas_prova += conferencia.conferir(
+            db, tenant, ident, agora, conferida, _ativas(tenant, lista)
+        )
         try:
             puladas = db.scalar(
                 text("SELECT justos_renda_publicar_meses(:t,:u,:i,true)"),
@@ -300,8 +305,14 @@ def _gravar(
                 "m": None if puladas is None else json.dumps(puladas),
             },
         )
-        falhas_prova = prova.guardar(db, tenant, ident, extratos, apuracao.defeitos, agora)
     return len(puladas or {}), falha_detalhe, falha_apolices, falhas_prova
+
+
+def _ativas(tenant: UUID, lista: apolices.Lista | None) -> set[str] | None:
+    chave = apolices.segredo()
+    if lista is None or chave is None:
+        return None
+    return {apolices._codigo(chave, tenant, a) for a, s in lista.items() if s == "ativa"}
 
 
 def _detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe] | str:
