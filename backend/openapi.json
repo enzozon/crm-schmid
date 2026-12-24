@@ -15352,6 +15352,22 @@
               }
             ]
           },
+          "meses_com_defeito": {
+            "items": {
+              "$ref": "#/components/schemas/MesComDefeitoJustos"
+            },
+            "type": "array",
+            "title": "Meses Com Defeito",
+            "default": []
+          },
+          "meses_a_conferir": {
+            "items": {
+              "$ref": "#/components/schemas/MesAConferirJustos"
+            },
+            "type": "array",
+            "title": "Meses A Conferir",
+            "default": []
+          },
           "publicar_automatico": {
             "type": "boolean",
             "title": "Publicar Automatico",
@@ -27015,6 +27031,25 @@
         ],
         "title": "MedidaConferida"
       },
+      "MesAConferirJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "quantidade"
+        ],
+        "title": "MesAConferirJustos"
+      },
       "MesCancelamentosJustos": {
         "properties": {
           "competencia": {
@@ -27086,6 +27121,25 @@
           "regras_falhas"
         ],
         "title": "MesColetaYouse"
+      },
+      "MesComDefeitoJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "MesComDefeitoJustos"
       },
       "MesConferido": {
         "properties": {
@@ -30370,6 +30424,26 @@
           "provisorios_antigos": {
             "type": "integer",
             "title": "Provisorios Antigos"
+          },
+          "anuais_com_estorno": {
+            "type": "integer",
+            "title": "Anuais Com Estorno",
+            "default": 0
+          },
+          "estornos_sem_cobranca": {
+            "type": "integer",
+            "title": "Estornos Sem Cobranca",
+            "default": 0
+          },
+          "meses_com_defeito": {
+            "type": "integer",
+            "title": "Meses Com Defeito",
+            "default": 0
+          },
+          "mensais_a_conferir": {
+            "type": "integer",
+            "title": "Mensais A Conferir",
+            "default": 0
           }
         },
         "type": "object",
