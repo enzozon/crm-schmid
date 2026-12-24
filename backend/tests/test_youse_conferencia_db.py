@@ -101,9 +101,9 @@ def test_mes_que_confere() -> None:
 
 @pytest.mark.parametrize(
     ("publicado", "situacao"),
-    [("3506.03", "confere"), ("3505.97", "confere"), ("3506.04", "diverge"), ("3505", "diverge")],
+    [("3506.00", "confere"), ("3506.01", "diverge"), ("3505.99", "diverge"), ("3505", "diverge")],
 )
-def test_folga_de_um_centavo_por_linha(publicado: str, situacao: str) -> None:
+def test_dinheiro_nao_tem_folga(publicado: str, situacao: str) -> None:
     r = situacoes(linha(premio_emitido=Decimal(publicado)))
     assert r["premio_emitido"][0] == situacao
     assert r["premio_liquido"][0] == "confere"
@@ -160,7 +160,7 @@ def test_linha_fora_sem_explicacao_diverge(mudar: dict[str, Any]) -> None:
     assert {r[m][1] for m in VENDA} == {"linhas_fora_sem_explicacao"}
 
 
-def test_linha_de_centavos_fora_nao_passa_pela_folga() -> None:
+def test_linha_de_centavos_fora_aparece() -> None:
     canc = CANC + '8002,Pedido,13/11/2026,13/08/2026,3,"0,02","0,00","0,02"\n'
     r = situacoes(linha(canc=canc))
     assert r["cancelamento_valor"] == ("parcial", "linhas_fora_do_indicador", "0.02")
@@ -222,7 +222,6 @@ def test_mes_sem_venda_confere_com_zero() -> None:
     contagens = dict.fromkeys(("vendas_realizadas", "renovacoes", "cancelamentos_qtd"), 0)
     mes = linha(TOPO_VENDAS, TOPO_CANC, **zeros, **contagens)
     assert so(situacoes(mes), "confere") == VENDA | {"renovacoes"} | CANCELAMENTO
-    # sem linha não há folga: um centavo já diverge
     r = situacoes(mes | {"premio_emitido": Decimal("0.01")})
     assert r["premio_emitido"] == ("diverge", "diferente", "-0.01")
 

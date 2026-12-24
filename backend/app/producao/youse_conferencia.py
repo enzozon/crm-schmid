@@ -56,7 +56,6 @@ VENDAS: dict[MedidaYouse, str] = {
 CANCELAMENTOS: dict[MedidaYouse, str] = {"cancelamento_valor": "Valor total"}
 SEM_RELATORIO: tuple[MedidaYouse, ...] = ("apolices_ativas", "cotacoes_realizadas")
 APOLICE = "Número da apólice"
-CENTAVO = Decimal("0.01")
 ZERO = Decimal("0.00")
 # Com mais combinações que isso, uma coincidência de valor deixa de ser improvável (spec 055).
 MAX_COMBINACOES = 10_000
@@ -176,24 +175,19 @@ def _comparar(
     refeitos = dict(zip(dinheiro, _somar(linhas, len(dinheiro)), strict=True))
     falta = tuple(refeitos[m] - mes[m] for m in dinheiro)
     fora = len(linhas) - mes[contagem]
-    folga = CENTAVO * len(linhas)
     situacao: SituacaoConferencia = "diverge"
     motivo: MotivoConferencia = "diferente"
     if fora > 0:
-        # Com linha fora, a folga de centavos não vale: ela esconderia uma linha de valor baixo.
-        folga = ZERO
         if isinstance(podem_sair, SemProva):
             situacao, motivo = "sem_prova", podem_sair.motivo
         elif _explica(podem_sair, fora, falta):
             situacao, motivo = "parcial", "linhas_fora_do_indicador"
         else:
             motivo = "linhas_fora_sem_explicacao"
-    elif fora < 0:
-        folga = ZERO
 
-    def medida(nome: MedidaYouse, refeito: Decimal, folga: Decimal) -> MedidaConferida:
+    def medida(nome: MedidaYouse, refeito: Decimal) -> MedidaConferida:
         diferenca = refeito - mes[nome]
-        bate = abs(diferenca) <= folga
+        bate = diferenca == 0  # sem folga: a importação já exige igualdade exata
         return MedidaConferida(
             medida=nome,
             situacao="confere" if bate else situacao,
@@ -204,8 +198,8 @@ def _comparar(
         )
 
     return [
-        *(medida(m, refeitos[m], folga) for m in dinheiro),
-        medida(contagem, Decimal(len(linhas)), Decimal(0)),
+        *(medida(m, refeitos[m]) for m in dinheiro),
+        medida(contagem, Decimal(len(linhas))),
     ]
 
 

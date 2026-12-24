@@ -55,7 +55,7 @@ Operador: `python -m app.cli importar-youse PACOTE.zip --tenant T`. Sai 0 (publi
 | Cancelamentos (qtde) | número de linhas de cancelamentos |
 | Apólices ativas, Cotações realizadas | **não dá para refazer**: nenhum dos dois relatórios traz o dado. Sempre `sem_prova` |
 
-- **Confere:** diferença de até 1 centavo por linha somada em dinheiro e zero em quantidade. A folga cresce com o mês: 100 linhas aceitam R$ 1,00. A resposta sempre traz a diferença. Quando a contagem não bate, a folga é zero.
+- **Confere:** diferença zero, em dinheiro e em quantidade. É mais rígido que o centavo por linha da spec 053: os valores da Youse têm 2 casas e a importação já exige igualdade exata.
 - **Parcial:** o relatório tem linhas que o indicador não conta, e tirar linhas inteiras explica a diferença exata, em quantidade e em valor. Em vendas só pode sair apólice cancelada no mesmo período, e as mesmas linhas têm que explicar as quatro medidas. Em cancelamentos pode sair qualquer linha. Em renovações, nenhuma. Medida com diferença zero continua `confere`.
 - **Diverge:** qualquer outra diferença, inclusive a que exigiria testar mais de 10 mil combinações de linhas.
 - **Sem prova:** relatório ausente, excluído, com SHA-256 diferente, ilegível ou com linha fora do período do mês.
