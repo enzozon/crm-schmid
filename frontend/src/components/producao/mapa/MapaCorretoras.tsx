@@ -1,0 +1,87 @@
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+import type { RegioesProducao } from '../../../api/producao';
+import { MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
+import './google.css';
+
+const GoogleMapa = lazy(() => import('./GoogleMapa'));
+
+const MODOS = { calor: 'Calor', pinos: 'Pinos', '3d': '3D' } as const;
+type Modo = keyof typeof MODOS;
+
+/** Mostra o Google Maps ou o 3D, nunca os dois (spec 049, regra 13). */
+export function MapaCorretoras({
+  dados,
+  selecionada,
+  selecionar,
+  mapa3d,
+}: {
+  dados: RegioesProducao;
+  selecionada: string | null;
+  selecionar: (id: string) => void;
+  mapa3d: ReactNode;
+}) {
+  const [escolhido, setModo] = useState<Modo>('pinos');
+  const [motivo, setMotivo] = useState<Motivo | null>(null);
+  const modo = motivo ? '3d' : escolhido;
+  return (
+    <div className="mapa-coluna">
+      <div className="seg-control" role="group" aria-label="Tipo de mapa">
+        {(Object.keys(MODOS) as Modo[]).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="seg-btn"
+            aria-pressed={m === modo}
+            disabled={!!motivo && m !== '3d'}
+            onClick={() => setModo(m)}
+          >
+            {MODOS[m]}
+          </button>
+        ))}
+      </div>
+      {motivo && (
+        <div className="google-motivo" role="status">
+          <span>
+            {motivo === 'sem_placa' ? 'O Google Maps não abriu' : 'Mapa 3D no lugar do Google Maps'}:{' '}
+            {MOTIVOS[motivo]}.
+          </span>
+          {TENTAR_DE_NOVO.includes(motivo) && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setMotivo(null);
+                if (escolhido === '3d') setModo('pinos');
+              }}
+            >
+              Tentar o Google Maps
+            </button>
+          )}
+        </div>
+      )}
+      {modo === '3d' ? (
+        mapa3d
+      ) : (
+        <section className="chart-card" aria-label="Mapa das corretoras">
+          <Suspense
+            fallback={
+              <div className="google-vista">
+                <p className="google-espera" role="status">
+                  Carregando mapa…
+                </p>
+              </div>
+            }
+          >
+            <GoogleMapa
+              dados={dados}
+              modo={modo}
+              selecionada={selecionada}
+              selecionar={selecionar}
+              falhou={setMotivo}
+            />
+          </Suspense>
+        </section>
+      )}
+    </div>
+  );
+}

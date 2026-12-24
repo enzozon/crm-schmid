@@ -113,7 +113,7 @@ export function RankingCorretoras({
   }
 
   return (
-    <section className="chart-card col-4 ranking" aria-label="Ranking de corretoras">
+    <section className="chart-card ranking" aria-label="Ranking de corretoras">
       <h2 className="chart-card-title">Ranking de corretoras</h2>
       <input
         type="search"

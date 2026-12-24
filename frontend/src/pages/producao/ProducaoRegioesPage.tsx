@@ -39,6 +39,7 @@ import {
   podeImportarProducao,
 } from '../../utils/producaoFormat';
 
+import { MapaCorretoras } from '../../components/producao/mapa/MapaCorretoras';
 import { RankingCorretoras } from '../../components/producao/mapa/RankingCorretoras';
 import type { Divisao, Interacao } from '../../components/producao/mapa/modelo';
 import '../../components/producao/mapa/mapa.css';
@@ -497,6 +498,14 @@ export function ProducaoRegioesPage() {
     },
   };
 
+  function selecionarNoMapa(id: string | null) {
+    selecionarCorretora(id);
+    const regiao = dados?.ranking.find((c) => c.id === id)?.regiao;
+    const codigo = dados?.regioes.find((r) => r.nome === regiao)?.codigo ?? null;
+    selecionar(codigo);
+    interacao.destacar(codigo, codigo && id);
+  }
+
   function dividir(divisao: Divisao) {
     if (divisao !== filtros.divisao) filtrar({ divisao });
   }
@@ -714,33 +723,36 @@ export function ProducaoRegioesPage() {
                 </div>
               </section>
             )}
-            <RankingCorretoras
-              dados={dados}
-              busca={busca}
-              setBusca={setBusca}
-              selecionada={selecionada}
-              selecionar={selecionarCorretora}
-            />
-            {typeof WebGL2RenderingContext === 'undefined' ? (
-              <SemMapa />
-            ) : (
-              <Suspense
-                fallback={
-                  <p className="col-12" role="status">
-                    Carregando mapa…
-                  </p>
+            <div className="col-12 mapa-ranking">
+              <RankingCorretoras
+                dados={dados}
+                busca={busca}
+                setBusca={setBusca}
+                selecionada={selecionada}
+                selecionar={selecionarNoMapa}
+              />
+              <MapaCorretoras
+                dados={dados}
+                selecionada={selecionada}
+                selecionar={selecionarNoMapa}
+                mapa3d={
+                  typeof WebGL2RenderingContext === 'undefined' ? (
+                    <SemMapa />
+                  ) : (
+                    <Suspense fallback={<p role="status">Carregando mapa…</p>}>
+                      <Mapa
+                        dados={dados}
+                        busca={busca}
+                        interacao={interacao}
+                        fixa={fixa}
+                        fixar={setFixa}
+                        dividir={dividir}
+                      />
+                    </Suspense>
+                  )
                 }
-              >
-                <Mapa
-                  dados={dados}
-                  busca={busca}
-                  interacao={interacao}
-                  fixa={fixa}
-                  fixar={setFixa}
-                  dividir={dividir}
-                />
-              </Suspense>
-            )}
+              />
+            </div>
             <Ranking regioes={dados.regioes} interacao={interacao} />
             <Faixas faixas={dados.faixas} gestao={gestao && dados.escopo === 'grupo'} />
           </div>
