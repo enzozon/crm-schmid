@@ -11,6 +11,7 @@ from app.justos.schemas import (
     CompetenciaPulada,
     ConfigurarColetaJustos,
     FechamentoPendenteJustos,
+    MesComDefeitoJustos,
 )
 from app.metas.contexto import Contexto, Ctx
 
@@ -33,6 +34,8 @@ FALHAS = {
     "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
     "tela_inesperada_ou_incompleta": "A tela do portal não respondeu como esperado.",
     "erro_portal": "O portal da Justos está fora do ar ou respondeu com erro.",
+    "excesso_de_consultas": "O portal da Justos bloqueou a leitura por excesso de consultas. "
+    "A próxima coleta tenta de novo.",
     "formato_novo": "O portal mudou o formato dos dados. A coleta precisa de ajuste.",
     "data_sem_fuso": "O portal mudou o formato das datas. A coleta precisa de ajuste.",
     "paginacao_incompleta": "O portal não entregou todas as páginas do extrato.",
@@ -65,6 +68,13 @@ FALHAS = {
     "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
     "ficam para a próxima coleta.",
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
+    "prova_sem_segredo": "Falta no servidor o segredo que protege o código das apólices. Nenhum "
+    "mês desta coleta ficou com arquivo de prova.",
+    "prova_sem_disco": "O arquivo de prova não pôde ser gravado no disco",
+    "prova_sem_indice": "O arquivo de prova não entrou no índice. Nenhum mês desta coleta ficou "
+    "com prova.",
+    "prova_perdida": "O arquivo de prova de uma coleta anterior sumiu ou mudou no disco",
+    "prova_falhou": "O arquivo de prova falhou por um motivo não previsto.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
@@ -80,6 +90,14 @@ def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
     return [
         CompetenciaPulada.model_validate({"competencia": mes, "motivo": motivo})
         for mes, motivo in sorted((meses or {}).items())
+    ]
+
+
+def com_defeito(defeitos: dict[str, str] | None) -> list[MesComDefeitoJustos]:
+    """`defeitos` é o mês (AAAA-MM-01) e o código do motivo."""
+    return [
+        MesComDefeitoJustos.model_validate({"competencia": mes, "motivo": texto_falha(codigo)})
+        for mes, codigo in sorted((defeitos or {}).items())
     ]
 
 
@@ -155,6 +173,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
         dict(r)
         | {
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
+            "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
             "meses_pulados": pulados(r["meses_pulados"]),
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]

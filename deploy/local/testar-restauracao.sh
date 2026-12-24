@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Ensaio semanal do dump lógico. Origem somente leitura, destino descartável e fixo.
+# Ensaio semanal do dump lógico e das provas da Justos (spec 053). Origem somente leitura, destino
+# descartável e fixo.
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
@@ -7,6 +8,7 @@ readonly DESTINO=crm_restauro_teste
 readonly MARCA='CRM Schmid: banco descartável de testar-restauracao.sh (#401)'
 inicio=$(date +%s)
 limpar=0
+copia_provas=
 
 # O comentário é consultado também na limpeza para nunca apagar um banco alheio.
 apaga_destino() {
@@ -40,6 +42,7 @@ finaliza() {
     printf '%s: falha ao remover o banco de teste marcado\n' "$NOME" >&2
     codigo=1
   fi
+  [[ -z "$copia_provas" ]] || rm -rf "$copia_provas"
   registra_rodada "$codigo" >/dev/null || printf '%s: histórico indisponível\n' "$NOME" >&2
   exit "$codigo"
 }
@@ -110,6 +113,24 @@ for tabela in inquilinos usuarios corretores; do
   [[ "$total" =~ ^[1-9][0-9]*$ ]] || falha "tabela principal vazia: $tabela"
   contagens_principais+=("$tabela $total")
 done
+
+# Provas da Justos: a cópia sai do mesmo tar do backup (sem a cifra, que pede a chave privada), e
+# todo arquivo citado no índice restaurado precisa voltar com o mesmo conteúdo.
+rm -rf "$RAIZ"/.restauro-provas.*
+copia_provas=$(mktemp -d "$RAIZ/.restauro-provas.XXXXXXXX")
+mkdir -p "$RAIZ/justos-prova"
+tar '--exclude=.*.parcial' -C "$RAIZ" -cf - justos-prova 2>/dev/null |
+  tar -C "$copia_provas" -xf - --no-same-owner --no-same-permissions 2>/dev/null ||
+  falha "falha na cópia das provas"
+total=$(confere_provas "$copia_provas") || falha "prova alterada na cópia"
+if [[ -n $(consulta "$DESTINO" "SELECT to_regclass('public.justos_provas')") ]]; then
+  citadas=$(consulta "$DESTINO" "SELECT DISTINCT tenant_id || '/' || sha256 FROM public.justos_provas") \
+    || falha "falha ao ler o índice das provas"
+  while IFS= read -r citada; do
+    [[ -z "$citada" || -f "$copia_provas/justos-prova/$citada.json" ]] || falha "prova do índice sem arquivo"
+  done <<< "$citadas"
+fi
+contagens_principais+=("provas_justos $total")
 
 apaga_destino >/dev/null 2>&1 || falha "falha ao remover o banco de teste"
 limpar=0

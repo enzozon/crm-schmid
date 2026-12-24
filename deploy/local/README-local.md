@@ -260,6 +260,8 @@ está numa revisão que esse release não conhece. Se mudar algo em `deploy/loca
 - Os documentos do cadastro (`~/.local/state/crm/uploads`, spec 017g) vão num backup cifrado
   próprio, com a mesma chave: `backup/AAAA-MM-DD.uploads.tar.age` (guarda 7). A cópia para o
   Google Drive leva só o dump; os uploads vão para o HD externo junto com a pasta `backup/`.
+- As provas de coleta da Justos (`~/.local/state/crm/justos-prova`, spec 053) vão em outro, do mesmo
+  jeito: `backup/AAAA-MM-DD.provas.tar.age` (guarda 7), também sem cópia no Google Drive.
 - Rodar na hora: `systemctl --user start crm-backup.service`.
 - Ver a última execução: `journalctl --user -u crm-backup -n 5`.
 - Cópia fora do notebook: com o Google Drive para computador aberto, crie a pasta de destino e grave o caminho
@@ -272,7 +274,9 @@ O timer opcional `crm-teste-restauracao.timer` agenda o ensaio para domingo às 
 com recuperação do horário perdido e limite de 30 minutos. O ensaio usa as travas
 do backup e da atualização. Envia um dump novo diretamente ao banco descartável
 `crm_restauro_teste`, com acesso fechado aos papéis da aplicação. Confere a revisão
-Alembic e imprime apenas as contagens de inquilinos, usuários e corretores.
+Alembic e imprime apenas as contagens de inquilinos, usuários, corretores e provas da Justos.
+Copia também a pasta das provas e falha se alguma mudou de conteúdo ou se o índice cita um
+arquivo que não existe: traga o arquivo de um backup anterior com `restaurar.sh --provas`.
 
 O banco é removido ao final. Se uma interrupção impedir a limpeza, o ensaio seguinte
 recupera o destino pela marca no comentário. Um banco sem a marca exige inspeção
@@ -307,6 +311,16 @@ Para usar na produção, pare a `crm-api`, troque `~/.local/state/crm/uploads` p
 `uploads/` restaurado e rode `uv run python -m app.cadastros.expurgo` (a exclusão por retenção é
 refeita depois de restaurar, regra 16 da spec 017). O teste automático está em
 `backend/tests/test_backup_uploads.py`.
+
+As provas da Justos voltam do mesmo jeito, com o SHA-256 de cada arquivo conferido:
+
+```bash
+~/.local/state/crm/deploy/restaurar.sh --provas ~/.local/state/crm/backup/AAAA-MM-DD.provas.tar.age \
+  /caminho/no/pendrive/crm-backup.key /tmp/provas-restauradas
+```
+
+Copie os arquivos para `~/.local/state/crm/justos-prova` preservando a data (`cp -an`): o prazo de
+5 anos de um arquivo fora do índice conta por ela.
 
 Para trocar a produção por um backup, siga esta ordem:
 
@@ -453,6 +467,7 @@ e aplicar a migração 0081, rode a simulação como usuário do serviço.
 Confira as contagens com o responsável. A simulação desfaz a transação e preserva
 o disco. Documentos contam linhas, arquivos contam os anexos presentes e órfãos
 incluem a quarentena vencida. Prints e histórico contam pastas, MetLife conta pares.
+`provas_justos` conta linhas do índice com mais de 5 anos e `arquivos_prova`, os arquivos delas.
 Só depois da aprovação, habilite com `systemctl --user enable --now crm-expurgo.timer`.
 O horário é 03h40 local. Uma execução perdida pode começar logo na ativação.
 

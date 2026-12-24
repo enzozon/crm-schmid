@@ -15285,6 +15285,14 @@
               }
             ]
           },
+          "meses_com_defeito": {
+            "items": {
+              "$ref": "#/components/schemas/MesComDefeitoJustos"
+            },
+            "type": "array",
+            "title": "Meses Com Defeito",
+            "default": []
+          },
           "publicar_automatico": {
             "type": "boolean",
             "title": "Publicar Automatico",
@@ -26923,6 +26931,25 @@
         ],
         "title": "MesColetaYouse"
       },
+      "MesComDefeitoJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "MesComDefeitoJustos"
+      },
       "MesCorretoraJustos": {
         "properties": {
           "competencia": {
@@ -30167,6 +30194,21 @@
           "provisorios_antigos": {
             "type": "integer",
             "title": "Provisorios Antigos"
+          },
+          "anuais_com_estorno": {
+            "type": "integer",
+            "title": "Anuais Com Estorno",
+            "default": 0
+          },
+          "meses_com_defeito": {
+            "type": "integer",
+            "title": "Meses Com Defeito",
+            "default": 0
+          },
+          "mensais_a_conferir": {
+            "type": "integer",
+            "title": "Mensais A Conferir",
+            "default": 0
           }
         },
         "type": "object",

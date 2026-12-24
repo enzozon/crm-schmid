@@ -181,6 +181,77 @@ def test_parcela_1_repetida_recusa_mesmo_em_meses_diferentes() -> None:
         )
 
 
+def test_estorno_anual_da_mesma_parcela_no_mesmo_mes() -> None:
+    venda = linha("a", "100.00", "2026-01-10", (1, 10), "7.00")
+    estorno = linha("a", "-100.00", "2026-01-10", (1, 10), "-7.00")
+    terceira = [linha("b", v, "2026-01-05", (3, 10), c) for v, c in (("50", "5"), ("-50", "-5"))]
+    for linhas in ([venda, estorno, *terceira], [*terceira, estorno, venda]):
+        a = calcular({"2026-01": linhas})
+        assert metas(a) == {"2026-01-10": 100000}  # nem venda nova, nem desconto por conta própria
+        assert [m.documents for m in a.meses[:2]] == [1, 0]
+        assert (a.meses[0].movement_cents, a.meses[0].commission_panel_cents) == (0, 0)
+        assert a.anuais_com_estorno == 1  # a "b" não tem emissão no extrato
+
+
+def test_estorno_anual_da_parcela_1_em_outro_mes() -> None:
+    a = calcular(
+        {
+            "2026-01": [linha("a", "100.00", "2026-01-10", (1, 10), "7.00")],
+            "2026-03": [linha("a", "-100.00", "2026-01-10", (1, 2), "-7.00")],
+        }
+    )
+    assert metas(a) == {"2026-01-10": 100000}  # as parcelas são as da venda, não as do estorno
+    assert [m.commission_panel_cents for m in a.meses[:3]] == [700, 0, -700]
+    assert (a.anuais_com_estorno, a.dia_fora_do_extrato) == (1, 0)
+
+
+def test_coleta_sem_estorno_da_os_mesmos_numeros() -> None:
+    a = calcular(
+        {
+            "2026-01": [
+                linha("a", "100.07", "2026-01-10", (1, 10), "7.01"),
+                linha("m", "80.00", "2026-01-05", comissao="8.00"),
+            ],
+            "2026-02": [
+                linha("a", "100.07", "2026-01-10", (2, 10), "7.01"),
+                linha("m", "-80.00", "2026-02-05", comissao="-8.00"),
+            ],
+        }
+    )
+    assert metas(a) == {"2026-01-05": 8000, "2026-01-10": 100070}
+    assert [m.commission_panel_cents for m in a.meses[:2]] == [1501, -99]
+    assert (a.anuais_com_estorno, a.anuais_sem_parcela_1, a.dia_fora_do_extrato) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("valores", "motivo"),
+    [
+        (("100.00", "-99.99"), "linha_repetida 2026-01"),  # não corresponde à venda
+        (("100.00", "-100.00", "-100.00"), "linha_repetida 2026-01"),  # um estorno por venda
+        (("100.00", "-100.00", "100.00"), "linha_repetida 2026-01"),  # repetição positiva
+        (("-100.00", "-100.00"), "linha_repetida 2026-01"),
+        (("0.00", "0.00"), "linha_repetida 2026-01"),
+    ],
+)
+def test_o_que_nao_e_estorno_segue_recusado(valores: tuple[str, ...], motivo: str) -> None:
+    linhas = [linha("a", v, "2026-01-10", (1, 10)) for v in valores]
+    with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+        calcular({"2026-01": linhas})
+
+
+@pytest.mark.parametrize(
+    "meses", [("100.00", "-60.00"), ("-100.00", "100.00"), ("100.00", "-100.00", "100.00")]
+)
+def test_parcela_1_em_outro_mes_que_nao_e_estorno(meses: tuple[str, ...]) -> None:
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        calcular(
+            {
+                f"2026-0{n}": [linha("a", v, f"2026-0{n}-10", (1, 10))]
+                for n, v in enumerate(meses, 1)
+            }
+        )
+
+
 @pytest.mark.parametrize(
     ("linhas", "motivo"),
     [
@@ -302,6 +373,138 @@ def test_data_sem_fuso_e_resumo_de_outro_mes() -> None:
             extrato(abril, bruto("2025-04", [], **resumo))
 
 
+# --- defeito em mês já fechado (regra 15): junho é o mês aberto ---
+
+ABERTO = date(2026, 6, 1)
+MARCO = date(2026, 3, 1)
+
+
+def isolar(
+    por_mes: dict[str, list[dict[str, Any]]],
+    guardadas: dict[str, date] | None = None,
+    resumo: dict[str, str] | None = None,
+) -> Apuracao:
+    """Como `calcular`, com os meses antes de junho fechados; `resumo` muda o de março."""
+    extratos = [
+        extrato(
+            m,
+            bruto(
+                f"{m:%Y-%m}", por_mes.get(f"{m:%Y-%m}", []), **(resumo or {} if m == MARCO else {})
+            ),
+        )
+        for m in meses_ate(HOJE)
+    ]
+    return apurar(extratos, HOJE, ABERTO, guardadas)
+
+
+NOVA = linha("nova", "20.00", "2026-06-10", (1, 2), None)
+REPETIDA = linha("x", "10.00", "2026-03-04", (3, 10))
+
+
+@pytest.mark.parametrize(
+    ("linhas", "resumo", "motivo"),
+    [
+        ([REPETIDA] * 2, {}, "linha_repetida 2026-03"),
+        ([REPETIDA], {"premio": "99"}, "premio_diverge_do_resumo 2026-03"),
+        ([REPETIDA], {"comissao": "99"}, "comissao_diverge_do_resumo 2026-03"),
+        ([REPETIDA | {"comissao": None}], {}, "comissao_vazia 2026-03"),
+        ([linha("x", "0.00", "2026-03-04", (1, 1))], {}, "parcela_1_sem_premio"),
+        ([REPETIDA, linha("x", "10.00", "2026-03-04")], {}, "apolice_anual_e_mensal"),
+    ],
+)
+def test_defeito_em_mes_fechado_nao_impede_o_atual(
+    linhas: list[dict[str, Any]], resumo: dict[str, str], motivo: str
+) -> None:
+    a = isolar({"2026-03": linhas, "2026-06": [NOVA]}, resumo=resumo)
+    assert a.defeitos == {MARCO: motivo}
+    assert metas(a) == {"2026-06-10": 4000}
+
+
+def test_defeito_no_mes_aberto_recusa_mesmo_com_os_outros_fechados() -> None:
+    for linhas, motivo in (
+        ([linha("x", "10.00", "2026-06-04", (3, 10), None)] * 2, "linha_repetida 2026-06"),
+        ([linha("x", "0.00", "2026-06-04", (1, 1), None)], "parcela_1_sem_premio"),
+    ):
+        with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+            isolar({"2026-06": linhas})
+    # a parcela 1 repetida chega ao mês aberto: contaria como venda nova
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        isolar({"2026-03": [linha("a", "9", "2026-03-04", (1, 2))], "2026-06": [
+            linha("a", "9", "2026-06-04", (1, 2), None)]})  # fmt: skip
+    # a linha do mês com defeito cai, em São Paulo, no mês aberto
+    with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
+        isolar({"2026-03": [REPETIDA, REPETIDA, linha("a", "9", "2026-06-01", (1, 2))]})
+
+
+def test_sem_defeito_o_mes_fechado_nao_muda_a_conta() -> None:
+    por_mes = {
+        "2026-03": [linha("a", "10.00", "2026-03-04", (1, 10)), linha("m", "5.00", "2026-03-05")],
+        "2026-06": [NOVA, linha("m", "5.00", "2026-06-05", comissao=None)],
+    }
+    assert isolar(por_mes) == calcular(por_mes)
+    assert calcular(por_mes).defeitos == {}
+
+
+def test_mensal_nao_vira_venda_nova_por_faltar_o_mes_em_que_comecou() -> None:
+    mensais = ("lida", "velha", "ja", "?")
+    junho = [NOVA, *(linha(a, "50.00", "2026-06-05", comissao=None) for a in mensais)]
+    por_mes = {
+        "2026-03": [REPETIDA, REPETIDA, linha("lida", "50.00", "2026-03-05")],
+        "2026-06": junho,
+    }
+    guardadas = {"velha": date(2026, 3, 9), "ja": date(2026, 6, 5)}
+    a = isolar(por_mes, guardadas)
+    # só a que o CRM já tinha visto nascer em junho; a que ninguém conhece fica a conferir
+    assert metas(a) == {"2026-06-05": 5000, "2026-06-10": 4000}
+    assert a.mensais_a_conferir == 1
+    with pytest.raises(FalhaLista, match="^linha_repetida 2026-03$"):
+        isolar(por_mes)  # sem o que já foi guardado, não há como separar
+    # a anual conhecida de outro mês não é venda nova
+    with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
+        isolar(por_mes, guardadas | {"nova": date(2026, 3, 1)})
+
+
+def test_estorno_com_a_cobranca_em_mes_ilegivel_nao_recusa_o_atual() -> None:
+    estorno = linha("a", "-9.00", "2026-06-04", (1, 2), None)
+    a = isolar({"2026-03": [REPETIDA] * 2, "2026-06": [estorno, NOVA]})
+    assert metas(a) == {"2026-06-10": 4000}
+    with pytest.raises(FalhaLista, match="^parcela_1_sem_premio$"):
+        isolar({"2026-06": [estorno, NOVA]})
+
+
+def test_mensal_com_devolucao_em_mes_ilegivel_sai_da_conferencia() -> None:
+    """Sem a linha da devolução, o cancelamento já descontado voltaria como crédito."""
+    a = isolar({"2026-02": [linha("m", "50.00", "2026-02-05")], "2026-03": [REPETIDA] * 2})
+    assert a.emissoes == []
+
+
+def test_leitura_isola_so_o_mes_fechado() -> None:
+    def pagina(ruim: str, resposta: dict[str, Any]) -> MagicMock:
+        pg = MagicMock(url="https://assessorias.justos.com.br/producao")
+        pg.locator.return_value.count.return_value = 0
+        pg.evaluate.side_effect = lambda _js, mes: resposta if mes == ruim else bruto(mes, [])
+        return pg
+
+    sem_data = bruto("2026-03", [REPETIDA, REPETIDA | {"apolice": "y", "movido_em": None}])
+    [e] = [e for e in coletor.ler_extratos(pagina("2026-03", sem_data), HOJE, ABERTO) if e.defeito]
+    assert (e.mes, e.defeito, [li.apolice for li in e.linhas]) == (
+        MARCO,
+        "formato_novo data",
+        ["x"],
+    )
+    faltou = {"erro": "paginacao_incompleta"}
+    extratos = coletor.ler_extratos(pagina("2026-03", faltou), HOJE, ABERTO)
+    assert apurar(extratos, HOJE, ABERTO).defeitos == {MARCO: "paginacao_incompleta"}
+    for mes, resposta, abertura in (
+        ("2026-06", faltou, ABERTO),
+        ("2026-03", faltou, None),
+        ("2026-03", {"erro": "erro_portal"}, ABERTO),
+        ("2026-03", {"erro": "navegador_sem_login"}, ABERTO),
+    ):
+        with pytest.raises(FalhaLista, match=f"^{resposta['erro']}$"):
+            coletor.ler_extratos(pagina(mes, resposta), HOJE, abertura)
+
+
 # --- leitura na página (Chromium real, API simulada, sem rede) ---
 
 SEGREDOS = ("Segurado Fictício", "ABC1D23", "00000000191", "token-ficticio", "Corretora Fictícia")
@@ -331,6 +534,7 @@ class Api:
         self.cortar_pagina_2 = False
         self.total_pagina_2: int | None = None
         self.sem_resumo = False
+        self.quedas = 0  # quantas consultas a rede ainda derruba
         self.pedidos: list[tuple[str, str | None]] = []
 
     def responder(self, rota: Route) -> None:
@@ -344,6 +548,10 @@ class Api:
             return
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         self.pedidos.append((url.query, rota.request.headers.get("authorization")))
+        if self.quedas:
+            self.quedas -= 1
+            rota.abort("connectionreset")
+            return
         n = int(q["page"])
         dados = self.itens[(n - 1) * 100 : n * 100]
         if self.cortar_pagina_2 and n == 2:
@@ -460,6 +668,56 @@ def test_falhas_da_leitura(pagina: Page, api: Api) -> None:
     assert motivo() == "navegador_sem_login"
     pagina.evaluate("localStorage.clear()")
     assert motivo() == "navegador_sem_login"
+
+
+def test_queda_de_rede_repete_uma_vez_com_espera(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    esperas: list[float] = []
+    monkeypatch.setattr(pagina, "wait_for_timeout", esperas.append)
+    api.itens = [_item(0)]
+    api.quedas = 1
+    maio = date(2025, 5, 1)
+    assert [e.total for e in coletor.ler_extratos(pagina, maio)] == [1, 1]
+    assert esperas == [coletor.ESPERA_REDE_MS] and coletor.ESPERA_REDE_MS >= 10_000
+    assert len(api.pedidos) == 3  # abril duas vezes, maio uma
+    api.quedas, api.pedidos = 5, []
+    with pytest.raises(FalhaLista, match="^erro_portal$"):
+        coletor.ler_extratos(pagina, maio, date(2025, 5, 1))  # nem isola o mês fechado
+    assert len(api.pedidos) == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "motivo"), [(429, "excesso_de_consultas"), (500, "erro_portal")]
+)
+def test_resposta_de_erro_nao_repete_na_hora(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch, status: int, motivo: str
+) -> None:
+    monkeypatch.setattr(pagina, "wait_for_timeout", lambda _: pytest.fail("não deveria esperar"))
+    api.status = status
+    with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+        coletor.ler_extratos(pagina, date(2025, 5, 1), date(2025, 5, 1))
+    assert len(api.pedidos) == 1
+
+
+def test_queda_de_rede_nao_faz_login(
+    pagina: Page, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    from app.justos import coleta
+
+    api.quedas = 1
+
+    def ler_na_aba(seguradora: str, leitor: Any, *, reservar_login: Any) -> Any:
+        return listas._ler(pagina, leitor, reservar_login, listas._TELA_LOGIN[seguradora])
+
+    monkeypatch.setattr(pagina, "wait_for_timeout", lambda _: None)
+    monkeypatch.setattr(listas, "ler_na_aba", ler_na_aba)
+    monkeypatch.setattr(listas, "entrar", lambda _: pytest.fail("não deveria entrar"))
+    monkeypatch.setattr(coleta, "_reservar_login", lambda *_: pytest.fail("não deveria reservar"))
+    extratos, _ = coleta._ler_portal(MagicMock(), uuid4(), date(2025, 4, 30), com_lista=False)
+    assert [e.total for e in extratos] == [101]
 
 
 def test_401_com_a_tela_aberta_entra_uma_vez_e_volta_a_tela(
