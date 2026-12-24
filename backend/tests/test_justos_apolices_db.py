@@ -296,7 +296,7 @@ def test_lista_fora_do_ar_mantem_os_originais_e_avisa(
 
 
 def test_anual_ativa_sem_nenhuma_linha_no_extrato_vira_pendencia(
-    time_a: Time, owner_engine: Engine, portal: Any
+    time_a: Time, owner_engine: Engine, portal: Any, capsys: Any
 ) -> None:
     def sem_linha() -> Any:
         return estado(time_a)["pendencias"]["anuais_sem_linha"]
@@ -316,6 +316,8 @@ def test_anual_ativa_sem_nenhuma_linha_no_extrato_vira_pendencia(
     coletar(owner_engine, time_a, portal, 10, lista, ABERTA, linhas)
     assert sem_linha() == 0
     assert realizado(time_a) == 200000
+    saida = capsys.readouterr().out
+    assert "justos_renda: concluida" in saida and "anuais_sem_linha" not in saida
 
 
 def test_isolamento_e_permissoes(

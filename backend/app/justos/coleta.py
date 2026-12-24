@@ -456,7 +456,9 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
             falha = "falha_na_coleta"
         else:
-            print(f"justos_renda: concluida {contagens.model_dump_json()}")
+            # A contagem das sem linha não passa por aqui: `apolices.aplicar` a grava à parte.
+            resumo = contagens.model_dump_json(exclude={"anuais_sem_linha"})
+            print(f"justos_renda: concluida {resumo}")
             if defeitos:
                 _avisar_defeitos(engine, tenant, defeitos)
             if a_conferir:
