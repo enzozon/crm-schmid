@@ -8946,6 +8946,8 @@ export interface components {
             dia_fora_do_extrato: number;
             /** Provisorios Antigos */
             provisorios_antigos: number;
+            /** Anuais Sem Linha */
+            anuais_sem_linha?: number | null;
         };
         /** PessoaMetas */
         PessoaMetas: {
