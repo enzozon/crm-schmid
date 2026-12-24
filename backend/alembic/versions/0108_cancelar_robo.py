@@ -1,7 +1,7 @@
 """A equipe cancela a execução do robô que ficou pendente (#542)
 
 Revision ID: 0108
-Revises: 0093
+Revises: 0094
 Create Date: 2026-12-24
 
 - cadastro_cancelar_robo(uuid): gestor/administrativo; só a execução 'pendente' do par. O status do
@@ -21,7 +21,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0108"
-down_revision = "0093"
+down_revision = "0094"
 branch_labels = None
 depends_on = None
 

@@ -729,11 +729,19 @@ def aprovado(
 
 @pytest.mark.navegador
 def test_duas_aprovacoes_geram_um_unico_cadastro(
-    aprovado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+    batidas: list[str],
+    aprovado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
 ) -> None:
     preparo = execucao(owner_engine, "preparar")
+    # R16: uma batida por passo, no preparo e no envio
+    assert batidas == ["youse"] * len(preparo["tempos"][0]["passos"]) and len(batidas) > 3
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
+    batidas.clear()
     assert enviar(owner_engine, falsa) == "enviado"
+    assert set(batidas) == {"youse"} and len(batidas) > 3
     assert enviar(owner_engine, falsa) is None
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
     (criado,) = falsa.criados
@@ -861,6 +869,7 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     situacao: str,
     motivo: str | None,
     consta: bool,
+    batidas: list[str],
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_ENVIO_MS", 1_000)
     falsa.criar, falsa.modos["paginas"] = resposta, 3
@@ -872,6 +881,8 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     assert depois.count("queryCnpjValidator") == 1
     assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
+    # a busca na carteira ainda é o trecho entre o clique e a confirmação: não bate o ponto
+    assert set(batidas) == {"youse"}
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
 
 

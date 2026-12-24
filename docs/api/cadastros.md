@@ -691,7 +691,7 @@ Tira da fila a execução do robô que ainda não começou, em qualquer etapa e 
 - `409` · `robo_em_execucao`: o robô já começou, e nada muda. `sem_execucao_pendente`: não há execução na fila. Corpo de tipo [`CancelamentoRecusado`](#cancelamentorecusado).
 - `422` · Campo ou combinação de valores fora das regras.
 
-**Efeitos.** A execução fica no histórico como `cancelada`, com o motivo `cancelada_pela_equipe`, e o status do par não muda. Grava o histórico do par e a auditoria `cancelar_robo`. Nada volta à fila sozinho: o preparo exige novo disparo, e o envio exige nova confirmação do gestor. Na Youse, quando o cadastro já foi criado, a execução volta a `faltam_documentos`, e o novo disparo só anexa os documentos pendentes. Não conta como falha do robô.
+**Efeitos.** A execução fica no histórico como `cancelada`, com o motivo `cancelada_pela_equipe`, e o status do par não muda. Grava o histórico do par e a auditoria `cancelar_robo`. Nada volta à fila sozinho: o preparo exige novo disparo, e o envio exige nova confirmação do gestor. Na Youse, quando o cadastro já foi criado, a execução volta a `faltam_documentos`, e o novo disparo só anexa os documentos pendentes; se havia uma falha antes do disparo, o motivo e a hora dela voltam, e ela segue contando. O cancelamento em si não conta como falha do robô.
 
 **Exemplo fictício de requisição.**
 

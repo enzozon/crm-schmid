@@ -100,7 +100,9 @@ def versao_batimento(valor: str | None) -> Versao | None:
         data = date.fromisoformat(dia)
     except ValueError:
         return None
-    return Versao(codigo=codigo, data=data, atual=valor == batimento.VERSAO)
+    # só o commit conta (a data é a da pasta do release); API sem versão conhecida não acusa ninguém
+    da_api = batimento.VERSAO
+    return Versao(codigo=codigo, data=data, atual=da_api is None or da_api.split()[-1] == codigo)
 
 
 class Pausa(BaseModel):
@@ -130,6 +132,7 @@ class Cartao(BaseModel):
     pedido_pendente: bool
     rodando: bool
     ultima_rodada: UltimaRodada | None
+    ultima_previa_em: datetime | None  # última prévia pronta; nulo nas rotinas
 
 
 class ErroRobo(UltimoErro):
@@ -224,10 +227,28 @@ def quadro_saude(db: Session) -> Quadro:
     ultimas = {
         r.robo: r
         for r in db.execute(
+            # previa_em: sucesso é prévia pronta (vencida também conta) ou envio feito. O envio é
+            # sempre a última finalização do par (dali o par não volta à fila); só o conciliado
+            # pelo robô pode ter outra depois, e o código o denuncia. Do mais novo para o mais
+            # antigo, para no primeiro que não é envio.
             text("""
-        SELECT DISTINCT ON (robo) robo,em,codigo FROM robos_eventos()
-        WHERE origem <> 'pedido' AND codigo IS DISTINCT FROM 'cancelada_pela_equipe'
-        ORDER BY robo,em DESC,id DESC
+        WITH eventos AS MATERIALIZED (SELECT * FROM robos_eventos() WHERE origem <> 'pedido'),
+        ultimos AS (
+            SELECT DISTINCT ON (robo) robo,em,codigo FROM eventos
+             WHERE codigo IS DISTINCT FROM 'cancelada_pela_equipe'
+             ORDER BY robo,em DESC,id DESC
+        )
+        SELECT u.*, p.em AS previa_em FROM ultimos u LEFT JOIN LATERAL (
+            SELECT s.em FROM (
+                SELECT e.id,e.par_id,e.em FROM eventos e
+                 WHERE e.robo = u.robo AND e.origem = 'execucao' AND e.sucesso
+                   AND e.codigo IS DISTINCT FROM 'reconciliado_auto'
+                 ORDER BY e.em DESC OFFSET 0
+            ) s
+             WHERE NOT EXISTS (
+                SELECT FROM cadastro_ler_finalizacao(s.par_id) f WHERE f.id::text = s.id)
+             ORDER BY s.em DESC LIMIT 1
+        ) p ON true
     """)
         )
     }
@@ -397,6 +418,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 )
                 if rodada
                 else None,
+                ultima_previa_em=ultima.previa_em if ultima else None,
             )
         )
     return cartoes

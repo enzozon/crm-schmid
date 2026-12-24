@@ -423,10 +423,10 @@ def test_0108_sobe_desce_e_sobe(
     assert cancelar(equipe["gestor"], disparado).status_code == 200
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     try:
-        recusa = _alembic("downgrade", "0093")
+        recusa = _alembic("downgrade", "0094")
         assert recusa.returncode != 0 and "0108 recusado" in recusa.stdout + recusa.stderr
         monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
-        desce = _alembic("downgrade", "0093")
+        desce = _alembic("downgrade", "0094")
         assert desce.returncode == 0, desce.stderr
         desceu = tuple(_owner(owner_engine, ESTADO).one())
         assert not desceu[0] and not any(MOTIVO in f for f in desceu[1:3])

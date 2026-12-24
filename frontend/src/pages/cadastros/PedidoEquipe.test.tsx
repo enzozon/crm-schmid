@@ -596,7 +596,8 @@ describe('Pedido equipe, leitura local, divergências e documento_socios (spec 0
 
   it.each([
     [404, 'Sem permissão', 'O documento já não está no pedido.'],
-    [409, 'par_liberado', 'Este documento já valeu para uma seguradora liberada e não pode ser removido.'],
+    [409, 'par_liberado', 'Este documento já valeu para uma seguradora liberada e não há outra cópia igual no pedido. Ele não pode ser removido.'],
+    [409, 'youse_aguarda_documentos', 'O cadastro da Youse parou por falta de documentos e vai continuar com a lista já aprovada. Conclua ou reconcilie a Youse antes de remover este documento.'],
     [409, 'robo_em_execucao', 'O robô está usando o pedido. Tente quando ele terminar.'],
   ] as const)('remoção de documento com erro %i %s exibe mensagem clara', async (status, detail, esperado) => {
     window.history.replaceState(null, '', `/cadastros/pedidos/${PEDIDO_ID}`);

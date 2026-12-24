@@ -77,6 +77,8 @@ export interface Cartao {
   envio_real: boolean | null;
   pausado_motivo: string | null;
   versao: VersaoRobo | null;
+  /** Última prévia pronta, ainda que vencida; null se nunca houve. */
+  ultima_previa_em: string | null;
 }
 
 export interface ItemFila {
