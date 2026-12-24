@@ -24,7 +24,7 @@ O Enzo abre uma tela e vê, com prova, se o CRM bate com o que foi extraído de 
 | Coluna | Justos | Bradesco | Youse |
 |---|---|---|---|
 | Portal | `summary` por mês (`coletor.py:163` `extrato`, campos `bilhetes_issued`, `statement_gross`) | PDF/XLSX do BI e "Prêmio aceito"; totais do próprio arquivo (`producao/importacoes.py:71` `totais`) | **não existe hoje** (robô só cadastra pedido: `robos/youse.py`; sem leitura de produção) |
-| Arquivo extraído | linhas lidas em memória (`coletor.py:87` `Linha`); **não é guardado hoje** | arquivo enviado/coletado; guarda nome, SHA-256 e tamanho, **não o conteúdo** (`importacoes.py:224`, `arquivo_bytes` é inteiro) | **não existe hoje** |
+| Arquivo extraído | linhas lidas em memória (`coletor.py` `Linha`), guardadas por mês como prova (`justos/prova.py`) | arquivo enviado/coletado; guarda nome, SHA-256 e tamanho, **não o conteúdo** (`importacoes.py:224`, `arquivo_bytes` é inteiro) | **não existe hoje** |
 | Banco | `justos_renda_importacoes.payload` (pacote v1, `coleta.py:45`) e detalhe por corretora (`corretoras.py:98`) | `importacoes_producao` + produção/parcelas (0004), impressão do conteúdo (`importacoes.py:109`) | **não existe hoje** |
 | Tela | Produção Justos (`frontend/src/pages/producao/JustosPage.tsx`) | Produção Bradesco (`frontend/src/pages/producao/`) | **não existe hoje** |
 | Metas | `justos_renda_competencias` (publicadas, 0083/0085) | `metas_sincronizar_acumulado_bradesco` (`metas/coleta.py:30`) | **não existe hoje** |
@@ -35,8 +35,19 @@ Cada linha "não existe hoje" aparece na tela como **sem prova**, nunca vazia ne
 
 ## Arquivo de prova
 - Guardar **5 anos** o que foi extraído, **sem nome, CPF nem placa** (a Justos já descarta nome e placa antes de sair do navegador; `auditoria` §8), **fora do git**, diretório com permissão 0700/arquivos 0600, **dentro do backup** (`deploy/`).
-- Hoje: a leitura da Justos **não é guardada**; o Bradesco guarda nome, SHA-256 e tamanho, não o conteúdo (conferido em `importacoes.py:224` e 0004:747). Conferir na entrega c se `resumo` (jsonb) traz algo além de contagens e soma.
+- A leitura da Justos é guardada desde a #506 (abaixo). O Bradesco guarda nome, SHA-256 e tamanho, não o conteúdo (conferido em `importacoes.py:224` e 0004:747). Conferir na entrega c se `resumo` (jsonb) traz algo além de contagens e soma.
 - Arquivo que não puder ser limpo **não é guardado**; para o Enzo decidir antes. Mês sem arquivo guardado vira "sem prova" na reconferência.
+
+### Justos (#506, parte 1)
+- **Quando:** a cada coleta aceita, um arquivo por mês lido, desde 04/2025. Mês com defeito também é guardado, com o código do motivo; se não deu para ler inteiro, fica sem o resumo.
+- **O que tem:** regra e versão, mês, resumo do portal (linhas, prêmio, comissão, provisório) e, por linha, tipo, HMAC da apólice, HMAC da corretora, parcela, data e hora, prêmio e comissão. A lista é fixa no código: campo novo do portal não entra. O HMAC da apólice é o mesmo da spec 052, o que permite cruzar com os cancelamentos. Corretora com CPF fica só com a marca `pf`.
+- **A hora da coleta fica no índice, não no arquivo.** Com ela no conteúdo, a mesma leitura teria outro SHA-256 a cada dia. As linhas são ordenadas, então a ordem do portal também não muda o SHA-256.
+- **Onde:** `$CRM_RAIZ/justos-prova/<tenant>/<sha256>.json` (padrão `~/.local/state/crm`), 0700 e 0600, por arquivo temporário e troca. Conteúdo repetido não gera outro arquivo.
+- **Índice:** `justos_provas` (migração 0102), uma linha por coleta e mês: hora, posição gravada, SHA-256, tamanho, regra e versão. Só gestor e administrativo do tenant leem; só a coleta grava.
+- **Falha não derruba a coleta nem muda valor.** O mês fica sem prova e sai um aviso só com o código. Sem o segredo das apólices, nenhum mês tem prova.
+- **Banco e disco:** o índice só é gravado depois do arquivo. Se a transação cair, sobra arquivo sem índice, nunca o contrário. Cada coleta confere se os arquivos do índice existem e têm o tamanho gravado, e avisa uma vez por conjunto de meses. Quem lê a prova confere também o SHA-256: arquivo alterado vale como ausente.
+- **Retenção:** 5 anos a partir da última coleta que usou o arquivo. O expurgo diário tira as linhas vencidas do índice e depois apaga os arquivos que nenhuma coleta usa; `expurgo.sh --dry-run` só conta. Arquivo fora do índice também espera 5 anos, para não perder prova depois de restaurar um banco antigo.
+- **Backup:** `AAAA-MM-DD.provas.tar.age`, cifrado com a mesma chave (guarda 7). `restaurar.sh --provas` e o ensaio semanal conferem o SHA-256 de cada arquivo; o ensaio também exige o arquivo de cada linha do índice.
 
 ## Quem vê
 Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comissão** só para quem edita Metas (`app_current_editor_metas()`, `metas/rotas.py:162`; precedente `rotas.py:304`). Comercial não vê. Se a seguradora tem regra mais restrita, vale a mais restrita: a **Youse** é só do gestor (decisão do Enzo em 22/12/2026, PR #433).
@@ -66,7 +77,7 @@ a) esta spec e os protótipos; b) Justos (segundo cálculo da t477c, arquivo de 
 - **Comissão do Bradesco (Enzo, 23/12/2026):** o mês do Bradesco pode aparecer como "confere" com a comissão sem prova, porque o arquivo do BI não traz comissão. A comissão continua marcada "sem prova" e não vai para as Metas.
 - **Marcar conferido (Enzo, 23/12/2026):** é por seguradora e só fica travado quando alguma medida diverge.
 - A tolerância de 1 centavo por linha vale também para a comissão. Os 2 centavos por corretora vistos na auditoria são a soma de linhas e cabem nela.
-- Guardar a leitura da Justos por 5 anos, sem nome, CPF nem placa: aprovado no pedido de 23/12/2026. A spec 046 é atualizada na entrega b.
+- Guardar a leitura da Justos por 5 anos, sem nome, CPF nem placa: aprovado no pedido de 23/12/2026. A spec 046 foi atualizada na #506.
 
 ## Fora do escopo
 Corrigir cancelamento da Justos (#474), robôs novos de outras seguradoras (seção 5 do pedido), qualquer valor real em fixtures.

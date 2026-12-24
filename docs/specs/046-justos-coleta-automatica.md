@@ -70,6 +70,7 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 ## Dados pessoais envolvidos
 - O extrato traz nome do segurado e placa. O coletor lê só os campos de valor, parcela, data e identificador da apólice; nome e placa são descartados na memória, nunca gravados, impressos ou enviados.
 - O identificador da apólice fica só na memória da coleta. O banco recebe somas por dia e por mês e, desde a [spec 052](052-justos-cancelamentos.md), um código irreversível (HMAC) por apólice.
+- Desde a [spec 053](053-conferencia-de-dados.md) (#506), as linhas usadas em cada coleta aceita ficam guardadas por 5 anos fora do banco, como arquivo de prova: apólice e corretora só por HMAC, parcela, data e valores. Nome, placa, CPF e o identificador da apólice em claro continuam fora. Falha ao guardar a prova não derruba a coleta.
 
 ## Fonte de dados
 - Portal de assessorias da Justos, consulta `production` por mês, 100 linhas por página, pela sessão já aberta no Chrome dos robôs. Token lido dentro da página e nunca registrado.
