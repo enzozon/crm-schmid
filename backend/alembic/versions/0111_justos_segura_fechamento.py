@@ -1,7 +1,7 @@
 """Justos: mês antigo ilegível segura o fechamento (spec 046, regra 15, #556)
 
 Revision ID: 0111
-Revises: 0095
+Revises: 0094
 Create Date: 2026-12-24
 
 - justos_renda_importacoes.segura_desde: primeiro mês aberto em que a leitura deixou venda mensal a
@@ -17,7 +17,7 @@ from pathlib import Path
 from alembic import op
 
 revision = "0111"
-down_revision = "0095"
+down_revision = "0094"
 branch_labels = None
 depends_on = None
 
