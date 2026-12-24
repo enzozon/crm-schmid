@@ -153,11 +153,26 @@ class PendenciasJustos(BaseModel):
     mensais_com_duas_cobrancas: int
     dia_fora_do_extrato: int
     provisorios_antigos: int  # meses provisórios anteriores ao mês passado
+    # Com padrão: a última coleta guardada pode ser de antes destas contagens.
+    anuais_com_estorno: int = 0  # parcela devolvida: a comissão cai, as Metas ficam a conferir
+    estornos_sem_cobranca: int = 0  # devolução de anual sem a cobrança dela no extrato
+    meses_com_defeito: int = 0  # meses fechados com os números que já tinham
+    mensais_a_conferir: int = 0  # soma de `meses_a_conferir`
 
 
 class CompetenciaPulada(BaseModel):
     competencia: date
     motivo: Literal["lancamento_manual", "outro_titular"]
+
+
+class MesComDefeitoJustos(BaseModel):
+    competencia: date
+    motivo: str  # em português
+
+
+class MesAConferirJustos(BaseModel):
+    competencia: date
+    quantidade: int  # vendas mensais fora das Metas
 
 
 class FechamentoPendenteJustos(BaseModel):
@@ -172,6 +187,10 @@ class ColetaJustos(BaseModel):
     ultima_tentativa_em: datetime | None = None
     falha: str | None = None  # motivo da última tentativa, em português
     pendencias: PendenciasJustos | None = None
+    # Meses fechados que a última coleta não conferiu: seguem com os números que já tinham.
+    meses_com_defeito: list[MesComDefeitoJustos] = []
+    # Meses com venda mensal em conferência, também os que já fecharam sem ela.
+    meses_a_conferir: list[MesAConferirJustos] = []
     publicar_automatico: bool = False
     # Vazio com a automática inativa: falta a primeira publicação do editor.
     suspensa_por: Literal["despublicada", "titular_trocado", "coleta_desligada"] | None = None

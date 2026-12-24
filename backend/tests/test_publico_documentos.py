@@ -336,8 +336,9 @@ def test_comprovante_bancario_aceito_e_limitado(
         {"tipo": "comprovante_bancario", "max": maximo},
         {"tipo": "contrato_social", "max": 1},
     ]
-    for _ in range(maximo):
-        assert enviar(portal, token, PDF, tipo="comprovante_bancario").status_code == 201
+    for n in range(maximo):
+        corpo = PDF + b"%" * n  # o mesmo arquivo seria recusado como repetido
+        assert enviar(portal, token, corpo, tipo="comprovante_bancario").status_code == 201
     recusado = enviar(portal, token, PDF, tipo="comprovante_bancario")
     assert (recusado.status_code, recusado.json()["detail"]) == (422, {"campo": "cota"})
     assert len(linhas(owner_engine)) == len(arquivos(raiz)) == maximo
@@ -355,8 +356,8 @@ def test_cota_do_tipo_e_tipo_fora_da_uniao(
     assert len(linhas(owner_engine)) == 1 and len(arquivos(raiz)) == 1
     # bradesco no mesmo pedido: vale o maior max (3)
     token_b = criar(portal, ("excelsior", "bradesco"))
-    for _ in range(3):
-        assert enviar(portal, token_b, PDF).status_code == 201
+    for n in range(3):
+        assert enviar(portal, token_b, PDF + b"%" * n).status_code == 201
     assert enviar(portal, token_b, PDF).status_code == 422
 
 

@@ -445,6 +445,9 @@ confira quem lê o chat e só então rode `systemctl --user enable --now crm-res
 
 ## Expurgo diário LGPD
 
+Dados bancários dos pedidos: 5 anos depois do último par (pedido com par concluído e todos
+finais); sem par concluído, 12 meses depois do último movimento.
+
 O instalador copia as unidades sem habilitar o timer. Depois de atualizar o backend
 e aplicar a migração 0081, rode a simulação como usuário do serviço.
 

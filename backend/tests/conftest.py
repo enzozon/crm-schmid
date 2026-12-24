@@ -245,6 +245,35 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.fixturenames.append("volta_ao_head")  # type: ignore[attr-defined]
 
 
+@pytest.fixture
+def batidas(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Quem bateu o ponto a cada passo (a batida real também acontece).
+
+    Batida entre a intenção de envio e a confirmação sai como "<robô> no envio".
+    """
+    from app.robos import batimento
+
+    robos: list[str] = []
+    original = batimento.presenca
+
+    def presenca(engine: Engine, robo: str) -> None:
+        with engine.connect() as conn:
+            # na Youse, o id guardado é a confirmação do cadastro; na MAPFRE, só o rascunho
+            enviando = conn.execute(
+                text(
+                    "SELECT EXISTS (SELECT FROM robo_execucoes e"
+                    " JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)"
+                    " WHERE e.situacao = 'rodando' AND e.intencao_clique_em IS NOT NULL"
+                    " AND (s.seguradora <> 'youse' OR e.provedor_rascunho_id IS NULL))"
+                )
+            ).scalar_one()
+        robos.append(f"{robo} no envio" if enviando else robo)
+        original(engine, robo)
+
+    monkeypatch.setattr(batimento, "presenca", presenca)
+    return robos
+
+
 @pytest.fixture(scope="session")
 def migration_url() -> str:
     return db_url("MIGRATION_DATABASE_URL")

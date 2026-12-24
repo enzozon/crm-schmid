@@ -515,7 +515,8 @@ def _remover(db: Session, token_hash: bytes, documento: uuid.UUID) -> str:
 @router.delete("/documentos/{documento}", status_code=204, responses={403: {}, 422: {}})
 async def remover_documento(request: Request, db: SessaoPublico, documento: uuid.UUID) -> None:
     """Mesmo token e Turnstile do envio. Só documento do próprio pedido, antes de ir à
-    seguradora; o arquivo sai do armazenamento depois do commit do banco."""
+    seguradora; o arquivo sai do armazenamento depois do commit do banco. 422
+    `remocao_indisponivel`: o documento não pode ser removido agora."""
     ip = ip_publico(request)
     exigir(LIMITES["documento_ip"], ip)
     token = request.headers.get(CABECALHO_TOKEN, "")

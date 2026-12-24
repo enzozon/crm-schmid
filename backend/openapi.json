@@ -9252,7 +9252,7 @@
           "cadastros"
         ],
         "summary": "Remover Documento",
-        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado; 409 `robo_em_execucao` com o rob\u00f4 rodando.",
+        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado e n\u00e3o sobra c\u00f3pia igual (mesmo tipo e conte\u00fado); 409\n`youse_aguarda_documentos` se a Youse vai retomar com a lista aprovada; 409\n`robo_em_execucao` com o rob\u00f4 rodando.",
         "operationId": "remover_documento_cadastros_pedidos__id__documentos__documento__delete",
         "parameters": [
           {
@@ -12536,7 +12536,7 @@
           "publico"
         ],
         "summary": "Remover Documento",
-        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco.",
+        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco. 422\n`remocao_indisponivel`: o documento n\u00e3o pode ser removido agora.",
         "operationId": "remover_documento_publico_documentos__documento__delete",
         "parameters": [
           {
@@ -14841,6 +14841,18 @@
                 "type": "null"
               }
             ]
+          },
+          "ultima_previa_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Previa Em"
           }
         },
         "type": "object",
@@ -14862,7 +14874,8 @@
           "acionavel",
           "pedido_pendente",
           "rodando",
-          "ultima_rodada"
+          "ultima_rodada",
+          "ultima_previa_em"
         ],
         "title": "Cartao"
       },
@@ -15408,6 +15421,22 @@
                 "type": "null"
               }
             ]
+          },
+          "meses_com_defeito": {
+            "items": {
+              "$ref": "#/components/schemas/MesComDefeitoJustos"
+            },
+            "type": "array",
+            "title": "Meses Com Defeito",
+            "default": []
+          },
+          "meses_a_conferir": {
+            "items": {
+              "$ref": "#/components/schemas/MesAConferirJustos"
+            },
+            "type": "array",
+            "title": "Meses A Conferir",
+            "default": []
           },
           "publicar_automatico": {
             "type": "boolean",
@@ -27263,6 +27292,25 @@
         ],
         "title": "MedidaConferida"
       },
+      "MesAConferirJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "quantidade"
+        ],
+        "title": "MesAConferirJustos"
+      },
       "MesCancelamentosJustos": {
         "properties": {
           "competencia": {
@@ -27334,6 +27382,25 @@
           "regras_falhas"
         ],
         "title": "MesColetaYouse"
+      },
+      "MesComDefeitoJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "MesComDefeitoJustos"
       },
       "MesConferido": {
         "properties": {
@@ -30618,6 +30685,26 @@
           "provisorios_antigos": {
             "type": "integer",
             "title": "Provisorios Antigos"
+          },
+          "anuais_com_estorno": {
+            "type": "integer",
+            "title": "Anuais Com Estorno",
+            "default": 0
+          },
+          "estornos_sem_cobranca": {
+            "type": "integer",
+            "title": "Estornos Sem Cobranca",
+            "default": 0
+          },
+          "meses_com_defeito": {
+            "type": "integer",
+            "title": "Meses Com Defeito",
+            "default": 0
+          },
+          "mensais_a_conferir": {
+            "type": "integer",
+            "title": "Mensais A Conferir",
+            "default": 0
           }
         },
         "type": "object",

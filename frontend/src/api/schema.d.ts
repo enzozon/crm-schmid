@@ -2495,7 +2495,9 @@ export interface paths {
         /**
          * Remover Documento
          * @description Só em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`
-         *     se já valeu para um par liberado; 409 `robo_em_execucao` com o robô rodando.
+         *     se já valeu para um par liberado e não sobra cópia igual (mesmo tipo e conteúdo); 409
+         *     `youse_aguarda_documentos` se a Youse vai retomar com a lista aprovada; 409
+         *     `robo_em_execucao` com o robô rodando.
          */
         delete: operations["remover_documento_cadastros_pedidos__id__documentos__documento__delete"];
         options?: never;
@@ -3543,7 +3545,8 @@ export interface paths {
         /**
          * Remover Documento
          * @description Mesmo token e Turnstile do envio. Só documento do próprio pedido, antes de ir à
-         *     seguradora; o arquivo sai do armazenamento depois do commit do banco.
+         *     seguradora; o arquivo sai do armazenamento depois do commit do banco. 422
+         *     `remocao_indisponivel`: o documento não pode ser removido agora.
          */
         delete: operations["remover_documento_publico_documentos__documento__delete"];
         options?: never;
@@ -4271,6 +4274,8 @@ export interface components {
             /** Rodando */
             rodando: boolean;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
+            /** Ultima Previa Em */
+            ultima_previa_em: string | null;
         };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {
@@ -4408,6 +4413,16 @@ export interface components {
             /** Falha */
             falha?: string | null;
             pendencias?: components["schemas"]["PendenciasJustos"] | null;
+            /**
+             * Meses Com Defeito
+             * @default []
+             */
+            meses_com_defeito: components["schemas"]["MesComDefeitoJustos"][];
+            /**
+             * Meses A Conferir
+             * @default []
+             */
+            meses_a_conferir: components["schemas"]["MesAConferirJustos"][];
             /**
              * Publicar Automatico
              * @default false
@@ -8043,6 +8058,16 @@ export interface components {
             /** Diferenca */
             diferenca?: string | null;
         };
+        /** MesAConferirJustos */
+        MesAConferirJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Quantidade */
+            quantidade: number;
+        };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {
             /**
@@ -8078,6 +8103,16 @@ export interface components {
             situacao: "previa" | "ativo" | "substituido";
             /** Regras Falhas */
             regras_falhas: string[];
+        };
+        /** MesComDefeitoJustos */
+        MesComDefeitoJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Motivo */
+            motivo: string;
         };
         /** MesConferido */
         MesConferido: {
@@ -9110,6 +9145,26 @@ export interface components {
             dia_fora_do_extrato: number;
             /** Provisorios Antigos */
             provisorios_antigos: number;
+            /**
+             * Anuais Com Estorno
+             * @default 0
+             */
+            anuais_com_estorno: number;
+            /**
+             * Estornos Sem Cobranca
+             * @default 0
+             */
+            estornos_sem_cobranca: number;
+            /**
+             * Meses Com Defeito
+             * @default 0
+             */
+            meses_com_defeito: number;
+            /**
+             * Mensais A Conferir
+             * @default 0
+             */
+            mensais_a_conferir: number;
         };
         /** PessoaMetas */
         PessoaMetas: {
