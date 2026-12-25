@@ -1193,7 +1193,12 @@ _PAGINAS = {
         f'{_AVISO}<input type=password><img src="x" alt="{_ALT}">',
         "nao",
     ),
-    "cpf_com_aviso": (f"{_AVISO}<input><button>Continuar</button>", "nao"),
+    "cpf_com_aviso": (
+        f'<img src="x" alt="{_ALT}"><input><button>Continuar</button>',
+        "nao",
+    ),
+    "entrada_com_aviso": (f'<img src="x" alt="{_ALT}"><a href="#">Entrar</a>', "nao"),
+    "aviso_oculto": (f'<img hidden src="x" alt="{_ALT}"><p>Carregando</p>', "nao"),
 }
 
 

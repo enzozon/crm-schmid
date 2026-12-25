@@ -1011,3 +1011,68 @@ def test_manutencao_avisa_uma_vez_e_login_depois_avisa(
     _coleta(owner_engine, tenant_id, "precisa_login", 0)
     assert avisos.avisar(owner_engine, tenant_id, "bradesco", "precisa_login", "login", cliente)
     assert len(textos) == 1
+
+
+def test_manutencao_longa_cala_o_atraso_e_a_volta_avisa(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    textos: list[str] = []
+
+    def enviar(mensagem: str, _cliente: object = None) -> bool:
+        textos.append(mensagem)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    dia = 24 * 60
+    _coleta(owner_engine, tenant_id, "concluida", 12 * dia)
+    _coleta(owner_engine, tenant_id, "manutencao", 3 * dia)
+
+    def sessao(resultado: str) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_batimentos (robo, etapa, resultado)"
+                    " VALUES ('bradesco', 'sessao', :r)"
+                    " ON CONFLICT (robo, etapa) DO UPDATE SET resultado = :r, ultimo_em = now()"
+                ),
+                {"r": resultado},
+            )
+
+    # a linha da coleta tem mais de 24 h, mas o keep-alive ainda vê a manutenção
+    sessao("manutencao")
+    avisos.verificar(owner_engine, cliente)
+    assert textos == []
+    sessao("ok")
+    avisos.verificar(owner_engine, cliente)
+    assert any("sem coleta concluída" in t for t in textos)
+
+
+@pytest.mark.parametrize("volta", ["concluida", "parcial"])
+def test_depois_da_manutencao_a_volta_avisa_e_a_proxima_manutencao_tambem(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch, volta: str
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    textos: list[str] = []
+
+    def enviar(mensagem: str, _cliente: object = None) -> bool:
+        textos.append(mensagem)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    _coleta(owner_engine, tenant_id, "manutencao", 60)
+    avisos.verificar(owner_engine, cliente)
+    assert len(textos) == 1 and "voltou" not in textos[0]
+    _avisos_antigos(owner_engine, 50)
+    textos.clear()
+
+    _coleta(owner_engine, tenant_id, volta, 30)
+    avisos.verificar(owner_engine, cliente)
+    assert any("voltou a funcionar" in t for t in textos) == (volta == "concluida")
+    textos.clear()
+
+    _coleta(owner_engine, tenant_id, "manutencao", 10)
+    avisos.verificar(owner_engine, cliente)
+    assert [t for t in textos if "em manutenção" in t]

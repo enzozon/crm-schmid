@@ -177,7 +177,7 @@ REGISTRAR_BRADESCO = text("""
 """)
 
 
-# Uma vez por manutenção: até a próxima coleta concluída (#583).
+# Uma vez por manutenção: até a próxima coleta que trouxer dados (#583).
 REGISTRAR_MANUTENCAO = text("""
     INSERT INTO robo_avisos (tenant_id, robo, motivo)
     SELECT :tenant, 'bradesco', :motivo
@@ -185,7 +185,7 @@ REGISTRAR_MANUTENCAO = text("""
         SELECT 1 FROM robo_avisos
          WHERE tenant_id = :tenant AND robo = 'bradesco' AND chave = '' AND motivo = :motivo
            AND enviado_em > coalesce((SELECT max(concluido_em) FROM coletas_bradesco
-                WHERE tenant_id = :tenant AND situacao = 'concluida'), '-infinity'))
+                WHERE tenant_id = :tenant AND situacao IN ('concluida', 'parcial')), '-infinity'))
     RETURNING id
 """)
 
@@ -520,7 +520,13 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
                 enviados += avisar(
                     engine, b.tenant_id, b.robo, "parado", "", cliente, desde=b.ultimo_em
                 )
-        parados_de_proposito = {t for t, _, motivo, _, _ in linhas if motivo == "manutencao"}
+        # a linha da coleta vale 24 h; o keep-alive diz se a manutenção continua (fim de semana)
+        parados_de_proposito = {t for t, _, motivo, _, _ in linhas if motivo == "manutencao"} | {
+            b.tenant_id
+            for b in batimentos
+            if (b.robo, b.etapa, b.resultado) == ("bradesco", "sessao", "manutencao")
+            and agora - b.ultimo_em < timedelta(hours=1)
+        }
         for r in atualizacoes:
             if r.tenant_id in parados_de_proposito:
                 continue

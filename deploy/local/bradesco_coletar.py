@@ -91,13 +91,15 @@ class Manutencao(Exception):
 
 
 # Página de manutenção: o texto está no alt da imagem (o innerText não o traz) e no título do
-# contador. Campo de senha visível (login comum) ou área logada: é banner, não manutenção.
+# contador. Campo ou botão de login visível, ou área logada: é banner, não manutenção.
 AVISO_MANUTENCAO = """() => {
   const visivel = e => !!(e.offsetWidth || e.offsetHeight);
-  if ([...document.querySelectorAll('input[type=password]')].some(visivel)) return null;
+  if ([...document.querySelectorAll('input')].some(visivel)) return null;
+  if ([...document.querySelectorAll('a, button')].some(
+    e => visivel(e) && /^(entrar|continuar)$/i.test(e.innerText.trim()))) return null;
   const texto = document.body?.innerText ?? '';
   if (texto.includes('Corretora:')) return null;
-  const alt = [...document.querySelectorAll('img[alt]')].map(i => i.alt)
+  const alt = [...document.querySelectorAll('img[alt]')].filter(visivel).map(i => i.alt)
     .find(a => /manuten[çc][ãa]o/i.test(a) && /indispon[íi]vel/i.test(a));
   if (!alt && !/fim da manuten[çc][ãa]o/i.test(texto)) return null;
   return {aviso: alt || ''};
