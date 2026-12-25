@@ -69,6 +69,19 @@ FALHAS = {
     "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
     "ficam para a próxima coleta.",
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
+    "prova_sem_segredo": "Falta no servidor o segredo que protege o código das apólices. Nenhum "
+    "mês desta coleta ficou com arquivo de prova.",
+    "prova_segredo_mudou": "O segredo que protege o código das apólices mudou. Nenhum mês desta "
+    "coleta ficou com arquivo de prova.",
+    "prova_nao_conferida": "A prova desta coleta foi guardada, mas não deu para conferir se os "
+    "arquivos das coletas anteriores continuam no disco.",
+    "prova_sem_disco": "O arquivo de prova não pôde ser gravado no disco",
+    "prova_sem_indice": "O arquivo de prova não entrou no índice. Nenhum mês desta coleta ficou "
+    "com prova.",
+    "prova_perdida": "O arquivo de prova de uma coleta anterior sumiu ou mudou no disco",
+    "prova_falhou": "O arquivo de prova falhou por um motivo não previsto.",
+    "conferencia_falhou": "O segundo cálculo da conferência falhou por um motivo não previsto. Os "
+    "meses ficam sem prova.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
@@ -178,7 +191,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
         ctx.sql(
             """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
             publicar_automatico,suspensa_por,meses_pulados,corretoras_falha,
-            apolices_falha
+            apolices_falha,anuais_sem_linha
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -189,6 +202,8 @@ def ler(ctx: Ctx) -> ColetaJustos:
     return ColetaJustos.model_validate(
         dict(r)
         | {
+            "pendencias": r["pendencias"]
+            and r["pendencias"] | {"anuais_sem_linha": r["anuais_sem_linha"]},
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
             "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
             # No banco ficam os códigos das apólices; a tela só recebe a quantidade.

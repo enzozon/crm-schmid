@@ -9,7 +9,8 @@ import json
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.cadastros import listas
 from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
 from app.cadastros.listas import FalhaLista, _reservar_login
-from app.justos import apolices
+from app.justos import apolices, conferencia, prova
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import com_defeito, texto_falha
 from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
@@ -93,21 +94,40 @@ def pendencias(apuracao: Apuracao, hoje: date) -> PendenciasJustos:
     )
 
 
+Leitura = tuple[list[Extrato], apolices.Lista | None, prova.Situacoes | None]
+
+
+def _ler_lista(pagina: Page, hoje: date) -> tuple[apolices.Lista | None, prova.Situacoes | None]:
+    """A lista de apólices e, da mesma resposta, a situação e a vigência cruas para a prova."""
+    respostas: list[dict[str, Any]] = []
+
+    def evaluate(*args: Any) -> Any:
+        respostas.append(pagina.evaluate(*args))
+        return respostas[-1]
+
+    lista = apolices.ler_lista(cast(Page, SimpleNamespace(evaluate=evaluate)), hoje)
+    if lista is None:
+        return None, None
+    return lista, {
+        li["apolice"]: (li["situacao"], li["inicio"], li["fim"]) for li in respostas[-1]["linhas"]
+    }
+
+
 def _ler_portal(
     engine: Engine, tenant: UUID, hoje: date, com_lista: bool, abertura: date | None = None
-) -> tuple[list[Extrato], apolices.Lista | None]:
+) -> Leitura:
     """Extratos e, com `com_lista`, a situação das apólices: sem ela a coleta segue (spec 052)."""
     tela: list[str] = []
 
-    def leitor(pagina: Page) -> tuple[list[Extrato], apolices.Lista | None]:
+    def leitor(pagina: Page) -> Leitura:
         tela.append(pagina.url)
         extratos = ler_extratos(pagina, hoje, abertura)
-        lista = apolices.ler_lista(pagina, hoje) if com_lista else None
+        lista, situacoes = _ler_lista(pagina, hoje) if com_lista else (None, None)
         if pagina.url != tela[0]:
             # O login troca a tela; a lista de corretoras lê a que estava aberta.
             with suppress(PlaywrightError):
                 pagina.goto(tela[0], wait_until="domcontentloaded")
-        return extratos, lista
+        return extratos, lista, situacoes
 
     def voltar(pagina: Page) -> None:
         try:
@@ -248,13 +268,14 @@ def _manter_fechados(
 
 def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
-    apuracao: Apuracao, lista: apolices.Lista | None, contagens: PendenciasJustos,
+    apuracao: Apuracao, lista: apolices.Lista | None,
+    situacoes: prova.Situacoes | None, contagens: PendenciasJustos,
     a_conferir: dict[str, list[str]], segura: str | None, agora: datetime,
-) -> tuple[int, str | None, str | None]:  # fmt: skip
+) -> tuple[int, str | None, str | None, list[str]]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
     se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
-    quantos meses pulou, a falha do detalhe e a dos cancelamentos. De `segura` em diante nenhum mês
-    fecha com esta leitura."""
+    quantos meses pulou, a falha do detalhe, a dos cancelamentos e as da prova e da conferência. De
+    `segura` em diante nenhum mês fecha com esta leitura."""
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db, db.begin():
         db.execute(
@@ -267,7 +288,7 @@ def _gravar(
         }
         abertos = [e for e in extratos if e.mes not in fechados]
         apuracao, falha_apolices, conferida = apolices.aplicar(
-            db, tenant, titular, abertos, apuracao, lista, agora, abertura, bool(fechados)
+            db, tenant, titular, extratos, apuracao, lista, agora, abertura, fechados
         )
         detalhes = _detalhar(abertos, apuracao)
         if fechados:
@@ -295,6 +316,13 @@ def _gravar(
                 ),
                 {"t": tenant, "i": ident},
             )
+        # Antes de publicar: a prova é o que o segundo cálculo lê. Nenhum dos dois muda valor.
+        falhas_prova = prova.guardar(
+            db, tenant, ident, extratos, apuracao.defeitos, agora, falha_apolices, situacoes
+        )
+        falhas_prova += conferencia.conferir(
+            db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista)
+        )
         try:
             puladas = db.scalar(
                 text("SELECT justos_renda_publicar_meses(:t,:u,:i,true)"),
@@ -333,7 +361,14 @@ def _gravar(
                 "m": None if puladas is None else json.dumps(puladas),
             },
         )
-    return len(puladas or {}), falha_detalhe, falha_apolices
+    return len(puladas or {}), falha_detalhe, falha_apolices, falhas_prova
+
+
+def _ativas(tenant: UUID, lista: apolices.Lista | None) -> set[str] | None:
+    chave = apolices.segredo()
+    if lista is None or chave is None:
+        return None
+    return {apolices._codigo(chave, tenant, a) for a, s in lista.items() if s == "ativa"}
 
 
 def _detalhar(extratos: list[Extrato], apuracao: Apuracao) -> list[Detalhe] | str:
@@ -397,12 +432,14 @@ def _avisar_a_conferir(engine: Engine, tenant: UUID, a_conferir: dict[str, int])
 
 def _coletar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID
-) -> tuple[PendenciasJustos, dict[str, str], dict[str, int], int, str | None, str | None]:
+) -> tuple[
+    PendenciasJustos, dict[str, str], dict[str, int], int, str | None, str | None, list[str]
+]:
     agora = datetime.now(UTC)
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db:
         abertura = abertura_justos(db, tenant)
-    extratos, lista = _ler_portal(
+    extratos, lista, situacoes = _ler_portal(
         engine, tenant, hoje, com_lista=apolices.segredo() is not None, abertura=abertura
     )
     with Session(engine) as db:
@@ -431,6 +468,7 @@ def _coletar(
             extratos,
             apuracao,
             lista,
+            situacoes,
             contagens,
             a_conferir,
             segura,
@@ -451,8 +489,8 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         try:
             if not ativo:
                 raise FalhaLista("titular_inativo")
-            contagens, defeitos, a_conferir, pulados, sem_detalhe, sem_apolices = _coletar(
-                engine, tenant, titular, por
+            contagens, defeitos, a_conferir, pulados, sem_detalhe, sem_apolices, sem_prova = (
+                _coletar(engine, tenant, titular, por)
             )
         except FalhaLista as erro:
             falha = str(erro)
@@ -461,7 +499,9 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
         except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
             falha = "falha_na_coleta"
         else:
-            print(f"justos_renda: concluida {contagens.model_dump_json()}")
+            # A contagem das sem linha não passa por aqui: `apolices.aplicar` a grava à parte.
+            resumo = contagens.model_dump_json(exclude={"anuais_sem_linha"})
+            print(f"justos_renda: concluida {resumo}")
             if defeitos:
                 _avisar_defeitos(engine, tenant, defeitos)
             if a_conferir:
@@ -487,6 +527,16 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                 )  # fmt: skip
             else:
                 _avisar_preso(engine, tenant)
+            for codigo in sem_prova:
+                print(f"justos_renda: prova falha {codigo}")
+                if codigo.startswith("prova_perdida"):
+                    # O arquivo não volta sozinho: um aviso só por conjunto de meses.
+                    avisar(
+                        engine, tenant, ROBO, "justos_prova", texto_falha(codigo),
+                        chave=codigo, desde=datetime.min.replace(tzinfo=UTC),
+                    )  # fmt: skip
+                else:
+                    avisar(engine, tenant, ROBO, "justos_prova", texto_falha(codigo))
             if n := contagens.provisorios_antigos:
                 avisar(engine, tenant, ROBO, "justos_provisorio", f"Meses: {n}")
             return True

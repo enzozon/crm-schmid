@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Ensaio semanal do dump lógico. Origem somente leitura, destino descartável e fixo.
+# Ensaio semanal do dump lógico e das provas da Justos (spec 053). Origem somente leitura, destino
+# descartável e fixo.
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
@@ -7,6 +8,8 @@ readonly DESTINO=crm_restauro_teste
 readonly MARCA='CRM Schmid: banco descartável de testar-restauracao.sh (#401)'
 inicio=$(date +%s)
 limpar=0
+copia_provas=
+resumo_provas=
 
 # O comentário é consultado também na limpeza para nunca apagar um banco alheio.
 apaga_destino() {
@@ -29,7 +32,7 @@ registra_rodada() (
   cd "$RAIZ/current/backend"
   # O batimento de saúde do backup diário só aceita a etapa ciclo.
   .venv/bin/python -m app.cli robo-rodada backup "$resultado" --iniciada "$inicio" \
-    --resumo "teste semanal de restauração: $resultado" "${motivo[@]}"
+    --resumo "teste semanal de restauração: $resultado$resumo_provas" "${motivo[@]}"
 )
 
 finaliza() {
@@ -40,6 +43,7 @@ finaliza() {
     printf '%s: falha ao remover o banco de teste marcado\n' "$NOME" >&2
     codigo=1
   fi
+  [[ -z "$copia_provas" ]] || rm -rf "$copia_provas"
   registra_rodada "$codigo" >/dev/null || printf '%s: histórico indisponível\n' "$NOME" >&2
   exit "$codigo"
 }
@@ -111,6 +115,42 @@ for tabela in inquilinos usuarios corretores; do
   contagens_principais+=("$tabela $total")
 done
 
+# Índice das provas da Justos no banco restaurado; versão antiga ainda não tem a tabela.
+tabela_provas=$(consulta "$DESTINO" "SELECT to_regclass('public.justos_provas')") \
+  || falha "falha ao procurar o índice das provas"
+citadas=
+if [[ -n "$tabela_provas" ]]; then
+  citadas=$(consulta "$DESTINO" "SELECT DISTINCT tenant_id || '/' || sha256 FROM public.justos_provas") \
+    || falha "falha ao ler o índice das provas"
+fi
+
 apaga_destino >/dev/null 2>&1 || falha "falha ao remover o banco de teste"
 limpar=0
 printf '%s\n' "${contagens_principais[@]}"
+
+# O dump já passou; daqui em diante o resultado é só das provas. A cópia sai do mesmo tar do backup
+# (sem a cifra, que pede a chave privada). Prova do índice sem arquivo só é contada: ela não volta
+# sozinha, e reprovar toda semana esconderia uma falha nova.
+ensaia_provas() {
+  local citada total
+  rm -rf "$RAIZ"/.restauro-provas.*
+  copia_provas=$(mktemp -d "$RAIZ/.restauro-provas.XXXXXXXX") && mkdir -p "$RAIZ/justos-prova" || return 1
+  if ! tar_provas 2>/dev/null |
+    tar -C "$copia_provas" -xf - --no-same-owner --no-same-permissions 2>/dev/null; then
+    echo "$NOME: falha na cópia das provas" >&2
+    return 1
+  fi
+  while IFS= read -r citada; do
+    [[ -z "$citada" || -f "$copia_provas/justos-prova/$citada.json" ]] || perdidas=$((perdidas + 1))
+  done <<< "$citadas"
+  echo "provas_perdidas $perdidas"
+  total=$(confere_provas "$copia_provas") || return 1
+  echo "provas_justos $total"
+}
+
+perdidas=0
+if ! ensaia_provas; then
+  resumo_provas="; dump ok, provas da Justos com falha"
+  falha "dump conferido, mas o ensaio das provas da Justos falhou"
+fi
+resumo_provas="; provas da Justos perdidas: $perdidas"

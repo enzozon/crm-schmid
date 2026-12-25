@@ -40,6 +40,12 @@ from tests.test_justos_db import (
 from tests.test_metas_c1 import Time, time_a, time_b, vincular  # noqa: F401
 
 APOLICE = "uuid-ficticio-1"
+# Como a lista crua do portal mostra cada situação: status, início e fim da vigência.
+CRUA = {
+    "ativa": ("active", "2026-01-01T03:00:00Z", "2027-01-01T03:00:00Z"),
+    "vigente": ("inactive", "2025-01-01T03:00:00Z", "2026-01-01T03:00:00Z"),  # fim do contrato
+    "cancelada": ("inactive", "2026-01-01T03:00:00Z", "2026-05-01T03:00:00Z"),
+}
 
 
 def extratos(
@@ -71,9 +77,11 @@ def portal(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], None]:
         def ler(*_: Any, **__: Any) -> Any:
             if isinstance(resposta, Exception):
                 raise resposta
-            if lista != "vigentes":
-                return resposta, lista
-            return resposta, {li.apolice: "vigente" for e in resposta for li in e.linhas}
+            lida = lista
+            if lista == "vigentes":
+                lida = {li.apolice: "vigente" for e in resposta for li in e.linhas}
+            crua = None if lida is None else {a: CRUA[s] for a, s in lida.items()}
+            return resposta, lida, crua
 
         monkeypatch.setattr(listas, "ler_na_aba", ler)
 
@@ -358,9 +366,9 @@ def test_desligar_durante_a_leitura_nao_grava(
 ) -> None:
     configurar(time_a)
 
-    def ler(*_: Any, **__: Any) -> list[Extrato]:
+    def ler(*_: Any, **__: Any) -> Any:
         assert configurar(time_a, ligada=False).status_code == 200
-        return extratos()
+        return extratos(), {}, {}
 
     monkeypatch.setattr(listas, "ler_na_aba", ler)
     assert coleta.rodar(owner_engine, time_a.tenant) is False
