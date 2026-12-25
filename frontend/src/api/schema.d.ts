@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/senha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trocar Senha
+         * @description Spec 056: troca a própria senha, mantém a sessão atual e encerra as outras.
+         */
+        post: operations["trocar_senha_auth_senha_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/convites/preview": {
         parameters: {
             query?: never;
@@ -900,6 +920,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/youse/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferencia
+         * @description Meses ativos contra os relatórios guardados. Calculado na hora, sem gravar.
+         */
+        get: operations["conferencia_producao_youse_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -1064,6 +1104,26 @@ export interface paths {
         get: operations["regioes_producao_regioes_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/regioes/mapa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abrir Mapa
+         * @description Conta uma abertura do Google Maps e só então entrega a chave (spec 049).
+         */
+        post: operations["abrir_mapa_producao_regioes_mapa_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2056,6 +2116,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/ja-cadastrado/descartar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descartar Ja Cadastrado
+         * @description Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo.
+         */
+        post: operations["descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/robo/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancelar Robo
+         * @description #542: tira da fila a execução que o robô ainda não começou; nada é reenfileirado.
+         */
+        post: operations["cancelar_robo_cadastros_pares__id__robo_cancelar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/previa": {
         parameters: {
             query?: never;
@@ -2538,6 +2638,27 @@ export interface paths {
          *     titular da coleta automática.
          */
         get: operations["titulares_justos_renda_titulares_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/renda/lembrete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lembrete
+         * @description Titulares com o mês corrente sem publicar, nos 3 últimos dias úteis. Zero para quem não
+         *     publica: a tela inicial consulta sem saber o papel nas Metas.
+         */
+        get: operations["lembrete_justos_renda_lembrete_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3615,6 +3736,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AberturaMapa */
+        AberturaMapa: {
+            /** Pode Abrir */
+            pode_abrir: boolean;
+            /** Motivo */
+            motivo: ("limite" | "sem_chave" | "indisponivel") | null;
+            /** Chave */
+            chave: string | null;
+        };
         /** AceitarConviteIn */
         AceitarConviteIn: {
             /** Token */
@@ -4121,6 +4251,14 @@ export interface components {
              */
             executado_em: string;
         };
+        /** CancelamentoRecusado */
+        CancelamentoRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "robo_em_execucao" | "sem_execucao_pendente";
+        };
         /** CancelamentosJustos */
         CancelamentosJustos: {
             /** Ano */
@@ -4204,6 +4342,8 @@ export interface components {
             /** Rodando */
             rodando: boolean;
             ultima_rodada: components["schemas"]["UltimaRodada"] | null;
+            /** Ultima Previa Em */
+            ultima_previa_em: string | null;
         };
         /** CelulaAcompanhamento */
         CelulaAcompanhamento: {
@@ -4341,6 +4481,16 @@ export interface components {
             /** Falha */
             falha?: string | null;
             pendencias?: components["schemas"]["PendenciasJustos"] | null;
+            /**
+             * Meses Com Defeito
+             * @default []
+             */
+            meses_com_defeito: components["schemas"]["MesComDefeitoJustos"][];
+            /**
+             * Meses A Conferir
+             * @default []
+             */
+            meses_a_conferir: components["schemas"]["MesAConferirJustos"][];
             /**
              * Publicar Automatico
              * @default false
@@ -5553,6 +5703,56 @@ export interface components {
             quantidade: number;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+            apolices?: components["schemas"]["ValoresApolicesJustos"] | null;
+        };
+        /**
+         * CorretoraRanking
+         * @description Corretora no ranking do mapa (spec 049). Sem produção na referência, os valores são nulos.
+         */
+        CorretoraRanking: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Responsavel Id
+             * Format: uuid
+             */
+            responsavel_id: string;
+            /** Responsavel Nome */
+            responsavel_nome: string;
+            /** Municipio */
+            municipio: string | null;
+            /**
+             * Grupo
+             * @enum {string}
+             */
+            grupo: "regiao" | "fora_es" | "sem_localizacao";
+            /** Regiao */
+            regiao: string | null;
+            /** Realizado */
+            realizado: number | null;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Cresc */
+            cresc: number | null;
+            /** Alerta */
+            alerta: ("queda" | "sem_producao") | null;
+            /** Posicao Geral */
+            posicao_geral: number | null;
+            /** Posicao Regiao */
+            posicao_regiao: number | null;
+            /** Lat */
+            lat: number | null;
+            /** Lng */
+            lng: number | null;
+            /** Precisao */
+            precisao: number | null;
         };
         /** CorretoraSemProducaoJustos */
         CorretoraSemProducaoJustos: {
@@ -5837,6 +6037,19 @@ export interface components {
             /** Alvo */
             alvo?: number | null;
         };
+        /** DescartarJaCadastrado */
+        DescartarJaCadastrado: {
+            /** Motivo */
+            motivo: string;
+        };
+        /** DescarteRecusado */
+        DescarteRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "sem_marca_ja_cadastrado" | "execucao_em_andamento";
+        };
         /** DetalheErro */
         DetalheErro: {
             /** Resolvida */
@@ -5944,6 +6157,8 @@ export interface components {
             seletor_sugerido?: string | null;
             /** Confianca */
             confianca: number;
+            /** @description Campo ou botão que o robô provavelmente procurava. Uma pessoa confere */
+            elemento_provavel?: components["schemas"]["ElementoProvavel"] | null;
         };
         /** Disparo */
         Disparo: {
@@ -6185,6 +6400,25 @@ export interface components {
             multicalculo?: string[] | null;
             /** Producao Ano */
             producao_ano?: number | null;
+        };
+        /**
+         * ElementoProvavel
+         * @description Só para a tela. Nome e tipo saem do retrato saneado, nunca do texto da IA.
+         */
+        ElementoProvavel: {
+            /** Nome */
+            nome: string;
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "botao" | "link" | "campo" | "lista" | "marcacao" | "arquivo";
+            /**
+             * Alerta Envio
+             * @description Parece enviar a proposta
+             * @default false
+             */
+            alerta_envio: boolean;
         };
         /** Endereco */
         Endereco: {
@@ -7148,7 +7382,7 @@ export interface components {
              * Regra
              * @enum {string}
              */
-            regra: "a" | "b" | "c" | "d" | "e";
+            regra: "a" | "b" | "c" | "d" | "e" | "f" | "g";
             /** Texto */
             texto: string;
         };
@@ -7611,6 +7845,11 @@ export interface components {
             /** Saidas */
             saidas: number;
         };
+        /** LembreteJustos */
+        LembreteJustos: {
+            /** Pendentes */
+            pendentes: number;
+        };
         /** Limiar */
         Limiar: {
             /** Ativo */
@@ -7901,6 +8140,37 @@ export interface components {
              */
             mfa_dispensado: boolean;
         };
+        /** MedidaConferida */
+        MedidaConferida: {
+            /**
+             * Medida
+             * @enum {string}
+             */
+            medida: "vendas_novas" | "premio_emitido" | "premio_liquido" | "apolices_ativas" | "vendas_realizadas" | "cotacoes_realizadas" | "renovacoes" | "cancelamento_valor" | "cancelamentos_qtd";
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "confere" | "diverge" | "parcial" | "sem_prova";
+            /** Motivo */
+            motivo?: ("diferente" | "linhas_fora_do_indicador" | "linhas_fora_sem_explicacao" | "relatorio_ausente" | "relatorio_excluido" | "relatorio_alterado" | "relatorio_ilegivel" | "relatorio_de_outro_periodo" | "indicador_fora_dos_relatorios") | null;
+            /** Publicado */
+            publicado: string;
+            /** Refeito */
+            refeito?: string | null;
+            /** Diferenca */
+            diferenca?: string | null;
+        };
+        /** MesAConferirJustos */
+        MesAConferirJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Quantidade */
+            quantidade: number;
+        };
         /** MesCancelamentosJustos */
         MesCancelamentosJustos: {
             /**
@@ -7937,6 +8207,38 @@ export interface components {
             /** Regras Falhas */
             regras_falhas: string[];
         };
+        /** MesComDefeitoJustos */
+        MesComDefeitoJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Motivo */
+            motivo: string;
+        };
+        /** MesConferido */
+        MesConferido: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /**
+             * Periodo Fim
+             * Format: date
+             */
+            periodo_fim: string;
+            /** Fechado */
+            fechado: boolean;
+            /**
+             * Coletado Em
+             * Format: date-time
+             */
+            coletado_em: string;
+            /** Medidas */
+            medidas: components["schemas"]["MedidaConferida"][];
+        };
         /** MesCorretoraJustos */
         MesCorretoraJustos: {
             /**
@@ -7957,6 +8259,8 @@ export interface components {
             fechado: boolean;
             /** Comissao Centavos */
             comissao_centavos?: number | null;
+            apolices?: components["schemas"]["ValoresApolicesJustos"] | null;
+            apolices_ano?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
         /** MesJustos */
         MesJustos: {
@@ -8946,6 +9250,28 @@ export interface components {
             dia_fora_do_extrato: number;
             /** Provisorios Antigos */
             provisorios_antigos: number;
+            /**
+             * Anuais Com Estorno
+             * @default 0
+             */
+            anuais_com_estorno: number;
+            /**
+             * Estornos Sem Cobranca
+             * @default 0
+             */
+            estornos_sem_cobranca: number;
+            /**
+             * Meses Com Defeito
+             * @default 0
+             */
+            meses_com_defeito: number;
+            /**
+             * Mensais A Conferir
+             * @default 0
+             */
+            mensais_a_conferir: number;
+            /** Anuais Sem Linha */
+            anuais_sem_linha?: number | null;
         };
         /** PessoaMetas */
         PessoaMetas: {
@@ -9270,6 +9596,8 @@ export interface components {
             sem_producao?: components["schemas"]["CorretoraSemProducaoJustos"][] | null;
             /** Sem Producao Meses Faltantes */
             sem_producao_meses_faltantes?: string[] | null;
+            apolices_sem_corretora?: components["schemas"]["ValoresApolicesJustos"] | null;
+            apolices_total?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
         /**
          * RascunhoCriado
@@ -9484,6 +9812,8 @@ export interface components {
             regioes: components["schemas"]["RegiaoProducao"][];
             /** Corretores */
             corretores: components["schemas"]["CorretorRegiao"][];
+            /** Ranking */
+            ranking: components["schemas"]["CorretoraRanking"][];
             /** Responsaveis */
             responsaveis: components["schemas"]["ResponsavelRegiao"][];
             faixas: components["schemas"]["FaixasRegioes"];
@@ -9774,6 +10104,20 @@ export interface components {
             envio_real_ativo: boolean;
             /** Execucoes Canceladas */
             execucoes_canceladas: number;
+        };
+        /** RoboCancelado */
+        RoboCancelado: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @description faltam_documentos: o cadastro já existe na Youse e o novo disparo só anexa
+             * @enum {string}
+             */
+            situacao: "cancelada" | "faltam_documentos";
         };
         /** RoboDisparado */
         RoboDisparado: {
@@ -10488,6 +10832,13 @@ export interface components {
              */
             expira_em: string;
         };
+        /** TrocarSenhaIn */
+        TrocarSenhaIn: {
+            /** Senha Atual */
+            senha_atual: string;
+            /** Senha Nova */
+            senha_nova: string;
+        };
         /** UltimaRodada */
         UltimaRodada: {
             /**
@@ -10593,6 +10944,20 @@ export interface components {
             trecho?: string | null;
             /** Pagina */
             pagina?: number | null;
+        };
+        /**
+         * ValoresApolicesJustos
+         * @description Conta das apólices (spec 052). Não é o prêmio do ranking, que congela no mês fechado.
+         */
+        ValoresApolicesJustos: {
+            /** Emitida Centavos */
+            emitida_centavos: number;
+            /** Cancelada Centavos */
+            cancelada_centavos: number;
+            /** Liquida Centavos */
+            liquida_centavos: number;
+            /** Cancelado Bp */
+            cancelado_bp: number | null;
         };
         /** VerificarIn */
         VerificarIn: {
@@ -10931,6 +11296,65 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    trocar_senha_auth_senha_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrocarSenhaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13763,6 +14187,40 @@ export interface operations {
             };
         };
     };
+    conferencia_producao_youse_conferencia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesConferido"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     referencias_producao_referencias_get: {
         parameters: {
             query?: never;
@@ -14265,6 +14723,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    abrir_mapa_producao_regioes_mapa_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AberturaMapa"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -17120,6 +17612,130 @@ export interface operations {
             };
         };
     };
+    descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescartarJaCadastrado"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescarteRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelar_robo_cadastros_pares__id__robo_cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboCancelado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelamentoRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     previa_robo_cadastros_pares__id__previa_get: {
         parameters: {
             query?: never;
@@ -18534,6 +19150,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TitularJustos"][];
+                };
+            };
+        };
+    };
+    lembrete_justos_renda_lembrete_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LembreteJustos"];
                 };
             };
         };

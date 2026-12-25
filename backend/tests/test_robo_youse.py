@@ -30,6 +30,8 @@ from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada
+from tests.ia_falsa import IAFalsa
+from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -257,8 +259,14 @@ def sql(owner_engine: Engine, comando: str, **params: Any) -> Any:
         return conn.execute(text(comando), params)
 
 
-def documento(owner_engine: Engine, tipo: str, conteudo: bytes) -> None:
-    linha = sql(owner_engine, "SELECT tenant_id, id FROM pedidos_cadastro").one()
+def documento(
+    owner_engine: Engine, tipo: str, conteudo: bytes, pedido_id: uuid.UUID | None = None
+) -> None:
+    linha = sql(
+        owner_engine,
+        "SELECT tenant_id, id FROM pedidos_cadastro WHERE id = coalesce(:p, id)",
+        p=pedido_id,
+    ).one()
     chave = f"{linha.tenant_id}/{uuid.uuid4()}"
     caminho = raiz_uploads() / chave
     caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -708,6 +716,34 @@ def test_retrato_do_preparo_nao_leva_nome_a_ia(
         assert nome.lower() not in retrato.lower()
 
 
+@pytest.mark.navegador
+def test_ia_aponta_o_botao_de_envio_e_nada_e_gravado(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, ia_falsa: IAFalsa
+) -> None:
+    falsa.modos = {"sem_termo": True}
+    ia_falsa.procurar = "PRÓXIMO"
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    provavel = exe["diagnostico"]["elemento_provavel"]
+    assert provavel["nome"] == "PRÓXIMO" and provavel["alerta_envio"] is True
+    assert len(ia_falsa.pedidos) == 1 and falsa.criados == []
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("recusa", [{"sem_cep": True}, {"outro_termo": True}])
+def test_recusa_ou_termo_nao_chama_a_ia(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    ia_falsa: IAFalsa,
+    recusa: dict[str, Any],
+) -> None:
+    falsa.modos = recusa
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    assert ia_falsa.pedidos == []
+
+
 # --- enviar e anexar ---
 
 
@@ -723,11 +759,19 @@ def aprovado(
 
 @pytest.mark.navegador
 def test_duas_aprovacoes_geram_um_unico_cadastro(
-    aprovado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+    batidas: list[str],
+    aprovado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
 ) -> None:
     preparo = execucao(owner_engine, "preparar")
+    # R16: uma batida por passo, no preparo e no envio
+    assert batidas == ["youse"] * len(preparo["tempos"][0]["passos"]) and len(batidas) > 3
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
+    batidas.clear()
     assert enviar(owner_engine, falsa) == "enviado"
+    assert set(batidas) == {"youse"} and len(batidas) > 3
     assert enviar(owner_engine, falsa) is None
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
     (criado,) = falsa.criados
@@ -855,6 +899,7 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     situacao: str,
     motivo: str | None,
     consta: bool,
+    batidas: list[str],
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_ENVIO_MS", 1_000)
     falsa.criar, falsa.modos["paginas"] = resposta, 3
@@ -866,6 +911,8 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     assert depois.count("queryCnpjValidator") == 1
     assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
+    # a busca na carteira ainda é o trecho entre o clique e a confirmação: não bate o ponto
+    assert set(batidas) == {"youse"}
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
 
 
@@ -1245,3 +1292,62 @@ def test_cai_no_preenchimento_sem_login_nem_print(
         comecar({"cnpj": "11122233000181"}, {})
     assert not prints
     assert falsa.operacoes == ["queryCnpjValidator"]
+
+
+def test_cada_rodada_de_envio_leva_o_motivo_da_propria_execucao(
+    disparado: str,
+    portal: TestClient,
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#333: dois workers do robô; o segundo roda no meio do envio do primeiro."""
+    monkeypatch.setattr("app.robos.mapfre.fotografar_html", lambda _: b"\x89PNG\r\n\x1a\nficticio")
+    sql(owner_engine, "DELETE FROM robo_rodadas")
+    primeiro = sql(owner_engine, "SELECT id FROM pedidos_cadastro").scalar_one()
+    pares = criar_par(portal, owner_engine, tenant, cnpj="11444777000161", **NAO)
+    assert pares["youse"]  # dois pares Youse agora; o dicionário guarda um deles
+    mudar_pedido(owner_engine, **EXTRA)
+    sql(owner_engine, "UPDATE pedido_dados_bancarios SET agencia_digito = '9'")
+    segundo, par_2 = sql(
+        owner_engine,
+        "SELECT pedido_id, id FROM pedido_seguradoras WHERE pedido_id <> :p",
+        p=primeiro,
+    ).one()
+    for tipo in robo.DOCUMENTOS:
+        documento(owner_engine, tipo, f"%PDF-1.4 {tipo} ficticio 2\n%%EOF".encode(), segundo)
+    disparar(equipe["gestor"], str(par_2))
+    for _ in range(2):
+        assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
+    for par_id in (disparado, str(par_2)):
+        aprovar(owner_engine, equipe["gestor"], par_id)
+
+    def parar(motivo: str, antes: Callable[[], object] = lambda: None) -> Any:
+        def para(_envio: robo.Envio) -> robo.Enviar:
+            def enviar_falso(*_args: Any) -> str:
+                antes()
+                raise base.Parada("abortada", motivo)
+
+            return enviar_falso
+
+        return para
+
+    def outro_worker() -> None:
+        assert robo.enviar_um(owner_engine, parar("documento_parcial")) == "abortada"
+
+    primeira = parar("formulario_mudou", outro_worker)
+    assert robo.enviar_um(owner_engine, primeira) == "abortada"
+
+    gravados = sql(
+        owner_engine,
+        "SELECT p.pedido_id::text, e.motivo FROM robo_execucoes e JOIN pedido_seguradoras p"
+        " ON p.id = e.par_id WHERE e.etapa = 'finalizar'",
+    ).all()
+    historicos = sql(
+        owner_engine,
+        "SELECT detalhe->>'pedido_id', motivo FROM robo_rodadas WHERE resumo LIKE 'envio:%'",
+    ).all()
+    assert sorted(map(tuple, historicos)) == sorted(map(tuple, gravados))
+    assert {m for _, m in historicos} == {"formulario_mudou", "documento_parcial"}
+    sql(owner_engine, "DELETE FROM robo_rodadas")

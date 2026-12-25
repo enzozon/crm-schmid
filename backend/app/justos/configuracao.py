@@ -1,5 +1,6 @@
 """Configuração da coleta automática da Justos (spec 046): titular, chave e último resultado."""
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -11,6 +12,7 @@ from app.justos.schemas import (
     CompetenciaPulada,
     ConfigurarColetaJustos,
     FechamentoPendenteJustos,
+    MesComDefeitoJustos,
 )
 from app.metas.contexto import Contexto, Ctx
 
@@ -33,6 +35,8 @@ FALHAS = {
     "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
     "tela_inesperada_ou_incompleta": "A tela do portal não respondeu como esperado.",
     "erro_portal": "O portal da Justos está fora do ar ou respondeu com erro.",
+    "excesso_de_consultas": "O portal da Justos bloqueou a leitura por excesso de consultas. "
+    "A próxima coleta tenta de novo.",
     "formato_novo": "O portal mudou o formato dos dados. A coleta precisa de ajuste.",
     "data_sem_fuso": "O portal mudou o formato das datas. A coleta precisa de ajuste.",
     "paginacao_incompleta": "O portal não entregou todas as páginas do extrato.",
@@ -60,11 +64,24 @@ FALHAS = {
     "falha_no_detalhe": "A divisão por corretora falhou por um motivo não previsto.",
     "segredo_ausente": "Falta no servidor o segredo que protege o código das apólices. A coleta "
     "seguiu sem conferir cancelamentos.",
-    "segredo_mudou": "O segredo que protege o código das apólices mudou. A coleta seguiu sem "
-    "conferir cancelamentos.",
+    "segredo_mudou": "O segredo que protege o código das apólices mudou: nenhuma apólice "
+    "guardada foi reconhecida, e os cancelamentos não foram conferidos.",
     "lista_indisponivel": "O portal não entregou a lista de apólices. Os cancelamentos novos "
     "ficam para a próxima coleta.",
     "falha_nas_apolices": "A conferência dos cancelamentos falhou por um motivo não previsto.",
+    "prova_sem_segredo": "Falta no servidor o segredo que protege o código das apólices. Nenhum "
+    "mês desta coleta ficou com arquivo de prova.",
+    "prova_segredo_mudou": "O segredo que protege o código das apólices mudou. Nenhum mês desta "
+    "coleta ficou com arquivo de prova.",
+    "prova_nao_conferida": "A prova desta coleta foi guardada, mas não deu para conferir se os "
+    "arquivos das coletas anteriores continuam no disco.",
+    "prova_sem_disco": "O arquivo de prova não pôde ser gravado no disco",
+    "prova_sem_indice": "O arquivo de prova não entrou no índice. Nenhum mês desta coleta ficou "
+    "com prova.",
+    "prova_perdida": "O arquivo de prova de uma coleta anterior sumiu ou mudou no disco",
+    "prova_falhou": "O arquivo de prova falhou por um motivo não previsto.",
+    "conferencia_falhou": "O segundo cálculo da conferência falhou por um motivo não previsto. Os "
+    "meses ficam sem prova.",
     "falha_banco": "O banco de dados não respondeu.",
 }
 
@@ -83,6 +100,32 @@ def pulados(meses: dict[str, str] | None) -> list[CompetenciaPulada]:
     ]
 
 
+def com_defeito(defeitos: dict[str, str] | None) -> list[MesComDefeitoJustos]:
+    """`defeitos` é o mês (AAAA-MM-01) e o código do motivo."""
+    return [
+        MesComDefeitoJustos.model_validate({"competencia": mes, "motivo": texto_falha(codigo)})
+        for mes, codigo in sorted((defeitos or {}).items())
+    ]
+
+
+def _parado(pendencias: dict[str, Any], meses: list[date]) -> tuple[list[date], str]:
+    """Meses que já passaram e não fecham por causa de mês antigo ilegível, e o texto da tela."""
+    desde = pendencias.get("segura_desde")
+    presos = [m for m in meses if desde and str(m) >= desde]
+    if not presos:
+        return [], ""
+
+    def nomes(lista: list[date]) -> str:
+        return ", ".join(f"{m:%m/%Y}" for m in lista)
+
+    antigos = nomes([date.fromisoformat(m) for m in pendencias["ilegiveis"]])
+    return presos, (
+        f"O fechamento de {nomes(presos)} está parado: o portal entregou {antigos} com defeito, e "
+        "uma venda mensal pode ter começado lá ou ser nova. Quando o portal corrigir, a coleta "
+        "seguinte decide se ela conta e fecha sozinha."
+    )
+
+
 def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos | None:
     """Meses que já passaram e seguem abertos, com o que falta para fecharem."""
     meses: list[Any] = list(
@@ -96,6 +139,7 @@ def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos |
     )
     if not meses:
         return None
+    presos, parado = _parado(config["pendencias"] or {}, meses)
     if not config["ligada"]:
         motivo = "A coleta automática está desligada."
     elif falha := config["falha"]:
@@ -129,9 +173,13 @@ def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos |
             f"{crua:%m/%Y} está publicado para outro titular por uma leitura que não conferiu os "
             "cancelamentos. Despublique essa leitura e publique a última."
         )
+    elif presos == meses:
+        motivo = parado
     else:
         dia = ctx.sql("SELECT justos_primeiro_dia_util(:m)", m=ctx.hoje.replace(day=1)).scalar_one()
         motivo = f"Fecha na primeira coleta conferida a partir de {dia:%d/%m/%Y}."
+    if parado and motivo != parado:
+        motivo = f"{motivo} {parado}"
     return FechamentoPendenteJustos(competencias=meses, motivo=motivo)
 
 
@@ -143,7 +191,7 @@ def ler(ctx: Ctx) -> ColetaJustos:
         ctx.sql(
             """SELECT titular_id,ligada,ultima_coleta_em,ultima_tentativa_em,falha,pendencias,
             publicar_automatico,suspensa_por,meses_pulados,corretoras_falha,
-            apolices_falha
+            apolices_falha,anuais_sem_linha
             FROM justos_coleta_config"""
         )
         .mappings()
@@ -154,7 +202,15 @@ def ler(ctx: Ctx) -> ColetaJustos:
     return ColetaJustos.model_validate(
         dict(r)
         | {
+            "pendencias": r["pendencias"]
+            and r["pendencias"] | {"anuais_sem_linha": r["anuais_sem_linha"]},
             "falha": texto_falha(r["falha"]) if r["falha"] else None,
+            "meses_com_defeito": com_defeito((r["pendencias"] or {}).get("defeitos")),
+            # No banco ficam os códigos das apólices; a tela só recebe a quantidade.
+            "meses_a_conferir": [
+                {"competencia": mes, "quantidade": len(codigos)}
+                for mes, codigos in ((r["pendencias"] or {}).get("a_conferir") or {}).items()
+            ],
             "meses_pulados": pulados(r["meses_pulados"]),
             "corretoras_falha": texto_falha(r["corretoras_falha"])
             if r["corretoras_falha"]

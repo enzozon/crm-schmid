@@ -2,8 +2,10 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
+import { ElementoProvavel } from '../../components/ElementoProvavel';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
+import { FaltasRobo, useConferenciaRobo, type Correcao } from './FaltasRobo';
 import { PreviaMapfre } from './PreviaMapfre';
 import { PreviaSuhai } from './PreviaSuhai';
 import { PrintsPrevia } from './PrintsPrevia';
@@ -286,6 +288,8 @@ export function RoboExcelsior({
   onRecarregarResumo,
   onUnauthorized,
   onRecarregar,
+  revisao = 0,
+  onCorrigir,
 }: {
   seguradora?: SeguradoraRobo;
   parId: string;
@@ -299,6 +303,10 @@ export function RoboExcelsior({
   onRecarregarResumo?: () => void;
   onUnauthorized: () => void;
   onRecarregar?: () => void;
+  /** Muda quando o pedido é recarregado: refaz a conferência. */
+  revisao?: number;
+  /** Só a tela do pedido sabe levar ao lugar da correção; sem ele não há conferência. */
+  onCorrigir?: (correcao: Correcao) => void;
 }) {
   const { user } = useAuth();
   const catalogo = useCatalogo();
@@ -338,6 +346,8 @@ export function RoboExcelsior({
   } | null>(null);
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const [disparando, setDisparando] = useState(false);
+  // Recusa `falta_dado` do disparo: vale até a conferência seguinte terminar.
+  const [recusaFalta, setRecusaFalta] = useState<{ texto: string; na: unknown } | null>(null);
   const [dialogo, setDialogo] = useState<'confirmar' | 'reconciliar' | null>(null);
 
   useEffect(() => {
@@ -372,11 +382,30 @@ export function RoboExcelsior({
             ? null
             : undefined;
 
-  const erro = erroPrevia ?? (erroResumoEfetivo ? 'Não foi possível carregar a prévia do robô.' : null);
+
+  // Retomada da Youse (só anexa) e robô trabalhando não são conferidos.
+  const faltasId = useId();
+  const conferencia = useConferenciaRobo(
+    parId,
+    Boolean(onCorrigir) &&
+      (user?.papel === 'gestor' || user?.papel === 'administrativo') &&
+      status === 'pronto_para_envio' &&
+      !carregandoEfetivo &&
+      // sem o resumo não se sabe se há execução ou retomada
+      !(erroResumoEfetivo && !resumoEfetivo) &&
+      envio?.situacao !== 'pendente' &&
+      envio?.situacao !== 'rodando' &&
+      !(envio?.situacao === 'faltam_documentos' && !envio.reconciliada_em) &&
+      resumoPrevia?.situacao !== 'pendente' &&
+      resumoPrevia?.situacao !== 'rodando',
+    revisao,
+    onUnauthorized,
+  );
 
   async function disparar() {
     setDisparando(true);
     setErroPrevia(null);
+    setRecusaFalta(null);
     try {
       await dispararRobo(parId);
       recarregarResumoEfetivo();
@@ -391,7 +420,11 @@ export function RoboExcelsior({
       }
       const codigo = error instanceof ApiError ? (error.detail as keyof typeof RECUSA | undefined) : undefined;
       if (error instanceof ApiError && error.detail === 'falta_dado' && error.faltas?.length) {
-        setErroPrevia(`Falta completar ou conferir: ${[...new Set(error.faltas)].join(', ')}.`);
+        setRecusaFalta({
+          texto: `Falta completar ou conferir: ${[...new Set(error.faltas)].join(', ')}.`,
+          na: conferencia.resposta,
+        });
+        conferencia.refazer();
         return;
       }
       if (error instanceof ApiError && error.detail === 'conferencia_indisponivel') {
@@ -409,6 +442,15 @@ export function RoboExcelsior({
       setDisparando(false);
     }
   }
+
+  const recusa =
+    // num erro inesperado a recusa do servidor é a única pista do que falta: fica
+    recusaFalta &&
+    (!conferencia.resposta || conferencia.resposta === recusaFalta.na || conferencia.resposta.falhou)
+      ? recusaFalta.texto
+      : null;
+  const erro =
+    erroPrevia ?? recusa ?? (erroResumoEfetivo ? 'Não foi possível carregar a prévia do robô.' : null);
 
   const ativo = execucao?.situacao === 'pendente' || execucao?.situacao === 'rodando';
   const enviando = envio?.situacao === 'pendente' || envio?.situacao === 'rodando';
@@ -491,6 +533,11 @@ export function RoboExcelsior({
       {erro ? (
         <div className="alert alert-error" role="alert">
           {erro}
+          {erroResumoEfetivo ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={recarregarResumoEfetivo}>
+              Ler o resumo do robô de novo
+            </button>
+          ) : null}
         </div>
       ) : null}
       {execucao === undefined && !erro ? (
@@ -498,12 +545,24 @@ export function RoboExcelsior({
           Carregando prévia…
         </p>
       ) : null}
+      {onCorrigir ? (
+        <FaltasRobo
+          id={faltasId}
+          nome={nome}
+          resposta={conferencia.resposta}
+          conferindo={conferencia.conferindo}
+          podeConfigurar={gestor}
+          onTentar={conferencia.refazer}
+          onCorrigir={onCorrigir}
+        />
+      ) : null}
       <div className="cad-acoes-form">
         {status === 'pronto_para_envio' && !faltamDocumentos && !ativo && !enviando ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={disparando}
+            disabled={disparando || conferencia.faltas.length > 0}
+            aria-describedby={conferencia.faltas.length > 0 ? faltasId : undefined}
             onClick={() => void disparar()}
           >
             {disparando
@@ -562,7 +621,10 @@ export function RoboExcelsior({
             <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
           )}
           {execucao.diagnostico ? (
-            <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
+            <>
+              <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
+              <ElementoProvavel elemento={execucao.diagnostico.elemento_provavel} />
+            </>
           ) : null}
           {execucao.prints?.length ? (
             <PrintsPrevia

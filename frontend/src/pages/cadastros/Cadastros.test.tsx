@@ -1106,6 +1106,7 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
           },
         }),
     });
+    expect(screen.queryByText(/Provável:/)).toBeNull(); // execução antiga, sem o campo
     const falha = within(await screen.findByRole('region', { name: 'Por que o robô parou' }));
     expect(falha.getByText(/A consulta da SUSEP no site da Excelsior demorou mais que 120 s/)).toBeInTheDocument();
     expect(
@@ -1119,6 +1120,33 @@ describe('Cadastros — robô Excelsior (spec 017i)', () => {
       ),
     );
     expect(screen.queryByRole('button', { name: 'Confirmar envio' })).toBeNull();
+  });
+
+  it.each([
+    [{ nome: 'Continuar', tipo: 'botao', alerta_envio: false }, 'Provável: botão «Continuar». Confira no portal antes de clicar.'],
+    [
+      { nome: 'Enviar cadastro', tipo: 'botao', alerta_envio: true },
+      'Provável: botão «Enviar cadastro». Confira no portal antes de clicar: pode enviar a proposta.',
+    ],
+  ])('mostra o elemento provável sem oferecer ação (%o)', async (elemento_provavel, texto) => {
+    await abrirPedido({
+      papel: 'gestor',
+      previa: () =>
+        json({
+          ...EXECUCAO,
+          situacao: 'revisao_manual',
+          motivo: 'seletor',
+          previa: null,
+          previa_sha256: null,
+          expira_em: null,
+          prints: null,
+          diagnostico: { causa: 'layout_mudou', explicacao_pt: 'A página mudou.', confianca: 0.9, elemento_provavel },
+        }),
+    });
+    const falha = await screen.findByRole('region', { name: 'Por que o robô parou' });
+    expect(falha).toHaveTextContent(texto);
+    expect(within(falha).queryByRole('button')).toBeNull();
+    expect(within(falha).queryByRole('link')).toBeNull();
   });
 
   it.each(['bloqueado', 'erro'])('mostra o print do motivo da parada em %s', async (situacao) => {

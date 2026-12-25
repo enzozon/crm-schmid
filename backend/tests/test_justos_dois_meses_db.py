@@ -18,7 +18,7 @@ from tests.test_justos_coleta_db import (
     configurar,
     portal,  # noqa: F401
 )
-from tests.test_justos_coletor import linha
+from tests.test_justos_coletor import linha, pagas
 from tests.test_justos_db import sql
 from tests.test_justos_fechamento_db import DEZ, JAN, UTIL, Cenario, Emissoes
 from tests.test_metas_c1 import Time, time_a  # noqa: F401
@@ -105,7 +105,7 @@ def test_automatica_suspensa_ate_fevereiro(aberto: Cenario) -> None:
     configurar(c.time)
     antes = linha("x", "1.00", "2026-12-05")
     inteira = [antes, linha("a", "10.00", "2026-12-22", (1, 10))]
-    encolhida = [antes, linha("a", "10.00", "2026-12-22", (1, 3))]
+    encolhida = [antes, *pagas("a", "10.00", "2026-12-22", 3)]
     assert c.coletar(date(2026, 12, 23), inteira) is True
     for dia in (date(2027, 1, 8), date(2027, 2, 2)):
         assert c.coletar(dia, encolhida, CANCELADA) is True
@@ -157,7 +157,7 @@ def test_apolice_que_some_depois_de_o_mes_fechar_mantem_o_desconto(aberto: Cenar
 def _emissao_pulada(c: Cenario) -> None:
     """Dezembro fica de fora da posição: janeiro não desconta o que nunca contou."""
     inteira = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
-    encolhida = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+    encolhida = [ANTES, *pagas("a", "10.00", "2026-12-10", 3)]
     assert c.coletar(date(2026, 12, 30), inteira) is True
     assert c.coletar(date(2027, 1, 2), inteira) is True
     assert c.publicar() == 200
@@ -187,7 +187,7 @@ def test_dezembro_liberado_depois_da_leitura_de_fevereiro(aberto: Cenario, preso
     dezembro e publica essa mesma leitura: janeiro espera a coleta que recalcula o desconto."""
     c = aberto
     inteira = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
-    encolhida = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+    encolhida = [ANTES, *pagas("a", "10.00", "2026-12-10", 3)]
     if preso == "outro_titular":
         publicado(c, [ANTES])
         assert configurar(c.time, "davi").status_code == 200
@@ -209,7 +209,7 @@ def test_dezembro_liberado_depois_da_leitura_de_fevereiro(aberto: Cenario, preso
 
 
 COM_ANUAL = [ANTES, linha("a", "10.00", "2026-12-10", (1, 10))]
-COM_CANCELADA = [ANTES, linha("a", "10.00", "2026-12-10", (1, 3))]
+COM_CANCELADA = [ANTES, *pagas("a", "10.00", "2026-12-10", 3)]
 ida_e_volta = pytest.mark.parametrize(
     ("do_antigo", "do_novo", "dezembro", "esperado"),
     [(COM_ANUAL, [ANTES], 10100, 3100), ([ANTES], COM_ANUAL, 100, 100)],
@@ -291,7 +291,7 @@ def test_tres_meses_com_dois_cancelamentos(aberto: Cenario) -> None:
     """Dezembro, janeiro e fevereiro pendentes: o editor fecha dezembro e a coleta, janeiro."""
     c = aberto
     b = linha("b", "20.00", "2027-01-15", (1, 10))
-    encolhidas = [*COM_CANCELADA, linha("b", "20.00", "2027-01-15", (1, 4))]
+    encolhidas = [*COM_CANCELADA, *pagas("b", "20.00", "2027-01-15", 4)]
     ambas = {"a": "cancelada", "b": "cancelada"}
     publicado(c, [ANTES])
     assert configurar(c.time, "davi").status_code == 200
@@ -344,3 +344,181 @@ def test_republicacao_com_coleta_desligada_e_retomada_no_mesmo_dia(aberto: Cenar
         -7000,
         FEV,
     )
+
+
+def test_desconto_em_mes_fechado_nao_muda_com_a_regra_do_valor_pago(aberto: Cenario) -> None:
+    """Janeiro fechou descontando 10 x (10 - 3) = 70,00 pela regra anterior. O extrato prova 40,00
+    pagos: pela regra nova seriam 60,00, e a troca da regra não gera movimento. O estorno que vem
+    depois entra sozinho, uma vez, e segue valendo quando o mês dele fecha."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(JAN), c.aberta) == (-7000, FEV)
+    # como a versão anterior deixaria o banco com estas parcelas
+    valores = ("10.00", "15.00", "15.00")
+    linhas = [linha("a", v, "2026-12-10", (n, 3)) for n, v in enumerate(valores, start=1)]
+    sql(c.engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    assert c.coletar(FEV, linhas[:2], CANCELADA) is True  # sem prova, o já descontado fica
+    assert (c.nas_metas(JAN), c.nas_metas(FEV)) == (-7000, 0)
+    for dia in (date(2027, 2, 2), date(2027, 2, 3)):
+        assert c.coletar(dia, linhas, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.nas_metas(FEV)) == (10000, -7000, 0)
+    estorno = [*linhas, linha("a", "-15.00", "2027-02-04", (3, 3))]
+    for dia in (date(2027, 2, 4), date(2027, 2, 5), MAR, date(2027, 3, 2)):
+        assert c.coletar(dia, estorno, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.nas_metas(FEV)) == (10000, -7000, -1500)
+    assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
+
+
+def comparar_e_estornar(
+    c: Cenario, linhas: Any, estorno: str, defeito: bool, comparacoes: Any, diferenca: int
+) -> None:
+    """Compara com a regra nova o desconto de 70,00 da regra anterior, sem movimento, e só depois
+    traz o estorno. `defeito`: março/2026, bem antes da emissão, está ilegível nesse tempo todo."""
+    ruim = [linha("y", "5.00", "2026-03-05", (3, 10))] * 2 if defeito else []
+
+    def registro() -> Any:
+        """Tudo da apólice, menos a diferença e os relógios."""
+        return sql(
+            c.engine,
+            "SELECT to_jsonb(a)-'diferenca_regra'-'vista_em'-'conferida_em' FROM justos_apolices a"
+            " WHERE emissao='2026-12-10'",
+        )
+
+    def guardado() -> tuple[Any, Any]:
+        diferencas = sql(c.engine, "SELECT diferenca_regra FROM justos_apolices")
+        movimentos = sql(c.engine, "SELECT dia,centavos FROM justos_apolices_movimentos ORDER BY 1")
+        return [tuple(r) for r in diferencas], [tuple(r) for r in movimentos]
+
+    sql(c.engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    antes = registro()
+    _, movimentos = guardado()
+    for dia in comparacoes:  # a segunda coleta igual não grava nem desconta de novo
+        assert c.coletar(dia, [*linhas, *ruim], CANCELADA) is True
+        assert guardado() == ([(diferenca,)], movimentos)
+        assert registro() == antes
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, -7000)
+    assert (c.aberta, c.nas_metas(FEV)) == (FEV, 0)
+    valor = round(float(estorno) * 100)
+    com_estorno = [*linhas, linha("a", estorno, "2027-02-04", (3, 3))]
+    depois = [*movimentos, (date(2027, 2, 4), -valor)]
+    for dia, extra in (
+        (date(2027, 2, 4), ruim),
+        (date(2027, 2, 5), ruim),
+        (date(2027, 2, 8), []),  # o portal corrigiu março
+        (date(2027, 2, 9), []),
+        (MAR, []),
+        (date(2027, 3, 2), []),
+    ):
+        assert c.coletar(dia, [*com_estorno, *extra], CANCELADA) is True
+        assert guardado() == ([(diferenca,)], depois)
+        assert registro() == antes
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [10000, -7000, valor]
+    assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
+
+
+@pytest.mark.parametrize("defeito", [False, True])
+def test_estorno_depois_de_comparar_o_desconto_de_janeiro_ja_fechado(
+    aberto: Cenario, defeito: bool
+) -> None:
+    """Descontou 70,00 e o extrato prova 40,00 pagos (seriam 60,00): a diferença é 10,00."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(JAN), c.aberta) == (-7000, FEV)
+    valores = ("10.00", "15.00", "15.00")
+    linhas = [linha("a", v, "2026-12-10", (n, 3)) for n, v in enumerate(valores, start=1)]
+    comparacoes = (date(2027, 2, 2), date(2027, 2, 3))
+    comparar_e_estornar(c, linhas, "-15.00", defeito, comparacoes, 1000)
+
+
+@pytest.mark.parametrize("defeito", [False, True])
+def test_estorno_depois_de_fechar_janeiro_comparado_ainda_aberto(
+    aberto: Cenario, defeito: bool
+) -> None:
+    """A regra nova dá os mesmos 70,00, e janeiro fecha depois da comparação."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, date(2027, 1, 5)):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    assert (c.nas_metas(JAN), c.aberta) == (-7000, JAN)
+    linhas = pagas("a", "10.00", "2026-12-10", 3)
+    comparacoes = (date(2027, 1, 6), date(2027, 1, 7), FEV, date(2027, 2, 2))
+    comparar_e_estornar(c, linhas, "-10.00", defeito, comparacoes, 0)
+
+
+def test_estorno_ja_no_extrato_na_primeira_comparacao_fica_a_conferir(aberto: Cenario) -> None:
+    """Janeiro fechou descontando 70,00 pela regra anterior, e a primeira coleta com a regra nova já
+    traz um estorno. Não dá para saber se ele veio antes do fechamento: o desconto fica como está, a
+    conferir em toda coleta, e nem ele nem um estorno novo viram diferença ou desconto."""
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+    sql(c.engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    linhas = [
+        *pagas("a", "10.00", "2026-12-10", 3),
+        linha("a", "-10.00", "2027-01-20", (3, 3)),
+    ]
+    novo = [*linhas, linha("a", "-5.00", "2027-02-04", (2, 3))]
+    for dia, extrato in (
+        (date(2027, 2, 2), linhas),
+        (date(2027, 2, 3), linhas),
+        (date(2027, 2, 4), novo),
+        (date(2027, 2, 5), novo),
+        (MAR, novo),
+        (date(2027, 3, 2), novo),
+    ):
+        assert c.coletar(dia, extrato, CANCELADA) is True
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [10000, -7000, 0]
+        [guardada] = sql(c.engine, "SELECT a_conferir,diferenca_regra FROM justos_apolices")
+        assert tuple(guardada) == ("pagamento_sem_prova", None)
+    assert (c.nas_metas(MAR), c.aberta) == (0, MAR)
+
+
+def test_vista_ausente_no_fechamento_e_de_volta_cancelada_nao_desconta(aberto: Cenario) -> None:
+    """#489: a leitura que fechou dezembro não tinha a apólice, que volta cancelada em fevereiro.
+    Nada sai das Metas, e a tela de produção mostra o cancelado junto com a emitida."""
+
+    def na_tela() -> dict[str, tuple[int, int]]:
+        meses: dict[str, tuple[int, int]] = {}
+        for ano in (2026, 2027):
+            r = c.time.cliente("editor").get("/justos/cancelamentos", params={"ano": ano})
+            assert r.status_code == 200, r.text
+            for m in r.json()["meses"]:
+                valores = (m["emitida_centavos"], m["cancelada_centavos"])
+                if valores != (0, 0):
+                    meses[m["competencia"]] = valores
+        return meses
+
+    c = aberto
+    publicado(c, ANUAL)
+    for dia in (UTIL, FEV):  # dezembro e janeiro fecham sem ela
+        assert c.coletar(dia, {}) is True
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN), c.aberta) == (0, 0, FEV)
+    assert na_tela() == {}
+    for dia in (date(2027, 2, 2), date(2027, 2, 3), MAR):
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA) is True
+        assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [0, 0, 0]
+        assert na_tela() == {str(DEZ): (10000, 0), str(FEV): (0, 7000)}
+
+
+def test_desconto_de_mes_aberto_que_perde_a_prova_depois_da_virada(aberto: Cenario) -> None:
+    """Dezembro, ainda aberto em 02/01, já descontou 70,00. A parcela 3 some do extrato e a prova
+    cai: hoje o valor volta em janeiro, no dia da coleta, e dezembro fecha com o desconto. O total
+    dos dois meses fica certo. Se deveria voltar em dezembro, é decisão do dono (spec 052)."""
+    c = aberto
+    publicado(c, ANUAL)
+    completas = pagas("a", "10.00", "2026-12-10", 3)
+    assert c.coletar(date(2026, 12, 31), completas, CANCELADA) is True
+    assert c.nas_metas(DEZ) == 3000
+    assert c.coletar(date(2027, 1, 2), completas[:2], CANCELADA) is True
+    assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (DEZ, 3000, 7000)
+    for dia in (UTIL, date(2027, 1, 5)):  # dezembro fecha assim, e repetir não devolve de novo
+        assert c.coletar(dia, completas[:2], CANCELADA) is True
+        assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (JAN, 3000, 7000)
+    for dia in (date(2027, 1, 6), date(2027, 1, 7)):  # a prova volta: desconta de novo, uma vez
+        assert c.coletar(dia, completas, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (3000, 0)

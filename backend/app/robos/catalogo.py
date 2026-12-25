@@ -224,6 +224,13 @@ CATALOGO = {
         "O envio real foi desligado.",
         "Confira com o gestor se o envio real está autorizado.",
     ),
+    "cancelada_pela_equipe": _item(
+        "excelsior",
+        "bloqueio",
+        "Cancelada pela equipe",
+        "Alguém da equipe tirou a execução da fila antes de o robô começar.",
+        "Prepare de novo ou confirme o envio outra vez quando quiser retomar.",
+    ),
     "canario_falhou": _item(
         "excelsior",
         "bloqueio",
@@ -604,6 +611,13 @@ CATALOGO_MAPFRE = {
         " permissão).",
         "Peça ao administrador do domínio para conferir o app e o escopo da caixa; o e-mail"
         " não foi enviado.",
+    ),
+    "mapfre.transporte_senha_nao_ascii": _item(
+        "mapfre",
+        "tecnico",
+        "Senha incompatível com a caixa de e-mail",
+        "A senha configurada contém caracteres acentuados e a caixa não os aceita neste login.",
+        "Peça ao administrador do domínio para trocar a senha da caixa por uma senha sem acentos.",
     ),
     "mapfre.transporte_fora": _item(
         "mapfre",

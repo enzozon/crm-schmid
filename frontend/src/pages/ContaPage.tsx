@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { erroSegundoFator, SegundoFator, type Desafio } from '../auth/SegundoFator';
-import { useRouter } from '../router';
+import { Link, useRouter } from '../router';
 
 export function ContaPage() {
   const { user, refreshSession } = useAuth();
@@ -77,6 +77,7 @@ export function ContaPage() {
               </form>
             </>
           )}
+          <Link className="btn btn-secondary" to="/trocar-senha">Trocar senha</Link>
           <button className="btn" type="button" onClick={() => navigate(destino)}>Voltar</button>
         </section>
       )}

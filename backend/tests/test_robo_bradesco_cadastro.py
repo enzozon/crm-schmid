@@ -34,6 +34,8 @@ from app.robos import historico
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada, caminho_print, raiz_prints
+from tests.ia_falsa import IAFalsa
+from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -1475,6 +1477,28 @@ def test_cpf_do_socio_nao_localizado_para_com_motivo(
     assert preparar(owner_engine, falsa) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")
     assert exe["motivo"] == "socio_cpf_nao_localizado" and exe["previa"] is None
+
+
+@pytest.mark.navegador
+def test_ia_aponta_o_botao_e_nada_e_gravado(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, ia_falsa: IAFalsa
+) -> None:
+    falsa.bundle_sem = '<input type="text" id="cnpj"'  # o portal troca o campo do CNPJ
+    ia_falsa.procurar = "Avançar"
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    diag = execucao(owner_engine, "preparar")["diagnostico"]
+    assert diag["elemento_provavel"]["nome"] == "Avançar"
+    assert len(ia_falsa.pedidos) == 1
+    assert falsa.envios == [] and falsa.uploads == []
+
+
+@pytest.mark.navegador
+def test_recusa_da_receita_nao_chama_a_ia(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, ia_falsa: IAFalsa
+) -> None:
+    falsa.receita_cpf = "nao_localizado"
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    assert ia_falsa.pedidos == []
 
 
 @pytest.mark.navegador

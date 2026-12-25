@@ -2,6 +2,7 @@
 # Backup diário da produção local (spec 014, Fase 1). Chamado pelo crm-backup.timer:
 #   pg_dump -Fc crm_producao | age -R <chave pública> > ~/.local/state/crm/backup/AAAA-MM-DD.dump.age
 # Uploads do cadastro (spec 017g) vão num segundo arquivo: AAAA-MM-DD.uploads.tar.age.
+# Provas de coleta da Justos (spec 053) vão num terceiro: AAAA-MM-DD.provas.tar.age.
 # Mantém as 7 cópias diárias mais recentes. A chave privada fica só com o Enzo, fora do notebook.
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
@@ -38,6 +39,17 @@ uploads_cifrados "$uploads"
 info "uploads cifrados: $uploads ($(stat -c %s "$uploads") bytes)"
 mantem_ultimos 7 '????-??-??.uploads.tar.age'
 
+# provas de coleta da Justos (spec 053): depois do dump, para o tar ter tudo o que o índice cita.
+# Falha aqui não segura a cópia do dump para o Google Drive: o erro sai no fim.
+provas="$BACKUPS/$(date +%F).provas.tar.age"
+falha_provas=
+if ! (provas_cifradas "$provas" &&
+  info "provas cifradas: $provas ($(stat -c %s "$provas") bytes)" &&
+  mantem_ultimos 7 '????-??-??.provas.tar.age'); then
+  falha_provas=1
+  echo "$NOME: o backup das provas da Justos falhou" >&2
+fi
+
 # Cópia fora do notebook (opcional): pasta do Google Drive para computador, caminho Windows numa
 # linha em ~/.config/crm/backup-destino-windows (ex.: G:\Meu Drive\backups_schmid). Vai cifrada.
 destino_win_cfg=${CRM_BACKUP_DESTINO_WIN:-$HOME/.config/crm/backup-destino-windows}
@@ -54,3 +66,4 @@ if [[ -r "$destino_win_cfg" ]]; then
     || falha "backup local ok, mas a cópia para o Google Drive falhou (Drive aberto? pasta existe?)"
   info "cópia enviada para o Google Drive (guarda 30)"
 fi
+[[ -z "$falha_provas" ]] || falha "dump e documentos salvos, mas sem o backup das provas da Justos"

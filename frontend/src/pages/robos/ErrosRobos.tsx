@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
+import { ElementoProvavel } from '../../components/ElementoProvavel';
 import { ModalDialog } from '../../components/ModalDialog';
 import { Link } from '../../router';
 import { formatarDataHora } from '../../utils/documentos';
@@ -177,6 +178,7 @@ function DetalheDialog({
                   {percentual(detalhe.diagnostico.confianca)} de confiança
                 </p>
                 <p>{detalhe.diagnostico.explicacao_pt}</p>
+                <ElementoProvavel elemento={detalhe.diagnostico.elemento_provavel} />
               </section>
             ) : null}
           </>

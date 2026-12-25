@@ -20,6 +20,11 @@ const PENDENCIA = {
   mensais_com_duas_cobrancas: 'Mensais com mais de uma cobrança no primeiro mês (só a primeira conta)',
   dia_fora_do_extrato: 'Emissões com data fora do mês do extrato',
   provisorios_antigos: 'Meses anteriores ao mês passado com comissão ainda provisória no portal',
+  anuais_com_estorno: 'Anuais com parcela devolvida, a conferir (a comissão caiu, as Metas não)',
+  estornos_sem_cobranca: 'Devoluções de anual sem a cobrança correspondente no extrato, a conferir',
+  meses_com_defeito: 'Meses fechados com defeito no portal, mantidos com os números que já tinham',
+  mensais_a_conferir: 'Mensais em conferência, que podem ter começado em um mês com defeito (fora das Metas)',
+  anuais_sem_linha: 'Anuais ativas sem nenhuma linha no extrato (fora da produção)',
 } satisfies Record<keyof Pendencias, string>;
 
 const SUSPENSA = {
@@ -121,6 +126,15 @@ function ColetaAutomatica({ coleta, titulares, ocupado, larga, salvar }: {
             <ul className="just-lista">
               {pendencias.map((k) => (
                 <li key={k}>{PENDENCIA[k]}: <strong>{coleta.pendencias?.[k]}</strong></li>
+              ))}
+              {coleta.meses_com_defeito.map((m) => (
+                <li key={m.competencia}>{formatarData(m.competencia).slice(3)}: {m.motivo}</li>
+              ))}
+              {coleta.meses_a_conferir.map((m) => (
+                <li key={`conferir-${m.competencia}`}>
+                  {formatarData(m.competencia).slice(3)}: tem {m.quantidade}{' '}
+                  {m.quantidade === 1 ? 'venda mensal' : 'vendas mensais'} em conferência, fora das Metas.
+                </li>
               ))}
             </ul>
           </div>
