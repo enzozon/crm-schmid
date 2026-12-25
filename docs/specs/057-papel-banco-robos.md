@@ -239,6 +239,11 @@ valendo. E, nos 15 minutos depois do fim de uma execução, quem souber o id gra
 dela, mesmo de outro inquilino, porque a trava já foi limpa; os ids vêm da fila comum. O banco confere o
 formato do que é gravado, não a autoria. Só um papel por robô (pergunta 1) reduz os dois.
 
+**Diagnóstico recusado no fim do preparo.** `robo_svc_concluir_preparo` recusa a conclusão inteira se o
+diagnóstico estiver fora do formato (`parametro_invalido`). O robô repete a conclusão com o diagnóstico
+nulo e registra a recusa no log; sem isso, a execução volta à fila e termina em `tentativas`, sem o motivo
+real. Vale para as partes 8 a 12.
+
 ## 4. Migração em fases
 
 ### 4.1 Credencial
