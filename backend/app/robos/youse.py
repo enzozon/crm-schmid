@@ -4,6 +4,7 @@ Worker do robô Youse, no padrão da Suhai (fila robo_execucoes, lease, prévia 
 gestor, intenção em COMMIT próprio). Operador (crm_owner, MIGRATION_DATABASE_URL). Trabalha numa aba
 própria do Chrome da vistoria (spec 030), já logado na Youse: nunca digita senha, nunca resolve
 captcha e só fecha a aba que abriu.
+O laço só mexe na fila e no canário com a trava do Chrome (spec 059).
 
 1. preparar: confere bloqueios, dados e documentos ANTES de abrir a aba; consulta o CNPJ, preenche
    o formulário, marca e confere as caixas de aceite `term` e `policy` (registrando na prévia),
@@ -56,7 +57,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
-from app.cadastros.listas import CAMPO_SENHA, sem_login
+from app.cadastros.listas import CAMPO_SENHA, FalhaLista, sem_login, trava_chrome
 from app.cadastros.vistoria import _PORTAL
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import batimento, configurar_logs, historico
@@ -1572,15 +1573,21 @@ def main(argv: list[str] | None = None) -> int:
                     limpar_prints()
                     base.limpar_falhas(base.pasta_falhas())
                     ultima_batida = time.monotonic()
-                if canario.devido(time.monotonic()) and dia_util(date.today()):
-                    try:
-                        ok = verificar_canario(engine, verificar)
-                    except base.Parada as parada:
-                        log.warning("robô youse: canário adiado (%s)", parada.motivo)
-                        ok = False
-                    canario.registrar(ok, time.monotonic(), date.today())
-                preparado = preparar_um(engine, preencher)
-                enviado = enviar_um(engine, enviar)
+                # Antes de reivindicar a fila: ocupado, nada começou e nada precisa ser desfeito.
+                # Sem espera: o laço tenta de novo no próximo intervalo e segue batendo o ponto.
+                with trava_chrome(espera=0):
+                    if canario.devido(time.monotonic()) and dia_util(date.today()):
+                        try:
+                            ok = verificar_canario(engine, verificar)
+                        except base.Parada as parada:
+                            log.warning("robô youse: canário adiado (%s)", parada.motivo)
+                            ok = False
+                        canario.registrar(ok, time.monotonic(), date.today())
+                    preparado = preparar_um(engine, preencher)
+                    enviado = enviar_um(engine, enviar)
+            except FalhaLista as erro:
+                log.info("robô youse: volta adiada (%s)", erro)
+                preparado = enviado = None
             except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
                 log.warning("robô youse: volta do laço falhou (%s)", type(erro).__name__)
                 if args.uma_vez:
