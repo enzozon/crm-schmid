@@ -30,6 +30,7 @@ from app.robos.fila import (
 from app.robos.fontes import Fonte, fontes
 from app.robos.historico import MOTIVOS, motivo_info, pasta_rodada
 from app.robos.previa import caminho_print
+from app.robos.rotinas import Rotina, rotinas
 
 router = APIRouter(prefix="/robos", tags=["robos"], responses={401: {}, 403: {}})
 Leitor = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
@@ -689,6 +690,11 @@ def leituras_portal(db: DbDep, _usuario: Leitor) -> list[LeituraPortal]:
     """)
     ).mappings()
     return [LeituraPortal.model_validate(dict(linha)) for linha in linhas]
+
+
+@router.get("/rotinas")
+def saude_das_rotinas(db: DbDep, usuario: Leitor) -> list[Rotina]:
+    return rotinas(db, usuario.papel)
 
 
 @router.get("/motivos")

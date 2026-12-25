@@ -77,6 +77,45 @@
   color: var(--text-secondary);
 }
 
+.robos-tela .saude-lista {
+  list-style: none;
+  margin: 0;
+  padding: 4px 16px;
+}
+
+.saude-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 8px 0;
+  font-size: 14px;
+}
+
+.saude-linha + .saude-linha {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.saude-nome {
+  font-weight: 700;
+}
+
+.saude-quando {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+  .saude-linha {
+    grid-template-columns: minmax(0, 1fr) 11rem minmax(0, 1.2fr);
+  }
+
+  .saude-quando {
+    grid-column: auto;
+  }
+}
+
 .robo-cabecalho {
   display: flex;
   align-items: flex-start;

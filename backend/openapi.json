@@ -5299,6 +5299,37 @@
         }
       }
     },
+    "/robos/rotinas": {
+      "get": {
+        "tags": [
+          "robos"
+        ],
+        "summary": "Saude Das Rotinas",
+        "operationId": "saude_das_rotinas_robos_rotinas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Rotina"
+                  },
+                  "type": "array",
+                  "title": "Response Saude Das Rotinas Robos Rotinas Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/robos/motivos": {
       "get": {
         "tags": [
@@ -33800,6 +33831,63 @@
           "prints"
         ],
         "title": "Rodada"
+      },
+      "Rotina": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "ultima_boa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Boa"
+          },
+          "ultima_tentativa": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Tentativa"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "em_dia",
+              "em_andamento",
+              "atrasada",
+              "com_erro",
+              "sem_registro",
+              "sem_prazo"
+            ],
+            "title": "Situacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "ultima_boa",
+          "ultima_tentativa",
+          "situacao"
+        ],
+        "title": "Rotina"
       },
       "SalvarComplemento": {
         "properties": {
