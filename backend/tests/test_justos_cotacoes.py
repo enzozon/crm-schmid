@@ -8,7 +8,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from app.justos import cotacoes
-from app.justos.cotacoes import Leitura, ler_cotacoes
+from app.justos.cotacoes import REGRA_CONVERSAO, Leitura, conversao, ler_cotacoes
 
 MES, HOJE = date(2026, 2, 1), date(2026, 3, 10)
 
@@ -147,3 +147,28 @@ def test_tres_falhas_seguidas_encerram_a_rodada() -> None:
 
 def test_a_corretora_nao_aparece_no_repr() -> None:
     assert "alfa" not in repr(ler(Pagina(alfa=PlaywrightError("alfa")), "alfa"))
+
+
+@pytest.mark.parametrize(
+    ("emitidas", "cotadas", "incompleto", "pontos_base"),
+    [
+        (1, 8, False, 1250),
+        (2, 3, False, 6667),
+        (0, 8, False, 0),  # cotou e não emitiu: aqui o 0% é verdadeiro
+        (3, 2, False, 15000),  # a apólice pode vir de cotação de outro mês
+        (0, 0, False, None),
+        (4, 0, False, None),
+        (4, None, False, None),
+        (1, 8, True, None),
+        (0, 8, True, None),
+    ],
+)
+def test_conversao(
+    emitidas: int, cotadas: int | None, incompleto: bool, pontos_base: int | None
+) -> None:
+    assert conversao(emitidas, cotadas, incompleto=incompleto) == pontos_base
+
+
+def test_regra_diz_que_e_sobre_cotacoes_e_nao_liga_a_apolice() -> None:
+    for trecho in ("sobre cotações", "repetição", "não liga"):
+        assert trecho in REGRA_CONVERSAO

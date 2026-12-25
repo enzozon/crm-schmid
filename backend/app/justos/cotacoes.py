@@ -13,6 +13,8 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+from app.justos.corretoras_calculo import participacao
+
 PAUSA_MS = 1_000
 TETO = 250  # pedidos por rodada
 FALHAS_SEGUIDAS = 3  # portal fora do ar: não insiste com as outras corretoras
@@ -22,6 +24,10 @@ _POR_STATUS = {
     429: "excesso_de_consultas",
 }
 _ENCERRAM = set(_POR_STATUS.values())
+REGRA_CONVERSAO = (
+    "Apólices emitidas no mês ÷ cotações do mês. A taxa é sobre cotações, com repetição: o mesmo"
+    " cliente pode ser cotado várias vezes. O portal não liga a cotação à apólice."
+)
 
 # shortcut: nomes da divisão (`meta.monthly` e `meta.annual`) não provados no portal; ausentes,
 # ela fica vazia e o total vale. Conferir na primeira leitura real.
@@ -120,3 +126,10 @@ def ler_cotacoes(
         if leitura.falha in _ENCERRAM or seguidas == FALHAS_SEGUIDAS:
             encerrada = leitura.falha
     return leituras
+
+
+def conversao(emitidas: int, cotacoes: int | None, *, incompleto: bool) -> int | None:
+    """Taxa do mês em pontos-base (1250 = 12,5%), pela REGRA_CONVERSAO; None é "sem taxa"."""
+    if incompleto or cotacoes is None:
+        return None
+    return participacao(emitidas, cotacoes)
