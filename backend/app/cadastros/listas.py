@@ -470,6 +470,8 @@ _MAPFRE_CODIGO = "ion-modal.broker-internal-code-modal:visible"
 _MAPFRE_SAIR = "ion-modal.confirm-modal ion-button:visible"
 _MAPFRE_CAMPO = f"{_MAPFRE_CODIGO} select-whith-filter ion-input"
 _MAPFRE_ITENS = "ion-list.select-filter__list ion-item"
+_MAPFRE_AVISOS = 8  # cliques
+_MAPFRE_PRAZO = 45.0  # segundos
 
 
 def _sessao_mapfre(pagina: Page) -> None:
@@ -554,6 +556,30 @@ def _ativar_aba(host: str) -> None:
         return
 
 
+def _fechar_avisos_mapfre(pagina: Page, senha: Locator) -> None:
+    """A sessão morta empilha avisos, e o "Sair" pode chegar segundos depois: fecha até a senha."""
+    sair = pagina.locator(_MAPFRE_SAIR).filter(has_text=re.compile(r"^\s*Sair\s*$"))
+    entendido = pagina.locator(f"{_MAPFRE_EXPIROU}:visible ion-button:visible").filter(
+        has_text=re.compile(r"^\s*Entendido\s*$")
+    )
+    fim = time.monotonic() + _MAPFRE_PRAZO
+    for _ in range(_MAPFRE_AVISOS):
+        resto = fim - time.monotonic()
+        if resto <= 0:
+            return
+        senha.or_(sair).or_(entendido).first.wait_for(timeout=resto * 1000)
+        if senha.count():
+            return
+        for botao in (sair, entendido):
+            if botao.count():
+                try:
+                    botao.last.click(timeout=2000)
+                    break
+                except PlaywrightError:  # outro aviso na frente: tenta o outro botão
+                    pass
+        pagina.wait_for_timeout(500)
+
+
 def _ler[T](
     pagina: Page,
     leitor: Callable[[Page], T],
@@ -584,23 +610,18 @@ def _ler[T](
                 pagina.goto(tela_login, wait_until="domcontentloaded")
                 try:
                     senha = pagina.locator(CAMPO_SENHA).first
-                    # MAPFRE: a tela guarda a sessão morta e pede para sair ou avisa que expirou
-                    fechar = (
-                        pagina.locator(_MAPFRE_SAIR)
-                        .filter(has_text=re.compile(r"^\s*Sair\s*$"))
-                        .first
-                    )
                     if tela_login == _TELA_LOGIN["mapfre"]:
-                        entendido = (
-                            pagina.locator(f"{_MAPFRE_EXPIROU}:visible ion-button:visible")
-                            .filter(has_text=re.compile(r"^\s*Entendido\s*$"))
-                            .last
+                        _fechar_avisos_mapfre(pagina, senha)
+                    else:
+                        fechar = (
+                            pagina.locator(_MAPFRE_SAIR)
+                            .filter(has_text=re.compile(r"^\s*Sair\s*$"))
+                            .first
                         )
-                        fechar = fechar.or_(entendido).last
-                    senha.or_(fechar).first.wait_for()
-                    if fechar.count():
-                        fechar.click()
-                        senha.wait_for()
+                        senha.or_(fechar).first.wait_for()
+                        if fechar.count():
+                            fechar.click()
+                            senha.wait_for()
                 except PlaywrightError:
                     _sessao(pagina)  # sem tela de login, o portal renovou a sessão: lê de novo
             pagina.wait_for_timeout(3000)
