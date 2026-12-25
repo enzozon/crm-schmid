@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { mensagemErro } from '../../components/cadastros/dialogos';
+import { ElementoProvavel } from '../../components/ElementoProvavel';
 import { ModalDialog } from '../../components/ModalDialog';
 import { formatarDataHora } from '../../utils/documentos';
 import { FaltasRobo, useConferenciaRobo, type Correcao } from './FaltasRobo';
@@ -620,7 +621,10 @@ export function RoboExcelsior({
             <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
           )}
           {execucao.diagnostico ? (
-            <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
+            <>
+              <p className="cad-sub">Análise automática: {execucao.diagnostico.explicacao_pt}</p>
+              <ElementoProvavel elemento={execucao.diagnostico.elemento_provavel} />
+            </>
           ) : null}
           {execucao.prints?.length ? (
             <PrintsPrevia

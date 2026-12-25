@@ -21225,6 +21225,17 @@
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Confianca"
+          },
+          "elemento_provavel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementoProvavel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Campo ou bot\u00e3o que o rob\u00f4 provavelmente procurava. Uma pessoa confere"
           }
         },
         "type": "object",
@@ -22171,6 +22182,39 @@
         "type": "object",
         "title": "EditarPedido",
         "description": "Spec 017m: campos parciais; ausente n\u00e3o muda, null/vazio apaga. CNPJ e raz\u00e3o social\nficam travados (extra proibido). O banco valida tudo de novo, como no portal."
+      },
+      "ElementoProvavel": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "botao",
+              "link",
+              "campo",
+              "lista",
+              "marcacao",
+              "arquivo"
+            ],
+            "title": "Tipo"
+          },
+          "alerta_envio": {
+            "type": "boolean",
+            "title": "Alerta Envio",
+            "description": "Parece enviar a proposta",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "nome",
+          "tipo"
+        ],
+        "title": "ElementoProvavel",
+        "description": "S\u00f3 para a tela. Nome e tipo saem do retrato saneado, nunca do texto da IA."
       },
       "Endereco": {
         "properties": {
