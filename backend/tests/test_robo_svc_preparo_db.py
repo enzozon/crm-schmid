@@ -6,6 +6,7 @@ Só dados fictícios. A referência é o caminho atual (app.robos.excelsior, com
 import importlib.util
 import json
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -16,6 +17,9 @@ from sqlalchemy.exc import DBAPIError
 
 from app.robos import bradesco_cadastro, canario, finalizar, mapfre, suhai, youse
 from app.robos import excelsior as robo
+from app.robos.campos import descrever, diagnostico_campos
+from app.robos.catalogo import CATALOGO as ORIENTACOES
+from app.robos.diagnostico import Diagnostico, ElementoProvavel
 from app.robos.previa import previa_sha256
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
@@ -45,6 +49,7 @@ COM_TRAVA = {
     "concluir": "SELECT robo_svc_concluir_preparo(:x, :d, 'revisao_manual', 'tela', NULL, NULL,"
     " NULL, NULL, NULL, NULL, NULL)",
 }
+DIAG = {"causa": "outro", "explicacao_pt": "Falhou.", "seletor_sugerido": None, "confianca": 1}
 # muda a cada execução, no caminho atual também
 VOLATEIS = {"id", "trava_ate", "criado_em", "iniciado_em", "concluido_em", "expira_em"}
 
@@ -430,7 +435,7 @@ def test_mesmo_pedido_da_o_mesmo_resultado_nos_dois_caminhos(
     previa = falso(snap)
     tempos: list[dict[str, Any]] = [{"tentativa": 1, "motivo": None, "passos": []}]
     versao = snap["config"]["versao"]
-    diag = json.dumps({"causa": "outro"})
+    diag = json.dumps(DIAG)
     assert robo.concluir(
         owner_engine, antes, dono, "previa_pronta", None, previa, dados, versao, ["final"], tempos,
         diagnostico=diag,
@@ -508,6 +513,170 @@ def test_previa_incompleta_e_recusada_sem_mostrar_dado(
     assert linha(owner_engine, pega.id)["situacao"] == "rodando"
 
 
+# --- diagnóstico ---
+
+CONFERIR = "SELECT robo_diagnostico_conferido(CAST(:diag AS jsonb))"
+IA = Diagnostico(
+    causa="layout_mudou",
+    explicacao_pt="CPF 000.000.000-00 de fulano@exemplo.com. " + "É assim. " * 60,
+    seletor_sugerido="#btnNovo",
+    confianca=0.8765432101,
+    elemento_provavel=ElementoProvavel(nome="Próximo … " * 30, tipo="botao", alerta_envio=True),
+)
+CAMPO = descrever("zurich", "documento_divergente", ["contrato_social.razao_social"])[0]
+
+
+def ruim(**troca: Any) -> dict[str, Any]:
+    return {**DIAG, **troca}
+
+
+RECUSADOS: dict[str, Any] = {
+    "nulo_json": None,
+    "lista": [],
+    "vazio": {},
+    "so_causa": {"causa": "outro"},
+    "ok_sem_campos": {"estado": "ok"},
+    "sem_explicacao": {k: v for k, v in DIAG.items() if k != "explicacao_pt"},
+    "sem_confianca": {k: v for k, v in DIAG.items() if k != "confianca"},
+    "erro_com_causa_pela_metade": {"estado": "erro", "causa": "outro"},
+    "reserva": {"estado": "chamando"},
+    "estado_outro": ruim(estado="feito"),
+    "chave_nova": ruim(cpf="x"),
+    "causa_fora_da_lista": ruim(causa="nenhuma"),
+    "confianca_texto": ruim(confianca="alta"),
+    "confianca_nula": ruim(confianca=None),
+    "confianca_maior": ruim(confianca=1.01),
+    "confianca_menor": ruim(confianca=-0.1),
+    "explicacao_longa": ruim(explicacao_pt="x" * 301),
+    "explicacao_objeto": ruim(explicacao_pt={"a": "b"}),
+    "seletor_longo": ruim(seletor_sugerido="x" * 201),
+    "seletor_numero": ruim(seletor_sugerido=1),
+    "cpf": ruim(explicacao_pt="Fulano de Tal CPF 000.000.000-00"),
+    "cpf_sem_ponto": ruim(explicacao_pt="CPF 00000000000."),
+    "cnpj": ruim(explicacao_pt="CNPJ 00.000.000/0001-00"),
+    "telefone": ruim(explicacao_pt="Ligue (00) 00000-0000"),
+    "email": ruim(explicacao_pt="fulano@exemplo.com"),
+    "cpf_no_seletor": ruim(seletor_sugerido="#cpf-00000000000"),
+    "marca_texto": ruim(anexos_orfaos="sim"),
+    "protocolo_com_texto": ruim(protocolo_lido="Fulano de Tal"),
+    "elemento_texto": ruim(elemento_provavel="Próximo"),
+    "elemento_tipo": ruim(elemento_provavel={"nome": "a", "tipo": "x", "alerta_envio": False}),
+    "elemento_sem_nome": ruim(elemento_provavel={"tipo": "botao", "alerta_envio": False}),
+    "elemento_chave_nova": ruim(
+        elemento_provavel={"nome": "a", "tipo": "botao", "alerta_envio": False, "x": 1}
+    ),
+    "elemento_com_cpf": ruim(
+        elemento_provavel={"nome": "00000000000", "tipo": "botao", "alerta_envio": False}
+    ),
+    "campos_texto": ruim(campos="cpf"),
+    "campos_item_texto": ruim(campos=["cpf"]),
+    "campos_item_incompleto": ruim(campos=[{"campo": "cpf"}]),
+    "campos_chave_nova": ruim(campos=[{**CAMPO.model_dump(), "valor": "x"}]),
+    "campos_com_cpf": ruim(campos=[{**CAMPO.model_dump(), "problema": "CPF 000.000.000-00"}]),
+    "pendencias_com_email": ruim(pendencias=[{"campo": "a@b.c", "codigo": "x"}]),
+    "pendencias_numero": ruim(pendencias=[{"campo": 1, "codigo": "x"}]),
+}
+
+
+@pytest.mark.parametrize("diag", RECUSADOS.values(), ids=RECUSADOS)
+def test_diagnostico_fora_do_formato_e_recusado(
+    diag: Any, disparado: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    dono = uuid.uuid4()
+    pega = reivindicar(robo_engine, dono)
+    vazio = dict.fromkeys(("m", "previa", "dh", "ph", "cv", "pr", "tempos"))
+    valores = {**vazio, "x": pega.id, "d": dono, "s": "revisao_manual", "diag": json.dumps(diag)}
+    assert recusa(robo_engine, CONCLUIR, **valores) == "parametro_invalido"
+    exe = linha(owner_engine, pega.id)
+    assert (exe["situacao"], exe["diagnostico"]) == ("rodando", None)
+
+
+@pytest.mark.parametrize(
+    "diag",
+    [
+        ruim(explicacao_pt="1" * 2_000_000),
+        ruim(campos=[{**CAMPO.model_dump(), "problema": "x"}] * 20_000),
+        ruim(campos=[{**CAMPO.model_dump(), "problema": "1-" * 90_000}]),
+    ],
+    ids=["texto", "lista", "texto_dentro_da_lista"],
+)
+def test_diagnostico_enorme_e_recusado_depressa(diag: Any, owner_engine: Engine) -> None:
+    with pytest.raises(DBAPIError) as erro, owner_engine.begin() as conn:
+        conn.execute(text("SET LOCAL statement_timeout = '2s'"))
+        conn.execute(text(CONFERIR), {"diag": json.dumps(diag)})
+    orig: Any = erro.value.orig
+    assert orig.diag.message_primary == "parametro_invalido"
+
+
+def _gravados_hoje(owner_engine: Engine, execucao_id: uuid.UUID) -> dict[str, dict[str, Any]]:
+    """Um diagnóstico de cada formato; os que o robô grava sozinho saem da função dele."""
+    campos = json.loads(diagnostico_campos("zurich", "documento_divergente", [CAMPO]) or "")
+    pendencia = {"campo": "contrato_social.razao_social", "codigo": "documento_divergente"}
+    metlife = {**DIAG, "causa": "dado_invalido", "explicacao_pt": "Complete os dados MetLife."}
+    formatos = {
+        "ia": {**IA.model_dump(), "estado": "ok"},
+        "ia_sem_indicacao": {
+            **IA.model_copy(
+                update={"elemento_provavel": None, "seletor_sugerido": None}
+            ).model_dump(),
+            "estado": "ok",
+        },
+        "ia_fora": {"estado": "erro"},
+        "campos": campos,
+        "zurich": {**campos, "pendencias": [pendencia]},
+        "metlife": {**metlife, "pendencias": [{"campo": "controladores.1.pep", "codigo": "x"}]},
+    }
+    marcas = {"anexos_orfaos": True, "zeros_perdidos": True}
+    proprios: dict[str, Callable[[], None]] = {
+        "mapfre": lambda: mapfre.gravar_diagnostico(owner_engine, execucao_id, "transporte_fora"),
+        "suhai": lambda: suhai.gravar_diagnostico(owner_engine, execucao_id, "site_fora", marcas),
+        "suhai_enviado": lambda: suhai.gravar_diagnostico(
+            owner_engine, execucao_id, None, marcas, " Confira o CEP."
+        ),
+        "bradesco": lambda: bradesco_cadastro.gravar_diagnostico(
+            owner_engine, execucao_id, "site_fora", {"protocolo_lido": "1234567890"}
+        ),
+        "youse": lambda: youse._anotar_falta(owner_engine, execucao_id, ["cep", "socio_nome"]),
+    }
+    for nome, gravar in proprios.items():
+        _owner(owner_engine, "UPDATE robo_execucoes SET diagnostico = NULL")
+        gravar()
+        formatos[nome] = linha(owner_engine, execucao_id)["diagnostico"]
+        assert formatos[nome], nome
+    _owner(owner_engine, "UPDATE robo_execucoes SET diagnostico = NULL")
+    return formatos
+
+
+def test_todo_formato_gravado_hoje_passa_e_a_tela_le(
+    disparado: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    formatos = _gravados_hoje(owner_engine, execucao(owner_engine)["id"])
+    for nome, diag in formatos.items():
+        dono = uuid.uuid4()
+        id = nova_execucao(owner_engine, disparado) if nome != "ia" else None
+        pega = reivindicar(robo_engine, dono)
+        assert id in (None, pega.id)
+        # o `em` do robô não entra: a contagem do dia o converte para data
+        enviado = json.dumps({**diag, "em": "lixo"})
+        concluir(robo_engine, pega.id, dono, s="revisao_manual", m="tela", diag=enviado)
+        gravado = linha(owner_engine, pega.id)["diagnostico"]
+        assert gravado == diag, nome
+        if "causa" in gravado:
+            Diagnostico.model_validate(gravado)
+
+
+def test_todo_texto_do_catalogo_passa(owner_engine: Engine) -> None:
+    """O catálogo cita "matriz (0001)" e "porta 9223": número curto não é documento."""
+    for chave, guia in ORIENTACOES.items():
+        motivo = chave.rsplit(".", 1)[-1]
+        nomes = [c.campo for c in descrever(guia.robo, motivo)] or ["socio_10.cpf", "banco"]
+        do_robo = diagnostico_campos(guia.robo, motivo, descrever(guia.robo, motivo, nomes))
+        for diag in (do_robo, json.dumps(ruim(explicacao_pt=guia.o_que_aconteceu[:300]))):
+            assert diag
+            lido = _owner(owner_engine, CONFERIR, diag=diag).scalar_one()
+            assert lido == json.loads(diag), chave
+
+
 # --- catálogo e migração ---
 
 FUNCOES = {
@@ -546,16 +715,18 @@ def _antigas(owner_engine: Engine) -> dict[str, str]:
             owner_engine,
             "SELECT p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || p.proacl::text"
             " FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'"
-            " AND p.proowner = 'crm_owner'::regrole AND p.proname NOT LIKE 'robo\\_svc\\_%'",
+            " AND p.proowner = 'crm_owner'::regrole AND p.proname NOT LIKE 'robo\\_svc\\_%'"
+            " AND p.proname <> 'robo_diagnostico_conferido'",
         )
     }
 
 
 def test_desce_e_sobe_de_novo(owner_engine: Engine) -> None:
     nomes = "SELECT p.proname, p.prosrc, p.proacl::text FROM pg_proc p"
-    nomes += " WHERE p.proname LIKE 'robo\\_svc\\_%' ORDER BY 1"
+    nomes += " WHERE p.proname LIKE 'robo\\_svc\\_%' OR p.proname = 'robo_diagnostico_conferido'"
+    nomes += " ORDER BY 1"
     antigas, novas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
-    assert len(novas) == 6
+    assert len(novas) == 7
     try:
         desce = _alembic("downgrade", _migracao().down_revision)
         assert desce.returncode == 0, desce.stderr

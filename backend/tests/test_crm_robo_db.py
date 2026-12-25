@@ -128,6 +128,7 @@ def test_lista_fechada_do_robo(robo_engine: Engine, owner_engine: Engine) -> Non
         "robo_em_pausa(gen_random_uuid(), 'excelsior')",
         "robo_canario_ok(gen_random_uuid(), 'excelsior')",
         "robo_marcar_indeterminado(gen_random_uuid(), 'tela')",
+        "robo_diagnostico_conferido('{}')",
     ],
 )
 def test_robo_nao_chama_funcoes_internas(robo_engine: Engine, chamada: str) -> None:

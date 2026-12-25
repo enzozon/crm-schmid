@@ -9,7 +9,9 @@ Create Date: 2026-12-25
   tabela. As que recebem a execução exigem a trava viva do próprio dono (senão, lease_perdida).
 - A regra é a de app.robos.excelsior e app.robos.finalizar (fila, pausa, tentativas, vencidas); as
   funções antigas não mudam e o crm_robo não as executa. Nenhum robô usa estas funções ainda.
-- Só aditiva; a descida remove as seis funções e não mexe no papel, que é do cluster.
+- Uma função interna, robo_diagnostico_conferido, só aceita o diagnóstico no formato que os robôs
+  gravam e a tela lê. O crm_robo não a executa: quem a chama são as robo_svc_*.
+- Só aditiva; a descida remove as sete funções e não mexe no papel, que é do cluster.
 """
 
 from alembic import op
@@ -142,6 +144,80 @@ BEGIN
 END $$
 """
 
+# Devolve o diagnóstico sem o `em`, que é a hora do banco. As chaves são as que os robôs gravam
+# (app.robos.diagnostico e campos, gravar_diagnostico, MetLife e Zurich); os limites de 300 e 200
+# são os de lá, e o nome do elemento não tem limite no código. Documento é uma sequência de 5 ou
+# mais dígitos, e não de 4 como no _mascarar: o catálogo cita "matriz (0001)" e "porta 9223". O
+# protocolo da Bradesco é a única sequência longa aceita. O tamanho vem antes de qualquer regex.
+_CONFERIDO = r"""
+CREATE FUNCTION public.robo_diagnostico_conferido(p_diagnostico jsonb) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_diag jsonb;
+    v_elemento jsonb;
+    v_itens jsonb;
+BEGIN
+    IF (jsonb_typeof(p_diagnostico) = 'object' AND pg_column_size(p_diagnostico) <= 200000)
+       IS NOT TRUE THEN
+        RAISE EXCEPTION 'parametro_invalido' USING ERRCODE = 'P0001';
+    END IF;
+    v_diag := p_diagnostico - 'em';
+    -- com causa, a tela mostra: precisa ter tudo o que ela lê
+    IF (v_diag ?& ARRAY['causa', 'explicacao_pt', 'confianca']
+        OR (v_diag->>'estado' = 'erro' AND NOT v_diag ? 'causa')) IS NOT TRUE
+       OR EXISTS (
+        SELECT 1 FROM jsonb_each(v_diag) c(chave, valor)
+         WHERE (CASE
+            WHEN chave = 'estado' THEN valor IN ('"ok"', '"erro"')
+            WHEN chave = 'causa' THEN valor IN ('"layout_mudou"', '"lentidao"', '"login"',
+                '"captcha"', '"site_fora"', '"dado_invalido"', '"outro"')
+            WHEN chave = 'explicacao_pt' THEN jsonb_typeof(valor) = 'string'
+            WHEN chave = 'seletor_sugerido' THEN jsonb_typeof(valor) IN ('string', 'null')
+            WHEN chave = 'confianca' THEN
+                CASE WHEN jsonb_typeof(valor) = 'number' THEN valor::numeric BETWEEN 0 AND 1 END
+            WHEN chave = 'elemento_provavel' THEN jsonb_typeof(valor) IN ('object', 'null')
+            WHEN chave IN ('campos', 'pendencias') THEN jsonb_typeof(valor) = 'array'
+            WHEN chave IN ('anexos_orfaos', 'zeros_perdidos') THEN jsonb_typeof(valor) = 'boolean'
+            WHEN chave = 'protocolo_lido' THEN
+                jsonb_typeof(valor) = 'string' AND valor#>>'{}' ~ '^[0-9]{1,40}$'
+         END) IS NOT TRUE) THEN
+        RAISE EXCEPTION 'parametro_invalido' USING ERRCODE = 'P0001';
+    END IF;
+    v_elemento := nullif(v_diag->'elemento_provavel', 'null');
+    v_itens := coalesce(v_diag->'campos', '[]') || coalesce(v_diag->'pendencias', '[]');
+    IF (v_elemento IS NULL
+        OR (v_elemento - ARRAY['nome', 'tipo', 'alerta_envio'] = '{}'
+            AND jsonb_typeof(v_elemento->'nome') = 'string'
+            AND v_elemento->'tipo' IN ('"botao"', '"link"', '"campo"', '"lista"', '"marcacao"',
+                                       '"arquivo"')
+            AND jsonb_typeof(v_elemento->'alerta_envio') = 'boolean')) IS NOT TRUE
+       OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(v_itens) i(item)
+         WHERE CASE WHEN jsonb_typeof(item) = 'object' THEN
+                    (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(item) k) IN (
+                        ARRAY['campo', 'como_corrigir', 'problema', 'rotulo'],
+                        ARRAY['campo', 'codigo'])
+                    AND NOT EXISTS (SELECT 1 FROM jsonb_each(item) c(chave, valor)
+                                     WHERE jsonb_typeof(valor) <> 'string')
+               END IS NOT TRUE) THEN
+        RAISE EXCEPTION 'parametro_invalido' USING ERRCODE = 'P0001';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM (
+            SELECT v_diag->>'explicacao_pt', 300
+            UNION ALL SELECT v_diag->>'seletor_sugerido', 200
+            UNION ALL SELECT v_elemento->>'nome', 1000
+            UNION ALL SELECT c.value, 300
+              FROM jsonb_array_elements(v_itens) i(item), jsonb_each_text(item) c
+        ) t(texto, limite)
+         WHERE CASE WHEN length(texto) > limite THEN true
+                    ELSE texto ~ '@|[0-9]([-./ ]*[0-9]){4}' END) THEN
+        RAISE EXCEPTION 'parametro_invalido' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN v_diag;
+END $$
+"""
+
 # A trava é conferida antes da situação: quem a perdeu recebe lease_perdida, como hoje
 _CONCLUIR = f"""
 CREATE FUNCTION public.robo_svc_concluir_preparo(
@@ -161,6 +237,9 @@ BEGIN
     IF (p_situacao IN ('previa_pronta', 'ja_cadastrado', 'revisao_manual', 'bloqueado'))
        IS NOT TRUE THEN
         RAISE EXCEPTION 'situacao_invalida' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_diagnostico IS NOT NULL THEN
+        p_diagnostico := public.robo_diagnostico_conferido(p_diagnostico);
     END IF;
     UPDATE public.robo_execucoes e
        SET situacao = p_situacao, motivo = p_motivo, trava_dono = NULL, trava_ate = NULL,
@@ -185,6 +264,7 @@ LANGUAGE sql STABLE {_OPCOES} AS $$
 $$
 """
 
+INTERNA = "robo_diagnostico_conferido(jsonb)"
 FUNCOES = {
     "robo_svc_reivindicar(text, text, uuid, integer)": _REIVINDICAR,
     "robo_svc_renovar(uuid, uuid)": _RENOVAR,
@@ -198,6 +278,10 @@ FUNCOES = {
 
 def upgrade() -> None:
     exige_papel(op.get_bind(), "crm_robo")
+    op.execute(_CONFERIDO)
+    op.execute(
+        f"REVOKE ALL ON FUNCTION public.{INTERNA} FROM PUBLIC, crm_app, crm_auth, crm_publico"
+    )
     for assinatura, sql in FUNCOES.items():
         op.execute(sql)
         op.execute(
@@ -208,5 +292,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for assinatura in FUNCOES:
+    for assinatura in (*FUNCOES, INTERNA):
         op.execute(f"DROP FUNCTION public.{assinatura}")
