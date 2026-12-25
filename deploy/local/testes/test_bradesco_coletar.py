@@ -1124,7 +1124,9 @@ def test_close_com_erro_nao_para_a_limpeza() -> None:
     assert boa.fechada
 
 
-def test_so_conferir_escolhe_vinculo_de_sessao_logada(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_so_conferir_escolhe_vinculo_de_sessao_logada(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from unittest.mock import AsyncMock
 
     class Pagina:
@@ -1145,7 +1147,9 @@ def test_so_conferir_escolhe_vinculo_de_sessao_logada(monkeypatch: pytest.Monkey
     relogar.assert_not_awaited()
 
 
-def test_falha_do_premio_preserva_o_mapa(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_falha_do_premio_preserva_o_mapa(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     mapa = {"fonte": "bi_xlsx", "caminho": "x", "referencia": "2026-12-01"}
 
     async def na_aba(_p: Any, acao: Any, final: bool = False) -> Any:
@@ -1168,3 +1172,106 @@ def test_falha_do_premio_preserva_o_mapa(monkeypatch: pytest.MonkeyPatch, tmp_pa
     saida = rodar(bc.coletar({"mapa", "pa"}, {}))
     assert saida["situacao"] == "ok" and saida["arquivos"] == [mapa]
     assert saida["pa"] == "erro" and saida["passo"] == "pa"
+
+
+_ALT = (
+    "Aviso. Olá, Corretor(a)! Informamos que o Portal de Negócios passará por uma manutenção "
+    "programada e ficará indisponível a partir das 18h do dia 24/12/2026 até o dia 27/12/2026. "
+    "Agradecemos a compreensão!"
+)
+_CONTADOR = (
+    '<div class="cronometro" role="timer"><p class="cronometro__titulo">'
+    "Tempo restante para o fim da manutenção</p><span>02</span></div>"
+)
+_AVISO = "<p>Aviso: manutenção programada no sábado.</p>"
+_PAGINAS = {
+    "com_data": (f'<img src="x.jpeg" alt="{_ALT}">{_CONTADOR}', "2026-12-27"),
+    "sem_data": (_CONTADOR, None),
+    "login_comum": ("<input><input type=password><button>Entrar</button>", "nao"),
+    "portal_normal": (f'<p>Corretora: Fictícia</p><img src="x" alt="{_ALT}">', "nao"),
+    "login_com_aviso": (
+        f'{_AVISO}<input type=password><img src="x" alt="{_ALT}">',
+        "nao",
+    ),
+    "cpf_com_aviso": (f"{_AVISO}<input><button>Continuar</button>", "nao"),
+}
+
+
+@pytest.mark.parametrize("caso", list(_PAGINAS))
+def test_reconhece_manutencao_num_dom_real(caso: str) -> None:
+    from playwright.async_api import async_playwright
+
+    html, esperado = _PAGINAS[caso]
+
+    async def conferir() -> str | None:
+        async with async_playwright() as p:
+            try:
+                navegador = await p.chromium.launch()
+            except Exception as erro:  # CI sem Chromium instalado
+                pytest.skip(f"Chromium indisponível: {erro}")
+            pg = await navegador.new_page()
+            await pg.set_content(html)
+            try:
+                await bc.conferir_manutencao(pg)
+                return "nao"
+            except bc.Manutencao as manutencao:
+                return manutencao.ate
+            finally:
+                await navegador.close()
+
+    assert rodar(conferir()) == esperado
+
+
+def test_data_invalida_no_aviso_vira_sem_data() -> None:
+    assert bc.fim_manutencao("até o dia 31/02/2026") is None
+
+
+@pytest.mark.parametrize("so_conferir", [False, True])
+def test_manutencao_sai_sem_login_nem_espera(
+    monkeypatch: pytest.MonkeyPatch, sem_espera: list[float], so_conferir: bool
+) -> None:
+    async def nada(*_a: Any, **_k: Any) -> None:
+        return None
+
+    async def proibido(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("não pode tentar login")
+
+    class Pagina:
+        wait_for_timeout = staticmethod(nada)
+
+        async def evaluate(self, _js: str) -> dict[str, str]:
+            return {"aviso": _ALT}
+
+    monkeypatch.setattr(bc, "ir", nada)
+    monkeypatch.setattr(bc, "aceitar_cookies", proibido)
+    monkeypatch.setattr(bc, "forcar_login", proibido)
+    monkeypatch.setattr(bc, "SO_CONFERIR", so_conferir)
+
+    async def passo() -> None:
+        await bc.garantir_login(Pagina())
+
+    tentativas: dict[str, int] = {}
+    with pytest.raises(bc.Manutencao) as erro:
+        rodar(bc.com_tentativas(passo, "mapa", tentativas))
+    assert erro.value.ate == "2026-12-27"
+    assert tentativas == {"mapa": 1}
+    assert sem_espera == []
+
+
+@pytest.mark.parametrize("args", [["--manter"], ["--so-conferir"]])
+def test_saida_do_coletor_em_manutencao(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: list[str]
+) -> None:
+    from contextlib import nullcontext
+
+    async def fora(*_a: Any, **_k: Any) -> None:
+        raise bc.Manutencao("2026-12-27")
+
+    monkeypatch.setattr(bc, "travar", nullcontext)
+    monkeypatch.setattr(bc, "manter", fora)
+    monkeypatch.setattr(bc, "coletar", fora)
+    monkeypatch.setattr(bc, "SO_CONFERIR", False)
+    monkeypatch.setattr(sys, "argv", ["bc", *args])
+    bc.main()
+    saida = json.loads(capsys.readouterr().out)
+    assert (saida["situacao"], saida["ate"]) == ("manutencao", "2026-12-27")

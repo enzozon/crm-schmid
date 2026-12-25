@@ -80,6 +80,8 @@ shift
 printf '%s %s\n' "$cmd" "$*" >> "$CENARIO/cli.log"
 printf '%s ia=%s outra=%s chat=%s\n' "$cmd" "${ANTHROPIC_API_KEY:-}" "${OUTRA_DO_ROBO:-}" "${TELEGRAM_CHAT_ID:-}" >> "$CENARIO/env.log"
 case "$cmd" in
+  coleta-manutencao)
+    ;;
   coleta-iniciar)
     printf '%s\n' "$COLETA_ID_TESTE"
     ;;
@@ -423,5 +425,48 @@ executar_cenario "manter_rede" manter
 grep -qx "robo-bater bradesco rede --etapa sessao" "$TMP_BASE/manter_rede/cli.log" \
   || falhar "manter_rede: batimento inesperado: $(cat "$TMP_BASE/manter_rede/cli.log")"
 assert_sem_dado_pessoal "$TMP_BASE/manter_rede"
+
+# 11. Manutenção no keep-alive: registra, apaga as marcas, sem relogin, issue ou aviso local;
+# o precisa_login seguinte é queda nova e avisa
+preparar_cenario "manter_manutencao" \
+  '{"situacao": "manutencao", "ate": "2026-12-27", "arquivos": [], "erro": null}' 0
+estado="$TMP_BASE/manter_manutencao/raiz/bradesco"
+mkdir -p "$estado"
+printf '%s\ncaptcha\n' "$(date +%s)" > "$estado/sessao_caiu"
+touch "$estado/precisa_login" "$estado/precisa_login.desde" "$estado/precisa_login.issue"
+executar_cenario "manter_manutencao" manter
+[[ "$rc" -eq 0 ]] || falhar "manter_manutencao: rc=$rc $(cat "$TMP_BASE/manter_manutencao/stderr.log")"
+grep -qx "coleta-manutencao --tenant $TENANT --ate 2026-12-27" "$TMP_BASE/manter_manutencao/cli.log" \
+  || falhar "manter_manutencao: não registrou: $(cat "$TMP_BASE/manter_manutencao/cli.log")"
+grep -qx "robo-bater bradesco ok --etapa sessao" "$TMP_BASE/manter_manutencao/cli.log" \
+  || falhar "manter_manutencao: batimento inesperado"
+[[ -z "$(ls "$estado" | grep -v '^trava$')" ]] || falhar "manter_manutencao: sobraram marcas: $(ls "$estado")"
+[[ ! -e "$TMP_BASE/manter_manutencao/notificar.log" && ! -e "$TMP_BASE/manter_manutencao/gh.log" ]] \
+  || falhar "manter_manutencao: aviso local ou issue"
+printf '%s' '{"situacao": "precisa_login", "motivo": "desconhecido", "arquivos": [], "erro": null}' \
+  > "$TMP_BASE/manter_manutencao/saida_coletor.txt"
+executar_cenario "manter_manutencao" manter
+! sed -n 2p "$TMP_BASE/manter_manutencao/mise.log" | grep -q -- "--so-conferir" || falhar "manter_manutencao: não relogou"
+[[ "$(wc -l < "$TMP_BASE/manter_manutencao/notificar.log")" -eq 1 ]] \
+  || falhar "manter_manutencao: queda depois da manutenção devia avisar"
+
+# 12. Manutenção na coleta, com e sem data: situação própria, sem rodada, issue ou aviso
+for caso in 'com_data|"2026-12-27"|{"manutencao_ate":"2026-12-27"}' 'sem_data|null|{}'; do
+  IFS='|' read -r nome ate esperado <<< "$caso"
+  preparar_cenario "manutencao_$nome" \
+    "{\"situacao\": \"manutencao\", \"ate\": $ate, \"arquivos\": [], \"erro\": null}" 0
+  dir="$TMP_BASE/manutencao_$nome"
+  mkdir -p "$dir/raiz/bradesco"
+  touch "$dir/raiz/bradesco/precisa_login"
+  executar_cenario "manutencao_$nome"
+  [[ "$rc" -eq 0 ]] || falhar "manutencao_$nome: rc=$rc $(cat "$dir/stderr.log")"
+  assert_finalizou_com "$dir" manutencao
+  [[ "$(jq -cS . "$dir/resumo_final.json")" == "$esperado" ]] \
+    || falhar "manutencao_$nome: resumo $(cat "$dir/resumo_final.json")"
+  [[ ! -e "$dir/raiz/bradesco/precisa_login" ]] || falhar "manutencao_$nome: marca ficou"
+  grep -qx "robo-bater bradesco ok" "$dir/cli.log" || falhar "manutencao_$nome: batimento"
+  ! grep -q "robo-rodada\|catalogo" "$dir/cli.log" || falhar "manutencao_$nome: rodada ou erro"
+  [[ ! -e "$dir/notificar.log" && ! -e "$dir/gh.log" ]] || falhar "manutencao_$nome: aviso ou issue"
+done
 
 echo "OK: todos os testes de bradesco.sh passaram."

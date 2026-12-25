@@ -198,12 +198,29 @@ marcar_queda() { # $1 = motivo do login
   return $((1 - novo))
 }
 
+achar_tenant() {
+  tenant=${CRM_TENANT:-$("$PGBIN/psql" -X -d "$BANCO" -qAt -c "SELECT id FROM inquilinos")}
+  [[ "$tenant" =~ ^[0-9a-f-]{36}$ ]] || falha "defina CRM_TENANT em ~/.config/crm/bradesco.env (há mais de um inquilino)"
+}
+
+marca_login=$ESTADO/precisa_login
+# manutenção do portal: não conta tentativa de login e o próximo precisa_login é queda nova
+limpar_marcas() { rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" "$marca_sessao"; }
+
 if [[ "$modo" == manter ]]; then
   saida=$(coletor --manter "${so_conferir[@]}")
   situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
     <<< "$saida" 2> /dev/null) || situacao=erro
   case $situacao in
     ok) rm -f "$marca_sessao" ;;
+    manutencao)
+      limpar_marcas
+      ate=$(jq -r '.ate // ""' <<< "$saida")
+      [[ "$ate" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ate=""
+      achar_tenant
+      cli coleta-manutencao --tenant "$tenant" ${ate:+--ate "$ate"} \
+        || info "registro da manutenção do Bradesco indisponível"
+      ;;
     precisa_login)
       motivo=login
       m=$(motivo_login "$saida")
@@ -225,10 +242,7 @@ if [[ "$modo" == manter ]]; then
   info "sessão do Bradesco: $situacao"
   exit 0
 fi
-tenant=${CRM_TENANT:-$("$PGBIN/psql" -X -d "$BANCO" -qAt -c "SELECT id FROM inquilinos")}
-[[ "$tenant" =~ ^[0-9a-f-]{36}$ ]] || falha "defina CRM_TENANT em ~/.config/crm/bradesco.env (há mais de um inquilino)"
-
-marca_login=$ESTADO/precisa_login
+achar_tenant
 case $modo in
   agenda | agora) argumentos=(--agenda) ;;
   pedidos)
@@ -295,7 +309,8 @@ if [[ -z "$saida" ]]; then
 elif ! jq -se '
   length == 1 and (.[0] |
     type == "object"
-    and (.situacao | IN("ok", "precisa_login", "erro"))
+    and (.situacao | IN("ok", "precisa_login", "manutencao", "erro"))
+    and (.ate == null or (.ate | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))
     and (.erro == null or (.erro | type == "string"))
     and (.mapa == null or (.mapa | IN("sem_dados", "erro")))
     and (.pa == null or (.pa | IN("sem_dados", "erro")))
@@ -324,8 +339,13 @@ final=$situacao
 # tentativas por fonte (spec 022); o resumo da coleta no banco só aceita contagens de importação
 tentativas=$(jq -r '.tentativas // {} | to_entries | map("\(.key)=\(.value)") | join(" ")' <<< "$saida")
 info "tentativas do coletor: ${tentativas:-nenhuma}"
-if [[ "$situacao" == ok ]]; then
-  rm -f "$marca_login" "$marca_login.desde" "$marca_login.issue" "$marca_sessao"
+if [[ "$situacao" == manutencao ]]; then
+  limpar_marcas
+  rodou=0 # nada foi coletado: não vira rodada com erro no histórico
+  jq --argjson ate "$(jq '.ate' <<< "$saida")" \
+    'if $ate then .manutencao_ate = $ate else . end' "$resumo" > "$resumo.novo" && mv "$resumo.novo" "$resumo"
+elif [[ "$situacao" == ok ]]; then
+  limpar_marcas
   while IFS=$'\t' read -r fonte caminho referencia; do
     set +e
     # < /dev/null: o python não pode consumir a lista de arquivos do while

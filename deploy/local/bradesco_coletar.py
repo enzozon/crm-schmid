@@ -3,8 +3,9 @@
 Roda no WSL contra o Chrome do Windows (perfil chrome-bradesco, CDP 127.0.0.1:9223), já logado
 pelo usuário. Exporta o Mapa de Produção ("Dados com layout atual") e o Prêmio Aceito das
 competências pedidas e imprime uma linha JSON:
-  {"situacao": "ok"|"precisa_login"|"erro", "arquivos": [{"fonte", "caminho", "referencia"}],
-   "erro": str|null}
+  {"situacao": "ok"|"precisa_login"|"manutencao"|"erro",
+   "arquivos": [{"fonte", "caminho", "referencia"}], "erro": str|null}
+Portal em manutenção programada sai como "manutencao" com "ate" (AAAA-MM-DD|null), sem login.
 Nunca lê, digita nem guarda senha: no login só clica, e o gerenciador de senhas do Chrome
 preenche (regra 6).
 Spec 022: falha de rede/portal refaz a fonte até 3× (espera de 30 s e 120 s) e o número de
@@ -79,6 +80,49 @@ class PrecisaLogin(Exception):
     def __init__(self, motivo: str = "desconhecido") -> None:
         super().__init__(motivo)
         self.motivo = motivo
+
+
+class Manutencao(Exception):
+    """Portal fora do ar de propósito: não é login caído nem erro."""
+
+    def __init__(self, ate: str | None = None) -> None:
+        super().__init__("manutenção")
+        self.ate = ate
+
+
+# Página de manutenção: o texto está no alt da imagem (o innerText não o traz) e no título do
+# contador. Campo de senha visível (login comum) ou área logada: é banner, não manutenção.
+AVISO_MANUTENCAO = """() => {
+  const visivel = e => !!(e.offsetWidth || e.offsetHeight);
+  if ([...document.querySelectorAll('input[type=password]')].some(visivel)) return null;
+  const texto = document.body?.innerText ?? '';
+  if (texto.includes('Corretora:')) return null;
+  const alt = [...document.querySelectorAll('img[alt]')].map(i => i.alt)
+    .find(a => /manuten[çc][ãa]o/i.test(a) && /indispon[íi]vel/i.test(a));
+  if (!alt && !/fim da manuten[çc][ãa]o/i.test(texto)) return null;
+  return {aviso: alt || ''};
+}"""
+
+
+def fim_manutencao(aviso: str) -> str | None:
+    """Data de "até o dia DD/MM/AAAA" em ISO; o contador da página não é usado."""
+    achado = re.search(r"até\s+o\s+dia\s+(\d{2})/(\d{2})/(\d{4})", aviso, re.IGNORECASE)
+    if not achado:
+        return None
+    dia, mes, ano = map(int, achado.groups())
+    try:
+        return date(ano, mes, dia).isoformat()
+    except ValueError:
+        return None
+
+
+async def conferir_manutencao(pg: Page) -> None:
+    try:
+        aviso = await pg.evaluate(AVISO_MANUTENCAO)
+    except Exception:  # página navegando: segue o fluxo de login
+        return
+    if isinstance(aviso, dict):
+        raise Manutencao(fim_manutencao(aviso["aviso"]))
 
 
 SEM_RELATORIOS = re.compile(r"não há relatórios disponíveis", re.IGNORECASE)
@@ -216,7 +260,7 @@ async def com_tentativas[T](
         tentativas[nome] = n + 1
         try:
             return await passo()
-        except PrecisaLogin:
+        except (PrecisaLogin, Manutencao):
             raise  # o relogin já foi tentado dentro do passo
         except Exception as erro:
             if n == len(ESPERAS) or not transitorio(erro):
@@ -331,6 +375,7 @@ async def entrar(pg: Page) -> None:
     """Abre o portal; se a sessão caiu, tenta o login com o preenchimento do Chrome."""
     await ir(pg, HOME)
     await pg.wait_for_timeout(4000)
+    await conferir_manutencao(pg)  # antes de qualquer clique ou login
     await aceitar_cookies(pg)  # o banner pode surgir depois do domcontentloaded
     if await logado(pg):
         return
@@ -376,6 +421,7 @@ async def entrar(pg: Page) -> None:
     if not await logado(pg):
         await escolher_vinculo(pg)
     if not await logado(pg):
+        await conferir_manutencao(pg)  # o "Entrar"/logout pode cair no aviso
         raise PrecisaLogin
 
 
@@ -803,7 +849,7 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
                         lambda: _na_aba(p, mapa, final=True), "mapa", tentativas
                     )
                 )
-            except PrecisaLogin:
+            except (PrecisaLogin, Manutencao):
                 raise
             except MapaSemDados:
                 aviso = {"mapa": "sem_dados"}
@@ -825,7 +871,7 @@ async def coletar(fontes: set[str], tentativas: dict[str, int]) -> dict[str, obj
                 arquivos.extend(premios)
                 if not premios:
                     aviso["pa"] = "sem_dados"
-            except PrecisaLogin:
+            except (PrecisaLogin, Manutencao):
                 raise
             except Exception as erro:
                 if not arquivos:
@@ -881,6 +927,9 @@ def main() -> int:
     except PrecisaLogin as erro:
         resultado = {"situacao": "precisa_login", "arquivos": [], "erro": None}
         resultado["motivo"] = erro.motivo
+    except Manutencao as erro:
+        resultado = {"situacao": "manutencao", "arquivos": [], "erro": None}
+        resultado["ate"] = erro.ate
     except (
         asyncio.CancelledError
     ):  # SIGTERM; "erro" é a situação que o bradesco.sh aceita
