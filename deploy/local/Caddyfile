@@ -128,7 +128,7 @@ http://:8080 {
 		root * {$CRM_RAIZ}/current/www
 		# Google Maps (spec 049, regra 16): script só dos dois hosts do mapa, sem *.googleapis.com,
 		# que inclui arquivos de terceiros no Cloud Storage. Sem 'unsafe-inline' nem 'unsafe-eval' em script.
-		header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-2MoF6/cBzblPOQnE4Dpfjp4Rhje1UI+pE7eBHUw3Wbo=' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' blob: data: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' data: blob: https://*.googleapis.com https://*.google.com https://*.gstatic.com; frame-src https://*.google.com; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-2MoF6/cBzblPOQnE4Dpfjp4Rhje1UI+pE7eBHUw3Wbo=' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' blob: data: https://maps.googleapis.com https://maps.gstatic.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com; frame-src 'none'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 		header ?Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
