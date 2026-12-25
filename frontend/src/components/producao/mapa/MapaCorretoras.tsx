@@ -1,10 +1,21 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { Link } from '../../../router';
 import { MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
 import './google.css';
 
-const GoogleMapa = lazy(() => import('./GoogleMapa'));
+function SemPedaco({ falhou }: { falhou: (motivo: Motivo) => void }) {
+  useEffect(() => falhou('sem_rede'), [falhou]);
+  return <></>;
+}
+
+// Um lazy por tentativa: o React guarda para sempre o resultado do primeiro.
+const baixar = () =>
+  lazy(() =>
+    import('./GoogleMapa')
+      .then((m) => ({ default: m.default }))
+      .catch(() => ({ default: SemPedaco })),
+  );
 
 const MODOS = { calor: 'Calor', pinos: 'Pinos', '3d': '3D' } as const;
 type Modo = keyof typeof MODOS;
@@ -23,6 +34,7 @@ export function MapaCorretoras({
 }) {
   const [escolhido, setModo] = useState<Modo>('pinos');
   const [motivo, setMotivo] = useState<Motivo | null>(null);
+  const [GoogleMapa, setGoogleMapa] = useState(baixar);
   const modo = motivo ? '3d' : escolhido;
   return (
     <div className="mapa-coluna">
@@ -51,6 +63,7 @@ export function MapaCorretoras({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => {
+                setGoogleMapa(baixar());
                 setMotivo(null);
                 if (escolhido === '3d') setModo('pinos');
               }}

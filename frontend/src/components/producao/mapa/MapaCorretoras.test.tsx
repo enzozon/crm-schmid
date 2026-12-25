@@ -154,6 +154,7 @@ describe('Mapa das corretoras com Google Maps', () => {
     );
   });
   afterEach(() => {
+    vi.doUnmock('./GoogleMapa');
     cleanup();
     scripts().forEach((s) => s.remove());
     vi.useRealTimers();
@@ -316,5 +317,19 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(screen.queryByText('Abrindo o Google Maps…')).toBeNull();
     expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
     expect(camada.props.length).toBeGreaterThan(0);
+  });
+
+  it('falha ao baixar o pedaço do Google abre o 3D e mantém a página', async () => {
+    vi.doMock('./GoogleMapa', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    await abrir(pode);
+    expect(await screen.findByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(await screen.findByText('Mapa 3D simulado')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Indicadores principais' })).toBeVisible();
+    expect([aberturas, scripts().length]).toEqual([0, 0]);
+    vi.doUnmock('./GoogleMapa');
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
   });
 });
