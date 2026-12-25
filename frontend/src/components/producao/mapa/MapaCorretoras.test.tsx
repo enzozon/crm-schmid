@@ -332,4 +332,14 @@ describe('Mapa das corretoras com Google Maps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
     await waitFor(() => expect(scripts()).toHaveLength(1));
   });
+
+  it('clicar de novo na corretora já selecionada leva o mapa até ela', async () => {
+    await abrirGoogle();
+    const linha = screen.getByRole('button', { name: /Alfa Fictícia/ });
+    fireEvent.click(linha);
+    expect(panTo).toHaveBeenCalledTimes(1);
+    fireEvent.click(linha);
+    expect(panTo).toHaveBeenCalledTimes(2);
+    expect(linha).toHaveAttribute('aria-pressed', 'true');
+  });
 });

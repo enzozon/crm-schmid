@@ -28,7 +28,7 @@ export function MapaCorretoras({
   mapa3d,
 }: {
   dados: RegioesProducao;
-  selecionada: string | null;
+  selecionada: { id: string } | null;
   selecionar: (id: string) => void;
   mapa3d: ReactNode;
 }) {

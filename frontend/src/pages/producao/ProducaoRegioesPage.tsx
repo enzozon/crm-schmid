@@ -483,7 +483,7 @@ export function ProducaoRegioesPage() {
   const [atualizando, setAtualizando] = useState(false);
   const [fixa, setFixa] = useState(false);
   const [busca, setBusca] = useState('');
-  const [selecionada, selecionarCorretora] = useState<string | null>(null);
+  const [selecionada, selecionarCorretora] = useState<{ id: string } | null>(null);
   const [aberta, selecionar] = useState<string | null>(null);
   const [destaque, setDestaque] = useState<string | null>(null);
   const [ponto, setPonto] = useState<string | null>(null);
@@ -499,7 +499,7 @@ export function ProducaoRegioesPage() {
   };
 
   function selecionarNoMapa(id: string | null) {
-    selecionarCorretora(id);
+    selecionarCorretora(id === null ? null : { id });
     const regiao = dados?.ranking.find((c) => c.id === id)?.regiao;
     const codigo = dados?.regioes.find((r) => r.nome === regiao)?.codigo ?? null;
     selecionar(codigo);
@@ -728,7 +728,7 @@ export function ProducaoRegioesPage() {
                 dados={dados}
                 busca={busca}
                 setBusca={setBusca}
-                selecionada={selecionada}
+                selecionada={selecionada?.id ?? null}
                 selecionar={selecionarNoMapa}
               />
               <MapaCorretoras

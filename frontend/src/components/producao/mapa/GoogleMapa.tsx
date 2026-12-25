@@ -27,7 +27,7 @@ export default function GoogleMapa({
 }: {
   dados: RegioesProducao;
   modo: 'calor' | 'pinos';
-  selecionada: string | null;
+  selecionada: { id: string } | null;
   selecionar: (id: string) => void;
   falhou: (motivo: Motivo) => void;
 }) {
@@ -36,6 +36,7 @@ export default function GoogleMapa({
     mapa: google.maps.Map;
     camada: GoogleMapsOverlay;
   } | null>(null);
+  const idSelecionada = selecionada?.id ?? null;
   const [grupo, setGrupo] = useState<Pino | null>(null);
   const { ranking, responsaveis } = dados;
   const pinos = useMemo(() => agrupar(ranking), [ranking]);
@@ -121,18 +122,19 @@ export default function GoogleMapa({
     if (!pronto) return;
     const cores = new Map(responsaveis.map((r) => [r.id, r.cor]));
     pronto.camada.setProps({
-      layers: camadas(modo, pinos, cores, selecionada, (pino) => clicar(pino)),
+      layers: camadas(modo, pinos, cores, idSelecionada, (pino) => clicar(pino)),
     });
-  }, [pronto, modo, pinos, responsaveis, selecionada]);
+  }, [pronto, modo, pinos, responsaveis, idSelecionada]);
 
-  const mover = useEffectEvent((mapa: google.maps.Map) => {
-    const c = ranking.find((item) => item.id === selecionada);
+  const mover = useEffectEvent((mapa: google.maps.Map, id: string) => {
+    const c = ranking.find((item) => item.id === id);
     if (c?.lat == null || c.lng == null) return;
     mapa.setZoom(zoomPara(c.precisao));
     mapa.panTo({ lat: c.lat, lng: c.lng });
   });
+  // Cada clique cria outro objeto: repetir a corretora também leva o mapa até ela.
   useEffect(() => {
-    if (pronto && selecionada) mover(pronto.mapa);
+    if (pronto && selecionada) mover(pronto.mapa, selecionada.id);
   }, [pronto, selecionada]);
 
   // Trocar o filtro troca os pinos: o grupo aberto só vale se ainda existir.
