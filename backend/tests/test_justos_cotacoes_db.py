@@ -4,16 +4,21 @@ RLS."""
 
 import os
 import subprocess
-from datetime import date
+from collections.abc import Iterable
+from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
+from app.justos.coletor import FUSO, PESSOA_FISICA
+from app.justos.cotacoes import Leitura, gravar_cotacoes
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
 from tests.test_justos_db import sql
@@ -135,3 +140,121 @@ def test_migracao_desce_e_sobe(
     finally:
         alembic("upgrade", "head")
     semear(owner_engine, time_a, ("alfa", A, 5))
+
+
+DURANTE = datetime(2026, 2, 28, 23, 0, tzinfo=FUSO)  # já é março em UTC
+DEPOIS = datetime(2026, 3, 1, 6, 0, tzinfo=FUSO)
+MAIS_TARDE = datetime(2026, 3, 2, 6, 0, tzinfo=FUSO)
+LIGADAS = (("alfa", A), ("beta", B))
+
+
+def gravar(
+    engine: Engine,
+    time: Time,
+    *leituras: Leitura,
+    ligacoes: Iterable[tuple[str, str | None]] = LIGADAS,
+    quando: datetime = DEPOIS,
+) -> bool:
+    with Session(engine) as db, db.begin():
+        return gravar_cotacoes(db, time.tenant, FEV, leituras, ligacoes, quando)
+
+
+def guardadas(engine: Engine, time: Time) -> dict[str, tuple[Any, ...]]:
+    linhas = sql(
+        engine,
+        "SELECT slug,documento,a_conferir,total,mensais,anuais,falha FROM justos_cotacoes"
+        " WHERE tenant_id=:t AND competencia=:m",
+        t=time.tenant,
+        m=FEV,
+    )
+    return {r[0]: tuple(r[1:]) for r in linhas}
+
+
+def mes_incompleto(engine: Engine, time: Time) -> bool:
+    [linha] = sql(
+        engine, "SELECT incompleto FROM justos_cotacoes_meses WHERE tenant_id=:t", t=time.tenant
+    )
+    return bool(linha[0])
+
+
+def test_reler_o_mes_atualiza_sem_duplicar_nem_tocar_outro_inquilino(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    assert gravar(owner_engine, time_b, Leitura("alfa", 99)) is False
+    # No último dia o mês ainda não acabou, mesmo já sendo março em UTC.
+    assert gravar(owner_engine, time_a, Leitura("alfa", 5, 3, 2), quando=DURANTE) is True
+    assert mes_incompleto(owner_engine, time_a) is True
+    assert gravar(owner_engine, time_a, Leitura("alfa", 8), Leitura("beta", 0, 0, 0)) is False
+    assert mes_incompleto(owner_engine, time_a) is False
+    assert guardadas(owner_engine, time_a) == {
+        "alfa": (A, None, 8, None, None, None),
+        "beta": (B, None, 0, 0, 0, None),
+    }
+    assert guardadas(owner_engine, time_b) == {"alfa": (A, None, 99, None, None, None)}
+
+
+def test_falha_guarda_o_que_havia_e_deixa_o_mes_incompleto(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    gravar(owner_engine, time_a, Leitura("alfa", 5, 3, 2))
+    falha = "tempo_esgotado"
+    lidas = Leitura("alfa", falha=falha), Leitura("beta", falha=falha)
+    assert gravar(owner_engine, time_a, *lidas, quando=MAIS_TARDE) is True
+    assert guardadas(owner_engine, time_a) == {
+        "alfa": (A, None, 5, 3, 2, falha),
+        "beta": (B, None, None, None, None, falha),  # nunca lida: sem total, nunca zero
+    }
+    datas = dict(map(tuple, sql(owner_engine, "SELECT slug,lida_em FROM justos_cotacoes")))
+    assert datas == {"alfa": DEPOIS, "beta": None}  # a data é a do total guardado
+    # Só a que faltava foi relida: a outra ainda tem falha.
+    assert gravar(owner_engine, time_a, Leitura("beta", 1)) is True
+    assert gravar(owner_engine, time_a, Leitura("alfa", 6)) is False
+
+
+def test_corretora_lida_so_durante_o_mes_segura_a_taxa(time_a: Time, owner_engine: Engine) -> None:
+    gravar(owner_engine, time_a, Leitura("alfa", 5), quando=DURANTE)
+    assert gravar(owner_engine, time_a, Leitura("beta", 1)) is True
+
+
+def test_sem_leitura_nada_e_gravado(time_a: Time, owner_engine: Engine) -> None:
+    assert gravar(owner_engine, time_a) is True
+    assert sql(owner_engine, "SELECT 1 FROM justos_cotacoes_meses") == []
+
+
+def test_sem_ligacao_segura_fica_a_conferir(time_a: Time, owner_engine: Engine) -> None:
+    slugs = ("ligada", "sem-producao", "sem-documento", "invalida", "duas", "pf", "mista")
+    ligacoes = [
+        ("ligada", A),
+        ("ligada", A),
+        ("ligada", None),  # linha sem documento não desfaz a prova
+        ("sem-documento", None),
+        ("invalida", "11222333000180"),
+        ("duas", A),
+        ("duas", B),
+        ("pf", PESSOA_FISICA),
+        ("mista", A),
+        ("mista", PESSOA_FISICA),
+    ]
+    gravar(owner_engine, time_a, *(Leitura(s, 1) for s in slugs), ligacoes=ligacoes)
+    assert {s: v[:2] for s, v in guardadas(owner_engine, time_a).items()} == {
+        "ligada": (A, None),
+        "sem-producao": (None, "sem_ligacao"),
+        "sem-documento": (None, "sem_ligacao"),
+        "invalida": (None, "sem_ligacao"),
+        "duas": (None, "mais_de_um_documento"),
+        "pf": (None, "pessoa_fisica"),
+        "mista": (None, "mais_de_um_documento"),
+    }
+
+
+def test_ligacao_provada_so_muda_com_outra_prova(time_a: Time, owner_engine: Engine) -> None:
+    def ligar(*ligacoes: tuple[str, str | None]) -> tuple[Any, ...]:
+        gravar(owner_engine, time_a, Leitura("alfa", 1), ligacoes=ligacoes)
+        return guardadas(owner_engine, time_a)["alfa"][:2]
+
+    assert ligar() == (None, "sem_ligacao")
+    assert ligar(("alfa", A)) == (A, None)
+    assert ligar() == (A, None)
+    assert ligar(("alfa", A), ("alfa", B)) == (None, "mais_de_um_documento")
+    assert ligar() == (None, "mais_de_um_documento")
+    assert ligar(("alfa", B)) == (B, None)

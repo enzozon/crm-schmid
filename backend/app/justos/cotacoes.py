@@ -4,15 +4,21 @@ Um GET por corretora, em série, na aba já logada do Chrome dos robôs. As linh
 na página: ao Python só chegam o total e a divisão entre mensal e anual.
 """
 
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+from app.corretores.schemas import cnpj_valido
+from app.justos.coletor import PESSOA_FISICA
 from app.justos.corretoras_calculo import participacao
 
 PAUSA_MS = 1_000
@@ -29,8 +35,8 @@ REGRA_CONVERSAO = (
     " cliente pode ser cotado várias vezes. O portal não liga a cotação à apólice."
 )
 
-# shortcut: nomes da divisão (`meta.monthly` e `meta.annual`) não provados no portal; ausentes,
-# ela fica vazia e o total vale. Conferir na primeira leitura real.
+# shortcut: `meta.total`, `meta.monthly` e `meta.annual` são nomes supostos, e só aparecem aqui. Sem
+# o total a leitura falha; sem a divisão ela fica vazia. Conferir na primeira leitura real.
 _LER_TOTAL = """async (consulta) => {
     const token = localStorage.getItem('token');
     if (!token) return {status: 401};
@@ -126,6 +132,90 @@ def ler_cotacoes(
         if leitura.falha in _ENCERRAM or seguidas == FALHAS_SEGUIDAS:
             encerrada = leitura.falha
     return leituras
+
+
+def _ligar(ligacoes: Iterable[tuple[str, str | None]]) -> dict[str, tuple[str | None, str | None]]:
+    """CNPJ ou motivo de ficar a conferir, por slug. Documento ausente ou inválido não é prova."""
+    por_slug: dict[str, set[str]] = defaultdict(set)
+    for slug, documento in ligacoes:
+        if documento and (documento == PESSOA_FISICA or cnpj_valido(documento)):
+            por_slug[slug].add(documento)
+    ligadas: dict[str, tuple[str | None, str | None]] = {}
+    for slug, documentos in por_slug.items():
+        if len(documentos) > 1:
+            ligadas[slug] = None, "mais_de_um_documento"
+        elif PESSOA_FISICA in documentos:
+            ligadas[slug] = None, "pessoa_fisica"
+        else:
+            ligadas[slug] = documentos.pop(), None
+    return ligadas
+
+
+def gravar_cotacoes(
+    db: Session, tenant: UUID, mes: date, leituras: Sequence[Leitura],
+    ligacoes: Iterable[tuple[str, str | None]], lida_em: datetime,
+) -> bool:  # fmt: skip
+    """Grava a rodada do mês e devolve se ele ficou incompleto (sem taxa).
+
+    `ligacoes`: slug e documento de cada linha da produção, como em `Linha.corretora`; nunca o nome.
+    `lida_em`: o início da rodada, com fuso, o mesmo instante do `hoje` de `ler_cotacoes`.
+    A leitura que falhou só anota o código: o total e a data anteriores ficam."""
+    if not leituras:
+        return True
+    ligadas = _ligar(ligacoes)
+    chave = {"t": tenant, "m": mes, "em": lida_em}
+    db.execute(  # primeiro o mês: a trava dele põe duas rodadas em fila
+        text("""
+        INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto)
+        VALUES(:t,:m,:em,true)
+        ON CONFLICT (tenant_id,competencia) DO UPDATE SET lida_em=EXCLUDED.lida_em"""),
+        chave,
+    )
+    linhas = []
+    for li in leituras:
+        documento, a_conferir = ligadas.get(li.slug, (None, "sem_ligacao"))
+        linhas.append(
+            {
+                "t": tenant,
+                "m": mes,
+                "s": li.slug,
+                "d": documento,
+                "a": a_conferir,
+                "n": li.total,
+                "me": li.mensais,
+                "an": li.anuais,
+                "em": None if li.falha else lida_em,
+                "f": li.falha,
+            }
+        )
+    db.execute(
+        text("""
+        INSERT INTO justos_cotacoes AS c (tenant_id,competencia,slug,documento,a_conferir,total,
+            mensais,anuais,lida_em,falha)
+        VALUES(:t,:m,:s,:d,:a,:n,:me,:an,:em,:f)
+        ON CONFLICT (tenant_id,competencia,slug) DO UPDATE SET falha=EXCLUDED.falha,
+            documento=CASE WHEN EXCLUDED.a_conferir='sem_ligacao'  -- sem prova nova, fica
+                THEN c.documento ELSE EXCLUDED.documento END,
+            a_conferir=CASE WHEN EXCLUDED.a_conferir='sem_ligacao'
+                THEN c.a_conferir ELSE EXCLUDED.a_conferir END,
+            total=coalesce(EXCLUDED.total,c.total),
+            mensais=CASE WHEN EXCLUDED.falha IS NULL THEN EXCLUDED.mensais ELSE c.mensais END,
+            anuais=CASE WHEN EXCLUDED.falha IS NULL THEN EXCLUDED.anuais ELSE c.anuais END,
+            lida_em=coalesce(EXCLUDED.lida_em,c.lida_em)"""),
+        linhas,
+    )
+    return bool(
+        db.scalar(
+            text("""
+            UPDATE justos_cotacoes_meses m SET incompleto=(
+                SELECT bool_or(c.falha IS NOT NULL OR  -- lida antes de o mês acabar:
+                    c.lida_em AT TIME ZONE 'America/Sao_Paulo'<m.competencia+interval '1 month')
+                  FROM justos_cotacoes c
+                 WHERE c.tenant_id=m.tenant_id AND c.competencia=m.competencia)
+             WHERE m.tenant_id=:t AND m.competencia=:m RETURNING incompleto"""),
+            chave,
+        )
+    )
 
 
 def conversao(emitidas: int, cotacoes: int | None, *, incompleto: bool) -> int | None:
