@@ -135,6 +135,8 @@ class CRMFicticio:
     def reivindicar(self) -> Trabalho | None:
         return Trabalho(UUID(int=4), UUID(int=1), UUID(int=2), UUID(int=5))
 
+    def bater(self) -> None: ...
+
     def canario_falhou(self, trabalho: Trabalho) -> bool:
         return False
 

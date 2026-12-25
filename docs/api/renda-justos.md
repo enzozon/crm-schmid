@@ -57,6 +57,10 @@ Gestor e administrativo; comercial recebe 403. CNPJs com produção e sem cadast
 
 ## Contrato v1
 
+### GET /justos/renda/lembrete
+
+`{pendentes}`: titulares com o mês corrente na posição vigente e ainda sem publicar por ela. Só nos 3 últimos dias úteis do mês (fuso America/Sao_Paulo); fora deles, e para quem não edita as Metas, zero. Nos mesmos dias o Telegram avisa uma vez por titular por dia, só com a quantidade e o link.
+
 ### GET /justos/renda/titulares
 
 Editor. Comerciais ativos e titulares inativos que ainda têm posição importada ou são o titular da coleta automática, com `ativo`.

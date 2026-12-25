@@ -23,6 +23,8 @@ SEGURANCA = (
     "papel_alterado",
     "mfa_reset_operacional",
     "mfa_politica_alterada",
+    "login_falha",
+    "senha_falha",
 )
 
 

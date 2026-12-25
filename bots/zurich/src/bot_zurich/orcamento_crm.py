@@ -28,6 +28,16 @@ class Orcamento(Protocol):
 Provedor = Callable[[Documento], tuple[dict[str, Evidencia], dict[str, int]]]
 
 
+def _nada_transmitido(erro: Exception) -> bool:
+    """A conexão nem abriu. Vale porque o cliente não repete sozinho (max_retries=0): com
+    repetição do SDK, a última causa não provaria nada sobre as tentativas anteriores."""
+    if erro.__cause__ is None:
+        return False
+    import httpx2  # transporte do SDK anthropic, que é opcional no pacote (extra "ia")
+
+    return isinstance(erro.__cause__, (httpx2.ConnectError, httpx2.ConnectTimeout))
+
+
 class ExtracaoOrcada:
     def __init__(self, provedor: Provedor, orcamento: Orcamento) -> None:
         self.provedor, self.orcamento = provedor, orcamento
@@ -40,10 +50,12 @@ class ExtracaoOrcada:
             campos, tokens = self.provedor(documento)
         except Exception as erro:
             # Recusa da API (4xx) não gera cobrança e devolve a reserva, como app/ia/extracao.py.
-            # Falha sem uso confirmado (408, 5xx, rede) não devolve cobrança potencial ao saldo.
+            # Falha sem uso confirmado (408, 5xx, rede) não devolve cobrança potencial ao saldo,
+            # a não ser que a conexão nem tenha aberto.
             status = getattr(erro, "status_code", None)
             recusada = isinstance(status, int) and 400 <= status < 500 and status != 408
-            self.orcamento.acertar(reserva, {"entrada": 0, "saida": 0} if recusada else None)
+            gratis = recusada or _nada_transmitido(erro)
+            self.orcamento.acertar(reserva, {"entrada": 0, "saida": 0} if gratis else None)
             raise
         self.orcamento.acertar(reserva, tokens)
         return campos

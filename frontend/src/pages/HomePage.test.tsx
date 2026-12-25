@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
@@ -109,5 +109,43 @@ describe('HomePage (/) — aviso de inativações', () => {
       spy.mock.calls.some(([u]) => String(u).includes('/base-corretores/inativacoes')),
     ).toBe(false);
     expect(screen.queryByText(/situação irregular na Receita/)).not.toBeInTheDocument();
+  });
+});
+
+describe('HomePage (/) — lembrete da Justos', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function abrir(resposta: () => Response) {
+    window.history.replaceState(null, '', '/');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return json({ id: 'u-1', nome: 'Pessoa Fictícia', email: 'p@exemplo.test', papel: 'comercial' });
+      }
+      if (url.endsWith('/health')) return json({ status: 'ok' });
+      if (url.endsWith('/justos/renda/lembrete')) return resposta();
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+  }
+
+  it('avisa com link para a Justos quando há pendência', async () => {
+    abrir(() => json({ pendentes: 1 }));
+    expect(await screen.findByText(/ainda não foi publicada nas Metas/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Abrir a Justos' })).toHaveAttribute('href', '/producao/justos');
+  });
+
+  it.each([
+    ['nada pendente', () => json({ pendentes: 0 })],
+    ['erro na consulta', () => json({ detail: 'erro' }, 500)],
+    ['sem acesso às Metas', () => json({ detail: 'erro' }, 403)],
+  ])('não avisa nem quebra a tela: %s', async (_caso, resposta) => {
+    const respondida = vi.fn(resposta);
+    abrir(respondida);
+    expect(await screen.findByText('API: ok')).toBeInTheDocument();
+    await waitFor(() => expect(respondida).toHaveBeenCalled());
+    await act(() => new Promise((r) => setTimeout(r)));
+    expect(screen.queryByText(/ainda não foi publicada nas Metas/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

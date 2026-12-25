@@ -112,6 +112,47 @@ Content-Type: application/json
 {"id": "11111111-1111-4111-8111-111111111111", "nome": "Corretora Exemplo", "email": "ana@exemplo.com", "papel": "gestor", "mfa_ativo": true, "mfa_pendente": false, "mfa_dispensado": false, "termo_pendente": false, "mfa_carencia_ate": null}
 ```
 
+### POST /auth/senha
+
+Troca a senha do próprio usuário após confirmar a atual.
+
+**Acesso.** Sessão ativa de `gestor`, `administrativo`, `comercial` ou `corretor`.
+
+**Parâmetros e corpo.**
+- Corpo `application/json` · [`TrocarSenhaIn`](#trocarsenhain).
+
+**Resposta.**
+- `204` · sem corpo.
+
+**Erros.**
+- `403` · Origem ou cabeçalho de proteção da requisição recusado.
+- `401` · Sessão ausente, expirada ou senha atual errada.
+- `409` · O acesso mudou durante a troca.
+- `422` · Campo fora das regras ou senha nova igual à atual.
+- `429` · Limite de requisições ou tentativas atingido. Respeite `Retry-After`.
+- `503` · Serviço temporariamente indisponível.
+
+**Efeitos.** Grava a senha nova, mantém a sessão atual, encerra as outras e registra na auditoria. O 2FA não muda.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/auth/senha HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Cookie: __Host-crm_sessao=<sessão fictícia>
+Content-Type: application/json
+
+{"senha_atual": "SenhaFicticia-2026!", "senha_nova": "OutraFicticia-2026!"}
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 204
+```
+
 ### POST /auth/convites/preview
 
 Consulta o nome associado a um convite válido.
@@ -501,6 +542,11 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `etapa` (texto (`trocar`); obrigatório).
 - `expira_em` (texto (date-time); obrigatório).
 
+#### TrocarSenhaIn
+
+- `senha_atual` (texto · mín. caracteres `12` · máx. caracteres `256`; obrigatório).
+- `senha_nova` (texto · mín. caracteres `12` · máx. caracteres `256`; obrigatório).
+
 #### VerificarIn
 
 - `tipo` (texto (`totp` ou `recuperacao`); obrigatório).
@@ -515,3 +561,4 @@ Specs do módulo.
 - [005 · Autenticacao](../specs/005-autenticacao.md)
 - [009 · Login papel proprio](../specs/009-login-papel-proprio.md)
 - [013 · 2fa](../specs/013-2fa.md)
+- [056 · Trocar propria senha](../specs/056-trocar-propria-senha.md)

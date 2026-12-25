@@ -4,9 +4,12 @@ Nada sai para a rede: Anthropic e Telegram respondem por httpx.MockTransport.
 """
 
 import json
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -14,9 +17,10 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app import cli
-from app.robos import avisos, diagnostico, excelsior
+from app.robos import avisos, diagnostico, excelsior, gasto_ia, suhai, youse
 from app.robos.diagnostico import Diagnostico, Falha
-from app.robos.saneador import retrato
+from app.robos.saneador import retrato, seletor_do_erro
+from app.robos.vocabulario import VOCABULARIO, so_vocabulario
 from tests.test_producao_db import Pessoa, entrar
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -66,7 +70,7 @@ def test_saneador_nao_deixa_passar_dado_pessoal() -> None:
         assert dado.casefold() not in saida.casefold(), dado
     assert not re.search(r"\d", saida.replace("<h1", "").replace("<h2", "").replace("<h3", ""))
     for estrutura in ('id="btnProximo"', '"Próximo"', 'id="documento"', '"Dados da empresa"',
-                      'type="email"', 'aria-label="Telefone"', 'class="campo ok"', 'role="alert"',
+                      'type="email"', 'aria-label="Telefone"', 'class="campo …"', 'role="alert"',
                       'id="form-cadastro"', '"E-mail"'):  # fmt: skip
         assert estrutura in saida, estrutura
 
@@ -84,16 +88,154 @@ def test_saneador_palavras_de_nome_e_email_sem_acento() -> None:
     saida = retrato(pagina, snap)
     for dado in ("maria", "ficticio", "joao"):
         assert dado not in saida.casefold(), dado
-    assert '"Dados da empresa"' in saida and 'class="ok"' in saida
+    assert '"Dados da empresa"' in saida
 
 
-def test_saneador_bradesco_descarta_atributo_com_cara_de_nome() -> None:
-    pagina = """<div id="nome_maria_silva" class="btn-primary nomeMariaSilva form-control
+def test_saneador_bradesco_so_deixa_vocabulario() -> None:
+    pagina = """<div id="nome_maria" class="btn-primary nomeMariaSilva form-control
     mariadasilvasantosoliveira"><input id="input-search" name="ctl_btnPesquisar"></div>"""
-    saida = retrato(pagina, com_texto=False)
-    assert "maria" not in saida.casefold()
-    for estrutura in ('class="btn-primary form-control"', 'id="input-search"', "btnPesquisar"):
-        assert estrutura in saida, estrutura
+    assert retrato(pagina, com_texto=False).splitlines() == [
+        '<div id="nome_…" class="btn-primary nome… form-control …">',
+        '  <input id="input-search" name="…_btnPesquisar">',
+    ]
+
+
+# Pessoa que não está no pedido: nenhum filtro por snapshot a conhece.
+OUTRA = ("Zuleica", "Brandolim", "Tavolaro", "98765432100")
+PAGINA_OUTRA = """<body class="brandolim">
+<h1>Dados de Zuleica Brandolim</h1><h2>Olá, ZULEICA</h2>
+<form id="form-cadastro"><fieldset name="tavolaro"><legend>Sócia Zuleica</legend>
+<label for="zuleica">Conta de Zuleica B. Tavolaro</label>
+<input id="zuleica_brandolim" name="contaTavolaro" class="campo tavolaro-98765432100"
+       title="Titular: Brandolim" placeholder="Zuleica Tavolaro" aria-label="Nome Zuleica"
+       type="zuleica" role="brandolim" value="Zuleica">
+<button id="btnProximo" class="btn btn-primary" title="Zuleica">Continuar como Zuleica</button>
+<button>zuleica@tavolaro.com</button></fieldset></form>
+<zuleica-brandolim id="campo" class="Tavolaro">Zuleica</zuleica-brandolim>
+<p>Zuleica Brandolim</p></body>"""
+
+
+@pytest.mark.parametrize("com_texto", [True, False])
+def test_pessoa_fora_do_pedido_nao_sai(
+    com_texto: bool,
+    par: str,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Corpo da requisição, banco e logs em DEBUG; o que vem do robô também não leva nome."""
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="httpx")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    execucao = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    erro = Exception("waiting for locator(\"#btnProximo[title='Zuleica Brandolim']\")")
+    falha = Falha(
+        "conta_zuleica",
+        "erro_brandolim",
+        retrato(PAGINA_OUTRA, SNAP, com_texto=com_texto),
+        seletor_do_erro(erro, SNAP),
+    )
+    cliente = _resposta(_texto(IA_OK))
+    assert diagnostico.diagnosticar_execucao(owner_engine, execucao, falha, cliente)
+    [pedido] = cliente.pedidos  # type: ignore[attr-defined]
+    enviado = json.loads(pedido.content)["messages"][0]["content"]
+    with owner_engine.connect() as conn:
+        gravado = conn.execute(
+            text("SELECT to_jsonb(e)::text FROM robo_execucoes e WHERE id = :id"), {"id": execucao}
+        ).scalar_one()
+    logs = caplog.text + "".join(str(r.args) for r in caplog.records)
+    assert "HTTP Request" in logs  # o log do transporte estava ligado
+    for onde in (enviado, gravado, logs):
+        for dado in OUTRA:
+            assert dado.casefold() not in onde.casefold(), dado
+    # a estrutura e os termos conhecidos continuam lá
+    for parte in (
+        "Passo: desconhecido\nErro: desconhecido\nSeletor esperado: #btnProximo[title=\'…\']\n",
+        '<form id="form-cadastro">', 'name="conta…"', 'class="campo …"', '<… id="campo"',
+        '<button id="btnProximo"',
+    ):  # fmt: skip
+        assert parte in enviado, parte
+    textos = ('"Dados de …"', '"Conta de …"', 'title="Titular: …"', '"Continuar …"')
+    for parte in textos:
+        assert (parte in enviado) is com_texto, parte
+
+
+@pytest.mark.parametrize(
+    ("entrada", "saida"),
+    [
+        ("Razão Social", "Razão Social"),
+        ("razaoSocial", "razaoSocial"),
+        ("Zuleica Tavolaro, 12.345-6 / Banco", "… / Banco"),
+        ("contato@banco.com.br", "…"),
+        ("\u0418e", "…"),  # letra cirílica não pode sumir e deixar o "e"
+        ("Joa\u0303o", "…"),  # acento separado da letra
+        ("Dados ⓩⓤⓛⓔⓘⓒⓐ 🇧🇷 \u0301 / Nome", "Dados … / Nome"),
+        ("", ""),
+        ("#btnProximo:enabled:visible", "#btnProximo:enabled:visible"),
+        ("form:has(#cnpj) button[type=submit]", "form:has(#cnpj) button[type=submit]"),
+    ],
+)
+def test_so_vocabulario(entrada: str, saida: str) -> None:
+    assert so_vocabulario(entrada) == saida
+
+
+def test_so_vocabulario_filtra_o_snapshot_feito_de_palavras_conhecidas() -> None:
+    assert so_vocabulario("Cadastro de Banco Digital", {"banco digital"}) == "…"
+
+
+def test_vocabulario_nao_tem_nome_nem_sobrenome_comum() -> None:
+    comuns = (
+        "ana maria joao jose carlos paulo pedro lucas marcos luiz rafael daniel bruno clara vitoria"
+        " silva santos oliveira souza lima pereira ferreira alves costa rodrigues almeida gomes"
+        " ribeiro carvalho rocha dias barbosa barros moreira nunes marques machado cardoso teixeira"
+        " leal campos ramos porto rosa reis pais pessoa nascimento barreira link page prado franco"
+    )
+    assert not VOCABULARIO & set(comuns.split())
+
+
+def test_seletores_fixos_e_ids_da_pagina() -> None:
+    seletores = [c.seletor for c in suhai.CAMPOS] + [
+        "#step2",
+        "#termos",
+        "#nomeS",
+        "#cepS",
+        "#pais",
+    ]
+    for seletor in seletores:
+        erro = Exception(f'waiting for locator("{seletor}")')
+        falha = Falha("empresa", "tela", "", seletor_do_erro(erro), seletor_fixo=True)
+        assert f"Seletor esperado: {seletor}\n" in diagnostico._pedido(falha)
+        assert f'id="{seletor[1:]}"' in retrato(f'<input id="{seletor[1:]}">')
+
+    for com_texto in (True, False):
+        pagina = '<input id="pais" name="pais"><input id="Pais">'
+        arvore = retrato(pagina, com_texto=com_texto)
+        assert 'id="pais" name="…"' in arvore
+        assert 'id="…"' in arvore
+        assert 'id="pais"' not in retrato(pagina, {"nome": "pais"}, com_texto=com_texto)
+    parecido = suhai.CAMPOS[0].seletor + "-Zuleica"
+    assert "Zuleica" not in diagnostico._pedido(Falha("empresa", "tela", "", parecido))
+    assert "Zuleica" not in retrato(f'<input id="{parecido[1:]}">')
+    assert 'id="public-Short-Numeric-Document-…"' in retrato(
+        '<input id="public-Short-Numeric-Document-Zuleica">'
+    )
+
+
+def test_passos_e_codigos_dos_robos_nao_viram_desconhecido() -> None:
+    robos = Path(diagnostico.__file__).parent
+    passos = {c.etapa for c in suhai.CAMPOS} | {c.etapa for c in youse.CAMPOS}
+    passos |= {"coletor", "mapa", "pa"}
+    codigos = {"tela", "timeout", "site_fora"}
+    for nome in ("excelsior", "suhai", "youse", "bradesco_cadastro", "finalizar"):
+        fonte = (robos / f"{nome}.py").read_text(encoding="utf-8")
+        passos |= set(re.findall(r'(?:passos?|etapas)(?:\.append\(|\(| = )"([a-z_0-9]+)"', fonte))
+        codigos |= set(re.findall(r'Parada\(\s*"[a-z_]+",\s*"([a-z_0-9]+)"', fonte))
+    assert {"empresa", "barreira", "fiscal_bancario", "socios"} <= passos
+    for passo in passos:
+        assert f"Passo: {passo}\n" in diagnostico._pedido(Falha(passo, "tela", "")), passo
+    for codigo in codigos:
+        assert f"Erro: {codigo}\n" in diagnostico._pedido(Falha("mapa", codigo, "")), codigo
 
 
 def _resposta(corpo: dict[str, Any], status: int = 200) -> httpx.Client:
@@ -119,7 +261,7 @@ IA_OK = {
     "seletor_sugerido": "#btnAvancar",
     "confianca": 0.85,
 }
-FALHA = Falha("empresa", "seletor", retrato(PAGINA, SNAP), "#btnProximo")
+FALHA = Falha("empresa", "seletor", retrato(PAGINA, SNAP), "#btnProximo", seletor_fixo=True)
 
 
 def test_diagnosticar_sem_chave_nao_chama(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,6 +282,7 @@ def test_diagnosticar_com_resposta_simulada(monkeypatch: pytest.MonkeyPatch) -> 
     [pedido] = cliente.pedidos  # type: ignore[attr-defined]
     corpo = json.loads(pedido.content)
     assert (corpo["model"], corpo["max_tokens"]) == ("claude-haiku-5-5", 1024)
+    assert corpo["thinking"] == {"type": "disabled"}  # pensar gastaria o limite e cortaria o JSON
     assert pedido.headers["x-api-key"] == "chave-ficticia"
     enviado = json.dumps(corpo, ensure_ascii=False)
     assert "#btnProximo" in enviado and "empresa" in enviado
@@ -191,14 +334,12 @@ def test_diagnosticar_loga_status_quando_corpo_nao_e_json(
 
 
 def test_seletor_do_erro() -> None:
-    assert diagnostico.seletor_do_erro(Exception('waiting for locator("#btnProximo")')) == (
-        "#btnProximo"
-    )
-    assert diagnostico.seletor_do_erro(Exception("locator('#x12345')")) is None
-    assert diagnostico.seletor_do_erro(Exception("sem seletor")) is None
+    assert seletor_do_erro(Exception('waiting for locator("#btnProximo")')) == ("#btnProximo")
+    assert seletor_do_erro(Exception("locator('#x12345')")) is None
+    assert seletor_do_erro(Exception("sem seletor")) is None
     erro = Exception('locator("text=Maria Ficticia")')
-    assert diagnostico.seletor_do_erro(erro, SNAP) is None  # palavra de nome do snapshot
-    assert diagnostico.seletor_do_erro(Exception('locator("#btnProximo")'), SNAP) == "#btnProximo"
+    assert seletor_do_erro(erro, SNAP) is None  # palavra de nome do snapshot
+    assert seletor_do_erro(Exception('locator("#btnProximo")'), SNAP) == "#btnProximo"
 
 
 def test_prompt_delimita_retrato_e_valida_seletor(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,19 +392,19 @@ def test_diagnostico_limites_e_rotas(
     tenant_id = equipe["gestor"].tenant
     primeira, segunda, terceira = (_execucao(owner_engine, tenant_id, par) for _ in range(3))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA) is False
     assert tuple(_gravado(owner_engine, primeira)) == ("empresa", None)  # passo sem chave
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
     monkeypatch.setattr(diagnostico, "TETO_DIA", 2)
     cliente = _resposta(_texto(IA_OK))
     assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente)
-    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente) is False
     assert len(cliente.pedidos) == 1  # type: ignore[attr-defined]  # 1 por execução
     falhou = _resposta({}, 503)
-    assert diagnostico.diagnosticar_execucao(owner_engine, segunda, FALHA, falhou) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, segunda, FALHA, falhou) is False
     assert _gravado(owner_engine, segunda).diagnostico["estado"] == "erro"  # conta no teto
-    assert diagnostico.diagnosticar_execucao(owner_engine, terceira, FALHA, cliente) is None
+    assert diagnostico.diagnosticar_execucao(owner_engine, terceira, FALHA, cliente) is False
     assert len(cliente.pedidos) == 1  # type: ignore[attr-defined]  # teto do dia
     assert _gravado(owner_engine, terceira).diagnostico is None
 
@@ -285,6 +426,70 @@ def test_diagnostico_limites_e_rotas(
     assert outro.get(f"/robos/erros/execucao/{primeira}").status_code == 404
 
 
+def _gasto(owner_engine: Engine) -> Decimal:
+    with owner_engine.connect() as conn:
+        return Decimal(
+            conn.execute(
+                text(
+                    "SELECT coalesce(sum(reservado), 0) FROM orcamento_ia WHERE uso = 'diagnostico'"
+                )
+            ).scalar_one()
+        )
+
+
+@pytest.mark.parametrize(
+    ("corpo", "status", "custo"),
+    [
+        (_texto(IA_OK) | {"usage": {"input_tokens": 10_000, "output_tokens": 200}}, 200, "0.0011"),
+        ({}, 400, "0"),
+        (_texto(IA_OK), 200, None),  # sem o uso, fica a reserva
+        ({}, 503, None),
+    ],
+)
+def test_diagnostico_gasta_do_teto_dos_robos(
+    corpo: dict[str, Any],
+    status: int,
+    custo: str | None,
+    par: str,
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    execucao = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    diagnostico.diagnosticar_execucao(owner_engine, execucao, FALHA, _resposta(corpo, status))
+    pior = gasto_ia.pior_caso(
+        diagnostico.MODELO, diagnostico.SISTEMA + diagnostico._pedido(FALHA), diagnostico.MAX_TOKENS
+    )
+    esperado = Decimal(custo) if custo is not None else pior
+    assert abs(_gasto(owner_engine) - esperado) < Decimal("0.0001")
+    with owner_engine.connect() as conn:  # chamada encerrada conta para o aviso de 80%
+        assert conn.execute(
+            text("SELECT bool_and(liquidado = reservado) FROM orcamento_ia")
+        ).scalar()
+
+
+def test_diagnostico_sem_saldo_no_mes_grava_so_o_passo(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
+    tenant_id = equipe["gestor"].tenant
+    execucao = _execucao(owner_engine, tenant_id, par)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO orcamento_ia (tenant_id, mes, uso, teto, reservado) VALUES"
+                " (:t, date_trunc('month', now())::date, 'diagnostico', 20, 20)"
+            ),
+            {"t": tenant_id},
+        )
+    cliente = _resposta(_texto(IA_OK))
+    assert diagnostico.diagnosticar_execucao(owner_engine, execucao, FALHA, cliente) is False
+    assert cliente.pedidos == []  # type: ignore[attr-defined]
+    assert tuple(_gravado(owner_engine, execucao)) == ("empresa", None)
+    assert _gasto(owner_engine) == 20
+
+
 class _Pagina:
     def content(self) -> str:
         return PAGINA
@@ -295,12 +500,12 @@ def test_falha_final_do_excelsior_grava_passo_e_diagnostico(
 ) -> None:
     vistos: list[Falha] = []
 
-    def falso_diag(falha: Falha, cliente: Any = None) -> Diagnostico:
+    def falso_diag(falha: Falha, cliente: Any = None) -> tuple[Diagnostico, Decimal]:
         vistos.append(falha)
-        return Diagnostico.model_validate(IA_OK)
+        return Diagnostico.model_validate(IA_OK), Decimal(0)
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
-    monkeypatch.setattr(diagnostico, "diagnosticar", falso_diag)
+    monkeypatch.setattr(diagnostico, "chamar", falso_diag)
 
     def preencher(snap: dict[str, Any]) -> list[dict[str, Any]]:
         erro = excelsior.Parada("revisao_manual", "seletor")
@@ -429,12 +634,12 @@ def test_falha_da_coleta_bradesco_grava_diagnostico(
 ) -> None:
     vistos: list[Falha] = []
 
-    def falso_diag(falha: Falha, cliente: Any = None) -> Diagnostico:
+    def falso_diag(falha: Falha, cliente: Any = None) -> tuple[Diagnostico, Decimal]:
         vistos.append(falha)
-        return Diagnostico.model_validate(IA_OK)
+        return Diagnostico.model_validate(IA_OK), Decimal(0)
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
-    monkeypatch.setattr(diagnostico, "diagnosticar", falso_diag)
+    monkeypatch.setattr(diagnostico, "chamar", falso_diag)
     tenant_id = equipe["gestor"].tenant
     with owner_engine.begin() as conn:
         coleta = conn.execute(

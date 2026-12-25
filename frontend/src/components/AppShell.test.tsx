@@ -126,6 +126,7 @@ describe('AppShell — menu do usuário (disclosure acessível)', () => {
     activateFocusedButton(trigger, 'Enter');
     const reopenedSairBtn = screen.getByRole('button', { name: 'Sair' });
 
+    expect(tabToNextElement()).toBe(screen.getByRole('link', { name: 'Trocar senha' }));
     const focusedByTab = tabToNextElement();
     expect(focusedByTab).toBe(reopenedSairBtn);
     expect(document.activeElement).toBe(reopenedSairBtn);

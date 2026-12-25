@@ -196,6 +196,7 @@ def validar_pdf(conteudo: bytes) -> None:
 
 
 def _juntar(pdfs: list[bytes]) -> bytes:
+    pdfs = list(dict.fromkeys(pdfs))  # cópia repetida no pedido entra uma vez
     if len(pdfs) == 1:
         return pdfs[0]
     escritor = PdfWriter()
@@ -212,7 +213,8 @@ def montar_documentos(
     """Os 3 anexos que vêm de documentos: imagem vira PDF (`converter`, no navegador do
     worker); 2 contratos sociais viram 1 PDF."""
     por_tipo: dict[str, list[bytes]] = {tipo: [] for tipo in DOCUMENTOS}
-    for doc in documentos:
+    # sem repetidos antes de converter: a mesma foto pode virar PDFs com bytes diferentes
+    for doc in dict.fromkeys(documentos):
         if doc.tipo not in por_tipo:
             continue
         if doc.mime in IMAGENS:

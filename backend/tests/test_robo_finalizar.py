@@ -6,6 +6,7 @@ nunca dados reais. Sem navegador, o "finalizar" é uma função falsa que conta 
 
 import socket
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from datetime import date
@@ -15,7 +16,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
-from app.robos import canario, finalizar
+from app.robos import batimento, canario, finalizar
 from app.robos import excelsior as robo
 from app.robos.previa import UrlRecusada
 from tests.conftest import criar_inquilino
@@ -142,14 +143,20 @@ def vencer_lease(owner_engine: Engine) -> None:
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_fluxo_feliz_finaliza_com_protocolo(
-    disparado: str, falsa: Falsa, owner_engine: Engine, equipe: dict[str, Pessoa]
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    batidas: list[str],
 ) -> None:
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
     ligar(owner_engine)
     resposta = confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado))
     assert resposta.status_code == 202, resposta.text
     site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+    batidas.clear()
     assert finalizar.processar_um(owner_engine, site) == "enviado"
+    assert set(batidas) == {"excelsior"} and len(batidas) > 3  # R16: também no envio
     assert falsa.chamadas.count("submit") == 1
     assert status_par(owner_engine, disparado) == ("enviado", PROTOCOLO)
     linha = exec_final(owner_engine)
@@ -337,6 +344,63 @@ def test_canario_na_pagina_falsa_nao_envia_nada(
 
 
 # --- finalizar sem navegador ---
+
+
+@pytest.fixture
+def confirmada_na_pagina(
+    chromium: None, disparado: str, falsa: Falsa, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> str:
+    """Prévia lida da página falsa (o hash bate no envio pelo navegador) e aprovada."""
+    assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    ligar(owner_engine)
+    resposta = confirmar(equipe["gestor"], disparado, previa_de(equipe["gestor"], disparado))
+    assert resposta.status_code == 202, resposta.text
+    return disparado
+
+
+@pytest.mark.navegador
+def test_batida_bloqueada_nao_segura_o_clique(
+    confirmada_na_pagina: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Com a linha do ponto travada desde a intenção, o clique e o protocolo saem na hora."""
+    # prazo folgado: uma batida no trecho apareceria como 30 s de espera
+    monkeypatch.setattr(batimento, "PRAZO_TRAVA_MS", 30_000, raising=False)
+    monkeypatch.setattr(batimento, "PRAZO_SQL_MS", 30_000, raising=False)
+    batimento.bater(owner_engine, "excelsior", "ok")
+    registrar = finalizar.registrar_intencao
+    inicio = 0.0
+    with owner_engine.connect() as trava:
+
+        def registrar_e_travar(*args: Any) -> None:
+            nonlocal inicio
+            registrar(*args)
+            trava.execute(text("SELECT 1 FROM robo_batimentos WHERE robo='excelsior' FOR UPDATE"))
+            inicio = time.monotonic()
+
+        monkeypatch.setattr(finalizar, "registrar_intencao", registrar_e_travar)
+        site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+        assert finalizar.processar_um(owner_engine, site) == "enviado"
+        assert inicio and time.monotonic() - inicio < 15
+    assert falsa.chamadas.count("submit") == 1
+
+
+@pytest.mark.navegador
+def test_falha_depois_do_clique_guarda_a_etapa(
+    confirmada_na_pagina: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def sem_protocolo(*_: Any) -> str:
+        raise finalizar.Indeterminado("sem_protocolo")
+
+    monkeypatch.setattr(finalizar, "ler_protocolo", sem_protocolo)
+    site = finalizar.finalizar_no_navegador(url_da(falsa), "test")
+    assert finalizar.processar_um(owner_engine, site) == "envio_indeterminado"
+    assert exec_final(owner_engine)["passo"] == "protocolo"
 
 
 def test_falha_entre_clique_e_gravacao(
@@ -916,7 +980,7 @@ def test_canario_agendado_retenta_ate_quatro_vezes(monkeypatch: pytest.MonkeyPat
     )
     monkeypatch.setattr(canario, "verificar_no_navegador", Mock())
     monkeypatch.setattr(canario, "dia_util", lambda _: True)
-    monkeypatch.setattr(canario, "create_engine", Mock(return_value=engine))
+    monkeypatch.setattr(canario, "abrir_engine", Mock(return_value=engine))
     monkeypatch.setattr(canario, "rodar_todos", rodar)
     monkeypatch.setattr(canario, "registrar", Mock())
     monkeypatch.setattr(canario, "bater", Mock())

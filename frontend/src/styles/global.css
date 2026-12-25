@@ -2795,6 +2795,7 @@ dialog.crm-dialog:not([open]) {
   background: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -2840,7 +2841,7 @@ dialog.crm-dialog:not([open]) {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .portal-seguradora-wrap {

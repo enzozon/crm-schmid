@@ -122,6 +122,7 @@ S_OWNER=$(senha_de /etc/crm/migracao.env crm_owner)
 S_APP=$(senha_de /etc/crm/staging.env crm_app)
 S_AUTH=$(senha_de /etc/crm/staging.env crm_auth)
 S_PUBLICO=$(senha_de /etc/crm/staging.env crm_publico)
+S_ROBO=$(senha_de /etc/crm/robo.env crm_robo)
 
 passo "papéis e banco (atributos iguais ao ci.yml)"
 psql_pg() { runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 "$@"; }
@@ -133,20 +134,24 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_app') THEN CREATE ROLE crm_app; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_auth') THEN CREATE ROLE crm_auth; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_publico') THEN CREATE ROLE crm_publico; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_robo') THEN CREATE ROLE crm_robo; END IF;
 END
 \$\$;
 ALTER ROLE crm_owner LOGIN NOSUPERUSER NOBYPASSRLS;
 ALTER ROLE crm_app   LOGIN NOSUPERUSER NOBYPASSRLS;
 ALTER ROLE crm_auth  LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 ALTER ROLE crm_publico LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+ALTER ROLE crm_robo LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 \set s_owner '$S_OWNER'
 \set s_app '$S_APP'
 \set s_auth '$S_AUTH'
 \set s_publico '$S_PUBLICO'
+\set s_robo '$S_ROBO'
 ALTER ROLE crm_owner PASSWORD :'s_owner';
 ALTER ROLE crm_app   PASSWORD :'s_app';
 ALTER ROLE crm_auth  PASSWORD :'s_auth';
 ALTER ROLE crm_publico PASSWORD :'s_publico';
+ALTER ROLE crm_robo PASSWORD :'s_robo';
 SELECT 'CREATE DATABASE $BANCO' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$BANCO') \gexec
 SQL
 
@@ -157,7 +162,7 @@ GRANT USAGE ON SCHEMA public TO crm_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE crm_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO crm_app;
 REVOKE TEMP ON DATABASE $BANCO FROM PUBLIC;
 REVOKE CONNECT ON DATABASE $BANCO FROM PUBLIC;
-GRANT CONNECT ON DATABASE $BANCO TO crm_owner, crm_app, crm_auth, crm_publico;
+GRANT CONNECT ON DATABASE $BANCO TO crm_owner, crm_app, crm_auth, crm_publico, crm_robo;
 SQL
 
 # ---------------------------------------------------------------- /etc/crm
@@ -197,7 +202,12 @@ escreve_env /etc/crm/migracao.env crm-migra <<EOF
 APP_ENV=staging
 MIGRATION_DATABASE_URL=postgresql://crm_owner:$S_OWNER@127.0.0.1:5432/$BANCO
 EOF
-unset S_OWNER S_APP S_AUTH AUTH_SECRET TOTP_KEYS
+
+# spec 057: credencial dos robôs em arquivo só dela; root, para a API (crm) não a ler
+escreve_env /etc/crm/robo.env root <<EOF
+ROBO_DATABASE_URL=postgresql://crm_robo:$S_ROBO@127.0.0.1:5432/$BANCO
+EOF
+unset S_OWNER S_APP S_AUTH S_ROBO AUTH_SECRET TOTP_KEYS
 
 # ---------------------------------------------------------------- scripts e sudoers
 passo "crm-deploy, crm-migrar e sudoers"
@@ -342,6 +352,6 @@ Próximos passos (deploy/README.md):
 
 $(cat "$casa/.ssh/id_github.pub")
 
-2. Copie /etc/crm/staging.env e /etc/crm/migracao.env para o cofre de senhas.
+2. Copie /etc/crm/staging.env, /etc/crm/migracao.env e /etc/crm/robo.env para o cofre de senhas.
 3. Rode o workflow deploy no GitHub; a API sobe no primeiro deploy.
 EOF

@@ -270,11 +270,12 @@ def _gravar(
     engine: Engine, tenant: UUID, titular: UUID, por: UUID, extratos: list[Extrato],
     apuracao: Apuracao, lista: apolices.Lista | None,
     situacoes: prova.Situacoes | None, contagens: PendenciasJustos,
-    a_conferir: dict[str, list[str]], agora: datetime,
+    a_conferir: dict[str, list[str]], segura: str | None, agora: datetime,
 ) -> tuple[int, str | None, str | None, list[str]]:  # fmt: skip
     """Grava e, com a automática ativa, publica: tudo ou nada. O detalhe por corretora é à parte:
     se falhar, ou se um mês fechado não somar o oficial, fica o motivo. Devolve
-    quantos meses pulou, a falha do detalhe, a dos cancelamentos e as da prova e da conferência."""
+    quantos meses pulou, a falha do detalhe, a dos cancelamentos e as da prova e da conferência. De
+    `segura` em diante nenhum mês fecha com esta leitura."""
     hoje = agora.astimezone(FUSO).date()
     with Session(engine) as db, db.begin():
         db.execute(
@@ -300,6 +301,13 @@ def _gravar(
         except HTTPException as recusa:
             mudou = recusa.detail == CONFIGURACAO_MUDOU
             raise FalhaLista("configuracao_mudou" if mudou else "posicao_recusada") from None
+        db.execute(
+            # A leitura repetida volta com o mesmo id: grava também quando nada mais segura.
+            text(
+                "UPDATE justos_renda_importacoes SET segura_desde=:s WHERE tenant_id=:t AND id=:i"
+            ),
+            {"t": tenant, "i": ident, "s": segura},
+        )
         if conferida:
             db.execute(
                 text(
@@ -345,7 +353,8 @@ def _gravar(
                 "p": json.dumps(
                     contagens.model_dump()
                     | {"defeitos": {str(m): c for m, c in apuracao.defeitos.items()}}
-                    | {"a_conferir": a_conferir}
+                    | {"a_conferir": a_conferir, "segura_desde": segura}
+                    | {"ilegiveis": [str(m) for m in apuracao.ilegiveis]}
                 ),
                 "d": falha_detalhe,
                 "a": falha_apolices,
@@ -440,6 +449,8 @@ def _coletar(
         if nenhuma_conhecida and apuracao.a_conferir and not apuracao.emissoes:
             raise FalhaLista("segredo_mudou")
         a_conferir = _a_conferir(db, tenant, extratos, apuracao, abertura)
+    # Fechado sem ela, o mês não a recebe mais, nem com o portal corrigido.
+    segura = min((mes for mes in a_conferir if mes >= str(abertura)), default=None)
     quantas = {mes: len(codigos) for mes, codigos in a_conferir.items()}
     contagens = pendencias(apuracao, hoje).model_copy(
         update={"mensais_a_conferir": sum(quantas.values())}
@@ -460,6 +471,7 @@ def _coletar(
             situacoes,
             contagens,
             a_conferir,
+            segura,
             agora,
         ),
     )

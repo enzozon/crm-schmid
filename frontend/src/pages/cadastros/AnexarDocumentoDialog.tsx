@@ -117,6 +117,9 @@ function mensagemErroAnexo(error: unknown): string {
         if (error.campo === 'arquivo' || error.campo === 'extensao') {
           return 'O arquivo não é um PDF, JPG ou PNG válido, está vazio ou não combina com a extensão.';
         }
+        if (error.campo === 'duplicado') {
+          return 'Este mesmo arquivo já está anexado neste documento. Escolha outro arquivo.';
+        }
         if (error.campo === 'cota') {
           return 'Este documento já foi enviado para o sócio ou o pedido atingiu o limite de arquivos.';
         }
@@ -372,7 +375,9 @@ export function AnexarDocumentoDialog({
             ? 'tipo'
             : error.campo === 'socio'
               ? 'socio'
-              : error.campo === 'arquivo' || error.campo === 'extensao'
+              : error.campo === 'arquivo' ||
+                  error.campo === 'extensao' ||
+                  error.campo === 'duplicado'
                 ? 'arquivo'
                 : null
           : null;

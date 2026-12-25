@@ -104,7 +104,9 @@ def test_vistoria_adaptador_paginas_e_consulta() -> None:
             numero=numero,
             adminBrokers={
                 "pageInfo": {"totalPages": 2, "totalCount": 2, "hasNextPage": numero == 1},
-                "nodes": [{"documentNumber": cnpj, "regulatoryCode": "F1", "name": "Fictícia"}],
+                "nodes": [
+                    {"id": cnpj, "documentNumber": cnpj, "regulatoryCode": "F1", "name": "Fictícia"}
+                ],
             },
         )
 
@@ -657,20 +659,24 @@ def test_vistoria_cli_oculta_erro_inesperado(
     def falhar(*args: object, **kwargs: object) -> None:
         raise RuntimeError("detalhe interno fictício")
 
-    monkeypatch.setattr(vistoria, "create_engine", falhar)
+    monkeypatch.setattr(vistoria, "abrir_engine", falhar)
     assert vistoria.vistoria_cli("postgresql://ficticio", "youse", "ficticio", True, None, 0) == 2
     captura = capsys.readouterr()
     assert captura.out == ""
     assert captura.err == "erro_inesperado\n"
 
 
-def test_youse_rejeita_identidade_repetida() -> None:
-    node = {"documentNumber": _CNPJS[0], "regulatoryCode": "X", "name": "Ficticia"}
+@pytest.mark.parametrize("muda", [{}, {"id": "2", "regulatoryCode": "Y"}])
+def test_youse_rejeita_identidade_repetida(muda: dict[str, str]) -> None:
+    node = {"id": "1", "documentNumber": _CNPJS[0], "regulatoryCode": "X", "name": "Ficticia"}
     pagina = Pagina(
         Resposta(
             "queryBrokers",
             numero=1,
-            adminBrokers={"pageInfo": {"totalPages": 1, "totalCount": 2}, "nodes": [node, node]},
+            adminBrokers={
+                "pageInfo": {"totalPages": 1, "totalCount": 2},
+                "nodes": [node, node | muda],
+            },
         )
     )
     with (
@@ -678,6 +684,22 @@ def test_youse_rejeita_identidade_repetida() -> None:
         pytest.raises(vistoria.FalhaVistoria, match="lista_inesperada"),
     ):
         vistoria.Youse(cast(Page, pagina), runner).nossas()
+
+
+def test_youse_conta_uma_vez_a_corretora_com_dois_pre_cadastros() -> None:
+    node = {"id": "1", "documentNumber": _CNPJS[0], "regulatoryCode": "X", "name": "Ficticia"}
+    pagina = Pagina(
+        Resposta(
+            "queryBrokers",
+            numero=1,
+            adminBrokers={
+                "pageInfo": {"totalPages": 1, "totalCount": 2},
+                "nodes": [node, node | {"id": "2"}],
+            },
+        )
+    )
+    with asyncio.Runner() as runner:
+        assert vistoria.Youse(cast(Page, pagina), runner).nossas() == {_CNPJS[0]}
 
 
 def test_youse_captcha_sem_redirecionamento() -> None:

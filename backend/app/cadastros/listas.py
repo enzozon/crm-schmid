@@ -20,12 +20,12 @@ from uuid import UUID
 from playwright.async_api import Page as PaginaAsync
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, sync_playwright
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
-from app.db import sqlalchemy_url
+from app.robos.conexao import abrir_engine
 
 _CDP = "http://127.0.0.1:9224"
 _PASTA = Path.home() / ".local/state/crm/listas"
@@ -419,6 +419,7 @@ def ler_suhai(pagina: Page) -> Coleta:
     return linhas, len(linhas)
 
 
+_JUSTOS_LISTA = "https://assessorias.justos.com.br/relatorios"
 _JUSTOS_TABELA = r"""() => {
     for (const tabela of document.querySelectorAll('table, [role="table"], [role="grid"]')) {
         const cab = [...tabela.querySelectorAll('thead th, [role="columnheader"]')];
@@ -449,8 +450,23 @@ _JUSTOS_TROCOU = f"""anterior => {{
 }}"""
 
 
+_JUSTOS_API = re.compile(r"https://api\.justos\.com\.br/")
+
+
 def ler_justos(pagina: Page) -> Coleta:
     _sessao(pagina)
+    recusadas: list[str] = []
+    pagina.on("response", lambda r: recusadas.append(r.url) if r.status == 401 else None)
+    # sempre abre de novo: a coleta da produção usa a mesma aba e pode deixá-la em outra tabela
+    pagina.goto(_JUSTOS_LISTA, wait_until="domcontentloaded")
+    try:
+        pagina.wait_for_function(_JUSTOS_TROCOU, arg=None)
+    except PlaywrightError:
+        _sessao(pagina)
+        # sessão vencida no servidor: a tela abre, o 401 só chega à consulta e a tabela não carrega
+        if any(_JUSTOS_API.match(url) for url in recusadas):
+            raise FalhaLista("navegador_sem_login") from None
+        raise
     total = _total_texto(
         pagina,
         re.compile(
@@ -775,11 +791,11 @@ def listas_cli(
 ) -> int:
     from app.cadastros.vistoria import FalhaVistoria, _tenant
 
-    if not url:
-        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
-        return 2
     try:
-        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+        engine = abrir_engine(url)
+        if engine is None:
+            print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+            return 2
         try:
             with engine.begin() as conn:
                 tenant_id = _tenant(conn, tenant)

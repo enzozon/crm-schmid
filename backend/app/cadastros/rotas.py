@@ -142,6 +142,7 @@ def erros_edicao() -> Iterator[None]:
                 "pedido_aberto",
                 "divergencia_bloqueia",
                 "par_liberado",
+                "youse_aguarda_documentos",
             ):
                 raise HTTPException(409, detail=codigo) from None
             if codigo == "robo_em_execucao":
@@ -283,8 +284,9 @@ def mudar_status(
     if dados.para in {"enviado", "envio_indeterminado"} and q.par(db, id) is None:
         raise indisponivel()
     with erros_cadastro():
+        lidos = None
         if dados.para == "pronto_para_envio":
-            equipe.ler_pendentes(db, id, identidade)
+            lidos = equipe.ler_pendentes(db, id, identidade)
         try:
             db.execute(
                 text(
@@ -314,6 +316,7 @@ def mudar_status(
                 raise
             db.rollback()
             return JSONResponse(status_code=409, content=s.TransicaoInvalida().model_dump())
+        equipe.conferir_documentos(db, lidos)
     return s.StatusAlterado(
         par=s.Par.model_validate(q.par(db, id)), historico=q.ultimo_historico(db, id)
     )
@@ -496,6 +499,56 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
             if codigo is None:
                 raise
             return JSONResponse(status_code=409, content={"detail": codigo})
+
+
+@router.post(
+    "/pares/{id}/ja-cadastrado/descartar",
+    dependencies=[Depends(_edita_par)],
+    status_code=204,
+    response_model=None,
+    responses={404: {}, 409: {"model": s.DescarteRecusado}},
+)
+def descartar_ja_cadastrado(
+    id: UUID, dados: s.DescartarJaCadastrado, db: DbDep
+) -> JSONResponse | None:
+    """Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo."""
+    with erros_cadastro(campo="motivo"):
+        try:
+            db.execute(
+                text("SELECT cadastro_descartar_ja_cadastrado(:id, :motivo)"),
+                {"id": id, "motivo": dados.motivo},
+            )
+        except DBAPIError as erro:
+            codigo = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if codigo not in get_args(s.DescarteRecusado.model_fields["detail"].annotation):
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    return None
+
+
+@router.post(
+    "/pares/{id}/robo/cancelar",
+    dependencies=[Depends(_edita_par)],
+    response_model=s.RoboCancelado,
+    responses={404: {}, 409: {"model": s.CancelamentoRecusado}},
+)
+def cancelar_robo(id: UUID, db: DbDep) -> s.RoboCancelado | JSONResponse:
+    """#542: tira da fila a execução que o robô ainda não começou; nada é reenfileirado."""
+    with erros_cadastro():
+        try:
+            linha = (
+                db.execute(text("SELECT * FROM cadastro_cancelar_robo(:id)"), {"id": id})
+                .mappings()
+                .one()
+            )
+        except DBAPIError as erro:
+            codigo = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if codigo not in ("robo_em_execucao", "sem_execucao_pendente"):
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    return s.RoboCancelado.model_validate(linha)
 
 
 @router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})
@@ -1123,7 +1176,9 @@ def ler_documento_pedido(
 )
 def remover_documento(id: UUID, documento: UUID, db: DbDep) -> None:
     """Só em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`
-    se já valeu para um par liberado; 409 `robo_em_execucao` com o robô rodando."""
+    se já valeu para um par liberado e não sobra cópia igual (mesmo tipo e conteúdo); 409
+    `youse_aguarda_documentos` se a Youse vai retomar com a lista aprovada; 409
+    `robo_em_execucao` com o robô rodando."""
     with erros_edicao():
         chave = db.execute(
             text("SELECT cadastro_remover_documento(:p, :d)"), {"p": id, "d": documento}

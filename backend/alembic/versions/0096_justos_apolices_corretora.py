@@ -1,7 +1,7 @@
 """Justos: a corretora de cada apólice (specs 052 e 054, #499)
 
 Revision ID: 0096
-Revises: 0093
+Revises: 0098
 Create Date: 2026-12-23
 
 - justos_apolices.corretora: CNPJ de 14 dígitos ou 'pf' (corretora com CPF, que nunca é guardado).
@@ -19,7 +19,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0096"
-down_revision = "0093"
+down_revision = "0098"
 branch_labels = None
 depends_on = None
 
