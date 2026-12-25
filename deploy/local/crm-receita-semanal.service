@@ -1,0 +1,19 @@
+# Conferência semanal das corretoras PJ na Receita (spec 011, regra 8). Situação inativa vira item na
+# fila de revisão; nada é inativado sozinho. DESABILITADO POR PADRÃO, como o timer.
+[Unit]
+Description=CRM Schmid conferência semanal na Receita
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# MIGRATION_DATABASE_URL (crm_owner) e CRM_TENANT: nunca no repo
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=/bin/sh -c 'exec @RAIZ@/current/backend/.venv/bin/python -m app.cli base-corretores enriquecer-receita --tenant "$CRM_TENANT" --renovar'
+# com a BrasilAPI fora, a reserva aceita 1 consulta a cada 20 s: 12 h cobrem ~2.000 CNPJs
+TimeoutStartSec=12h
+NoNewPrivileges=yes
+UMask=0077

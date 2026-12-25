@@ -78,7 +78,7 @@ DO \$\$
 BEGIN
   IF EXISTS (
     SELECT FROM pg_roles
-     WHERE rolname IN ('crm_app', 'crm_auth', 'crm_publico')
+     WHERE rolname IN ('crm_app', 'crm_auth', 'crm_publico', 'crm_robo')
        AND has_database_privilege(oid, '$DESTINO', 'CONNECT')
   ) THEN
     RAISE EXCEPTION 'papel da aplicação ainda tem CONNECT';

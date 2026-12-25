@@ -67,8 +67,8 @@ MOTIVOS = {
     "justos_apolices": "os cancelamentos da Justos não foram conferidos",
     "justos_mes_antigo": "a Justos veio com defeito em mês já fechado. Ele segue com os números "
     "que já tinha, e o mês atual foi atualizado",
-    "justos_a_conferir": "a Justos tem venda mensal em conferência, fora das Metas. O mês fecha "
-    "sem ela se nada mudar. Quantidade por mês",
+    "justos_a_conferir": "a Justos tem venda mensal em conferência, fora das Metas. Mês ainda "
+    "aberto não fecha enquanto o portal não corrigir. Quantidade por mês",
     "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",
 }
 
@@ -82,6 +82,7 @@ RECENTES = text("""
       JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
      WHERE e.situacao IN ('revisao_manual', 'erro', 'abortada', 'envio_indeterminado',
                           'faltam_documentos')
+       AND e.motivo IS DISTINCT FROM 'cancelada_pela_equipe'
        AND e.concluido_em > now() - interval '60 minutes'
     UNION ALL
     SELECT tenant_id, 'canario', 'canario_falhando',

@@ -33,7 +33,7 @@ Na VM: `/srv/crm/releases/<sha>` (backend + `.venv` + `www`), `/srv/crm/current`
    `cd staging && sudo bash provisionar.sh "$(cat staging_deploy.pub)"` (cole o conteúdo do `.pub`).
 6. O script imprime a chave pública `crm-staging-deploy-key`: cadastre-a no GitHub em
    *Settings > Deploy keys* **sem** permissão de escrita (o repositório é privado).
-7. Copiar `/etc/crm/staging.env` e `/etc/crm/migracao.env` (`sudo cat`) para o cofre de senhas. Nunca para o repositório.
+7. Copiar `/etc/crm/staging.env`, `/etc/crm/migracao.env` e `/etc/crm/robo.env` (`sudo cat`) para o cofre de senhas. Nunca para o repositório.
 8. GitHub:
    - environments `staging` e `production` (este com revisor obrigatório);
    - secrets `STAGING_SSH_KEY` (conteúdo de `./staging_deploy`, depois apague o arquivo local) e

@@ -90,6 +90,20 @@ falha_esperada() {
   tail -n 1 "$tmp/historico" | grep -q 'robo-rodada backup erro .*--motivo teste_restauracao_falhou'
 }
 
+# shellcheck disable=SC1091
+concede() { (. "$tmp/comum.sh" && concede_banco "$CRM_BANCO"); }
+conecta() { sql -d postgres -c "SELECT has_database_privilege('$1', '$CRM_BANCO', 'CONNECT')"; }
+
+# Sem o crm_robo no cluster (a produção de hoje, spec 057) nada muda.
+sql -d postgres -c "REVOKE CONNECT ON DATABASE $CRM_BANCO FROM PUBLIC"
+concede
+[[ $(conecta crm_publico) == t ]]
+sucesso
+sql -d postgres -c 'CREATE ROLE crm_robo LOGIN'
+[[ $(conecta crm_robo) == f ]]
+concede
+[[ $(conecta crm_robo) == t ]]
+
 sucesso
 CENARIO=truncado falha_esperada 'falha no dump ou na restauração'
 ! destino_existe || exit 1
@@ -120,7 +134,7 @@ for sinal in TERM KILL; do
     sleep 0.05
   done
   [[ -f "$tmp/dump-iniciado" ]]
-  for papel in crm_app crm_auth crm_publico; do
+  for papel in crm_app crm_auth crm_publico crm_robo; do
     if sql -U "$papel" -d crm_restauro_teste -c 'SELECT 1' > /dev/null 2> "$tmp/acesso"; then
       echo "conexão foi permitida para $papel" >&2
       exit 1

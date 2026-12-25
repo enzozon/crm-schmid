@@ -31,11 +31,8 @@ def _cadastros(db: Session) -> str:
     parados = sum(r["total"] for r in linhas(db, PARADOS, origem=None, seguradora=None))
     prontos = db.execute(
         text("""
-            SELECT count(*) FROM pedido_seguradoras
-            WHERE tenant_id = app_current_tenant()
-              AND seguradora = 'bradesco'
-              AND status NOT IN ('concluido', 'recusado', 'cancelado')
-              AND sondagem_resultado = 'ja_cadastrado'
+            SELECT count(*) FROM cadastro_pares_ja_cadastrado()
+            WHERE seguradora = 'bradesco' AND sondagem_em IS NOT NULL
         """)
     ).scalar_one()
     return f"parados há 30 dias ou mais: {parados} · aguardando conclusão no Bradesco: {prontos}"

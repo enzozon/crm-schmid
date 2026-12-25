@@ -28,7 +28,13 @@ from psycopg.conninfo import conninfo_to_dict  # noqa: E402
 # Migração, papéis e ACL são por banco, então downgrade/upgrade de um worker não afeta os outros.
 # Sem -n nada muda. Admin: superusuário (local: socket do PGHOST; CI: TEST_ADMIN_DATABASE_URL).
 _ADMIN_URL = os.environ.get("TEST_ADMIN_DATABASE_URL", "dbname=postgres")
-_URLS = ("DATABASE_URL", "MIGRATION_DATABASE_URL", "AUTH_DATABASE_URL", "PUBLICO_DATABASE_URL")
+_URLS = (
+    "DATABASE_URL",
+    "MIGRATION_DATABASE_URL",
+    "AUTH_DATABASE_URL",
+    "PUBLICO_DATABASE_URL",
+    "ROBO_DATABASE_URL",
+)
 
 
 def _validar_bancos_de_teste(env: Mapping[str, str]) -> None:
@@ -349,10 +355,30 @@ def publico_engine() -> Iterator[Engine]:
     engine.dispose()
 
 
+@pytest.fixture(scope="session")
+def robo_engine() -> Iterator[Engine]:
+    """Spec 057: robôs (crm_robo, sem acesso direto a tabelas). Fora do CI, sem o papel no
+    cluster local -> skip; no CI, a falta da variável ou do papel é erro."""
+    if not os.environ.get("ROBO_DATABASE_URL") and not os.environ.get("CI"):
+        pytest.skip("ROBO_DATABASE_URL não definida (spec 057)")
+    engine = create_engine(sqlalchemy_url(os.environ["ROBO_DATABASE_URL"]), **POOL_TESTE)
+    try:
+        with engine.connect():
+            pass
+    except OperationalError:
+        engine.dispose()
+        if os.environ.get("CI"):
+            raise
+        pytest.skip("papel crm_robo indisponível (spec 057)")
+    yield engine
+    engine.dispose()
+
+
 # --- autenticação (spec 005): só dados fictícios (@exemplo.test) ---
 
 SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
+    "cadastro_marcas_descartadas, "
     "metlife_acoes, metlife_dados, metlife_auditoria, "
     "justos_apolices_movimentos, justos_fechamentos, justos_apolices, "
     "justos_corretoras, justos_corretoras_meses, "

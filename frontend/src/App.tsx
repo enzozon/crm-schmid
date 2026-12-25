@@ -129,6 +129,9 @@ const RoboDetalhePage = lazyPage(() =>
   import('./pages/robos/RoboDetalhePage').then((m) => m.RoboDetalhePage),
 );
 const RobosPage = lazyPage(() => import('./pages/robos/RobosPage').then((m) => m.RobosPage));
+const TrocarSenhaPage = lazyPage(() =>
+  import('./pages/TrocarSenhaPage').then((m) => m.TrocarSenhaPage),
+);
 const UsersPage = lazyPage(() => import('./pages/UsersPage').then((m) => m.UsersPage));
 
 const CORRETOR_DETALHE_RE = /^\/corretores\/([^/]+)\/?$/;
@@ -187,6 +190,7 @@ function AppRoutes() {
   }
 
   if (location.pathname === '/minha-conta') return <ContaPage />;
+  if (location.pathname === '/trocar-senha') return <TrocarSenhaPage />;
 
   const isPortalRoute =
     location.pathname === '/portal' || location.pathname.startsWith('/portal/');

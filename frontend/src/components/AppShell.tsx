@@ -564,6 +564,9 @@ export function AppShell({ sectionTitle, sectionParent, wide = false, children }
                         Minha conta{user.mfa_pendente ? ' · 2FA pendente' : ''}
                       </Link>
                     )}
+                    <Link className="user-menu-item" to="/trocar-senha">
+                      Trocar senha
+                    </Link>
                     <button
                       type="button"
                       className="user-menu-item user-menu-item-danger"
