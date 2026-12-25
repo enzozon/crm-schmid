@@ -35,6 +35,12 @@ FUNCOES_CRM_ROBO = {
     "robo_svc_ultima_batida(text)",
     "robo_svc_diagnostico_reservar(uuid,uuid,text,boolean)",
     "robo_svc_diagnostico_gravar(uuid,uuid,jsonb)",
+    "robo_svc_intencao(uuid,uuid,bytea)",
+    "robo_svc_concluir_envio(uuid,uuid,text)",
+    "robo_svc_indeterminado(uuid,uuid,text)",
+    "robo_svc_abortar(uuid,uuid,text,text,jsonb)",
+    "robo_svc_devolver(uuid,uuid)",
+    "robo_svc_previa_aprovada(uuid,uuid)",
 }
 
 
@@ -136,6 +142,9 @@ def test_lista_fechada_do_robo(robo_engine: Engine, owner_engine: Engine) -> Non
         "robo_em_pausa(gen_random_uuid(), 'excelsior')",
         "robo_canario_ok(gen_random_uuid(), 'excelsior')",
         "robo_marcar_indeterminado(gen_random_uuid(), 'tela')",
+        "robo_motivo_finalizar(gen_random_uuid(), gen_random_uuid(), sha256('x'))",
+        "robo_registrar_intencao_clique(gen_random_uuid(), gen_random_uuid(), sha256('x'))",
+        "robo_concluir_finalizacao(gen_random_uuid(), gen_random_uuid(), 'x')",
         "robo_registrar_canario(gen_random_uuid(), 'excelsior', 'ok', true, true, NULL, NULL)",
         "robo_bater('excelsior', 'ok', NULL)",
     ],

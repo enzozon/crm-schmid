@@ -541,9 +541,9 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(owner_engine: Engine) -> None:
     nomes = "SELECT p.proname, p.prosrc, p.proacl::text FROM pg_proc p"
     nomes += " WHERE p.proname LIKE 'robo\\_svc\\_%' ORDER BY 1"
     antigas, todas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
-    apoio = ("canario", "pedido", "bater", "ultima", "diagnostico")
-    preparo = [f for f in todas if f.proname.split("_")[2] not in apoio]
-    assert (len(todas), len(preparo)) == (14, 6)
+    da_0112 = ("reivindicar", "renovar", "snapshot", "documentos", "concluir_preparo", "config")
+    preparo = [f for f in todas if f.proname.removeprefix("robo_svc_") in da_0112]
+    assert len(preparo) == 6
     try:
         desce = _alembic("downgrade", "0112")
         assert desce.returncode == 0, desce.stderr

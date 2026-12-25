@@ -500,6 +500,13 @@ FUNCOES = {
     "robo_svc_ultima_batida": "p_robo",
     "robo_svc_diagnostico_reservar": "p_execucao p_dono p_passo p_tem_chave",
     "robo_svc_diagnostico_gravar": "p_execucao p_dono p_diagnostico",
+    # parte 4 (migração 0114)
+    "robo_svc_intencao": "p_execucao p_dono p_hash",
+    "robo_svc_concluir_envio": "p_execucao p_dono p_protocolo",
+    "robo_svc_indeterminado": "p_execucao p_dono p_motivo",
+    "robo_svc_abortar": "p_execucao p_dono p_situacao p_motivo p_diagnostico",
+    "robo_svc_devolver": "p_execucao p_dono",
+    "robo_svc_previa_aprovada": "p_execucao p_dono",
 }
 CATALOGO = """
     SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text AS dono, p.prosrc,
