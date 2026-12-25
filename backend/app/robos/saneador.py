@@ -62,7 +62,7 @@ TIPO_DO_PAPEL: dict[str, TipoElemento] = {
 TIPO_DA_TAG: dict[str, TipoElemento] = {
     "button": "botao", "a": "link", "input": "campo", "textarea": "campo", "select": "lista",
 }  # fmt: skip
-ENVIO = re.compile(r"envi|finaliz|confirm|conclu|transmit|submit")
+ENVIO = re.compile(r"envi|finaliz|confirm|conclu|transmit|submit|salvar|gravar")
 
 
 @cache

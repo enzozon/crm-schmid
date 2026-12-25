@@ -105,6 +105,10 @@ def test_elemento_cortado_pelo_limite_nao_pode_ser_apontado() -> None:
         ("<button>Confirmar dados</button>", True),
         ("<button>Concluir</button>", True),
         ("<button>TRANSMITIR proposta</button>", True),
+        # o botão que envia a proposta no Bradesco
+        ('<button class="bs-button" id="principal">Salvar</button>', True),
+        ("<button>Gravar</button>", True),
+        ('<button title="Salvador">Continuar</button>', False),
         ('<input type="submit" value="Transmitir" aria-label="Continuar">', True),
         ("<button>Continuar</button>", False),
         ('<label for="e">Data de envio</label><input id="e">', False),
