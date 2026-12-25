@@ -5,7 +5,7 @@ import time
 from datetime import date
 from importlib import import_module
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 
 from .extracao import ExtratorAnthropic
 from .orcamento_crm import ExtracaoOrcada, OrcamentoSchmid
@@ -27,17 +27,15 @@ def main() -> int:
     try:
         import_module("app.robos").configurar_logs()
         settings_mod = import_module("app.settings")
-        db_mod = import_module("app.db")
+        conexao = import_module("app.robos.conexao")
         settings = settings_mod.get_settings()
     except ImportError:
         print(json.dumps({"situacao": "crm_nao_disponivel"}))
         return 2
-    if not settings.migration_database_url or not args.habilitar_ia:
+    engine = conexao.abrir_engine(settings.migration_database_url) if args.habilitar_ia else None
+    if engine is None:
         print(json.dumps({"situacao": "configuracao_ou_ia_desabilitada"}))
         return 2
-    engine = create_engine(
-        db_mod.sqlalchemy_url(settings.migration_database_url), hide_parameters=True,
-    )
     try:
         with engine.connect() as conn:
             registrado = conn.execute(text("SELECT seguradora_tem_robo('zurich')")).scalar_one()

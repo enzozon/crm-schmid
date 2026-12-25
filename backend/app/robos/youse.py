@@ -52,18 +52,18 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
 from app.cadastros.listas import CAMPO_SENHA, sem_login
 from app.cadastros.vistoria import _PORTAL
-from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos.batimento import bater
+from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import limpar_anexos, pasta_anexos
 from app.robos.previa import (
@@ -1541,7 +1541,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.canario import dia_util
@@ -1554,7 +1555,6 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"YOUSE_URL recusada: {erro}", file=sys.stderr)
         return 2
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         canario = AgendaCanario()

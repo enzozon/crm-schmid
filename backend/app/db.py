@@ -6,7 +6,7 @@ conexão ao pool, o valor some e a próxima transação não o herda.
 """
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any, NamedTuple
@@ -41,7 +41,10 @@ PAPEL_SQL = (
     "  AND pg_has_role(current_user, o.oid, 'MEMBER')),"
     " EXISTS (SELECT 1 FROM pg_roles o WHERE o.rolname = 'crm_auth' AND o.rolname <> current_user"
     "  AND pg_has_role(current_user, o.oid, 'MEMBER')),"
-    " r.rolcreatedb, r.rolcreaterole"
+    " r.rolcreatedb, r.rolcreaterole,"
+    " EXISTS (SELECT 1 FROM pg_roles o WHERE o.rolname <> current_user"
+    "  AND pg_has_role(current_user, o.oid, 'MEMBER')),"
+    " session_user = current_user"
     " FROM pg_roles r, pg_namespace n WHERE r.rolname = current_user AND n.nspname = 'public'"
 )
 
@@ -57,6 +60,8 @@ class Papel(NamedTuple):
     membro_auth: bool
     createdb: bool
     createrole: bool
+    membro_outro: bool = False  # de qualquer papel do cluster
+    login_proprio: bool = True  # falso: entrou com outro papel e trocou por SET ROLE
 
 
 def _papel(dbapi_connection: Any) -> Papel:
@@ -102,12 +107,44 @@ def confere_papel_auth(papel: Papel) -> None:
         )
 
 
+def confere_papel_robo(papel: Papel) -> None:
+    if (
+        papel.rolname != "crm_robo"
+        or not papel.login_proprio
+        or papel.superuser
+        or papel.bypassrls
+        or papel.dono_public
+        or papel.inherit
+        or papel.membro_outro
+        or papel.createdb
+        or papel.createrole
+    ):
+        raise RuntimeError(
+            f"Conexão do robô recusada: papel {papel.rolname!r}; use crm_robo (NOINHERIT, sem"
+            " superusuário/BYPASSRLS/CREATEDB/CREATEROLE, sem ser dono do schema nem membro de"
+            " outro papel)"
+        )
+
+
 def _recusa_papel_privilegiado(dbapi_connection: Any, _record: Any) -> None:
     confere_papel_app(_papel(dbapi_connection))
 
 
 def _recusa_papel_fora_de_auth(dbapi_connection: Any, _record: Any) -> None:
     confere_papel_auth(_papel(dbapi_connection))
+
+
+def _recusa_papel_fora_do_robo(dbapi_connection: Any, _record: Any) -> None:
+    confere_papel_robo(_papel(dbapi_connection))
+
+
+def _conecta_sem_expor(dialect: Any, _record: Any, cargs: Any, cparams: Any) -> Any:
+    """O erro do driver traz host, porta e usuário; aqui ele não sai nem encadeado."""
+    try:
+        return dialect.connect(*cargs, **cparams)
+    except Exception:  # noqa: BLE001 — relançado abaixo, fora do except: sem __context__
+        pass
+    raise dialect.loaded_dbapi.OperationalError("falha ao conectar")
 
 
 def make_app_engine(url: str, **kwargs: Any) -> Engine:
@@ -130,6 +167,14 @@ def make_auth_engine(url: str, **kwargs: Any) -> Engine:
     return engine
 
 
+def make_robo_engine(url: str, **kwargs: Any) -> Engine:
+    """Engine de crm_robo (spec 057): só esse papel, com o mesmo pool que os robôs já usam."""
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True, **kwargs)
+    event.listen(engine, "do_connect", _conecta_sem_expor)
+    event.listen(engine, "connect", _recusa_papel_fora_do_robo)
+    return engine
+
+
 @lru_cache
 def get_engine() -> Engine:
     url = Settings().database_url
@@ -147,6 +192,30 @@ def get_auth_engine() -> Engine:
     return make_auth_engine(url)
 
 
+def conferir_conexao(nome: str, fabrica: Callable[[str], Engine], url: str) -> None:
+    """Conecta uma vez para conferir o papel. O erro nunca leva a URL (tem senha)."""
+    falhou = False
+    engine: Engine | None = None
+    try:
+        # a construção também fica aqui: DSN malformada (ex.: porta não numérica) ecoa a DSN
+        engine = fabrica(url)
+        with engine.connect():
+            pass
+    except RuntimeError as erro:
+        if not str(erro).startswith("Conexão "):
+            falhou = True
+        else:
+            raise  # recusa do guard de papel: leva só o nome do papel
+    except Exception:
+        falhou = True
+    finally:
+        if engine is not None:
+            engine.dispose()
+    if falhou:
+        # fora do except: nem __cause__ nem __context__ guardam a DSN
+        raise RuntimeError(f"{nome}: falha ao conectar")
+
+
 def conferir_papeis(database_url: str | None, auth_database_url: str | None) -> None:
     """Subida do app: as duas URLs existem, são distintas e conectam com o papel certo.
     O erro nunca leva a URL (tem senha)."""
@@ -156,30 +225,8 @@ def conferir_papeis(database_url: str | None, auth_database_url: str | None) -> 
         raise RuntimeError("AUTH_DATABASE_URL não definida")
     if database_url == auth_database_url:
         raise RuntimeError("DATABASE_URL e AUTH_DATABASE_URL precisam ser papéis distintos")
-    for nome, fabrica, url in (
-        ("DATABASE_URL", make_app_engine, database_url),
-        ("AUTH_DATABASE_URL", make_auth_engine, auth_database_url),
-    ):
-        falhou = False
-        engine: Engine | None = None
-        try:
-            # a construção também fica aqui: DSN malformada (ex.: porta não numérica) ecoa a DSN
-            engine = fabrica(url)
-            with engine.connect():
-                pass
-        except RuntimeError as erro:
-            if not str(erro).startswith("Conexão "):
-                falhou = True
-            else:
-                raise  # recusa do guard de papel: leva só o nome do papel
-        except Exception:
-            falhou = True
-        finally:
-            if engine is not None:
-                engine.dispose()
-        if falhou:
-            # fora do except: nem __cause__ nem __context__ guardam a DSN
-            raise RuntimeError(f"{nome}: falha ao conectar")
+    conferir_conexao("DATABASE_URL", make_app_engine, database_url)
+    conferir_conexao("AUTH_DATABASE_URL", make_auth_engine, auth_database_url)
 
 
 def exige_papel(conn: Connection, nome: str) -> None:
