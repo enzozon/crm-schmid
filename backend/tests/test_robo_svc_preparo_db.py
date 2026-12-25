@@ -491,6 +491,15 @@ FUNCOES = {
     "robo_svc_concluir_preparo": "p_execucao p_dono p_situacao p_motivo p_previa p_dados_sha256"
     " p_previa_sha256 p_config_versao p_prints p_tempos p_diagnostico",
     "robo_svc_config": "p_seguradora",
+    # parte 5 (migração 0113)
+    "robo_svc_canario_estado": "p_tenant p_seguradora",
+    "robo_svc_canario_gravar": "p_tenant p_seguradora p_etapa1_ok p_fixtures_ok p_seletores p_erro",
+    "robo_svc_pedido_canario_pegar": None,
+    "robo_svc_pedido_canario_concluir": "p_pedido p_ok",
+    "robo_svc_bater": "p_robo p_resultado p_proxima p_etapa p_versao",
+    "robo_svc_ultima_batida": "p_robo",
+    "robo_svc_diagnostico_reservar": "p_execucao p_dono p_passo p_tem_chave",
+    "robo_svc_diagnostico_gravar": "p_execucao p_dono p_diagnostico",
 }
 CATALOGO = """
     SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text AS dono, p.prosrc,
@@ -528,7 +537,7 @@ def test_desce_e_sobe_de_novo(owner_engine: Engine) -> None:
     nomes = "SELECT p.proname, p.prosrc, p.proacl::text FROM pg_proc p"
     nomes += " WHERE p.proname LIKE 'robo\\_svc\\_%' ORDER BY 1"
     antigas, novas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
-    assert len(novas) == 6
+    assert len(novas) == len(FUNCOES)
     try:
         desce = _alembic("downgrade", "0098")
         assert desce.returncode == 0, desce.stderr
