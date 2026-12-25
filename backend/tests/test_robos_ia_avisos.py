@@ -386,6 +386,19 @@ def _gravado(owner_engine: Engine, id: uuid.UUID) -> Any:
         ).one()
 
 
+def _ocupar_o_dia(owner_engine: Engine, tenant_id: uuid.UUID, par: str, usadas: int) -> None:
+    """O limite do dia é fixo no banco: ocupa as vagas em vez de trocar o limite."""
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO robo_execucoes (tenant_id, par_id, situacao, concluido_em,"
+                " diagnostico) SELECT :t, :p, 'revisao_manual', now(),"
+                " jsonb_build_object('estado', 'erro', 'em', now()) FROM generate_series(1, :n)"
+            ),
+            {"t": tenant_id, "p": par, "n": usadas},
+        )
+
+
 def test_diagnostico_limites_e_rotas(
     par: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -396,7 +409,7 @@ def test_diagnostico_limites_e_rotas(
     assert tuple(_gravado(owner_engine, primeira)) == ("empresa", None)  # passo sem chave
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
-    monkeypatch.setattr(diagnostico, "TETO_DIA", 2)
+    _ocupar_o_dia(owner_engine, tenant_id, par, diagnostico.TETO_DIA - 2)
     cliente = _resposta(_texto(IA_OK))
     assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente)
     assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente) is False

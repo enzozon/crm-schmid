@@ -1403,7 +1403,7 @@ def _enviar(engine: Engine, enviar: Enviar, dono: uuid.UUID, execucao: fin.Final
     if motivo is not None:
         return fim("abortada", motivo)
     snap, dados_sha256, status = base.snapshot(
-        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id)
+        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id, dono)
     )
     aprovada = _previa_aprovada(engine, execucao)
     anexos: list[Anexo] = []

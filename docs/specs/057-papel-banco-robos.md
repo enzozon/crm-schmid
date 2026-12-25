@@ -350,6 +350,15 @@ N/A. Nenhuma fonte nova.
 4. **Funções do finalizar:** intenção, conclusão, indeterminado, abortar, devolver, prévia aprovada.
 5. **Funções de apoio:** canário, pedido de canário, batimento, diagnóstico; teste de lista fechada e seção 3.
 6. **Núcleo Python** (`excelsior.py`, `finalizar.py`, `diagnostico.py`, `canario.py`, `batimento.py`), testes nos dois papéis.
+   Feita (t414i). Continua em SQL direto, só do dono, e cada item precisa sair antes da troca do robô que o usa:
+   - `robo_registrar_rodada`: falta o `GRANT EXECUTE` ao `crm_robo` previsto na seção 3. Sem ele o robô
+     termina certo, mas a rodada não entra no histórico. **Bloqueia a fase 2.**
+   - `historico.registrar_execucao` lê `pedido_seguradoras` para achar o pedido: receber o `pedido_id`, que
+     `robo_svc_reivindicar` já devolve. Sem isso, a rodada fica sem o link do pedido.
+   - Avisos do gasto da IA (80% e excedente), que leem `orcamento_ia`: parte 16.
+   - `devolver_a_fila` da Youse com a intenção já gravada: parte 11.
+   - Motivo e campos em `registrar_rodada_envio`, quando o robô não informa o desfecho: partes 8 a 12.
+   - Diagnóstico de `coletas_bradesco` e batida dos serviços que não são robôs de cadastro: seguem com o dono.
 7. **Units:** ajuste por robô, guia de troca e de volta. Habilita a fase 2.
 8. **Suhai.**
 9. **Bradesco cadastro:** funções da sondagem.

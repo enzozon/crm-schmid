@@ -61,7 +61,7 @@ TODAS: dict[str, tuple[str, dict[str, Any]]] = {
 def pegar(robo_engine: Engine, dono: uuid.UUID) -> finalizar.Finalizacao:
     r = reivindicar(robo_engine, dono, "finalizar")
     return finalizar.Finalizacao(
-        r.id, r.tenant_id, r.par_id, r.previa_execucao_id, bytes(r.aprovada_hash)
+        r.id, r.tenant_id, r.par_id, r.previa_execucao_id, bytes(r.aprovada_hash), dono
     )
 
 
@@ -446,8 +446,7 @@ def test_mesmo_resultado_nos_dois_caminhos(
         if caminho == "atual":
             _copia_na_fila(owner_engine, exe.id, confirmada)
     if fim == "status_mudou":
-        assert vistos[0][0].pop("protocolo_seguradora") is None
-        assert vistos[1][0].pop("protocolo_seguradora") == PROTOCOLO
+        assert vistos[1][0]["protocolo_seguradora"] == PROTOCOLO
         assert vistos[1][2] == ("cancelado", None)  # o par fica como estava
     assert vistos[0] == vistos[1]
     assert vistos[1][0]["situacao"] == situacao

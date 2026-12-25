@@ -1,10 +1,11 @@
 """uv run python -m app.robos.excelsior [--uma-vez] [--intervalo S]  (spec 017i, F4a)
 
-Worker do robô Excelsior, em processo separado da API (abordagem C). Operador (crm_owner,
-MIGRATION_DATABASE_URL), como a extração. Para cada execução 'preparar' na fila:
+Worker do robô Excelsior, em processo separado da API (abordagem C). Fala com a fila só pelas
+funções robo_svc_* (spec 057), igual como crm_owner ou crm_robo (app.robos.conexao). Para cada
+execução 'preparar' na fila:
 1. reivindica com lease (trava_dono/trava_ate; FOR UPDATE SKIP LOCKED); lease vencida volta
    para a fila, até MAX_TENTATIVAS;
-2. lê o snapshot do banco (robo_snapshot) e o hash dele; par fora de pronto_para_envio ou sem
+2. lê o snapshot do banco (robo_svc_snapshot) e o hash dele; par fora de pronto_para_envio ou sem
    aceite com a Ciência da Excelsior fica 'bloqueado';
 3. abre Chromium headless próprio, sem sessão, em EXCELSIOR_URL (fora de APP_ENV=production só
    a página falsa local; toda requisição para fora do loopback é abortada);
@@ -42,7 +43,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -53,9 +54,11 @@ from playwright.sync_api import BrowserContext, Locator, Page, Request, Route, s
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.robos import batimento, configurar_logs, historico
+from app.robos.batimento import codigo_sql, sem_acesso
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.conexao import abrir_engine
@@ -81,8 +84,7 @@ log = logging.getLogger(__name__)
 LEASE_SEGUNDOS = 900
 # 3 tentativas (até ~10 min cada no pior caso) + esperas de 10 s e 30 s; preparo duplicado não envia
 LEASE_PREPARAR_SEGUNDOS = 2400
-MAX_TENTATIVAS = 3
-VALIDADE_PREVIA = "24 hours"
+MAX_TENTATIVAS = 3  # o mesmo limite de robo_svc_reivindicar
 TIMEOUT_MS = 15_000  # ações locais na página (preencher, clicar): não dependem de consulta externa
 ESPERA_PAGINA_MS = 60_000  # carregar a página do site
 # Cada consulta externa do site (existe-cnpj, cartao-cnpj, susep-cnpj), repassada pelo Playwright:
@@ -194,6 +196,8 @@ class Execucao:
     id: uuid.UUID
     tenant_id: uuid.UUID
     par_id: uuid.UUID
+    # quem reivindicou: as funções robo_svc_* só atendem o dono da trava viva
+    dono: uuid.UUID | None = field(default=None, compare=False)
 
 
 Preencher = Callable[[dict[str, Any]], list[dict[str, Any]]]
@@ -202,28 +206,9 @@ Recarregar = Callable[[float], None]  # recarregar(timeout_ms)
 
 # --- fila com lease ---
 
-_ESGOTADAS = """
-    UPDATE robo_execucoes
-       SET situacao = 'erro', motivo = 'tentativas', trava_dono = NULL, trava_ate = NULL,
-           concluido_em = now()
-     WHERE etapa = 'preparar' AND situacao = 'rodando' AND trava_ate < now()
-       AND tentativas >= :max
-"""
 _REIVINDICAR = """
-    UPDATE robo_execucoes
-       SET situacao = 'rodando', trava_dono = :dono,
-           trava_ate = now() + make_interval(secs => :lease),
-           tentativas = tentativas + 1, iniciado_em = coalesce(iniciado_em, now())
-     WHERE id = (SELECT e.id FROM robo_execucoes e
-                   JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
-                  WHERE e.etapa = 'preparar' AND s.seguradora = :seguradora
-                    AND (e.situacao = 'pendente'
-                         OR (e.situacao = 'rodando' AND e.trava_ate < now()))
-                    AND NOT robo_em_pausa(s.tenant_id, s.seguradora)
-                  ORDER BY e.criado_em, e.id
-                  LIMIT 1
-                    FOR UPDATE OF e SKIP LOCKED)
-    RETURNING id, tenant_id, par_id
+    SELECT id, tenant_id, par_id
+      FROM robo_svc_reivindicar(:seguradora, 'preparar', :dono, :lease)
 """
 
 
@@ -235,17 +220,28 @@ def reivindicar(
 ) -> Execucao | None:
     """Só execuções da própria seguradora: a fila (robo_execucoes) é comum aos robôs."""
     with Session(engine) as s, s.begin():
-        s.execute(text(_ESGOTADAS), {"max": MAX_TENTATIVAS})
         linha = s.execute(
             text(_REIVINDICAR), {"dono": dono, "lease": lease, "seguradora": seguradora}
         ).one_or_none()
-    return Execucao(linha.id, linha.tenant_id, linha.par_id) if linha else None
+    return Execucao(linha.id, linha.tenant_id, linha.par_id, dono) if linha else None
 
 
-_LEASE_ATIVA = """
-    id = :id AND tenant_id = :tenant AND par_id = :par
-    AND trava_dono = :dono AND situacao = 'rodando' AND trava_ate > clock_timestamp()
-"""
+def com_diagnostico(
+    gravar: Callable[[str | None], None], diagnostico: str | None, execucao_id: uuid.UUID
+) -> None:
+    """O banco recusa a conclusão inteira se o diagnóstico está fora do formato: grava sem ele, para
+    a execução não voltar à fila e perder o motivo real (spec 057, seção 3)."""
+    try:
+        gravar(diagnostico)
+    except DBAPIError as erro:
+        if diagnostico is None or codigo_sql(erro) != "parametro_invalido":
+            raise
+        log.warning("robô %s: diagnóstico recusado pelo banco, gravado sem ele", execucao_id)
+        gravar(None)
+
+
+class _PrintNaoSalvo(Exception):
+    pass
 
 
 def _fotografar_parada(
@@ -281,68 +277,61 @@ def concluir(
 ) -> bool:
     """Grava o resultado e os prints enquanto a lease ainda pertence ao worker."""
     hash_previa = previa_sha256(dados_sha256, previa) if previa and dados_sha256 else None
-    lease = {"id": execucao.id, "tenant": execucao.tenant_id, "par": execucao.par_id, "dono": dono}
-    png = None
-    if not prints:
-        with Session(engine) as s:
-            seguradora = s.scalar(
-                text(
-                    "SELECT p.seguradora FROM pedido_seguradoras p JOIN"
-                    f" (SELECT tenant_id, par_id FROM robo_execucoes WHERE {_LEASE_ATIVA}) e"
-                    " ON (p.tenant_id, p.id) = (e.tenant_id, e.par_id)"
-                ),
-                lease,
-            )
-        if seguradora is None:
-            return False
-        png = _fotografar_parada(seguradora, situacao, motivo, diagnostico)
+    try:
+        png = None
+        if not prints:
+            snap, _, _ = snapshot(engine, replace(execucao, dono=dono))
+            png = _fotografar_parada(snap["par"]["seguradora"], situacao, motivo, diagnostico)
 
-    with Session(engine) as s, s.begin():
-        linha = s.execute(
-            text(
-                "UPDATE robo_execucoes SET situacao = :s, motivo = :m, trava_dono = NULL,"
-                " trava_ate = NULL, concluido_em = now(), previa = CAST(:previa AS jsonb),"
-                " dados_sha256 = :dh, previa_sha256 = :ph, config_versao = :cv, prints = :pr,"
-                " tempos = CAST(:tempos AS jsonb),"
-                " diagnostico = coalesce(CAST(:diag AS jsonb), diagnostico),"
-                " expira_em = CASE WHEN CAST(:ph AS bytea) IS NULL THEN NULL"
-                f"   ELSE now() + interval '{VALIDADE_PREVIA}' END"
-                f" WHERE {_LEASE_ATIVA} RETURNING 1"
-            ),
-            {
-                **lease,
-                "s": situacao,
-                "m": motivo,
-                "previa": json.dumps(previa) if hash_previa else None,
-                "dh": dados_sha256 if hash_previa else None,
-                "ph": hash_previa,
-                "cv": config_versao if hash_previa else None,
-                "pr": prints or None,
-                "tempos": json.dumps(tempos) if tempos else None,
-                "diag": diagnostico,
-            },
-        ).first()
-        if linha is not None and png is not None and _salvar_png(execucao.id, 1, png):
-            # O UPDATE mantém a trava da linha até o commit; outro worker não grava aqui.
-            s.execute(
-                text("UPDATE robo_execucoes SET prints = ARRAY['parada'] WHERE id = :id"),
-                {"id": execucao.id},
-            )
+        def gravar(diag: str | None, nomes: list[str] | None) -> None:
+            with Session(engine) as s, s.begin():
+                s.execute(
+                    text(
+                        "SELECT robo_svc_concluir_preparo(:id, :dono, :s, :m,"
+                        " CAST(:previa AS jsonb), CAST(:dh AS bytea), CAST(:ph AS bytea),"
+                        " CAST(:cv AS integer), CAST(:pr AS text[]), CAST(:tempos AS jsonb),"
+                        " CAST(:diag AS jsonb))"
+                    ),
+                    {
+                        "id": execucao.id,
+                        "dono": dono,
+                        "s": situacao,
+                        "m": motivo,
+                        "previa": json.dumps(previa) if hash_previa else None,
+                        "dh": dados_sha256 if hash_previa else None,
+                        "ph": hash_previa,
+                        "cv": config_versao if hash_previa else None,
+                        "pr": nomes,
+                        "tempos": json.dumps(tempos) if tempos else None,
+                        "diag": diag,
+                    },
+                )
+                # A linha fica travada até o commit: outro worker não grava aqui.
+                if png is not None and nomes and not _salvar_png(execucao.id, 1, png):
+                    raise _PrintNaoSalvo
+
+        def gravar_com_print(diag: str | None) -> None:
+            try:
+                gravar(diag, ["parada"] if png is not None else prints or None)
+            except _PrintNaoSalvo:
+                gravar(diag, None)
+
+        com_diagnostico(gravar_com_print, diagnostico, execucao.id)
+    except DBAPIError as erro:
+        if codigo_sql(erro) != "lease_perdida":
+            raise
+        return False
     if not prints:
-        historico.guardar_print_final(png if linha is not None else None, local=True)
-    return linha is not None
+        historico.guardar_print_final(png, local=True)
+    return True
 
 
 def snapshot(engine: Engine, execucao: Execucao) -> tuple[dict[str, Any], bytes, str]:
-    """(snapshot, sha256 dos dados, status atual do par)."""
+    """(snapshot, sha256 dos dados, status atual do par). Sem a trava viva, erro lease_perdida."""
     with Session(engine) as s:
         linha = s.execute(
-            text(
-                "SELECT robo_snapshot(:t, :p) AS snap, robo_dados_sha256(:t, :p) AS hash,"
-                " (SELECT status::text FROM pedido_seguradoras WHERE tenant_id = :t AND id = :p)"
-                " AS status"
-            ),
-            {"t": execucao.tenant_id, "p": execucao.par_id},
+            text("SELECT snap, hash, status FROM robo_svc_snapshot(:id, :dono)"),
+            {"id": execucao.id, "dono": execucao.dono},
         ).one()
     return linha.snap, bytes(linha.hash), linha.status
 
@@ -352,17 +341,13 @@ def canario_falhou(
 ) -> bool:
     """Regra 13 (F4b): canário do tenant em falha recusa o preparar; nunca rodou não bloqueia."""
     with Session(engine) as s:
-        return bool(
-            s.execute(
-                text(
-                    "SELECT coalesce((SELECT CASE WHEN :so_fixtures THEN NOT fixtures_ok"
-                    " ELSE situacao = 'falha' END FROM robo_canario_execucoes"
-                    " WHERE tenant_id = :t AND seguradora = :s"
-                    " ORDER BY executado_em DESC, id DESC LIMIT 1), false)"
-                ),
-                {"t": tenant, "s": seguradora, "so_fixtures": so_fixtures},
-            ).scalar_one()
-        )
+        ultimo = s.execute(
+            text("SELECT situacao, fixtures_ok FROM robo_svc_canario_estado(:t, :s)"),
+            {"t": tenant, "s": seguradora},
+        ).one_or_none()
+    if ultimo is None:
+        return False
+    return not ultimo.fixtures_ok if so_fixtures else ultimo.situacao == "falha"
 
 
 def registrar_parada(erros: list[Parada] | None, parada: Parada) -> None:
@@ -1318,7 +1303,9 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         log.warning("robô %s: falha na página (%s)", execucao.id, type(erro).__name__)
         situacao, motivo, previa = "revisao_manual", _motivo_pagina(erro), None
     except Exception as erro:  # noqa: BLE001 — a execução de preparo precisa ser concluída
-        log.warning("robô %s: falha no preparo (%s)", execucao.id, type(erro).__name__)
+        log.warning("robô %s: falha no preparo (%s)", execucao.id, codigo_sql(erro))
+        if sem_acesso(erro):
+            raise  # o defeito é do banco: o pedido não vai para a revisão manual por isso
         situacao, motivo, previa = "revisao_manual", "tela", None
     finally:
         _EXECUCAO.reset(marca)
@@ -1386,22 +1373,26 @@ def main(argv: list[str] | None = None) -> int:
     limpar_falhas(pasta_falhas())  # retenção de 30 dias vale mesmo sem falha nova
     limpar_prints()
     try:
-        ultima_batida = float("-inf")
+        ultima_batida, estado = float("-inf"), "ok"
         while True:
             try:
                 if time.monotonic() - ultima_batida >= 60:
-                    bater(engine, "excelsior", "ok")
+                    bater(engine, "excelsior", estado)
                     limpar_prints()  # prévia vale 24 h; os prints dela também
                     ultima_batida = time.monotonic()
                 canario_processado = canario.consumir_pedido(engine, verificar)
                 preparado = processar_um(engine, preencher)
                 finalizado = finalizar.processar_um(engine, finalizador)
             except Exception as erro:  # noqa: BLE001 — recupera na próxima volta
-                log.warning("robô excelsior: volta do laço falhou (%s)", type(erro).__name__)
+                log.warning("robô excelsior: volta do laço falhou (%s)", codigo_sql(erro))
+                if sem_acesso(erro):  # não é fila vazia: o painel mostra o robô em erro
+                    ultima_batida, estado = float("-inf"), "erro"
                 if args.uma_vez:
                     return 1
                 time.sleep(args.intervalo)
                 continue
+            if estado == "erro":
+                ultima_batida, estado = float("-inf"), "ok"
             if canario_processado or preparado is not None or finalizado is not None:
                 continue
             if args.uma_vez:
