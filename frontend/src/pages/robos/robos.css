@@ -96,6 +96,10 @@
   border-top: 1px solid var(--border-hairline);
 }
 
+.saude-chip {
+  max-width: 11rem; /* texto longo (manutenção) quebra em vez de espremer o nome no celular */
+}
+
 .saude-nome {
   font-weight: 700;
 }

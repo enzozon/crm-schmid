@@ -11,6 +11,7 @@ const SITUACOES: Record<
   com_erro: { texto: 'Com erro', tom: 'error', forma: 'erro' },
   atrasada: { texto: 'Atrasada', tom: 'warn', forma: 'aviso' },
   em_andamento: { texto: 'Em andamento', tom: 'neutral', forma: 'neutro' },
+  manutencao: { texto: 'Em manutenção', tom: 'neutral', forma: 'neutro' },
   sem_registro: { texto: 'Sem registro', tom: 'neutral', forma: 'neutro' },
   sem_prazo: { texto: 'Sem prazo definido', tom: 'neutral', forma: 'neutro' },
   em_dia: { texto: 'Em dia', tom: 'success', forma: 'ok' },
@@ -62,7 +63,7 @@ export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
                 <span className="saude-nome">{r.nome}</span>
                 <span className="saude-chip">
                   <SeloEstado tom={tom} forma={forma}>
-                    {texto}
+                    {r.aviso ?? texto}
                   </SeloEstado>
                 </span>
                 <span className="saude-quando">
