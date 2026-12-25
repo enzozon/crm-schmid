@@ -206,7 +206,7 @@ Os freios já existentes (queda de volume, fila de revisão, homologação da Ju
 
 #### 2.4.1 Arquivo de uma leitura e gravador (parte 17, pronta)
 Código em `cadastros/leitura_arquivo.py` (arquivo, sem banco) e `cadastros/leitura_gravador.py` (gravador,
-sem Playwright). O comando `leitura-portais` em produção ainda não usa o arquivo: a troca é a parte 18.
+sem Playwright). O comando `leitura-portais` usa os dois desde a parte 18 (2.4.2).
 
 **Arquivo.** JSON em UTF-8, um por leitura, em `~/.local/state/crm/listas-entregas/` (pasta 0700, arquivo
 0600), com o nome `<seguradora>_<tenant>_<leitura>.json`. A pasta é separada de `listas/` porque lá fica o
@@ -240,27 +240,48 @@ recusado, porque ele tem dado pessoal. Sobras de um processo que caiu são apaga
   banco, por inquilino e seguradora, impede dois gravadores ao mesmo tempo.
 - Aviso: o de sempre, por `_avisar`. Falha avisa na segunda do dia, como hoje.
 
-#### 2.4.2 O que a parte 18 precisa chamar
-1. **Trava do Chrome:** um só processo a segura da reserva à gravação, e os filhos não a pedem de novo (ela
-   travaria). Com a trava na mão, o gravador chama `_interromper_abandonadas` e depois `reservar`.
-2. **Navegador**, sem `MIGRATION_DATABASE_URL` no processo: recebe inquilino, seguradora e leitura, coleta com
-   `leitura_portais.coletor` e chama `leitura_arquivo.escrever`. Se a coleta falhar, não escreve arquivo e
-   devolve só o motivo. O gravador aceita apenas motivos de uma lista fechada e encerra com `_concluir`.
-3. **Reserva do login:** hoje `listas._reservar_login` usa o banco no meio da coleta, só quando a sessão caiu.
-   Reservar antes de toda leitura gastaria o único login do dia sem precisar, e a renda da Justos divide a mesma
-   reserva. Proposta: na primeira passada, a função entregue ao coletor só levanta
-   `FalhaLista("login_necessario")`; o gravador então faz a reserva no banco (com a trava da Youse entre
-   inquilinos) e, se conseguir, o navegador roda mais uma vez, com uma função de uso único: a primeira chamada
-   passa e a segunda levanta `FalhaLista("login_bloqueado")`. Motivo: o portal pode devolver ao login depois de
-   entrar, `listas._ler` chama a reserva de novo, e sem isso haveria um segundo login no dia. A parte 18 leva
-   teste disso. Reserva negada encerra em `login_bloqueado`; na Youse mantém o motivo de hoje,
-   `navegador_sem_login`, que não bloqueia o dia. O `login_necessario` da Youse chega como `FalhaVistoria`:
-   o lado do navegador trata `FalhaVistoria` além de `FalhaLista`. São no máximo duas passadas, com a mesma leitura reservada, e
-   `_reservar_login` muda para o gravador. `login_necessario` nunca é gravado como motivo final.
-4. **Gravador:** `gravar` para cada seguradora e, no fim da rodada, um só `_avisar` com todos os resultados,
-   porque o mesmo motivo não avisa duas vezes na mesma hora. Batimento e `_revincular_producao` também ficam aqui.
-5. **Ensaio (`--dry-run`):** hoje não reserva leitura, e o arquivo exige uma. A parte 18 decide como ensaiar.
-6. **Tela dos robôs:** incluir os motivos `arquivo_*` em `robos/fontes.py`; até lá aparece o texto genérico.
+#### 2.4.2 Navegador sem credencial (parte 18, pronta)
+O comando `leitura-portais` (`cadastros/leitura_portais.py`) é o gravador. Para cada lista ele abre um processo
+filho, `python -m app.cadastros.leitura_navegador`, que lê o portal e escreve o arquivo de 2.4.1. Argumentos,
+horários, freios, avisos e unit não mudaram.
+
+1. **Trava do Chrome:** só o gravador a segura, da reserva à gravação. O filho não a pede e não a herda. Com a
+   trava na mão, o gravador chama `_interromper_abandonadas` e, por seguradora, `reservar`, o filho e `gravar`.
+2. **Ambiente do filho:** lista do que passa (`HOME`, `PATH`, idioma, `XDG_*`, `WSL*`, `PYTHON*`, `PLAYWRIGHT_*` e
+   poucos outros), e não do que sai. Nenhuma variável de banco chega a ele, nem os outros segredos do serviço,
+   como Telegram e o segredo da Justos. Variável nova de que o navegador precise tem de entrar em `_AMBIENTE`.
+3. **Resposta do filho:** uma linha, `ok` ou um motivo de `leitura_arquivo.MOTIVOS_NAVEGADOR`. O filho filtra e o
+   gravador confere de novo; qualquer outra coisa vira `navegador_resposta_invalida`. A saída de erro é descartada,
+   porque pode citar dado do portal.
+4. **Queda e demora:** cada passada tem até 10 minutos. Depois disso o filho recebe SIGTERM, para fechar a aba que
+   abriu, e em 10 segundos o grupo de processos dele é morto. A leitura termina em `falha`, com
+   `navegador_travado` ou `navegador_caiu`, e a próxima seguradora segue. O Chrome dos robôs continua aberto, como
+   sempre. Se o gravador morrer, o sistema encerra o filho (`PR_SET_PDEATHSIG`).
+5. **Login:** a primeira passada só responde `login_necessario` se a sessão caiu. O gravador reserva o login do
+   dia (`leitura_gravador._reservar_login`, com a trava da Youse entre inquilinos) e abre a segunda passada, com
+   uma permissão de uso único: se o portal devolver ao login depois de entrar, termina em `login_bloqueado`, sem
+   segundo login. Reserva negada termina em `login_bloqueado`; na Youse, em `navegador_sem_login`, que não
+   bloqueia o dia. São no máximo duas passadas na mesma leitura. `login_necessario` nunca é motivo final.
+6. **Fim da rodada:** um só `_avisar` com todos os resultados; batimento e `_revincular_producao` no gravador.
+   Erro não previsto em uma seguradora vira `erro_inesperado` nela e não para as outras. Erro de banco ainda para
+   a rodada, como antes.
+7. **Ensaio (`--dry-run`):** o mesmo filho sem credencial entrega o arquivo em uma pasta temporária, apagada no
+   fim, com o número de leitura fixo 1, que não existe no banco. `leitura_gravador.ensaiar` faz as conferências
+   do arquivo, menos as que dependem da leitura reservada (hora e repetição), e as regras sem gravar. A única
+   escrita possível é a de antes: com a sessão caída, a reserva do login do dia, porque o login é real.
+
+**O que ainda falta.**
+- A renda da Justos roda no fim do mesmo comando e ainda abre o navegador no processo que tem a credencial: ela
+  usa o banco entre as leituras. Sai nas partes 19 e 20. Até lá, com a coleta da Justos ligada, o serviço não
+  cumpre a regra inteira.
+- O filho roda com o mesmo usuário do sistema. Ele não recebe a senha, mas um invasor com execução de código
+  poderia ler os arquivos desse usuário ou o ambiente do processo pai. Só a pergunta 3 fecha isso.
+
+**Como voltar atrás.** Publicar de novo o código anterior à parte 18 e nada mais: não há migração, variável nem
+mudança na unit. As tabelas, a trava do Chrome e a pasta `listas/` são as mesmas nas duas versões. Se a troca
+acontecer no meio de uma rodada, a leitura aberta é encerrada como `interrompida` na rodada seguinte. O código
+antigo não olha `~/.local/state/crm/listas-entregas/`: se sobrar arquivo lá, apague a pasta, porque ele tem dado
+pessoal. Motivos novos já gravados aparecem na tela com o texto genérico.
 
 ## 3. O que o papel não alcança, e a prova
 
@@ -403,7 +424,7 @@ N/A. Nenhuma fonte nova.
 15. **MetLife:** código; o expurgo dela passa para o expurgo diário, que já é do dono.
 16. **Avisos.**
 17. **Leitura de portais:** formato do arquivo e gravador com validação.
-18. **Leitura de portais:** navegador sem credencial.
+18. **Leitura de portais:** navegador sem credencial. **Pronta** (2.4.2); a renda da Justos fica para 19 e 20.
 19. **Justos:** gravador.
 20. **Justos:** navegador sem credencial.
 21. **Vistoria e listas.**

@@ -1,10 +1,10 @@
 """Comando leitura-portais (spec 043, entrega 1). Sem portal: o coletor é falso. Só dados
 fictícios."""
 
-import csv
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +12,10 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
+from app.cadastros import leitura_navegador
 from app.cadastros import leitura_portais as lt
+from app.cadastros.leitura_arquivo import processar
+from app.cadastros.leitura_gravador import aplicar_coleta
 from app.cadastros.listas import FalhaLista, _reservar_login
 from app.robos.avisos import montar
 from tests.base_corretores.test_leitura_portal import NOVA, Falsas
@@ -50,64 +53,9 @@ def test_aviso_so_com_contagens() -> None:
     assert "Leitura dos portais" in texto and "Ezze 2, Suhai 1" in texto
 
 
-def _processar_falso(
-    linhas: list[tuple[str, str, str, str]] | None = None, falha: str | None = None
-) -> Callable[..., int]:
-    def processar(
-        seguradora: str,
-        tenant: uuid.UUID,
-        dry_run: bool,
-        cruzar_arquivo: Callable[[str, Path, uuid.UUID], int],
-        *,
-        coletor: Any,
-        ensaio: Callable[[list[Any]], None],
-        pasta: Path | None = None,
-    ) -> int:
-        if falha:
-            raise FalhaLista(falha)
-        assert linhas is not None
-        if dry_run:
-            ensaio(linhas)
-            return 0
-        arquivo = Path(pasta or ".") / f"{seguradora}_x.csv"
-        with arquivo.open("w", encoding="utf-8", newline="") as saida:
-            escritor = csv.writer(saida, delimiter=";")
-            escritor.writerow(("codigo", "nome", "cnpj", "status_no_portal"))
-            escritor.writerows(linhas)
-        try:
-            return cruzar_arquivo(seguradora, arquivo, tenant)
-        finally:
-            arquivo.unlink()
-
-    return processar
-
-
 def test_escolha_de_usuario_pede_uma_pessoa_e_pode_repetir_no_dia() -> None:
     assert lt.situacao_da_falha("escolha_de_usuario") == "precisa_login"
     assert lt.pular([("precisa_login", "escolha_de_usuario")]) is None
-
-
-def test_captcha_vira_precisa_login(owner_engine: Engine, tenant: uuid.UUID) -> None:
-    sit, motivo, total, contagem = lt.ler_uma(
-        owner_engine,
-        tenant,
-        "ezze",
-        Falsas(),
-        False,
-        processar=_processar_falso(falha="login_captcha"),
-    )
-    assert (sit, motivo, total) == ("precisa_login", "login_captcha", None)
-    assert lt.pular([(sit, motivo)]) == "login_bloqueado"
-
-
-def test_ensaio_conta_sem_gravar(owner_engine: Engine, tenant: uuid.UUID) -> None:
-    linhas = [("E1", "Omicron Ficticia", NOVA, "Ativo")]
-    sit, _, total, contagem = lt.ler_uma(
-        owner_engine, tenant, "ezze", Falsas(), True, processar=_processar_falso(linhas)
-    )
-    assert (sit, total, contagem["novos"]) == ("concluida", 1, 1)
-    with owner_engine.begin() as conn:
-        assert conn.execute(text("SELECT count(*) FROM corretores")).scalar_one() == 0
 
 
 def test_leitura_registrada_e_uma_rodando_por_vez(
@@ -117,10 +65,11 @@ def test_leitura_registrada_e_uma_rodando_por_vez(
     assert leitura is not None
     assert lt._iniciar(owner_engine, tenant, "ezze") is None  # outra rodando
     linhas = [("E1", "Omicron Ficticia", NOVA, "Ativo")]
-    sit, motivo, total, contagem = lt.ler_uma(
-        owner_engine, tenant, "ezze", Falsas(), False, processar=_processar_falso(linhas)
-    )
-    lt._concluir(owner_engine, tenant, leitura, sit, motivo, total, contagem)
+    resultado = aplicar_coleta(
+        owner_engine, tenant, "ezze", Falsas(), False, lambda _: (linhas, 1),
+        processar=partial(processar, pasta=tmp_path),
+    )  # fmt: skip
+    lt._concluir(owner_engine, tenant, leitura, *resultado)
     with owner_engine.begin() as conn:
         linha = conn.execute(
             text("SELECT situacao, total_portal, novos, revisao FROM leituras_portal")
@@ -201,41 +150,13 @@ def test_robo_nao_grava_cache_susep(tmp_path: Path) -> None:
     assert not list(tmp_path.rglob("*.json"))
 
 
-def test_reserva_login_uma_vez_inclusive_dry_run_e_recupera_abandono(
-    owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from app.cadastros import listas
-
+def test_reserva_login_uma_vez_e_recupera_abandono(owner_engine: Engine, tenant: uuid.UUID) -> None:
     assert lt._iniciar(owner_engine, tenant, "ezze") is not None
     lt._interromper_abandonadas(owner_engine, tenant)
     assert lt._historico(owner_engine, tenant, "ezze") == [("falha", "interrompida")]
-
-    def processar_com_login(
-        seguradora: str,
-        _t: uuid.UUID,
-        _dry: bool,
-        _cruzar: Any,
-        *,
-        coletor: Callable[[str], Any],
-        ensaio: Any,
-    ) -> int:
-        coletor(seguradora)
-        return 0
-
-    def simular_recusa(_seg: str, *, reservar_login: Callable[[], None] | None = None) -> Any:
-        assert reservar_login is not None
-        reservar_login()
-        raise FalhaLista("login_recusado")
-
-    monkeypatch.setattr(listas, "coletar", simular_recusa)
-    sit1, mot1, _, _ = lt.ler_uma(
-        owner_engine, tenant, "ezze", Falsas(), True, processar=processar_com_login
-    )
-    sit2, mot2, _, _ = lt.ler_uma(
-        owner_engine, tenant, "ezze", Falsas(), True, processar=processar_com_login
-    )
-    assert (sit1, mot1) == ("precisa_login", "login_recusado")
-    assert (sit2, mot2) == ("precisa_login", "login_bloqueado")
+    _reservar_login(owner_engine, tenant, "ezze")
+    with pytest.raises(FalhaLista, match="login_bloqueado"):
+        _reservar_login(owner_engine, tenant, "ezze")
     assert lt.pular([("precisa_login", "login_recusado")]) == "login_bloqueado"
 
 
@@ -252,9 +173,9 @@ def test_reserva_youse_da_leitura_bloqueia_outro_tenant(
         reservas.append(reservar)
         yield SimpleNamespace(nossas=reservar, registros={})
 
-    monkeypatch.setattr(lt, "cliente_youse", cliente)
-    coletar = lt.coletor("youse", lambda: _reservar_login(owner_engine, tenant, "youse"))
-    assert coletar("youse") == ([], 0)
+    monkeypatch.setattr(leitura_navegador, "cliente_youse", cliente)
+    reservar = partial(_reservar_login, owner_engine, tenant, "youse")
+    assert leitura_navegador.coletar("youse", reservar) == ([], 0)
     assert len(reservas) == 1
     with pytest.raises(FalhaLista, match="login_bloqueado"):
         _reservar_login(owner_engine, outro, "youse")

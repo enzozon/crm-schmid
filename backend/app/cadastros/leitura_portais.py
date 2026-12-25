@@ -8,38 +8,57 @@ ligada e aplica as regras de base_corretores.leitura_portal.
 - Uma linha em leituras_portal por leitura; o aviso pelo Telegram leva só contagens.
 - Com a coleta da renda Justos ligada no CRM (spec 046), ela roda no fim, na mesma trava.
 - A saída do comando só tem códigos e contagens: nada de documento ou nome.
+- Este processo é o gravador (spec 057, parte 18): tem a credencial do banco e a trava do Chrome.
+  Cada lista é lida por um filho sem credencial (leitura_navegador), que entrega um arquivo.
 """
 
 import os
+import signal
+import subprocess
 import sys
 from collections import Counter
-from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import UUID
 
 import httpx
-from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.base_corretores import leitura_portal as lp
-from app.cadastros import listas
+from app.cadastros import leitura_arquivo, listas
+from app.cadastros.leitura_arquivo import LOGIN_NECESSARIO, MOTIVOS_NAVEGADOR, OK, RESPOSTA_INVALIDA
 from app.cadastros.leitura_gravador import ROBO as ROBO
 from app.cadastros.leitura_gravador import Consultas as Consultas
-from app.cadastros.leitura_gravador import Resultado, _avisar, aplicar_coleta
+from app.cadastros.leitura_gravador import (
+    Resultado,
+    _avisar,
+    _reservar_login,
+    ensaiar,
+    gravar,
+    reservar,
+)
 from app.cadastros.leitura_gravador import _concluir as _concluir
 from app.cadastros.leitura_gravador import _historico as _historico
 from app.cadastros.leitura_gravador import _iniciar as _iniciar
 from app.cadastros.leitura_gravador import _interromper_abandonadas as _interromper_abandonadas
 from app.cadastros.leitura_gravador import pular as pular
 from app.cadastros.leitura_gravador import situacao_da_falha as situacao_da_falha
-from app.cadastros.vistoria import FalhaVistoria, _tenant, cliente_youse
+from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.producao import revincular
 from app.robos.conexao import abrir_engine
 
 CHAVE = "CRM_LEITURA_PORTAIS"
 TIMER = "crm-leitura-portais.timer"
+_COMANDO = (sys.executable, "-m", "app.cadastros.leitura_navegador")
+_PRAZO_NAVEGADOR_S = 600.0  # por passada; a unit dá 70 min à rodada inteira
+_PRAZO_ENCERRAR_S = 10.0
+# WSL*: abrir o Chrome do Windows passa pelo powershell.exe
+_AMBIENTE = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR"}
+_AMBIENTE_PREFIXOS = ("LC_", "XDG_", "WSL", "PYTHON", "PLAYWRIGHT_")
 
 
 def ligadas() -> set[str]:
@@ -47,46 +66,123 @@ def ligadas() -> set[str]:
     return {s.strip() for s in valor.split(",") if s.strip() in lp.SEGURADORAS}
 
 
-def coletar_youse(reservar_login: Callable[[], None]) -> listas.Coleta:
-    with cliente_youse(reservar_login) as youse:
-        youse.nossas()
-        linhas = [
-            (c.codigo, c.nome, cnpj, "Cadastrado") for cnpj, c in sorted(youse.registros.items())
-        ]
-    return linhas, len(linhas)
+def ambiente_navegador() -> dict[str, str]:
+    """Lista do que passa, não do que sai: um segredo novo no serviço nunca chega ao navegador."""
+    return {
+        nome: valor
+        for nome, valor in os.environ.items()
+        if nome in _AMBIENTE or nome.startswith(_AMBIENTE_PREFIXOS)
+    }
 
 
-def coletor(seguradora: str, reservar_login: Callable[[], None]) -> Callable[[str], listas.Coleta]:
-    if seguradora == "youse":
-        return lambda _: coletar_youse(reservar_login)
-    return lambda s: listas.coletar(s, reservar_login=reservar_login)
+def _encerrar(filho: subprocess.Popen[bytes]) -> None:
+    """SIGTERM deixa o filho fechar a aba; depois cai o grupo, com o driver do Playwright."""
+    if filho.poll() is None:
+        filho.terminate()
+        with suppress(subprocess.TimeoutExpired):
+            filho.wait(_PRAZO_ENCERRAR_S)
+    with suppress(ProcessLookupError):
+        os.killpg(filho.pid, signal.SIGKILL)
+    filho.wait()
+
+
+def _passada(
+    tenant: UUID, seguradora: str, leitura: int, entregas: Path, login_reservado: bool
+) -> str:
+    """Um processo de navegador: OK, com o arquivo entregue, ou o motivo da falha."""
+    comando = [*_COMANDO, str(tenant), seguradora, str(leitura), str(entregas)]
+    if login_reservado:
+        comando.append("--login-reservado")
+    # arquivo e não pipe: um neto que segure a saída não prende a espera
+    with TemporaryFile() as saida:
+        try:
+            filho = subprocess.Popen(
+                comando,
+                cwd=Path(__file__).parents[2],
+                env=ambiente_navegador(),
+                stdin=subprocess.DEVNULL,
+                stdout=saida,
+                stderr=subprocess.DEVNULL,  # um erro solto pode citar dado do portal
+                start_new_session=True,
+            )
+        except OSError:
+            return "navegador_caiu"
+        try:
+            codigo = filho.wait(_PRAZO_NAVEGADOR_S)
+        except subprocess.TimeoutExpired:
+            return "navegador_travado"
+        finally:
+            _encerrar(filho)
+        if codigo != 0:
+            return "navegador_caiu"
+        saida.seek(0)
+        resposta = saida.read(200).decode("ascii", "replace").removesuffix("\n")
+    return resposta if resposta == OK or resposta in MOTIVOS_NAVEGADOR else RESPOSTA_INVALIDA
+
+
+def _navegar(
+    engine: Engine, tenant: UUID, seguradora: str, leitura: int, entregas: Path
+) -> str | None:
+    """No máximo duas passadas: a segunda só com a sessão caída e o login do dia reservado."""
+    resposta = _passada(tenant, seguradora, leitura, entregas, False)
+    if resposta == LOGIN_NECESSARIO:
+        try:
+            _reservar_login(engine, tenant, seguradora)
+        except listas.FalhaLista as falha:
+            # Youse: a sessão é de todos os inquilinos, e o login gasto por outro não bloqueia o dia
+            return "navegador_sem_login" if seguradora == "youse" else str(falha)
+        except SQLAlchemyError:
+            return "falha_banco"
+        resposta = _passada(tenant, seguradora, leitura, entregas, True)
+        if resposta == LOGIN_NECESSARIO:
+            return RESPOSTA_INVALIDA
+    return None if resposta == OK else resposta
+
+
+def _ler_e_gravar(
+    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas, leitura: int
+) -> Resultado:
+    entregas, pasta = leitura_arquivo._ENTREGAS, leitura_arquivo._PASTA
+    if motivo := _navegar(engine, tenant, seguradora, leitura, entregas):
+        # o filho pode ter caído depois de escrever: o arquivo tem dado pessoal
+        leitura_arquivo.descartar_entregas(entregas, tenant, seguradora)
+        resultado: Resultado = (situacao_da_falha(motivo), motivo, None, Counter())
+        _concluir(engine, tenant, leitura, *resultado)
+        return resultado
+    return gravar(engine, tenant, seguradora, leitura, consultas, entregas=entregas, pasta=pasta)
+
+
+def _ler_ensaio(
+    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas
+) -> Resultado:
+    with TemporaryDirectory() as temporaria:
+        entregas = Path(temporaria)
+        if motivo := _navegar(engine, tenant, seguradora, 1, entregas):
+            return situacao_da_falha(motivo), motivo, None, Counter()
+        return ensaiar(
+            engine, tenant, seguradora, 1, consultas,
+            entregas=entregas, pasta=leitura_arquivo._PASTA,
+        )  # fmt: skip
 
 
 def ler_uma(
-    engine: Engine,
-    tenant: UUID,
-    seguradora: str,
-    consultas: lp.Consultas,
-    dry_run: bool,
-    *,
-    processar: Callable[..., int] = listas.processar,
+    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas, leitura: int | None
 ) -> Resultado:
-    """(situação, motivo, total no portal, contagem). Nunca levanta FalhaLista/FalhaVistoria."""
+    """(situação, motivo, total no portal, contagem), com a leitura já encerrada no banco.
+
+    leitura None: --dry-run. O chamador detém a trava do Chrome. Só levanta erro de banco e papel:
+    qualquer outro vira falha desta seguradora e a próxima segue."""
     try:
-        return aplicar_coleta(
-            engine,
-            tenant,
-            seguradora,
-            consultas,
-            dry_run,
-            coletor(seguradora, lambda: listas._reservar_login(engine, tenant, seguradora)),
-            processar=processar,
-        )
-    except FalhaVistoria as falha:
-        motivo = str(falha)
-        return situacao_da_falha(motivo), motivo, None, Counter()
-    except PlaywrightError:
-        return "falha", "falha_na_coleta_ou_no_arquivo", None, Counter()
+        if leitura is None:
+            return _ler_ensaio(engine, tenant, seguradora, consultas)
+        return _ler_e_gravar(engine, tenant, seguradora, consultas, leitura)
+    except (SQLAlchemyError, listas.FalhaLista):
+        raise
+    except Exception as erro:  # noqa: BLE001 — a mensagem pode trazer dado pessoal: só o tipo
+        print(f"{seguradora}: {type(erro).__name__}", file=sys.stderr)
+        if leitura is not None:
+            _concluir(engine, tenant, leitura, "falha", "erro_inesperado", None, Counter())
+        return "falha", "erro_inesperado", None, Counter()
 
 
 def _registrar_ocupado(engine: Engine, tenant: UUID) -> None:
@@ -160,18 +256,17 @@ def leitura_portais_cli(
             _interromper_abandonadas(engine, tenant_id)
             consultas = Consultas(http)
             for seguradora in alvos:
-                if not dry_run and (motivo := pular(_historico(engine, tenant_id, seguradora))):
-                    print(f"{seguradora}: pulada {motivo}")
-                    continue
-                leitura = None if dry_run else _iniciar(engine, tenant_id, seguradora)
-                if not dry_run and leitura is None:
-                    print(f"{seguradora}: pulada em_andamento")
-                    continue
-                situacao, motivo_falha, total, contagem = ler_uma(
-                    engine, tenant_id, seguradora, consultas, dry_run
+                leitura = None
+                if not dry_run:
+                    leitura, motivo = reservar(
+                        engine, tenant_id, seguradora, entregas=leitura_arquivo._ENTREGAS
+                    )
+                    if leitura is None:
+                        print(f"{seguradora}: pulada {motivo}")
+                        continue
+                situacao, motivo_falha, _, contagem = ler_uma(
+                    engine, tenant_id, seguradora, consultas, leitura
                 )
-                if leitura is not None:
-                    _concluir(engine, tenant_id, leitura, situacao, motivo_falha, total, contagem)
                 resultados[seguradora] = (situacao, contagem)
                 print(f"{seguradora}: {situacao} {motivo_falha or ''} {lp.payload_log(contagem)}")
             if com_justos:

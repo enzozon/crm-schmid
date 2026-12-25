@@ -4,6 +4,7 @@ fictícios, PostgreSQL com RLS."""
 
 import os
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
@@ -389,6 +390,15 @@ def test_alerta_de_mes_provisorio_antigo(time_a: Time, owner_engine: Engine, por
     assert set(p.payload["blockers"].values()) == {0}
 
 
+def leitura_concluida(
+    engine: Engine, tenant: UUID, _seg: str, _consultas: Any, leitura: int | None
+) -> Any:
+    resultado = ("concluida", None, 1, Counter[str]())
+    if leitura is not None:
+        lt._concluir(engine, tenant, leitura, *resultado)
+    return resultado
+
+
 def rodar_comando(
     monkeypatch: pytest.MonkeyPatch,
     time: Time,
@@ -425,10 +435,8 @@ def test_comando_roda_a_coleta_so_com_a_chave_ligada(
 def test_falha_da_coleta_nao_derruba_as_outras(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from collections import Counter
-
     monkeypatch.setenv(lt.CHAVE, "ezze")
-    monkeypatch.setattr(lt, "ler_uma", lambda *_: ("concluida", None, 1, Counter()))
+    monkeypatch.setattr(lt, "ler_uma", leitura_concluida)
     configurar(time_a)
     portal(RuntimeError("x"))
     assert rodar_comando(monkeypatch, time_a, "ezze", dry=True) == 0
@@ -535,15 +543,13 @@ def test_seguradora_justos_so_depende_da_chave_na_tela(
 def test_erro_de_banco_na_chave_nao_derruba_as_outras(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from collections import Counter
-
     from sqlalchemy.exc import OperationalError
 
     def ligada(*_: Any) -> bool:
         raise OperationalError("SELECT", {}, Exception("x"))
 
     monkeypatch.setenv(lt.CHAVE, "ezze")
-    monkeypatch.setattr(lt, "ler_uma", lambda *_: ("concluida", None, 1, Counter()))
+    monkeypatch.setattr(lt, "ler_uma", leitura_concluida)
     monkeypatch.setattr(coleta, "ligada", ligada)
     batidas: list[str] = []
     assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1

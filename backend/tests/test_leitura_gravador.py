@@ -16,7 +16,6 @@ from sqlalchemy import Engine, text
 
 from app.cadastros import leitura_arquivo as la
 from app.cadastros import leitura_gravador as lg
-from app.cadastros import leitura_portais as lt
 from app.cadastros import listas
 from tests.base_corretores.test_leitura_portal import CPF, NOVA, OUTRA, Falsas, sql
 from tests.conftest import criar_inquilino
@@ -198,12 +197,10 @@ def test_mesmo_resultado_do_caminho_atual(
 ) -> None:
     outro = criar_inquilino(owner_engine, "Outro inquilino fictício")
 
-    def processar_atual(*args: Any, coletor: Any, **kw: Any) -> int:
-        return listas.processar(
-            *args, pasta=tmp_path / "atual", coletor=lambda _: (LINHAS, len(LINHAS)), **kw
-        )
-
-    atual = lt.ler_uma(owner_engine, outro, "ezze", Falsas(), False, processar=processar_atual)
+    atual = lg.aplicar_coleta(
+        owner_engine, outro, "ezze", Falsas(), False, lambda _: (LINHAS, len(LINHAS)),
+        processar=lambda *a, **kw: listas.processar(*a, pasta=tmp_path / "atual", **kw),
+    )  # fmt: skip
     leitura = _reservar(owner_engine, tenant, pastas)
     arquivo = _entregar(tenant, leitura, pastas)
     novo = lg.gravar(owner_engine, tenant, "ezze", leitura, Falsas(), **pastas)

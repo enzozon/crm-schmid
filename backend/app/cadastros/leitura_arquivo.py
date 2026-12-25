@@ -37,6 +37,43 @@ _CAB = ("codigo", "nome", "cnpj", "status_no_portal")
 _ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse|mapfre)_[\w-]+\.csv")
 MAX_BYTES = 10 * 1024 * 1024
 MAX_LINHAS = 20_000
+# resposta do navegador ao gravador: OK ou um destes motivos; qualquer outra vira RESPOSTA_INVALIDA
+OK = "ok"
+LOGIN_NECESSARIO = "login_necessario"  # pedido de reserva ao gravador; nunca é motivo final
+RESPOSTA_INVALIDA = "navegador_resposta_invalida"
+MOTIVOS_NAVEGADOR = frozenset(
+    {
+        LOGIN_NECESSARIO,
+        RESPOSTA_INVALIDA,
+        "arquivo_formato",
+        "arquivo_grande",
+        "captcha_no_portal",
+        "documento_invalido",
+        "erro_inesperado",
+        "erro_portal",
+        "escolha_de_usuario",
+        "falha_na_coleta_ou_no_arquivo",
+        "lista_inesperada",
+        "login_bloqueado",
+        "login_campo_vazio",
+        "login_captcha",
+        "login_codigo",
+        "login_fora_do_portal",
+        "login_recusado",
+        "login_senha",
+        "navegador_indisponivel",
+        "navegador_sem_login",
+        "paginacao_incompleta",
+        "registro_invalido",
+        "resposta_inesperada",
+        "resposta_invalida",
+        "tela_inesperada",
+        "tela_inesperada_ou_incompleta",
+        "timeout",
+        "total_incompleto",
+        "total_indisponivel",
+    }
+)
 Linha = tuple[str, str, str, str]
 Coleta = tuple[list[Linha], int]
 # o PostgreSQL não guarda NUL em texto

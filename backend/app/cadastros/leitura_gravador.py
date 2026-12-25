@@ -109,6 +109,35 @@ def _interromper_abandonadas(engine: Engine, tenant: UUID) -> None:
         )
 
 
+def _reservar_login(engine: Engine, tenant: UUID, seguradora: str) -> None:
+    with engine.begin() as conn:
+        if seguradora == "youse":
+            # A sessão da Youse é compartilhada pelos serviços e pelos tenants.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('crm.login.youse'))"))
+            if conn.scalar(
+                text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM controle_leitura_portal
+                    WHERE seguradora = 'youse'
+                      AND dia_login = (now() AT TIME ZONE 'America/Sao_Paulo')::date
+                )
+            """)
+            ):
+                raise FalhaLista("login_bloqueado")
+        reservado = conn.execute(
+            text("""
+            INSERT INTO controle_leitura_portal (tenant_id, seguradora, dia_login)
+            VALUES (:t, :s, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
+            ON CONFLICT (tenant_id, seguradora) DO UPDATE SET dia_login = EXCLUDED.dia_login
+            WHERE controle_leitura_portal.dia_login IS DISTINCT FROM EXCLUDED.dia_login
+            RETURNING dia_login
+        """),
+            {"t": tenant, "s": seguradora},
+        ).first()
+        if reservado is None:
+            raise FalhaLista("login_bloqueado")
+
+
 def _iniciar(engine: Engine, tenant: UUID, seguradora: str) -> int | None:
     with engine.begin() as conn:
         id_: int | None = conn.execute(
@@ -253,6 +282,48 @@ def reservar(
     return leitura, None
 
 
+def _ler_entrega(
+    arquivo: Path, tenant: UUID, seguradora: str, leitura: int
+) -> leitura_arquivo.Entrega:
+    entrega = leitura_arquivo.ler(arquivo)
+    if entrega.tenant != tenant:
+        raise FalhaLista("arquivo_outro_inquilino")
+    if entrega.seguradora != seguradora:
+        raise FalhaLista("arquivo_outra_seguradora")
+    if entrega.leitura != leitura:
+        raise FalhaLista("arquivo_outra_leitura")
+    return entrega
+
+
+def ensaiar(
+    engine: Engine,
+    tenant: UUID,
+    seguradora: str,
+    leitura: int,
+    consultas: lp.Consultas,
+    *,
+    entregas: Path,
+    pasta: Path = leitura_arquivo._PASTA,
+) -> Resultado:
+    """--dry-run: as mesmas conferências e regras sobre o arquivo, sem leitura no banco e sem
+    gravar. `leitura` só dá nome ao arquivo; quem chama apaga `entregas`."""
+    arquivo = leitura_arquivo.caminho(entregas, tenant, seguradora, leitura)
+
+    def coletor(_: str) -> Coleta:
+        entrega = _ler_entrega(arquivo, tenant, seguradora, leitura)
+        return entrega.linhas, entrega.total
+
+    return aplicar_coleta(
+        engine,
+        tenant,
+        seguradora,
+        consultas,
+        True,
+        coletor,
+        processar=partial(leitura_arquivo.processar, pasta=pasta),
+    )
+
+
 def gravar(
     engine: Engine,
     tenant: UUID,
@@ -287,13 +358,7 @@ def gravar(
                 return "falha", "leitura_nao_aberta", None, Counter()
             try:
                 try:
-                    entrega = leitura_arquivo.ler(arquivo)
-                    if entrega.tenant != tenant:
-                        raise FalhaLista("arquivo_outro_inquilino")
-                    if entrega.seguradora != seguradora:
-                        raise FalhaLista("arquivo_outra_seguradora")
-                    if entrega.leitura != leitura:
-                        raise FalhaLista("arquivo_outra_leitura")
+                    entrega = _ler_entrega(arquivo, tenant, seguradora, leitura)
                     if not aberta.iniciada_em <= entrega.coletada_em <= aberta.agora:
                         raise FalhaLista("arquivo_fora_da_hora")
                     # queda entre aplicar e encerrar: a leitura segue aberta, mas a lista já valeu
