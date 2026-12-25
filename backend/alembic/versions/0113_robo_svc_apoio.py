@@ -218,7 +218,7 @@ BEGIN
     IF NOT p_diagnostico ? 'estado' THEN
         {_INVALIDO};
     END IF;
-    IF (v_atual->>'estado' = 'chamando') IS NOT TRUE THEN
+    IF (v_atual->>'estado' = 'chamando' AND NOT v_atual ? 'causa') IS NOT TRUE THEN
         RAISE EXCEPTION 'sem_reserva' USING ERRCODE = 'P0001';
     END IF;
     UPDATE public.robo_execucoes e

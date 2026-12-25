@@ -503,6 +503,21 @@ def test_diagnostico_nao_troca_campo_preenchido(
     assert linha(owner_engine, id) == gravado
 
 
+def test_diagnostico_da_ia_nao_apaga_o_do_catalogo(
+    par: str, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    id = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    assert reservar(robo_engine, id) is True
+    do_catalogo = json.loads(OK)
+    del do_catalogo["estado"]
+    chamar(robo_engine, CATALOGAR, x=id, d=None, diag=json.dumps(do_catalogo))
+    gravado = linha(owner_engine, id)
+    assert (
+        recusa(robo_engine, GRAVAR_DIAG, x=id, d=None, diag='{"estado": "erro"}') == "sem_reserva"
+    )
+    assert linha(owner_engine, id) == gravado
+
+
 def test_diagnostico_com_a_trava_ou_ate_15_minutos_do_fim(
     disparado: str, robo_engine: Engine, owner_engine: Engine
 ) -> None:
