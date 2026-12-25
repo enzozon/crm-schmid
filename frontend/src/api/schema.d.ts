@@ -5885,6 +5885,8 @@ export interface components {
             competencia: string;
             /** Completo */
             completo: boolean;
+            /** Producao Parcial */
+            producao_parcial: boolean | null;
             /** Regra */
             regra: string;
             /** Itens */
@@ -5897,6 +5899,8 @@ export interface components {
             sem_dado: components["schemas"]["CotacoesCorretoraJustos"][];
             /** Sem Ligacao */
             sem_ligacao: number | null;
+            /** Pessoas Fisicas */
+            pessoas_fisicas: number | null;
         };
         /** CriarPedidoEquipe */
         CriarPedidoEquipe: {

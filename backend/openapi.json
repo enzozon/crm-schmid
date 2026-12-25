@@ -20270,6 +20270,17 @@
             "type": "boolean",
             "title": "Completo"
           },
+          "producao_parcial": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Parcial"
+          },
           "regra": {
             "type": "string",
             "title": "Regra"
@@ -20312,18 +20323,31 @@
               }
             ],
             "title": "Sem Ligacao"
+          },
+          "pessoas_fisicas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pessoas Fisicas"
           }
         },
         "type": "object",
         "required": [
           "competencia",
           "completo",
+          "producao_parcial",
           "regra",
           "itens",
           "cotam_e_nao_vendem",
           "sem_cotacao",
           "sem_dado",
-          "sem_ligacao"
+          "sem_ligacao",
+          "pessoas_fisicas"
         ],
         "title": "CotacoesJustos"
       },

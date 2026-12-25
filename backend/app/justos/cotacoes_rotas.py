@@ -32,13 +32,16 @@ class CotacoesCorretoraJustos(BaseModel):
 class CotacoesJustos(BaseModel):
     competencia: date
     completo: bool  # cotações e produção lidas sem falha, depois de o mês acabar
+    # Produção lida antes de o mês acabar: `emitidas` ainda pode crescer. None se não foi lida.
+    producao_parcial: bool | None
     regra: str
     itens: list[CotacoesCorretoraJustos]
     cotam_e_nao_vendem: list[CotacoesCorretoraJustos]  # vazia sem a produção do mês fechado
     sem_cotacao: list[CotacoesCorretoraJustos]
-    sem_dado: list[CotacoesCorretoraJustos]  # falhou, não foi lida ou foi antes de o mês acabar
+    sem_dado: list[CotacoesCorretoraJustos]  # sem leitura boa feita depois de o mês acabar
     # Cadastros da Justos no mês sem ligação segura a um CNPJ; None para o comercial e sem leitura.
     sem_ligacao: int | None
+    pessoas_fisicas: int | None  # nunca se ligam a CNPJ: fora de `sem_ligacao`, mesma regra do None
 
 
 @router.get("")
@@ -56,10 +59,14 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
               WHERE tenant_id = :tenant AND competencia = :mes) AS producao,
             (SELECT count(*) FROM justos_cotacoes
               WHERE tenant_id = :tenant AND competencia = :mes
-                AND a_conferir IS NOT NULL) AS sem_ligacao""",
+                AND a_conferir <> 'pessoa_fisica') AS sem_ligacao,
+            (SELECT count(*) FROM justos_cotacoes
+              WHERE tenant_id = :tenant AND competencia = :mes
+                AND a_conferir = 'pessoa_fisica') AS pessoas_fisicas""",
         tenant=ctx.tenant,
         mes=mes,
     ).one()
+    sem_contagem = comercial or lido.cotacoes is None
     lidas = [
         (
             r["lida"],
@@ -85,7 +92,8 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
                 SELECT documento,
                     CASE WHEN bool_and(total IS NOT NULL) THEN sum(total) END AS cotacoes,
                     CASE WHEN bool_and(total IS NOT NULL) THEN min(lida_em) END AS lida_em,
-                    bool_and(falha IS NULL AND lida_em {LIDA_DEPOIS_DO_FIM}) AS lida
+                    -- lida_em é da última leitura boa: a falha posterior não a invalida
+                    bool_and(coalesce(lida_em {LIDA_DEPOIS_DO_FIM}, false)) AS lida
                 FROM justos_cotacoes
                 WHERE tenant_id = :tenant AND competencia = :mes AND documento IS NOT NULL
                 GROUP BY documento) q ON q.documento = c.documento
@@ -103,6 +111,7 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
     return CotacoesJustos(
         competencia=mes,
         completo=bool(lido.cotacoes and lido.producao),
+        producao_parcial=None if lido.producao is None else not lido.producao,
         regra=REGRA_CONVERSAO,
         itens=[i for _, i in lidas],
         cotam_e_nao_vendem=[
@@ -110,5 +119,6 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
         ],
         sem_cotacao=[i for lida, i in lidas if lida and i.cotacoes == 0],
         sem_dado=[i for lida, i in lidas if not lida],
-        sem_ligacao=None if comercial or lido.cotacoes is None else lido.sem_ligacao,
+        sem_ligacao=None if sem_contagem else lido.sem_ligacao,
+        pessoas_fisicas=None if sem_contagem else lido.pessoas_fisicas,
     )

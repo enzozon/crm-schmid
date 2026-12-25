@@ -104,7 +104,8 @@ def test_soma_os_slugs_do_cnpj_antes_da_taxa_e_separa_as_listas(
     r = ler(time_a, "editor", date(2026, 2, 17))  # qualquer dia vale pelo mês
     assert (r["competencia"], r["completo"]) == ("2026-02-01", True)
     assert "com repetição" in r["regra"]
-    assert r["sem_ligacao"] == 1
+    assert (r["sem_ligacao"], r["pessoas_fisicas"]) == (1, 0)
+    assert r["producao_parcial"] is False
     alfa = r["itens"][0]
     assert datetime.fromisoformat(alfa.pop("lida_em")) == DEPOIS  # a mais antiga das somadas
     assert alfa == {
@@ -133,7 +134,8 @@ def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
     for nome, documento in (("Alfa", A), ("Beta", B), ("Gama", C), ("Delta", D), ("Eta", E)):
         cadastrar(owner_engine, time_a, nome, documento)
     r = ler(time_a, "editor")  # nada lido
-    assert r["completo"] is False and r["sem_ligacao"] is None
+    assert r["completo"] is False
+    assert r["sem_ligacao"] is r["pessoas_fisicas"] is r["producao_parcial"] is None
     assert nomes(r) == {
         "cotam_e_nao_vendem": [],
         "sem_cotacao": [],
@@ -143,12 +145,12 @@ def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
         (None, None, None)
     }
     # Alfa: um dos slugs nunca foi lido, e a soma parcial não vale. Delta: um dos slugs foi lido
-    # antes de o mês acabar. Eta: a releitura falhou, e o total é o da leitura anterior.
+    # antes de o mês acabar. Eta: só há leitura de antes do fim, e a releitura falhou.
     cotacoes(
         owner_engine, time_a,
         ("alfa-1", A, 4, DEPOIS), ("alfa-2", A, None, None), ("beta", B, 8, DEPOIS),
         ("gama", C, 0, DEPOIS), ("delta-1", D, 0, DURANTE), ("delta-2", D, 0, DEPOIS),
-        ("eta", E, 5, DEPOIS), incompleto=True,
+        ("eta", E, 5, DURANTE), incompleto=True,
     )  # fmt: skip
     sql(owner_engine, "UPDATE justos_cotacoes SET falha='erro_portal' WHERE slug='eta'")
     producao(owner_engine, time_a, (A, 1))
@@ -168,6 +170,29 @@ def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
     }
 
 
+def test_releitura_com_falha_nao_tira_a_corretora_com_leitura_boa_do_mes_fechado(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    for nome, documento in (("Alfa", A), ("Beta", B), ("Gama", C)):
+        cadastrar(owner_engine, time_a, nome, documento)
+    cotacoes(
+        owner_engine, time_a,
+        ("alfa-1", A, 30, DEPOIS), ("alfa-2", A, 10, MAIS_TARDE), ("beta", B, 8, DEPOIS),
+        ("gama", C, 0, DEPOIS), incompleto=True,
+    )  # fmt: skip
+    sql(owner_engine, "UPDATE justos_cotacoes SET falha='erro_portal' WHERE slug<>'alfa-2'")
+    producao(owner_engine, time_a, (A, 5))
+    r = ler(time_a, "editor")
+    assert nomes(r) == {"cotam_e_nao_vendem": ["Beta"], "sem_cotacao": ["Gama"], "sem_dado": []}
+    assert [(i["nome"], i["cotacoes"], i["conversao_bp"]) for i in r["itens"]] == [
+        ("Alfa", 40, 1250),
+        ("Beta", 8, 0),
+        ("Gama", 0, None),
+    ]
+    assert {datetime.fromisoformat(i["lida_em"]) for i in r["itens"]} == {DEPOIS}
+    assert r["completo"] is False  # a última rodada teve falha
+
+
 @pytest.mark.parametrize("quando", [None, DURANTE])
 def test_sem_a_producao_do_mes_fechado_so_vale_a_lista_sem_cotacao(
     time_a: Time, owner_engine: Engine, quando: datetime | None
@@ -179,6 +204,7 @@ def test_sem_a_producao_do_mes_fechado_so_vale_a_lista_sem_cotacao(
         producao(owner_engine, time_a, quando=quando)
     r = ler(time_a, "editor")
     assert r["completo"] is False
+    assert r["producao_parcial"] is (True if quando else None)
     assert nomes(r) == {"cotam_e_nao_vendem": [], "sem_cotacao": ["Beta"], "sem_dado": []}
     # Sem o detalhe da produção, "não emitiu" não foi lido: não é zero.
     assert [(i["emitidas"], i["conversao_bp"]) for i in r["itens"]] == [
@@ -212,14 +238,21 @@ def test_quantidade_sem_ligacao_so_para_quem_ve_todas_as_carteiras(
     cotacoes(
         owner_engine, time_a,
         ("alfa", A, 3, DEPOIS), ("solta-1", None, 9, DEPOIS), ("solta-2", None, None, None),
-        incompleto=True,
+        ("pessoa", None, 2, DEPOIS), ("dupla", None, 2, DEPOIS), incompleto=True,
     )  # fmt: skip
+    for slug, motivo in (("pessoa", "pessoa_fisica"), ("dupla", "mais_de_um_documento")):
+        sql(
+            owner_engine, "UPDATE justos_cotacoes SET a_conferir=:a WHERE slug=:s", a=motivo, s=slug
+        )
     cotacoes(owner_engine, time_b, ("alheia", None, 1, DEPOIS))
     r = time_a.cliente("editor").get("/justos/cotacoes", params={"competencia": str(FEV)})
-    assert r.json()["sem_ligacao"] == 2
-    assert "solta" not in r.text
-    assert ler(time_a, "davi")["sem_ligacao"] is None  # nem zero: o comercial não recebe
-    assert ler(time_b, "editor")["sem_ligacao"] == 1
+    # Pessoa física nunca se liga a CNPJ: contada à parte, para o aviso poder zerar.
+    assert (r.json()["sem_ligacao"], r.json()["pessoas_fisicas"]) == (3, 1)
+    assert not any(slug in r.text for slug in ("solta", '"pessoa"', "dupla"))
+    comercial = ler(time_a, "davi")  # nem zero: o comercial não recebe
+    assert comercial["sem_ligacao"] is comercial["pessoas_fisicas"] is None
+    outro = ler(time_b, "editor")
+    assert (outro["sem_ligacao"], outro["pessoas_fisicas"]) == (1, 0)
 
 
 def test_comercial_so_recebe_a_propria_carteira(time_a: Time, owner_engine: Engine) -> None:
