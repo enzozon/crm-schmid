@@ -62,6 +62,7 @@ Serviços vizinhos que **não** abrem site de seguradora no processo do banco:
 | `crm-robo-metlife` | `[C]` sem navegador. Lê par, pedido e dados `metlife_worker.py:36-38,60`; config `:70,225`; **`usuarios` `:193`** (papel, e-mail, ativo, pendente); grava `robo_execucoes` `:129`, `metlife_acoes` `:151-166,245,275`; expurga em `metlife_retencao.py:47,83`; lê `pedido_documentos` em `metlife_executor.py:58` |
 | `crm-robo-avisos` | `[C]` só Telegram. Lê fila, canário, coletas, pedidos, `inquilinos`, config, `importacoes_producao` e batimentos `avisos.py:75-188`; grava `robo_avisos` `:110-151` e `coletas_bradesco` `:262` |
 | `crm-resumo-diario`, `crm-expurgo` | `[C]` sem portal. Ficam como estão |
+| `crm-receita-semanal` | `[C]` sem navegador, mas consulta um serviço de terceiros pela internet e monta a conexão do dono por fora de `abrir_engine` (`cli.py`). Segue como dono até o fechamento, que decide o destino dela |
 
 ### 1.3 Núcleo comum dos robôs de cadastro (`[C]`)
 
@@ -349,7 +350,9 @@ N/A. Nenhuma fonte nova.
 20. **Justos:** navegador sem credencial.
 21. **Vistoria e listas.**
 22. **Documentos legados.**
-23. **Fechamento:** retirar a variável comum, o seletor e o SQL direto que sobrou.
+23. **Fechamento:** retirar a variável comum, o seletor e o SQL direto que sobrou. Antes de tirar
+    `MIGRATION_DATABASE_URL` do arquivo comum, resolver a conexão da `crm-receita-semanal`: sem a
+    variável, ela para com código 2.
 
 As partes 3 a 5 formam uma sequência de migrações aditivas. Cada parte é um PR crítico: testes nos dois papéis e revisão de segurança por quem não implementou, antes do merge.
 

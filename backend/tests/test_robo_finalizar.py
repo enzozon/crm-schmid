@@ -980,7 +980,7 @@ def test_canario_agendado_retenta_ate_quatro_vezes(monkeypatch: pytest.MonkeyPat
     )
     monkeypatch.setattr(canario, "verificar_no_navegador", Mock())
     monkeypatch.setattr(canario, "dia_util", lambda _: True)
-    monkeypatch.setattr(canario, "create_engine", Mock(return_value=engine))
+    monkeypatch.setattr(canario, "abrir_engine", Mock(return_value=engine))
     monkeypatch.setattr(canario, "rodar_todos", rodar)
     monkeypatch.setattr(canario, "registrar", Mock())
     monkeypatch.setattr(canario, "bater", Mock())

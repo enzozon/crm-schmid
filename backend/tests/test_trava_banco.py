@@ -10,6 +10,7 @@ from tests.conftest import _validar_bancos_de_teste
         "MIGRATION_DATABASE_URL",
         "AUTH_DATABASE_URL",
         "PUBLICO_DATABASE_URL",
+        "ROBO_DATABASE_URL",
         "TEST_ADMIN_DATABASE_URL",
     ],
 )

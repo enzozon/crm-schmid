@@ -60,6 +60,25 @@ desenvolvimento (por exemplo `python3 -c "import secrets; print(secrets.token_ur
 - `MIGRATION_DATABASE_URL` (papel `crm_owner`, banco `crm_producao`; os scripts recusam
   outro banco)
 
+### 2.1 Papel dos robôs (`crm_robo`, spec 057)
+
+Nenhum serviço usa o papel ainda; criá-lo não muda nada no ar. Só você roda, como superusuário do
+cluster (`psql -h ~/.local/run/postgresql -d postgres`), com senha nova, guardada só no cofre:
+
+```sql
+CREATE ROLE crm_robo LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT CONNECT ON DATABASE crm_producao TO crm_robo;
+\password crm_robo
+```
+
+O `\password` fica por último: colado antes do `GRANT`, ele engole a linha seguinte. Ele pede a
+senha sem deixá-la no histórico. Não a ponha nos arquivos de segredo acima:
+ela terá um arquivo próprio quando o primeiro robô trocar de papel.
+
+**Crie o papel antes de restaurar um backup que tenha concessões a ele** (os feitos depois da
+migração das funções dos robôs), também num cluster novo. Sem o papel, a restauração para no
+primeiro `GRANT` a `crm_robo` e o banco fica incompleto.
+
 `APP_ENV=production`, `TRUSTED_PROXY=127.0.0.1` e `FRONTEND_ORIGIN=https://crm.tschmid.com.br`
 já estão na unit `crm-api.service`.
 
@@ -283,7 +302,8 @@ manual. Consulte a rodada “teste semanal de restauração” no histórico do 
 lógico recém-gerado. Para verificar a decifragem de um arquivo guardado, use o
 procedimento manual abaixo.
 
-Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive:
+Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive. Os papéis do banco
+não vão no backup: confira antes que todos existem no cluster, inclusive o `crm_robo` (seção 2.1).
 
 ```bash
 ~/.local/state/crm/deploy/restaurar.sh ~/.local/state/crm/backup/AAAA-MM-DD.dump.age \

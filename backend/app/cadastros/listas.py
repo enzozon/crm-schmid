@@ -20,12 +20,12 @@ from uuid import UUID
 from playwright.async_api import Page as PaginaAsync
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, sync_playwright
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
-from app.db import sqlalchemy_url
+from app.robos.conexao import abrir_engine
 
 _CDP = "http://127.0.0.1:9224"
 _PASTA = Path.home() / ".local/state/crm/listas"
@@ -791,11 +791,11 @@ def listas_cli(
 ) -> int:
     from app.cadastros.vistoria import FalhaVistoria, _tenant
 
-    if not url:
-        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
-        return 2
     try:
-        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+        engine = abrir_engine(url)
+        if engine is None:
+            print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+            return 2
         try:
             with engine.begin() as conn:
                 tenant_id = _tenant(conn, tenant)

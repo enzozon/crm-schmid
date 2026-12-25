@@ -22,13 +22,13 @@ from datetime import UTC, date, datetime, timedelta
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Route, sync_playwright
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import feriados
-from app.db import sqlalchemy_url
 from app.robos import configurar_logs, historico
 from app.robos.batimento import VERSAO, bater, proxima_do_timer
+from app.robos.conexao import abrir_engine
 from app.robos.excelsior import DINAMICOS, ESPERA_PAGINA_MS, TEXTOS, TIMEOUT_MS
 from app.robos.previa import UrlRecusada, pode_requisitar, validar_url
 from app.robos.suhai import CANARIO_MAX_RETENTATIVAS, AgendaCanario
@@ -218,7 +218,8 @@ def rodar_todos(
 def main() -> int:
     configurar_logs()
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     try:
@@ -229,7 +230,6 @@ def main() -> int:
     if not dia_util(date.today()):
         log.info("canário: hoje não é dia útil")
         return 0
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         agenda = AgendaCanario()
         for tentativa in range(CANARIO_MAX_RETENTATIVAS + 1):
