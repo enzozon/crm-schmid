@@ -63,6 +63,61 @@ describe('ranking de corretoras Justos', () => {
     expect(screen.getByText('Nenhuma corretora encontrada')).toBeInTheDocument();
   });
 
+  const comApolices: RankingJustos = {
+    ...ranking,
+    itens: ranking.itens.map((item, i) => ({
+      ...item,
+      apolices: i === 0
+        ? { emitida_centavos: 21000, cancelada_centavos: 5250, liquida_centavos: 15750, cancelado_bp: 2500 }
+        : { emitida_centavos: 0, cancelada_centavos: 1100, liquida_centavos: -1100, cancelado_bp: null },
+    })),
+    apolices_sem_corretora: { emitida_centavos: 9000, cancelada_centavos: 0, liquida_centavos: 9000, cancelado_bp: 0 },
+    apolices_total: { emitida_centavos: 30000, cancelada_centavos: 6350, liquida_centavos: 23650, cancelado_bp: 2117 },
+    insights: [{ regra: 'f', texto: 'Cancelamento acima da média' }, { regra: 'g', texto: 'o cancelamento aumentou' }],
+  };
+
+  it('mostra emitida, cancelada, líquida e percentual, com a linha sem corretora fechando a soma', async () => {
+    abrir({ dados: comApolices });
+    const tabela = await screen.findByRole('table', { name: 'Ranking de corretoras da Justos' });
+    const linhas = within(tabela).getAllByRole('row');
+    expect(linhas).toHaveLength(5);
+    expect(linhas[1]).toHaveTextContent(/200,00.*210,00.*52,50.*157,50.*25,0%/);
+    // emitida zero: valor sem percentual
+    expect(linhas[2]).toHaveTextContent(/11,00/);
+    expect(linhas[2]).not.toHaveTextContent('%');
+    expect(linhas[3]).toHaveTextContent(/Sem corretora.*90,00.*0,00.*90,00/);
+    expect(linhas[4]).toHaveTextContent(/Total das apólices.*300,00.*63,50.*236,50.*21,2%/);
+    const colunas = (linha: HTMLElement) => [...(linha as HTMLTableRowElement).cells].reduce((n, c) => n + c.colSpan, 0);
+    for (const linha of linhas) expect(colunas(linha)).toBe(colunas(linhas[0]!));
+    expect(screen.getByText('Cancelamento acima da média')).toBeInTheDocument();
+    expect(screen.getByText('o cancelamento aumentou')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'alfa' } });
+    expect(screen.queryByText('Sem corretora')).not.toBeInTheDocument();
+  });
+
+  it('mostra a soma sem corretora mesmo sem nenhuma corretora no ranking', async () => {
+    abrir({ dados: { ...comApolices, itens: [] } });
+    expect(await screen.findByText('Sem corretora')).toBeInTheDocument();
+    expect(screen.queryByText('Nenhuma corretora no ranking')).not.toBeInTheDocument();
+  });
+
+  it('não mostra prêmio zero inventado no mês sem detalhe', async () => {
+    abrir({ dados: { ...comApolices, competencias_sem_detalhe: ['2026-02-01'] } });
+    const linha = (await screen.findByText('Álfa Seguros')).closest('tr');
+    expect(linha).not.toHaveTextContent('200,00');
+    expect(linha).toHaveTextContent('210,00');
+  });
+
+  it.each([['sem os valores na resposta', false, ranking], ['para o comercial', true, comApolices]])(
+    'não mostra as colunas de cancelamento %s', async (_, comercial, dados) => {
+      abrir({ comercial, dados });
+      await screen.findByText('Álfa Seguros');
+      for (const texto of ['Emitida', 'Cancelada', 'Líquida', '% cancelado', 'Sem corretora', 'Cancelamento acima da média']) {
+        expect(screen.queryByText(texto)).not.toBeInTheDocument();
+      }
+    },
+  );
+
   it('avisa sobre a competência faltante no ano e omite situação e insights', async () => {
     const fetchMock = abrir({ dados: { ...ranking, competencias_sem_detalhe: ['2026-01-01'] } });
     fireEvent.change(await screen.findByRole('combobox', { name: 'Período' }), { target: { value: 'ano' } });

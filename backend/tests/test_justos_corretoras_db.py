@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine, text
@@ -23,6 +23,9 @@ from app.justos.corretoras import detalhar
 from app.robos import avisos
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
+from tests.test_justos_apolices_db import CANCELADA, VIGENTE
+from tests.test_justos_apolices_db import coletar as coletar_anual
+from tests.test_justos_automatica_db import publicar
 from tests.test_justos_coleta_db import (
     APOLICE,
     configurar,
@@ -30,12 +33,12 @@ from tests.test_justos_coleta_db import (
     portal,  # noqa: F401
     posicoes,
 )
-from tests.test_justos_coletor import bruto
+from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_coletor import linha as linha_portal
-from tests.test_justos_db import ABERTA, FECHADA, montar, oficializar, publicada, sql
+from tests.test_justos_db import ABERTA, FECHADA, importar, montar, oficializar, publicada, sql
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
 
-A, B, C = (gerar_cnpj(f"{n}0000000000{n}"[:12]) for n in (1, 2, 3))
+A, B, C, D = (gerar_cnpj(f"{n}0000000000{n}"[:12]) for n in (1, 2, 3, 4))
 PROVISORIO = (ABERTA,)
 
 
@@ -425,6 +428,7 @@ def test_migracao_desce_e_sobe(
     coletar(owner_engine, time_a, portal, {ABERTA: [emissao(A, "10.00")]})
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     sql(owner_engine, "DELETE FROM justos_apolices")  # senão a 0090 recusa antes
+    sql(owner_engine, "DELETE FROM justos_provas")  # e a 0102 antes dela
     alembic("downgrade", "0087", recusa="0088 recusado")
     assert guardado(owner_engine, time_a, ABERTA) == {A: (1000, 1, None)}
     nova = configurar_sql()
@@ -608,3 +612,203 @@ def test_quem_so_tem_parcela_antiga_parou_tambem_para_gestor_sem_metas(
     ]
     assert "1 corretora parou" in {i["regra"]: i["texto"] for i in r["insights"]}["b"]
     assert all("comissao_centavos" not in i for i in r["itens"])
+
+
+def gravar_apolices(
+    engine: Engine, time: Time, linhas: list[tuple[str | None, date, int, dict[date, int]]],
+    situacao: str | None = None,
+) -> None:  # fmt: skip
+    """Uma apólice por linha: corretora, emissão, emitida e o que foi cancelado em cada dia."""
+    with engine.begin() as conn:
+        for corretora, dia, emitida, movimentos in linhas:
+            chave = {"t": time.tenant, "c": uuid4().hex * 2}
+            conn.execute(
+                text("""INSERT INTO justos_apolices(tenant_id,codigo,anual,emissao,
+                    parcelas_originais,emitido_centavos,vista_em,conferida_em,a_conferir,corretora)
+                    VALUES(:t,:c,true,:d,10,:e,now(),now(),:s,:co)"""),
+                chave | {"d": dia, "e": emitida, "s": situacao, "co": corretora},
+            )
+            for quando, centavos in movimentos.items():
+                conn.execute(
+                    text("INSERT INTO justos_apolices_movimentos VALUES(:t,:c,:d,:v)"),
+                    chave | {"d": quando, "v": centavos},
+                )
+
+
+def tres(valores: dict[str, Any]) -> tuple[int, int, int]:
+    emitida, cancelada, liquida = (
+        valores[f"{n}_centavos"] for n in ("emitida", "cancelada", "liquida")
+    )
+    assert emitida - cancelada == liquida
+    return emitida, cancelada, liquida
+
+
+def test_soma_das_corretoras_fecha_com_os_cancelamentos(time_a: Time, owner_engine: Engine) -> None:
+    a, b, anonima = (cadastrar(owner_engine, time_a, d) for d in (A, B, D))
+    sql(owner_engine, "UPDATE corretores SET anonimizado_em=now() WHERE id=:i", i=anonima)
+    gravar_ranking(owner_engine, time_a, ABR, {JAN: [(A, 999)], FEV: [(A, 1)], MAR: []})
+    gravar_apolices(
+        owner_engine,
+        time_a,
+        [
+            (A, JAN, 10001, {MAR: 3333}),
+            (B, JAN, 20003, {FEV: 5000, MAR: -5000}),
+            (B, FEV, 700, {FEV: 101}),
+            (C, JAN, 407, {FEV: 7}),
+            (D, FEV, 509, {FEV: 509}),
+            ("pf", MAR, 611, {MAR: 11}),
+            (None, FEV, 713, {MAR: 13}),
+        ],
+    )
+    gravar_apolices(owner_engine, time_a, [(A, FEV, 5000, {MAR: 5000})], "fora_do_extrato")
+    r = time_a.cliente("editor").get("/justos/cancelamentos", params={"ano": 2026}).json()
+    oficial = {m["competencia"]: tres(m) for m in r["meses"]}
+    for mes, periodo, esperado in (
+        *((m, "mes", oficial[str(m)]) for m in (JAN, FEV, MAR)),
+        (MAR, "ano", tres(r)),
+    ):
+        ranking = ler(time_a, "editor", mes=mes, periodo=periodo).json()
+        partes = [tres(i["apolices"]) for i in ranking["itens"]]
+        partes.append(tres(ranking["apolices_sem_corretora"]))
+        assert tuple(map(sum, zip(*partes, strict=True))) == esperado
+        assert tres(ranking["apolices_total"]) == esperado
+    itens = {i["corretor_id"]: i for i in ler(time_a, "editor", mes=MAR).json()["itens"]}
+    # cancelou em março o que emitiu em janeiro: sem emitida não há percentual, e a líquida é menor
+    assert itens[str(a)]["apolices"] == {
+        "emitida_centavos": 0,
+        "cancelada_centavos": 3333,
+        "liquida_centavos": -3333,
+        "cancelado_bp": None,
+    }
+    assert itens[str(a)]["premio_centavos"] == 0
+    assert tres(itens[str(b)]["apolices"]) == (0, -5000, 5000)  # reativada
+    fevereiro = ler(time_a, "editor", mes=FEV).json()
+    assert tres(fevereiro["apolices_sem_corretora"]) == (1222, 516, 706)
+    # a ficha repete o ranking, no mês e no ano
+    ficha = ler(time_a, "editor", f"/{b}/meses", mes=MAR).json()
+    assert [tres(m["apolices"]) for m in ficha] == [
+        (20003, 0, 20003), (700, 5101, -4401), (0, -5000, 5000)
+    ]  # fmt: skip
+    ano = ler(time_a, "editor", mes=MAR, periodo="ano").json()["itens"]
+    [do_ano] = [i["apolices"] for i in ano if i["corretor_id"] == str(b)]
+    assert ficha[-1]["apolices_ano"] == do_ano and do_ano["cancelado_bp"] == 49
+    assert ficha[1]["apolices"]["cancelado_bp"] == 72871  # passa de 100%
+    textos = {i["regra"]: i["texto"] for i in ler(time_a, "editor", mes=MAR).json()["insights"]}
+    assert "02/2026 a 03/2026: o cancelamento aumentou em 1 corretora" in textos["g"]
+
+
+def test_so_quem_ve_cancelamento_recebe_os_valores(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    a = cadastrar(owner_engine, time_a, A)
+    b = cadastrar(owner_engine, time_b, A)
+    gravar_ranking(owner_engine, time_a, MAR, {JAN: [(A, 100)], FEV: [(A, 100)]})
+    gravar_ranking(owner_engine, time_b, MAR, {JAN: [(A, 100)], FEV: [(A, 100)]})
+    gravar_apolices(
+        owner_engine, time_a, [(A, FEV, 81234, {FEV: 71234}), (None, FEV, 61234, {FEV: 1})]
+    )
+
+    def recebe(time: Time, quem: str, corretor: UUID) -> bool:
+        respostas = [
+            ler(time, quem, mes=FEV),
+            ler(time, quem, mes=FEV, periodo="ano"),
+            ler(time, quem, f"/{corretor}/meses", mes=FEV),
+        ]
+        assert all(r.status_code == 200 for r in respostas)
+        tem = {"apolices" in r.text for r in respostas}
+        assert len(tem) == 1
+        if tem == {False}:
+            for r in respostas:
+                assert all(v not in r.text for v in ("81234", "71234", "61234", "ancelamento"))
+        return tem.pop()
+
+    def titular(quem: str) -> None:
+        pacote = montar({ABERTA: 100})
+        r = importar(time_a.cliente("editor"), time_a, pacote, quem)
+        assert r.status_code == 200, r.text
+
+    assert recebe(time_a, "editor", a) is True
+    # gestor sem edição de Metas, comercial da carteira e outro inquilino
+    assert [recebe(time_a, q, a) for q in ("lia", "davi")] == [False, False]
+    assert recebe(time_b, "editor", b) is False
+    assert ler(time_a, "gestor", mes=FEV).status_code == 403
+    titular("lia")
+    assert recebe(time_a, "lia", a) is True
+    assert "comissao_centavos" not in ler(time_a, "lia", mes=FEV).text
+
+
+def test_comercial_titular_nao_recebe_por_corretora(time_a: Time, owner_engine: Engine) -> None:
+    a = cadastrar(owner_engine, time_a, A)
+    gravar_ranking(owner_engine, time_a, MAR, {FEV: [(A, 100)]})
+    gravar_apolices(owner_engine, time_a, [(A, FEV, 81234, {FEV: 71234})])
+    r = importar(time_a.cliente("editor"), time_a, montar({ABERTA: 100}), "davi")
+    assert r.status_code == 200, r.text
+    assert "71234" in time_a.cliente("davi").get("/justos/cancelamentos?ano=2026").text
+    for rota in ("", f"/{a}/meses"):
+        r = ler(time_a, "davi", rota, mes=FEV)
+        assert r.status_code == 200
+        assert "apolices" not in r.text and "71234" not in r.text
+
+
+def test_mes_fechado_mantem_a_corretora_e_nao_mistura_com_o_premio(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    a, b = (cadastrar(owner_engine, time_a, d) for d in (A, B))
+
+    def anual(corretora: str, parcelas: int, lista: Any = VIGENTE) -> Any:
+        linhas = pagas(APOLICE, "100.00", str(FECHADA), parcelas, corretora=corretora)
+        if lista is VIGENTE:
+            linhas = linhas[:1]
+        return coletar_anual(owner_engine, time_a, portal, parcelas, lista, FECHADA, linhas)
+
+    def valores(mes: date) -> dict[str, tuple[int, int, int]]:
+        r = ler(time_a, "editor", mes=mes).json()
+        assert tres(r["apolices_sem_corretora"]) == (0, 0, 0)
+        return {i["corretor_id"]: tres(i["apolices"]) for i in r["itens"]}
+
+    def corretoras() -> list[str | None]:
+        return [r[0] for r in sql(owner_engine, "SELECT corretora FROM justos_apolices")]
+
+    configurar(time_a)
+    p = anual(A, 10)
+    publicar(time_a, p)
+    oficializar(owner_engine, time_a, p.id, FECHADA)
+    assert valores(FECHADA) == {str(a): (100000, 0, 100000)}
+    premio = ler(time_a, "editor", mes=FECHADA).json()["itens"][0]["premio_centavos"]
+    # cancelou depois do fechamento, e o portal ainda trocou a corretora
+    anual(B, 3, CANCELADA)
+    assert corretoras() == [A]
+    assert valores(FECHADA)[str(a)] == (100000, 0, 100000)
+    assert valores(ABERTA)[str(a)] == (0, 70000, -70000)
+    for mes in (FECHADA, ABERTA):
+        assert valores(mes).get(str(b), (0, 0, 0)) == (0, 0, 0)
+    [item] = [
+        i for i in ler(time_a, "editor", mes=FECHADA).json()["itens"] if i["corretor_id"] == str(a)
+    ]
+    assert item["premio_centavos"] == premio  # o prêmio congelado não muda com a apólice
+    anual(B, 10)  # reativada: zera
+    assert valores(ABERTA).get(str(a), (0, 0, 0)) == (0, 0, 0)
+    # guardada antes da coluna: a coleta seguinte preenche, também em mês fechado
+    sql(owner_engine, "UPDATE justos_apolices SET corretora=NULL")
+    anual(B, 10)
+    assert corretoras() == [B]
+
+
+def test_mes_aberto_usa_a_ultima_corretora_lida(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    # sem corretora no portal, fica a última que ele informou
+    for lida, guardada in ((A, A), (B, B), (None, B), ("pf", "pf")):
+        linhas = [linha_portal(APOLICE, "100.00", str(ABERTA), (1, 10), None, lida)]
+        coletar_anual(owner_engine, time_a, portal, 10, VIGENTE, ABERTA, linhas)
+        [(corretora,)] = sql(owner_engine, "SELECT corretora FROM justos_apolices")
+        assert corretora == guardada
+
+
+@pytest.mark.parametrize("errada", ["123", "PF", "12345678901", "1234567890123x"])
+def test_corretora_da_apolice_so_aceita_cnpj_ou_pf(
+    time_a: Time, owner_engine: Engine, errada: str
+) -> None:
+    with pytest.raises(DBAPIError, match="corretora_check"):
+        gravar_apolices(owner_engine, time_a, [(errada, JAN, 1, {})])

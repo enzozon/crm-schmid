@@ -11,6 +11,8 @@ Wants=crm-postgres.service
 Type=oneshot
 WorkingDirectory=@RAIZ@/current/backend
 Environment=PYTHONDONTWRITEBYTECODE=1
+# as provas da Justos (spec 053) ficam em $CRM_RAIZ/justos-prova, a mesma pasta que o backup leva
+Environment="CRM_RAIZ=@RAIZ@"
 # MIGRATION_DATABASE_URL (crm_owner), CRM_TENANT, CRM_LEITURA_PORTAIS e TELEGRAM_*: nunca no repo
 EnvironmentFile=%h/.config/secrets/crm-robo.env
 ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql

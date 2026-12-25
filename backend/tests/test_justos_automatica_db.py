@@ -373,6 +373,7 @@ def test_migracao_desce_e_sobe(
     p = ativar(owner_engine, time_a, portal)
     novas = funcoes()
     try:
+        sql(owner_engine, "DELETE FROM justos_provas")  # senão a 0102 recusa
         alembic("downgrade", "0084")
         antigas = funcoes()
         assert (
