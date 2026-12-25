@@ -209,6 +209,7 @@ class _Rotulo:
     solto: bool = False  # sem "for"
     alvos: int = 0  # quantos havia quando abriu
     texto: str = ""
+    cru: str = ""  # como o `cru` do alvo: só responde se parece envio
 
 
 @dataclass
@@ -331,6 +332,7 @@ class _Retrato(HTMLParser):
             texto = " ".join(" ".join(pedacos).split())
             if tag == "label" and self.labels:
                 rotulo = self.labels.pop()
+                rotulo.cru = texto
                 rotulo.texto = so_vocabulario(texto, self.proibido)[:120]
                 if rotulo.solto and rotulo.alvos == len(self.alvos):
                     self.vizinho = (self.profundidade, rotulo)
@@ -376,7 +378,8 @@ class _Retrato(HTMLParser):
         nome = next((c for c in candidatos if _da_nome(c)), None)
         if nome is None:
             return None
-        envio = alvo.tipo in ("botao", "link") and ENVIO.search(normalizar(" ".join(alvo.cru)))
+        textos = " ".join([nome, *alvo.cru, *(r.cru for r in rotulos)])
+        envio = alvo.tipo in ("botao", "link") and ENVIO.search(normalizar(textos))
         return ElementoProvavel(nome=nome.strip(" *:"), tipo=alvo.tipo, alerta_envio=bool(envio))
 
 

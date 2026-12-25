@@ -109,6 +109,14 @@ def test_elemento_cortado_pelo_limite_nao_pode_ser_apontado() -> None:
         ('<button class="bs-button" id="principal">Salvar</button>', True),
         ("<button>Gravar</button>", True),
         ('<button title="Salvador">Continuar</button>', False),
+        # o nome vem do rótulo, não do elemento
+        ("<label id=x>Enviar proposta</label><button aria-labelledby=x></button>", True),
+        ("<button aria-labelledby=x></button><label id=x>Enviar proposta</label>", True),
+        ("<label for=b>Enviar proposta</label><input type=submit id=b>", True),
+        ("<label>Enviar proposta <input type=submit></label>", True),
+        # o rótulo conta mesmo quando o nome escolhido é outro
+        ("<label id=x>Enviar proposta</label><button aria-labelledby=x>Continuar</button>", True),
+        ("<label id=x>Continuar</label><button aria-labelledby=x></button>", False),
         ('<input type="submit" value="Transmitir" aria-label="Continuar">', True),
         ("<button>Continuar</button>", False),
         ('<label for="e">Data de envio</label><input id="e">', False),
