@@ -80,6 +80,7 @@ const dados: RegioesProducao = {
     },
   ],
   corretores,
+  ranking: [],
   responsaveis: [responsavel],
   faixas: {
     fora_es: { realizado: 0, n_corretores: 0 },

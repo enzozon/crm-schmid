@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import type { components } from '../../api/schema';
+import type { Elemento } from '../../components/ElementoProvavel';
 import type { CampoComErro } from '../cadastros/api';
 
 export type NomeRobo =
@@ -77,6 +78,8 @@ export interface Cartao {
   envio_real: boolean | null;
   pausado_motivo: string | null;
   versao: VersaoRobo | null;
+  /** Última prévia pronta, ainda que vencida; null se nunca houve. */
+  ultima_previa_em: string | null;
 }
 
 export interface ItemFila {
@@ -149,6 +152,7 @@ export interface DiagnosticoIA {
   explicacao_pt: string;
   seletor_sugerido?: string | null;
   confianca: number;
+  elemento_provavel?: Elemento | null;
 }
 
 export interface DetalheErro extends ErroRobo {

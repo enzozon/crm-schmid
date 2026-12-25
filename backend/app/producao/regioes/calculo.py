@@ -192,6 +192,76 @@ def regiao(nome: str, ls: list[Linha]) -> s.RegiaoProducao:
     )
 
 
+def montar_ranking(
+    db: Session,
+    ref: date | None,
+    f: FiltrosRegioes,
+    pessoas: dict[UUID, q.Row],
+    linhas: list[Linha],
+    com_dado: set[UUID],
+    municipios: dict[str, Municipio],
+) -> list[s.CorretoraRanking]:
+    """Todas as corretoras de `pessoas` (já filtradas pela carteira); a posição vem do banco, que é
+    o único a ver as vizinhas. Anonimizada só entra com produção, para a soma bater."""
+    posicoes = {
+        r["corretor_id"]: r
+        for r in q.linhas(
+            db,
+            "SELECT * FROM producao_posicoes(:ref, :periodo, :produto)",
+            ref=ref,
+            periodo=f.periodo,
+            produto=f.produto,
+        )
+    }
+    locais = {
+        r["corretor_id"]: r
+        for r in q.linhas(
+            db,
+            "SELECT corretor_id, latitude::float AS lat, longitude::float AS lng, precisao"
+            " FROM corretor_localizacao",
+        )
+    }
+    centros = {m.codigo_ibge: m for m in municipios.values()}
+    itens = [entrada.item for entrada in linhas if entrada.item.id]
+    presentes = {c.id for c in itens}
+    itens.extend(
+        linha(c, [], municipios).item
+        for k, c in pessoas.items()
+        if k not in presentes and not c["anonimizado_em"]
+    )
+    saida = []
+    for c in itens:
+        assert c.id and c.responsavel_id
+        tem = c.id in com_dado
+        posicao = posicoes.get(c.id, {})
+        # sem coordenada calculada, vale o centro do município
+        centro = centros.get(c.codigo_ibge) if c.codigo_ibge else None
+        local = (locais.get(c.id) if centro else None) or {}
+        saida.append(
+            s.CorretoraRanking(
+                id=c.id,
+                nome=c.nome,
+                responsavel_id=c.responsavel_id,
+                responsavel_nome=c.responsavel_nome or "",
+                municipio=c.municipio,
+                grupo="regiao" if centro else "fora_es" if c.fora_es else "sem_localizacao",
+                regiao=c.microrregiao if f.divisao == "micro" else c.intermediaria,
+                realizado=c.realizado if tem else None,
+                objetivo=c.objetivo,
+                pct_real_obj=c.pct_real_obj,
+                cresc=c.cresc,
+                alerta=c.alerta,
+                posicao_geral=posicao.get("geral"),
+                posicao_regiao=posicao.get(f.divisao),
+                lat=local.get("lat", centro.lat if centro else None),
+                lng=local.get("lng", centro.lng if centro else None),
+                precisao=local.get("precisao", 5 if centro else None),
+            )
+        )
+    saida.sort(key=lambda c: (c.realizado is None, -(c.realizado or 0), c.nome, c.id))
+    return saida
+
+
 def calcular_regioes(
     db: Session, usuario: UsuarioAtual, filtros: FiltrosRegioes
 ) -> s.RegioesProducao:
@@ -211,6 +281,11 @@ def calcular_regioes(
 
     atuais = principais(ref)
     linhas = [linha(pessoas.get(rs[0]["corretor_id"]), rs, municipios) for rs in atuais]
+    com_dado = {
+        rs[0]["corretor_id"]
+        for rs in atuais
+        if rs[0]["corretor_id"] and somar(rs, "realizado") is not None
+    }
     presentes = {entrada.item.id for entrada in linhas}
     linhas.extend(
         linha(c, [], municipios)
@@ -289,6 +364,7 @@ def calcular_regioes(
         ),
         regioes=regioes,
         corretores=[entrada.item for entrada in linhas],
+        ranking=montar_ranking(db, ref, f, pessoas, linhas, com_dado, municipios),
         responsaveis=responsaveis(linhas),
         faixas=s.FaixasRegioes(
             fora_es=s.ForaES(realizado=float(soma(fora)), n_corretores=len(fora)),

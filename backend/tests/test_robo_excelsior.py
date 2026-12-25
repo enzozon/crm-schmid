@@ -36,6 +36,8 @@ from app.robos.previa import (
     rastreador,
     validar_url,
 )
+from tests.ia_falsa import IAFalsa
+from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -305,16 +307,51 @@ def _auditoria(owner_engine: Engine, acao: str) -> int:
     )
 
 
+@pytest.mark.navegador
+def test_ia_aponta_o_botao_de_envio_e_nada_e_gravado(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    ia_falsa: IAFalsa,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pagina = (FALSA / "index.html").read_text()
+    novo = pagina.replace('id="logradouro" name="logradouro"', 'id="outro"').replace(
+        "</form>", '<button type="button" id="enviarFalso">Enviar</button></form>', 1
+    )
+    assert novo != pagina
+    (tmp_path / "index.html").write_text(novo)
+    monkeypatch.setitem(globals(), "FALSA", tmp_path)
+    ia_falsa.procurar = "Enviar"
+    assert rodar_navegador(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine)
+    assert exe["diagnostico"]["elemento_provavel"] == {
+        "nome": "Enviar",
+        "tipo": "botao",
+        "alerta_envio": True,
+    }
+    assert len(ia_falsa.pedidos) == 1 and "submit" not in falsa.chamadas
+
+
 # --- contra a página falsa ---
 
 
 @pytest.mark.navegador
 @pytest.mark.usefixtures("chromium")
 def test_fluxo_feliz_para_antes_de_finalizar(
-    disparado: str, falsa: Falsa, owner_engine: Engine, equipe: dict[str, Pessoa]
+    disparado: str,
+    falsa: Falsa,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    batidas: list[str],
 ) -> None:
     # a página falsa traz o parágrafo fixo "Atualize seus dados." do site novo: não é modo atualizar
     assert rodar_navegador(owner_engine, falsa) == "previa_pronta"
+    # R16: uma batida por passo do preparo
+    passos = execucao(owner_engine)["tempos"][0]["passos"]
+    assert batidas == ["excelsior"] * len(passos) and len(passos) > 3
     assert "submit" not in falsa.chamadas  # nunca clica em "Finalizar"
     linha = execucao(owner_engine)
     campos = {c["campo"]: c["valor"] for c in linha["previa"]}

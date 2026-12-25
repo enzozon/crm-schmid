@@ -51,12 +51,33 @@ desenvolvimento (por exemplo `python3 -c "import secrets; print(secrets.token_ur
 - `PUBLICO_DATABASE_URL` (papel `crm_publico`, banco `crm_producao`; spec 017e, portal público)
 - `TURNSTILE_SECRET_KEY` (chave secreta do widget Turnstile do portal; sem ela, a API pública
   responde 503)
+- `GOOGLE_MAPS_BROWSER_KEY` (chave do Google Maps para o navegador, restrita por site e à Maps
+  JavaScript API; spec 049; sem ela, o mapa do Google não abre)
 
 `~/.config/secrets/crm-producao-migracao.env` (lido só pelos scripts `atualizar.sh` e
 `carregar_dados.sh`, nunca pela API):
 
 - `MIGRATION_DATABASE_URL` (papel `crm_owner`, banco `crm_producao`; os scripts recusam
   outro banco)
+
+### 2.1 Papel dos robôs (`crm_robo`, spec 057)
+
+Nenhum serviço usa o papel ainda; criá-lo não muda nada no ar. Só você roda, como superusuário do
+cluster (`psql -h ~/.local/run/postgresql -d postgres`), com senha nova, guardada só no cofre:
+
+```sql
+CREATE ROLE crm_robo LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT CONNECT ON DATABASE crm_producao TO crm_robo;
+\password crm_robo
+```
+
+O `\password` fica por último: colado antes do `GRANT`, ele engole a linha seguinte. Ele pede a
+senha sem deixá-la no histórico. Não a ponha nos arquivos de segredo acima:
+ela terá um arquivo próprio quando o primeiro robô trocar de papel.
+
+**Crie o papel antes de restaurar um backup que tenha concessões a ele** (os feitos depois da
+migração das funções dos robôs), também num cluster novo. Sem o papel, a restauração para no
+primeiro `GRANT` a `crm_robo` e o banco fica incompleto.
 
 `APP_ENV=production`, `TRUSTED_PROXY=127.0.0.1` e `FRONTEND_ORIGIN=https://crm.tschmid.com.br`
 já estão na unit `crm-api.service`.
@@ -288,7 +309,8 @@ manual. Consulte a rodada “teste semanal de restauração” no histórico do 
 lógico recém-gerado. Para verificar a decifragem de um arquivo guardado, use o
 procedimento manual abaixo.
 
-Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive:
+Para restaurar, use sempre um banco **novo**, com a chave privada vinda do pendrive. Os papéis do banco
+não vão no backup: confira antes que todos existem no cluster, inclusive o `crm_robo` (seção 2.1).
 
 ```bash
 ~/.local/state/crm/deploy/restaurar.sh ~/.local/state/crm/backup/AAAA-MM-DD.dump.age \
@@ -460,6 +482,9 @@ confira quem lê o chat e só então rode `systemctl --user enable --now crm-res
 
 ## Expurgo diário LGPD
 
+Dados bancários dos pedidos: 5 anos depois do último par (pedido com par concluído e todos
+finais); sem par concluído, 12 meses depois do último movimento.
+
 O instalador copia as unidades sem habilitar o timer. Depois de atualizar o backend
 e aplicar a migração 0081, rode a simulação como usuário do serviço.
 
@@ -492,3 +517,18 @@ Roda em dias úteis às 07:30, com segunda chance às 10:30. O robô entra pelo 
 dos portais; captcha, código ou senha vencida param a leitura e geram aviso. Para desligar uma
 seguradora, tire-a da linha; para desligar tudo, `systemctl --user disable --now
 crm-leitura-portais.timer`.
+
+## Conferência semanal na Receita
+
+Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora
+baixada, inapta, suspensa ou nula vira item na fila de revisão; o CRM não a inativa sozinho.
+O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa de `CRM_TENANT` e
+`MIGRATION_DATABASE_URL`.
+
+- Ligar: `systemctl --user enable --now crm-receita-semanal.timer`
+- Desligar: `systemctl --user disable --now crm-receita-semanal.timer`
+- Última execução: `systemctl --user status crm-receita-semanal.service` e
+  `journalctl --user -u crm-receita-semanal` (só contagens).
+
+Se nenhuma consulta der certo, o serviço termina com falha e mantém as situações anteriores.
+`nao_consultado` junto de `consultado` é falha parcial: essas ficam para a semana seguinte.

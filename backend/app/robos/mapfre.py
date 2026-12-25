@@ -34,17 +34,17 @@ from pathlib import Path
 from typing import Any
 
 from pypdf import PdfWriter
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db import sqlalchemy_url
 from app.publico.documentos import caminho_da_chave
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos import mapfre_email as me
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
 from app.robos.previa import caminho_print, caminhos_prints, previa_sha256, raiz_estado
 from app.robos.transporte import Transporte, TransporteErro, transporte_do_ambiente
 from app.settings import get_settings
@@ -271,6 +271,7 @@ def montar(
         raise base.Parada("revisao_manual", recusa.motivo, recusa.campos) from None
 
 
+@batimento.durante("mapfre")
 def preparar_um(
     engine: Engine,
     fotografar: Fotografar = fotografar_html,
@@ -374,6 +375,7 @@ def remontar(engine: Engine, execucao: fin.Finalizacao, snap: dict[str, Any]) ->
         raise base.Parada("abortada", "hash_divergente", recusa.campos) from None
 
 
+@batimento.durante("mapfre")
 def enviar_um(engine: Engine, transporte: Transporte, dono: uuid.UUID | None = None) -> str | None:
     """Situação final, 'lease_perdida' ou None (nada aprovado na fila)."""
     dono = dono or uuid.uuid4()
@@ -413,11 +415,13 @@ def _enviar(
         pacote = remontar(engine, execucao, snap)
         if previa_sha256(dados_sha256, pacote.previa()) != execucao.aprovada_hash:
             raise base.Parada("abortada", "hash_divergente")
+        batimento.passo()
         if transporte.buscar_enviado(mid) is True:
             # já saiu (não deveria: o Message-ID é desta execução); nunca manda de novo
             fin.registrar_intencao(engine, execucao, dono, execucao.aprovada_hash)
             fin.concluir(engine, execucao, dono, mid)
             return "enviado"
+        batimento.passo()
         rascunho = transporte.criar_rascunho(me.montar_mensagem(pacote, execucao.id))
         _gravar_rascunho(engine, execucao.id, rascunho)
         fin.registrar_intencao(engine, execucao, dono, execucao.aprovada_hash)
@@ -644,7 +648,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.batimento import bater
@@ -652,7 +657,6 @@ def main(argv: list[str] | None = None) -> int:
     from app.robos.suhai import AgendaCanario
 
     transporte = transporte_do_ambiente(settings.app_env)
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         agenda = AgendaCanario()

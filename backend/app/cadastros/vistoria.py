@@ -18,7 +18,7 @@ from uuid import UUID
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, Response
 from playwright.async_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.adapters import youse_csv
@@ -35,7 +35,8 @@ from app.cadastros.listas import (
     sem_login,
     trava_chrome,
 )
-from app.db import ROLE_CHECK_SQL, sqlalchemy_url
+from app.db import ROLE_CHECK_SQL
+from app.robos.conexao import abrir_engine
 
 _PORTAL = "https://parcerias.youse.com.br"
 _GRAPHQL = "https://partner-gw-api.youse.com.br/v1/portal/graphql"
@@ -165,7 +166,7 @@ class Youse:
                 or (paginas == 0 and total != 0)
             ):
                 raise ValueError
-            coletados = 0
+            ids: set[str] = set()
             for numero in range(1, max(1, paginas) + 1):
                 if numero > 1:
                     pagina = await self._pagina_nossas(numero)
@@ -177,7 +178,6 @@ class Youse:
                     or not isinstance(itens, list)
                 ):
                     raise ValueError
-                coletados += len(itens)
                 for item in itens:
                     cnpj = _cnpj(item["documentNumber"])
                     codigo, nome = item["regulatoryCode"], item["name"]
@@ -189,8 +189,14 @@ class Youse:
                         or not nome.strip()
                     ):
                         raise ValueError
-                    registros[cnpj] = CorretoraPortal(str(codigo).strip(), nome.strip())
-            if coletados != total or len(registros) != total:
+                    if item["id"] in ids:  # a mesma página lida duas vezes
+                        raise ValueError
+                    ids.add(item["id"])
+                    # o portal aceita dois pré-cadastros da mesma corretora: conta uma vez
+                    novo = CorretoraPortal(str(codigo).strip(), nome.strip())
+                    if registros.setdefault(cnpj, novo).codigo != novo.codigo:
+                        raise ValueError
+            if len(ids) != total:
                 raise ValueError
         except (KeyError, TypeError, ValueError):
             raise FalhaVistoria("lista_inesperada") from None
@@ -487,12 +493,15 @@ def vistoriar(
 def vistoria_cli(
     url: str | None, seguradora: str, tenant: str, dry_run: bool, limite: int | None, pausa: float
 ) -> int:
-    if not url or seguradora != "youse":
+    if seguradora != "youse":
         print("configuracao_invalida", file=sys.stderr)
         return 2
     engine = None
     try:
-        engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+        engine = abrir_engine(url)
+        if engine is None:
+            print("configuracao_invalida", file=sys.stderr)
+            return 2
         with engine.connect() as conn:
             tenant_id = _tenant(conn, tenant)
 

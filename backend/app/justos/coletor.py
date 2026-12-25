@@ -143,7 +143,7 @@ class Apuracao:
     dia_fora_do_extrato: int  # mensal ou parcela 1 datada, em São Paulo, fora do mês do extrato
     defeitos: dict[date, str]  # mês fechado e motivo: os números dele não saem desta leitura
     # Dos meses com defeito, aqueles em que o prêmio não é confiável ou pode faltar linha.
-    ilegiveis: frozenset[date]
+    ilegiveis: list[date]
     emissoes: list[Emissao] = field(repr=False)  # para os detalhes das specs 051 e 052
     # Mensal e o mês em que seria venda: pode ter começado em um mês que não foi lido inteiro.
     a_conferir: dict[str, date] = field(repr=False)
@@ -438,7 +438,7 @@ def apurar(
                     if anual:
                         raise FalhaLista("parcela_1_repetida")
                     if not fechado(conhecida):  # contou em outro mês ainda aberto
-                        a_conferir[emissao.apolice] = emissao.dia.replace(day=1)
+                        a_conferir[emissao.apolice] = min(conhecida, emissao.dia).replace(day=1)
                     continue
                 if conhecida is None and not anual:
                     if not fechado(emissao.dia):
@@ -504,7 +504,7 @@ def apurar(
             if li.parcela is None or (li.parcela[0] == 1 and li.premio > 0)
         ),
         defeitos=dict(sorted(defeitos.items())),
-        ilegiveis=frozenset(ilegiveis),
+        ilegiveis=sorted(ilegiveis),
         emissoes=emissoes,
         a_conferir=a_conferir,
     )

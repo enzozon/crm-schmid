@@ -44,16 +44,16 @@ from urllib.parse import urlparse
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Request, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, limpar_anexos, pasta_anexos
 from app.robos.previa import (
@@ -714,8 +714,9 @@ def gravar_diagnostico(
         s.execute(
             text(
                 "UPDATE robo_execucoes SET diagnostico ="
-                " CASE WHEN diagnostico IS NULL THEN CAST(:d AS jsonb)"
-                " ELSE diagnostico || CAST(:x AS jsonb) END WHERE id = :id"
+                " CASE WHEN diagnostico ? 'causa' THEN diagnostico || CAST(:x AS jsonb)"
+                # sem IA, ou com a IA fora do ar, vale a explicação do catálogo
+                " ELSE coalesce(diagnostico, '{}') || CAST(:d AS jsonb) END WHERE id = :id"
             ),
             {"id": execucao_id, "d": json.dumps(diagnostico), "x": json.dumps(extra or {})},
         )
@@ -1055,7 +1056,10 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     situacao = erro.situacao if isinstance(erro, base.Parada) else "revisao_manual"
                     if situacao == "revisao_manual" and (ultima or motivo not in TRANSITORIOS):
                         base._print_da_falha(page)
-                        base.guardar_retrato(page, valores, passos[-1], motivo, erro)
+                        if motivo in base.MOTIVOS_ELEMENTO:
+                            base.guardar_retrato(
+                                page, valores, passos[-1], motivo, erro, preparo=True
+                            )
                         _guardar_falha(page, contexto, passos[-1], motivo)
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
@@ -1093,6 +1097,7 @@ def dados_sha256_atual(engine: Engine, execucao: base.Execucao) -> bytes:
         )
 
 
+@batimento.durante("suhai")
 def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
     """Situação final, 'lease_perdida' ou None (fila vazia)."""
     dono = dono or uuid.uuid4()
@@ -1213,6 +1218,7 @@ def _protocolo(resposta: tuple[int, Any] | None) -> str:
 def anexar(page: Page, anexos: list[Anexo], envio: Envio) -> None:
     """Um arquivo por vez, escopado ao campo; espera o nome na lista do campo (60 s cada)."""
     for anexo in anexos:
+        batimento.passo()  # até 60 s cada
         bloco = page.locator(f"#publicForm-Attachment-{anexo.campo}")
         bloco.locator("[data-testid=attachments-input-file]").set_input_files(
             {"name": anexo.nome, "mimeType": anexo.mime, "buffer": anexo.dados}
@@ -1324,12 +1330,14 @@ def enviar_no_navegador(url: str, app_env: str) -> Callable[[Envio], Enviar]:
 
                     contexto.route("**/*", guarda)
                     page = contexto.new_page()
-                    passos = ["abrir"]
+                    passos = batimento.Passos()
                     try:
+                        passos.append("abrir")
                         schema = abrir(page, url)
                         conferir_schema(schema, valores)
                         passos.append("preencher")
-                        conferir(preencher_pagina(page, valores))
+                        # as seções batem o ponto numa lista à parte: a falha grava "preencher"
+                        conferir(preencher_pagina(page, valores, batimento.Passos()))
                         passos.append("anexos")
                         anexar(page, anexos, envio)
                         passos.append("enviar")
@@ -1379,6 +1387,7 @@ def _previa_aprovada(engine: Engine, execucao: fin.Finalizacao) -> Previa:
     return list(previa or [])
 
 
+@batimento.durante("suhai")
 def enviar_um(
     engine: Engine, enviar: Callable[[Envio], Enviar], dono: uuid.UUID | None = None
 ) -> str | None:
@@ -1570,7 +1579,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.batimento import bater
@@ -1584,7 +1594,6 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"SUHAI_URL recusada: {erro}", file=sys.stderr)
         return 2
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         canario = AgendaCanario()

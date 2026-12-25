@@ -52,10 +52,9 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, Route, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
 from app.robos import configurar_logs, historico
 from app.robos import excelsior as base
@@ -63,6 +62,7 @@ from app.robos import finalizar as fin
 from app.robos.batimento import registrar_batimento
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import _gravar_privado, imagem_para_pdf, limpar_anexos, pasta_anexos
 from app.robos.mapfre_email import Recusa, _juntar, validar_pdf
@@ -913,8 +913,9 @@ def gravar_diagnostico(
         s.execute(
             text(
                 "UPDATE robo_execucoes SET diagnostico ="
-                " CASE WHEN diagnostico IS NULL THEN CAST(:d AS jsonb)"
-                " ELSE diagnostico || CAST(:x AS jsonb) END WHERE id = :id"
+                " CASE WHEN diagnostico ? 'causa' THEN diagnostico || CAST(:x AS jsonb)"
+                # sem IA, ou com a IA fora do ar, vale a explicação do catálogo
+                " ELSE coalesce(diagnostico, '{}') || CAST(:d AS jsonb) END WHERE id = :id"
             ),
             {"id": execucao_id, "d": json.dumps(diagnostico), "x": json.dumps(extra or {})},
         )
@@ -1667,7 +1668,10 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                     situacao = erro.situacao if isinstance(erro, base.Parada) else "revisao_manual"
                     if situacao == "revisao_manual" and (ultima or motivo not in TRANSITORIOS):
                         base._print_da_falha(page)
-                        base.guardar_retrato(page, valores, passos[-1], motivo, erro)
+                        if motivo in base.MOTIVOS_ELEMENTO:
+                            base.guardar_retrato(
+                                page, valores, passos[-1], motivo, erro, preparo=True
+                            )
                         base._guardar_falha(page, contexto, passos[-1], motivo)
                     elif situacao == "revisao_manual":
                         base._print_local(page, f"tentativa-{n}-falha.png")
@@ -2456,7 +2460,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.batimento import bater
@@ -2471,7 +2476,6 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"BRADESCO_CADASTRO_URL recusada: {erro}", file=sys.stderr)
         return 2
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         canario = AgendaCanario()

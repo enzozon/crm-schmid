@@ -366,6 +366,21 @@ class ItemJaCadastrado(BaseModel):
     detectado_em: datetime
 
 
+class DescartarJaCadastrado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=5, max_length=300, pattern=r"^[^\u0000]*$"
+        ),
+    ]
+
+
+class DescarteRecusado(BaseModel):
+    detail: Literal["sem_marca_ja_cadastrado", "execucao_em_andamento"]
+
+
 class Acompanhamento(BaseModel):
     itens: list[LinhaAcompanhamento]
     total: int
@@ -476,6 +491,17 @@ class RoboRecusado(BaseModel):
         "robo_pausado",
         "robo_parado",
     ]
+
+
+class RoboCancelado(BaseModel):
+    id: UUID
+    situacao: Literal["cancelada", "faltam_documentos"] = Field(
+        description="faltam_documentos: o cadastro já existe na Youse e o novo disparo só anexa"
+    )
+
+
+class CancelamentoRecusado(BaseModel):
+    detail: Literal["robo_em_execucao", "sem_execucao_pendente"]
 
 
 # --- spec 017j (F4b): confirmar, finalizar, reconciliar e canário ---

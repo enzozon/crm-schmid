@@ -48,6 +48,9 @@ class RuntimeSchmid:
             return None
         return Trabalho(id=item.id, tenant_id=item.tenant_id, par_id=item.par_id, dono=dono)
 
+    def bater(self) -> None:
+        import_module("app.robos.batimento").passo()
+
     def canario_falhou(self, trabalho: Trabalho) -> bool:
         """Só a falha de regra bloqueia: o preparo documental não usa o site da Zurich."""
         with self.engine.connect() as conn:

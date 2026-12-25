@@ -23,7 +23,7 @@ from uuid import UUID
 
 import httpx
 from playwright.sync_api import Error as PlaywrightError
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -35,8 +35,8 @@ from app.base_corretores.receita import consultar as consultar_receita
 from app.base_corretores.susep import RegistroSusep, consultar_susep
 from app.cadastros import listas
 from app.cadastros.vistoria import FalhaVistoria, _tenant, cliente_youse
-from app.db import sqlalchemy_url
 from app.producao import revincular
+from app.robos.conexao import abrir_engine
 
 CHAVE = "CRM_LEITURA_PORTAIS"
 ROBO = "leitura_portais"
@@ -287,7 +287,8 @@ def _revincular_producao(engine: Engine, tenant: UUID) -> None:
 def leitura_portais_cli(
     url: str | None, tenant: str, seguradoras: list[str] | None, dry_run: bool
 ) -> int:
-    if not url:
+    engine = abrir_engine(url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     alvos = [s for s in lp.SEGURADORAS if s in (seguradoras or ligadas())]
@@ -305,7 +306,6 @@ def leitura_portais_cli(
     from app.justos import coleta as justos_coleta
 
     justos_ok = True
-    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     resultados: dict[str, tuple[str, Counter[str]]] = {}
     try:
         with engine.begin() as conn:
