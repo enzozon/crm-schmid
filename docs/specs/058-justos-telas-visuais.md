@@ -6,7 +6,8 @@
 ## Visão geral
 - **Emitida, cancelada e líquida:** bloco próprio, valores grandes do mês e do ano, e gráfico mensal
   (barra emitida, barra cancelada, linha tracejada líquida). Responde: "quanto do que emiti ficou, e está piorando?"
-- Espaço maior entre o bloco e os vizinhos. Mês ainda não completo aparece como "aberto".
+- Espaço maior entre o bloco e os vizinhos. O mês escolhido, quando os dados ainda não chegaram ao fim dele, é marcado
+  como "incompleto" (não é o fechamento das Metas, por isso não diz "aberto").
 - **Igual:** indicadores, produção mês a mês, insights, tabela dos meses e todos os avisos.
 
 ## Corretoras

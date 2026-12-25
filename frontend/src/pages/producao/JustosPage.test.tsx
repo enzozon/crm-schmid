@@ -4,6 +4,16 @@ import { App } from '../../App';
 import type { components } from '../../api/schema';
 import { analisar, montarSerie } from '../../components/producao/justos/contas';
 import { JustosVisaoGeral } from '../../components/producao/justos/JustosVisaoGeral';
+import type { EChartProps } from '../../components/producao/EChart';
+
+// O jsdom não desenha o gráfico: os rótulos do eixo viram atributo para o teste ler.
+vi.mock('../../components/producao/EChart', () => ({
+  EChart: ({ ariaLabel, option }: EChartProps) => {
+    const eixo = option.xAxis as { data?: string[]; axisLabel?: { formatter?: (v: string) => string } } | undefined;
+    return <div role="img" aria-label={ariaLabel} data-eixo={JSON.stringify(
+      eixo?.data?.map((v) => eixo.axisLabel?.formatter?.(v) ?? v))} />;
+  },
+}));
 
 type Posicao = components['schemas']['PosicaoJustos'];
 type Consulta = components['schemas']['ConsultaJustos'];
@@ -406,13 +416,22 @@ describe('página da Justos', () => {
 
   const DO_PORTAL: Posicao = { ...homologada, origem: 'portal' };
 
-  it('desenha a evolução com líquida negativa, mês aberto e sem cancelamento', async () => {
+  it('desenha a evolução com líquida negativa, mês incompleto e sem cancelamento', async () => {
     abrir(false, { vigente: DO_PORTAL, cancelamentos: { ano: 2026, atualizado_em: '2026-02-01T12:00:00Z',
       meses: [{ competencia: '2026-01-01', emitida_centavos: 0, cancelada_centavos: 7000, liquida_centavos: -7000, a_conferir: 0 },
         { competencia: '2026-02-01', emitida_centavos: 5000, cancelada_centavos: 0, liquida_centavos: 5000, a_conferir: 0 }],
       emitida_centavos: 5000, cancelada_centavos: 7000, liquida_centavos: -2000, a_conferir: 0 } });
     const bloco = await screen.findByRole('region', { name: 'Emitida, cancelada e líquida' });
     expect(within(bloco).getByRole('img', { name: /jan\/2026: emitida .*0,00, cancelada .*70,00, líquida -.*70,00/ })).toBeInTheDocument();
+  });
+
+  it('marca no eixo o mês escolhido como incompleto, sem chamar de aberto', async () => {
+    abrir(false, { vigente: { ...LONGO, origem: 'portal' }, cancelamentos: { ano: 2026, atualizado_em: '2026-02-20T12:00:00Z',
+      meses: [{ competencia: '2026-01-01', emitida_centavos: 5000, cancelada_centavos: 0, liquida_centavos: 5000, a_conferir: 0 },
+        { competencia: '2026-02-01', emitida_centavos: 5000, cancelada_centavos: 0, liquida_centavos: 5000, a_conferir: 0 }],
+      emitida_centavos: 10000, cancelada_centavos: 0, liquida_centavos: 10000, a_conferir: 0 } });
+    const bloco = await screen.findByRole('region', { name: 'Emitida, cancelada e líquida' });
+    expect(within(bloco).getByRole('img')).toHaveAttribute('data-eixo', JSON.stringify(['jan\n2026', 'fev\nincompleto']));
   });
 
   it('mostra emitida, cancelada e líquida do mês e do ano, com o que falta conferir', async () => {

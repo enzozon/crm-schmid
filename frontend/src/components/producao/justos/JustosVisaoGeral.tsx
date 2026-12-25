@@ -310,7 +310,7 @@ function TabelaMeses({ consulta, serie }: { consulta: Consulta; serie: Serie }) 
   );
 }
 
-function EvolucaoApolices({ meses, aberto }: { meses: Cancelamentos['meses']; aberto: string | null }) {
+function EvolucaoApolices({ meses, incompleto }: { meses: Cancelamentos['meses']; incompleto: string | null }) {
   const palette = usePaleta();
   const estreita = window.innerWidth <= 640;
   const axis = buildAxisStyle(palette);
@@ -329,7 +329,9 @@ function EvolucaoApolices({ meses, aberto }: { meses: Cancelamentos['meses']; ab
         ...axis.axisLabel,
         interval: estreita ? 'auto' : 0,
         showMaxLabel: true,
-        formatter: (v: string) => `${v.slice(0, 3)}\n${aberto === v ? 'aberto' : v.slice(4)}`,
+        // Sem isto "incompleto", sempre no último mês, sai cortado em tela estreita.
+        alignMaxLabel: estreita ? 'right' : undefined,
+        formatter: (v: string) => `${v.slice(0, 3)}\n${incompleto === v ? 'incompleto' : v.slice(4)}`,
       },
     },
     yAxis: {
@@ -355,7 +357,7 @@ function EvolucaoApolices({ meses, aberto }: { meses: Cancelamentos['meses']; ab
 }
 
 /** Emitida, cancelada e líquida do mês e do ano, conferidas apólice por apólice. */
-function BlocoCancelamentos({ mes, coletadoEm, aberto }: { mes: string; coletadoEm: string; aberto: boolean }) {
+function BlocoCancelamentos({ mes, coletadoEm, incompleto }: { mes: string; coletadoEm: string; incompleto: boolean }) {
   const ano = mes.slice(0, 4);
   const [lido, setLido] = useState<Cancelamentos | null>(null);
   const [falhou, setFalhou] = useState(false);
@@ -406,7 +408,7 @@ function BlocoCancelamentos({ mes, coletadoEm, aberto }: { mes: string; coletado
         </tbody>
       </table>
       {evolucao.length > 0 ? (
-        <EvolucaoApolices meses={evolucao} aberto={aberto ? mesAno(mes) : null} />
+        <EvolucaoApolices meses={evolucao} incompleto={incompleto ? mesAno(mes) : null} />
       ) : null}
       <p className="chart-note">
         O cancelamento entra no mês em que aparece. As Metas só descontam apólice que já contou em mês
@@ -517,7 +519,7 @@ export function JustosVisaoGeral({ consulta, serie, analise, coleta, publicar }:
       </section>
 
       {consulta.vigente?.origem === 'portal' ? (
-        <BlocoCancelamentos mes={analise.mes} coletadoEm={consulta.vigente.importado_em} aberto={!analise.mesCompleto} />
+        <BlocoCancelamentos mes={analise.mes} coletadoEm={consulta.vigente.importado_em} incompleto={!analise.mesCompleto} />
       ) : null}
 
       <div className="prod-grid">
