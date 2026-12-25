@@ -20,8 +20,16 @@ function abrir(statusJustos = 200, comApolices = false) {
     }
     if (url.pathname.endsWith('/alfa/meses')) {
       return statusJustos === 404 ? json({}, 404) : json([
-        { competencia: '2026-01-01', premio_centavos: 12345, quantidade: 2, situacao_mes: 'ok', fechado: true },
-        { competencia: '2026-02-01', premio_centavos: null, quantidade: null, situacao_mes: 'sem_detalhe', fechado: true },
+        { competencia: '2026-01-01', premio_centavos: 12345, quantidade: 2, situacao_mes: 'ok', fechado: true,
+          ...(comApolices && {
+            apolices: { emitida_centavos: 13000, cancelada_centavos: 1000, liquida_centavos: 12000, cancelado_bp: 769 },
+          }),
+        },
+        { competencia: '2026-02-01', premio_centavos: null, quantidade: null, situacao_mes: 'sem_detalhe', fechado: true,
+          ...(comApolices && {
+            apolices: { emitida_centavos: 0, cancelada_centavos: 0, liquida_centavos: 0, cancelado_bp: null },
+          }),
+        },
         {
           competencia: '2026-03-01', premio_centavos: 0, quantidade: 0, situacao_mes: 'ok', fechado: false,
           ...(comApolices && {
@@ -77,8 +85,14 @@ it('mostra emitida, cancelada e líquida por mês e no ano só quando a API devo
   const marco = (await screen.findByText('mar/2026')).closest('tr');
   expect(marco).toHaveTextContent(/70,00/);
   expect(marco).not.toHaveTextContent('%');
-  expect(screen.getByRole('img', { name: /emitido da Justos/ }))
-    .toHaveAttribute('data-series', expect.stringContaining('"data":[null,null,-7000]'));
+  expect(screen.getByRole('img', { name: /da Justos/ }))
+    .toHaveAttribute('data-series', expect.stringContaining('"data":[12000,0,-7000]'));
+  const grafico = screen.getByRole('img', { name: /apólices emitidas/i });
+  const series = JSON.parse(grafico.getAttribute('data-series')!) as { name: string; data: unknown[] }[];
+  expect(series.map((serie) => [serie.name, serie.data])).toEqual([
+    ['Emitida (apólices)', [13000, 0, 0]], ['Cancelada', [1000, 0, 7000]], ['Líquida', [12000, 0, -7000]],
+  ]);
+  expect(screen.getByText('Emitida (apólices)')).toBeInTheDocument();
   expect(screen.getByText('Ano até mar/2026').closest('tr')).toHaveTextContent(/200,00.*70,00.*130,00.*35,0%/);
   cleanup();
   abrir();

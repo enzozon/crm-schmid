@@ -41,12 +41,14 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
     <>
       {apolices && (
         <LegendaSeries itens={[
-          ['Prêmio emitido', 'var(--s-auto)'], ['Cancelada', 'var(--s-res)'], ['Líquida', 'var(--text-primary)', true],
+          ['Emitida (apólices)', 'var(--s-auto)'], ['Cancelada', 'var(--s-res)'], ['Líquida', 'var(--text-primary)', true],
         ]} />
       )}
       <EChart
         height={260}
-        ariaLabel="Evolução mensal do prêmio emitido da Justos. Os valores estão na tabela abaixo."
+        ariaLabel={`${apolices
+          ? 'Evolução mensal das apólices emitidas, canceladas e líquidas'
+          : 'Evolução mensal do prêmio emitido'} da Justos. Os valores estão na tabela abaixo.`}
         option={{
           grid: { left: 8, right: 8, top: 20, bottom: 8, containLabel: true },
           tooltip: {
@@ -76,11 +78,14 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
           },
           series: [
             {
-              name: 'Prêmio emitido',
+              name: apolices ? 'Emitida (apólices)' : 'Prêmio emitido',
               type: 'bar',
               barMaxWidth: 24,
               itemStyle: { color: palette.auto },
-              data: meses.map((mes) => mes.situacao_mes === 'sem_detalhe' ? null : mes.premio_centavos ?? null),
+              // Com apólices, a barra é a delas: emitida menos cancelada tem de dar a líquida.
+              data: apolices
+                ? meses.map((mes) => mes.apolices?.emitida_centavos ?? null)
+                : meses.map((mes) => mes.situacao_mes === 'sem_detalhe' ? null : mes.premio_centavos ?? null),
             },
             ...(apolices ? seriesApolices(
               palette,
