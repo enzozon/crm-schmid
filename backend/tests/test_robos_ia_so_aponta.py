@@ -17,11 +17,23 @@ MODULO = "app.robos.diagnostico"
 INDICACAO = ("elemento_provavel", "seletor_sugerido", "seletor_proposto", "ElementoProvavel")
 # Quem escreve a indicação e quem a entrega para a tela. Nenhum deles abre página.
 FORA_DOS_ROBOS = {"app/robos/diagnostico.py", "app/robos/saneador.py", "app/robos/rotas.py"}
+# O resto só monta a falha e pede o diagnóstico. O schema da tela usa também o tipo da resposta.
+DO_DIAGNOSTICO = {"Falha", "diagnosticar_execucao"}
+SCHEMA_DA_TELA = "app/cadastros/schemas.py"
 TIPOS_DE_DADO = {
     "str", "int", "float", "bool", "bytes", "None", "object", "dict", "tuple", "list", "Decimal",
     "uuid", "UUID", "Literal", "Annotated", "Falha", "Diagnostico", "ElementoProvavel", "Causa",
     "TipoElemento", "Tabela", "Engine", "httpx", "Client", "BeforeValidator", "_cortar", "_seletor",
 }  # fmt: skip
+
+
+def _origem(no: ast.ImportFrom, modulo: str, pacote: bool) -> str:
+    """O módulo de onde vem o import, já sem o ponto do import relativo."""
+    if not no.level:
+        return no.module or ""
+    partes = modulo.split(".") if pacote else modulo.split(".")[:-1]
+    acima = partes[: len(partes) - no.level + 1]  # relativo: sobe a partir do pacote do módulo
+    return ".".join([*acima, *filter(None, [no.module])])
 
 
 def _importados(modulo: str, raiz: Path) -> set[str]:
@@ -35,11 +47,7 @@ def _importados(modulo: str, raiz: Path) -> set[str]:
         if isinstance(no, ast.Import):
             nomes |= {a.name for a in no.names}
         elif isinstance(no, ast.ImportFrom):
-            origem = no.module or ""
-            if no.level:  # relativo: sobe a partir do pacote do módulo
-                partes = modulo.split(".") if base.is_dir() else modulo.split(".")[:-1]
-                acima = partes[: len(partes) - no.level + 1]
-                origem = ".".join([*acima, *filter(None, [origem])])
+            origem = _origem(no, modulo, base.is_dir())
             nomes |= {origem} | {f"{origem}.{a.name}" for a in no.names}
         elif isinstance(no, ast.Name | ast.Attribute | ast.alias):
             nome = getattr(no, "id", None) or getattr(no, "attr", None) or getattr(no, "name", "")
@@ -84,6 +92,31 @@ def leituras(fonte: str) -> list[int]:
         if any(isinstance(t, str) and any(i in t for i in INDICACAO) for t in textos):
             linhas.append(getattr(no, "lineno", 0))
     return linhas
+
+
+def acessos(fonte: str, modulo: str = "app.robos.robo", pacote: bool = False) -> set[str]:
+    """O que o arquivo alcança do módulo da IA além de DO_DIAGNOSTICO, e a leitura de `.elementos`,
+    a lista de onde sai a indicação."""
+    achados: set[str] = set()
+    for no in ast.walk(ast.parse(fonte)):
+        if isinstance(no, ast.ImportFrom):
+            origem = _origem(no, modulo, pacote)
+            nomes = {a.name for a in no.names}
+            if origem == MODULO:
+                achados |= nomes - DO_DIAGNOSTICO
+            elif f"{origem}.diagnostico" == MODULO:
+                achados |= nomes & {"diagnostico", "*"}
+        elif isinstance(no, ast.Import):
+            achados |= {a.name for a in no.names if a.name == MODULO}
+        elif isinstance(no, ast.Attribute):
+            if no.attr == "elementos":
+                achados.add(".elementos")
+            elif no.attr == "diagnostico" and ast.unparse(no.value).split(".")[-1] == "robos":
+                achados.add("robos.diagnostico")
+        elif isinstance(no, ast.Constant) and isinstance(no.value, str):
+            if no.value == "elementos" or MODULO in no.value:  # getattr e import_module
+                achados.add(no.value)
+    return achados
 
 
 def nao_dados(fonte: str) -> set[str]:
@@ -143,6 +176,19 @@ def test_nenhum_robo_le_a_indicacao() -> None:
     assert all((BACKEND / nome).exists() for nome in FORA_DOS_ROBOS)
 
 
+def test_robos_e_cli_so_pedem_o_diagnostico() -> None:
+    achados = {}
+    for arquivo in _fontes():
+        nome = arquivo.relative_to(BACKEND.parent).as_posix().removeprefix("backend/")
+        modulo = nome.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        pacote = arquivo.name == "__init__.py"
+        if nome not in FORA_DOS_ROBOS and (
+            a := acessos(arquivo.read_text("utf-8"), modulo, pacote)
+        ):
+            achados[nome] = a
+    assert achados == {SCHEMA_DA_TELA: {"Diagnostico"}}
+
+
 # --- os detectores acusam quando a regra é quebrada ---
 
 
@@ -188,6 +234,36 @@ def test_acusa_playwright_no_modulo_da_ia(codigo: str, tmp_path: Path) -> None:
 def test_acusa_robo_que_le_a_indicacao(codigo: str) -> None:
     assert leituras(codigo)
     assert leituras('d = {"seletor_sugerido": None, "causa": "outro"}') == []
+
+
+@pytest.mark.parametrize(
+    "codigo",
+    [
+        "from app.robos.diagnostico import diagnosticar\n"
+        "page.click(list(diagnosticar(f).model_dump().values())[-1]['nome'])",
+        "from app.robos.diagnostico import Falha, chamar",
+        "from app.robos.diagnostico import *",
+        "from app.robos import diagnostico",
+        "from .diagnostico import chamar",
+        "from . import diagnostico as d",
+        "import app.robos.diagnostico as d",
+        "from app import robos\nrobos.diagnostico.chamar(f)",
+        "import app.robos\napp.robos.diagnostico.chamar(f)",
+        "import_module('app.robos.diagnostico').chamar(f)",
+        "page.click(falha.elementos[0].nome)",
+        "getattr(falha, 'elementos')",
+    ],
+)
+def test_acusa_robo_que_alcanca_a_ia(codigo: str) -> None:
+    assert acessos(codigo)
+
+
+def test_robo_pode_montar_a_falha_e_pedir_o_diagnostico() -> None:
+    assert not acessos(
+        "from app.robos.diagnostico import Falha, diagnosticar_execucao\n"
+        "diagnosticar_execucao(engine, id, Falha(passo, motivo, arvore, elementos=elementos))\n"
+        "campos = ler_campos(linha.diagnostico)"
+    )
 
 
 @pytest.mark.parametrize(
