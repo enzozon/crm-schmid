@@ -4,13 +4,13 @@ Revision ID: 0113
 Revises: 0112
 Create Date: 2026-12-25
 
-- Oito funções robo_svc_* (SECURITY DEFINER do crm_owner): canário (estado, gravar e o pedido
-  manual), batimento (bater e última batida) e diagnóstico (reservar e gravar). EXECUTE só para o
-  crm_robo, que segue sem direito em tabela.
+- Nove funções robo_svc_* (SECURITY DEFINER do crm_owner): canário (estado, gravar e o pedido
+  manual), batimento (bater e última batida) e diagnóstico (reservar, gravar e o do catálogo, sem
+  IA). EXECUTE só para o crm_robo, que segue sem direito em tabela.
 - A regra é a de app.robos.canario, batimento e diagnostico; as funções antigas não mudam e o
   crm_robo não as executa. Nenhum robô usa estas funções ainda.
 - O diagnóstico não mexe no orçamento mensal da IA: quem chama a API ainda precisa reservá-lo.
-- Só aditiva; a descida remove as oito funções.
+- Só aditiva; a descida remove as nove funções.
 """
 
 from alembic import op
@@ -67,7 +67,8 @@ BEGIN
 END $$
 """
 
-# Pegar, verificar e concluir na mesma transação: se o robô cair, o pedido volta à fila
+# Pegar, verificar e concluir na mesma transação: se o robô cair, o pedido volta à fila. Com commit
+# no meio ele fica 'rodando'; depois de 15 minutos é órfão, e sem isto prenderia o botão do gestor.
 _PEDIDO_PEGAR = f"""
 CREATE FUNCTION public.robo_svc_pedido_canario_pegar()
 RETURNS TABLE (id uuid, tenant_id uuid)
@@ -78,6 +79,11 @@ BEGIN
            concluido_em = p.criado_em + interval '15 minutes'
      WHERE p.robo = 'canario' AND p.situacao = 'pendente'
        AND p.criado_em < now() - interval '15 minutes';
+    UPDATE public.robo_pedidos p
+       SET situacao = 'expirado', resultado = 'pedido_expirado',
+           concluido_em = p.iniciado_em + interval '15 minutes'
+     WHERE p.robo = 'canario' AND p.situacao = 'rodando'
+       AND p.iniciado_em < now() - interval '15 minutes';
     RETURN QUERY
     UPDATE public.robo_pedidos x SET situacao = 'rodando', iniciado_em = now()
      WHERE x.id = (SELECT p.id FROM public.robo_pedidos p
@@ -87,7 +93,7 @@ BEGIN
 END $$
 """
 
-# 'rodando' só é visível na transação que pegou o pedido: outra conexão recebe pedido_perdido
+# Sem commit no meio, 'rodando' só é visível a quem pegou: outra conexão recebe pedido_perdido
 _PEDIDO_CONCLUIR = f"""
 CREATE FUNCTION public.robo_svc_pedido_canario_concluir(p_pedido uuid, p_ok boolean) RETURNS void
 LANGUAGE plpgsql {_OPCOES} AS $$
@@ -156,7 +162,8 @@ _INICIO_DO_DIA = """(date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo')
                         AT TIME ZONE 'America/Sao_Paulo')"""
 
 # 30 por dia: TETO_DIA de app.robos.diagnostico. A trava é a mesma do caminho atual, então os dois
-# convivem sem passar do limite. Devolve se a chamada à IA foi reservada.
+# convivem sem passar do limite. Isso só vale em read committed: com a foto antiga dos outros
+# níveis, a contagem não veria a reserva que acabou de sair. Devolve se a chamada foi reservada.
 _DIAG_RESERVAR = f"""
 CREATE FUNCTION public.robo_svc_diagnostico_reservar(
     p_execucao uuid, p_dono uuid, p_passo text, p_tem_chave boolean)
@@ -165,6 +172,9 @@ LANGUAGE plpgsql {_OPCOES} AS $$
 DECLARE
     v_vazio boolean;
 BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'isolamento_invalido' USING ERRCODE = 'P0001';
+    END IF;
     PERFORM pg_advisory_xact_lock(hashtext('robo_diagnostico'));
     SELECT e.diagnostico IS NULL INTO v_vazio FROM public.robo_execucoes e
      WHERE {_PODE} FOR UPDATE;
@@ -204,8 +214,8 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'lease_perdida' USING ERRCODE = 'P0001';
     END IF;
-    IF (jsonb_typeof(p_diagnostico) = 'object'
-        AND p_diagnostico->>'estado' IN ('ok', 'erro')) IS NOT TRUE THEN
+    p_diagnostico := public.robo_diagnostico_conferido(p_diagnostico);
+    IF NOT p_diagnostico ? 'estado' THEN
         {_INVALIDO};
     END IF;
     IF (v_atual->>'estado' = 'chamando') IS NOT TRUE THEN
@@ -213,6 +223,37 @@ BEGIN
     END IF;
     UPDATE public.robo_execucoes e
        SET diagnostico = p_diagnostico || jsonb_build_object('em', v_atual->'em')
+     WHERE e.id = p_execucao;
+END $$
+"""
+
+# Motivo que o catálogo explica, sem IA: não reserva nem conta no dia. Vazio é sem `causa`: a
+# reserva e a IA fora do ar também recebem a explicação. No já explicado só entram as marcas que
+# faltam, as que a Suhai e a Bradesco completam (gravar_diagnostico).
+_DIAG_CATALOGO = f"""
+CREATE FUNCTION public.robo_svc_diagnostico_catalogo(
+    p_execucao uuid, p_dono uuid, p_diagnostico jsonb)
+RETURNS void
+LANGUAGE plpgsql {_OPCOES} AS $$
+DECLARE
+    v_atual jsonb;
+BEGIN
+    SELECT coalesce(e.diagnostico, '{{}}') INTO v_atual FROM public.robo_execucoes e
+     WHERE {_PODE} FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'lease_perdida' USING ERRCODE = 'P0001';
+    END IF;
+    p_diagnostico := public.robo_diagnostico_conferido(p_diagnostico);
+    IF p_diagnostico ? 'estado' THEN
+        {_INVALIDO};
+    END IF;
+    IF v_atual ? 'causa' THEN
+        SELECT coalesce(jsonb_object_agg(c.key, c.value), '{{}}') INTO p_diagnostico
+          FROM jsonb_each(p_diagnostico) c
+         WHERE c.key IN ('anexos_orfaos', 'zeros_perdidos', 'protocolo_lido');
+    END IF;
+    UPDATE public.robo_execucoes e
+       SET diagnostico = p_diagnostico || v_atual
      WHERE e.id = p_execucao;
 END $$
 """
@@ -226,6 +267,7 @@ FUNCOES = {
     "robo_svc_ultima_batida(text)": _ULTIMA_BATIDA,
     "robo_svc_diagnostico_reservar(uuid, uuid, text, boolean)": _DIAG_RESERVAR,
     "robo_svc_diagnostico_gravar(uuid, uuid, jsonb)": _DIAG_GRAVAR,
+    "robo_svc_diagnostico_catalogo(uuid, uuid, jsonb)": _DIAG_CATALOGO,
 }
 
 

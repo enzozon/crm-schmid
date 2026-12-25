@@ -35,6 +35,7 @@ FUNCOES_CRM_ROBO = {
     "robo_svc_ultima_batida(text)",
     "robo_svc_diagnostico_reservar(uuid,uuid,text,boolean)",
     "robo_svc_diagnostico_gravar(uuid,uuid,jsonb)",
+    "robo_svc_diagnostico_catalogo(uuid,uuid,jsonb)",
 }
 
 

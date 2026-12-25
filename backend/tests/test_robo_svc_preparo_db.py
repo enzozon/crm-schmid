@@ -696,6 +696,7 @@ FUNCOES = {
     "robo_svc_ultima_batida": "p_robo",
     "robo_svc_diagnostico_reservar": "p_execucao p_dono p_passo p_tem_chave",
     "robo_svc_diagnostico_gravar": "p_execucao p_dono p_diagnostico",
+    "robo_svc_diagnostico_catalogo": "p_execucao p_dono p_diagnostico",
 }
 CATALOGO = """
     SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text AS dono, p.prosrc,

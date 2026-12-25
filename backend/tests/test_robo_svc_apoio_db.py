@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Connection, Engine, text
 
-from app.robos import batimento, canario, canario_zurich, diagnostico
+from app.robos import batimento, canario, canario_zurich, diagnostico, suhai
 from app.robos import excelsior as robo
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
@@ -26,7 +26,16 @@ from tests.test_robo_excelsior import _owner, execucao
 from tests.test_robo_excelsior import disparado as disparado
 from tests.test_robo_excelsior import par as par
 from tests.test_robo_finalizar import vencer_lease
-from tests.test_robo_svc_preparo_db import _antigas, chamar, linha, recusa, reivindicar
+from tests.test_robo_svc_preparo_db import (
+    DIAG,
+    RECUSADOS,
+    _antigas,
+    _gravados_hoje,
+    chamar,
+    linha,
+    recusa,
+    reivindicar,
+)
 from tests.test_robo_svc_preparo_db import do_t2 as do_t2
 from tests.test_robos_ia_avisos import FALHA, IA_OK, _execucao, _resposta, _texto
 
@@ -38,7 +47,8 @@ BATER = "SELECT robo_svc_bater(:r, :res, :prox, :etapa, 'v1')"
 ULTIMA = "SELECT * FROM robo_svc_ultima_batida(:r)"
 RESERVAR = "SELECT robo_svc_diagnostico_reservar(:x, :d, :passo, :chave)"
 GRAVAR_DIAG = "SELECT robo_svc_diagnostico_gravar(:x, :d, CAST(:diag AS jsonb))"
-OK = json.dumps({"estado": "ok", "causa": "outro"})
+CATALOGAR = "SELECT robo_svc_diagnostico_catalogo(:x, :d, CAST(:diag AS jsonb))"
+OK = json.dumps({**DIAG, "estado": "ok"})
 FINALIZAR = "#btnFinalizar"
 
 
@@ -297,6 +307,34 @@ def test_pedido_e_de_quem_pegou_e_volta_se_o_robo_cair(
     assert recusa(robo_engine, CONCLUIR, p=pedido.id, ok=None) == "parametro_invalido"
 
 
+@pytest.mark.parametrize(("minutos", "situacao"), [(16, "expirado"), (14, "rodando")])
+def test_pedido_que_ficou_rodando_nao_prende_o_botao(
+    minutos: int,
+    situacao: str,
+    par: str,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    """O robô gravou que pegou e caiu: outra conexão só vê `rodando` quando não há mais ninguém."""
+    pedir(equipe["gestor"])
+    assert len(chamar(robo_engine, PEGAR)) == 1  # commit no meio
+    _owner(
+        owner_engine,
+        "UPDATE robo_pedidos SET iniciado_em = now() - make_interval(mins => :m)",
+        m=minutos,
+    )
+    assert chamar(robo_engine, PEGAR) == []
+    (pedido,) = linhas(owner_engine, "robo_pedidos")
+    assert pedido["situacao"] == situacao
+    if situacao == "expirado":
+        assert pedido["resultado"] == "pedido_expirado"
+        assert (pedido["concluido_em"] - pedido["iniciado_em"]).total_seconds() == 15 * 60
+        assert recusa(robo_engine, CONCLUIR, p=pedido["id"], ok=True) == "pedido_perdido"
+        pedir(equipe["gestor"])
+        assert len(chamar(robo_engine, PEGAR)) == 1
+
+
 # --- batimento ---
 
 
@@ -475,6 +513,8 @@ def test_diagnostico_com_a_trava_ou_ate_15_minutos_do_fim(
         assert recusa(robo_engine, RESERVAR, **reserva) == "lease_perdida"
         gravar = {"x": execucao_id, "d": quem, "diag": OK}
         assert recusa(robo_engine, GRAVAR_DIAG, **gravar) == "lease_perdida"
+        catalogar = {"x": execucao_id, "d": quem, "diag": json.dumps(DIAG)}
+        assert recusa(robo_engine, CATALOGAR, **catalogar) == "lease_perdida"
 
     recusadas(execucao(owner_engine)["id"], dono)  # pendente
     recusadas(uuid.uuid4(), dono)
@@ -497,6 +537,101 @@ def test_diagnostico_com_a_trava_ou_ate_15_minutos_do_fim(
     _owner(owner_engine, encerrar, ha="14 minutes")
     chamar(robo_engine, GRAVAR_DIAG, x=id, d=dono, diag=OK)
     assert linha(owner_engine, id)["diagnostico"]["estado"] == "ok"
+    chamar(robo_engine, CATALOGAR, x=id, d=dono, diag=json.dumps({**DIAG, "anexos_orfaos": True}))
+    assert linha(owner_engine, id)["diagnostico"]["anexos_orfaos"] is True
+
+
+@pytest.mark.parametrize("diag", RECUSADOS.values(), ids=RECUSADOS)
+def test_gravar_e_catalogo_recusam_o_que_a_tela_nao_le(
+    diag: Any, par: str, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    id = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    valores = {"x": id, "d": None, "diag": json.dumps(diag)}
+    assert reservar(robo_engine, id) is True
+    assert recusa(robo_engine, GRAVAR_DIAG, **valores) == "parametro_invalido"
+    assert linha(owner_engine, id)["diagnostico"]["estado"] == "chamando"
+    assert recusa(robo_engine, CATALOGAR, **valores) == "parametro_invalido"
+    assert linha(owner_engine, id)["diagnostico"].keys() == {"estado", "em"}
+
+
+ANTES = {
+    "vazio": None,
+    "ia_fora": {"estado": "erro", "em": "2026-12-01T12:00:00+00:00"},
+    "ia_ok": {**DIAG, "explicacao_pt": "Da IA.", "estado": "ok", "em": "2026-12-01T12:00:00+00:00"},
+}
+
+
+@pytest.mark.parametrize("extra", [{}, {"anexos_orfaos": True, "zeros_perdidos": True}], ids=str)
+@pytest.mark.parametrize("antes", ANTES.values(), ids=ANTES)
+def test_diagnostico_do_catalogo_igual_ao_da_suhai(
+    antes: Any, extra: dict[str, Any], par: str, robo_engine: Engine, owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:  # fmt: skip
+    """Inclusive com o dia cheio: não passa pela IA e não gasta vaga."""
+    tenant_id = equipe["gestor"].tenant
+    ocupar_o_dia(owner_engine, tenant_id, par, vagas=1)
+    a, b = (_execucao(owner_engine, tenant_id, par) for _ in range(2))
+    suhai.gravar_diagnostico(owner_engine, a, "site_fora", extra)
+    do_catalogo = linha(owner_engine, a)["diagnostico"]
+    _owner(
+        owner_engine,
+        "UPDATE robo_execucoes SET diagnostico = CAST(:d AS jsonb) WHERE id IN (:a, :b)",
+        d=json.dumps(antes) if antes else None,
+        a=a,
+        b=b,
+    )
+    suhai.gravar_diagnostico(owner_engine, a, "site_fora", extra)
+    enviado = json.dumps({**do_catalogo, "em": "lixo"})
+    chamar(robo_engine, CATALOGAR, x=b, d=None, diag=enviado)
+    gravado = linha(owner_engine, b)["diagnostico"]
+    assert gravado == linha(owner_engine, a)["diagnostico"]
+    # não ocupou a única vaga do dia
+    assert reservar(robo_engine, _execucao(owner_engine, tenant_id, par)) is True
+
+
+def test_catalogo_aceita_o_que_cada_robo_grava_hoje(
+    par: str, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    id = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    formatos = _gravados_hoje(owner_engine, id)
+    for nome in ("mapfre", "suhai", "suhai_enviado", "bradesco", "youse", "metlife"):
+        _owner(owner_engine, "UPDATE robo_execucoes SET diagnostico = NULL")
+        chamar(robo_engine, CATALOGAR, x=id, d=None, diag=json.dumps(formatos[nome]))
+        assert linha(owner_engine, id)["diagnostico"] == formatos[nome], nome
+
+
+def test_catalogo_nao_troca_o_que_ja_esta_gravado(
+    par: str, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    id = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    for ruim in ({"estado": "erro"}, {**DIAG, "estado": "ok"}):  # estado é só da IA
+        valores = {"x": id, "d": None, "diag": json.dumps(ruim)}
+        assert recusa(robo_engine, CATALOGAR, **valores) == "parametro_invalido"
+    assert recusa(robo_engine, CATALOGAR, x=id, d=None, diag=None) == "parametro_invalido"
+    primeiro = {**DIAG, "protocolo_lido": "123"}
+    outro: dict[str, Any] = {
+        **DIAG,
+        "causa": "login",
+        "explicacao_pt": "Outra.",
+        "campos": [],
+        "protocolo_lido": "456",
+        "anexos_orfaos": True,
+    }
+    for diag in (primeiro, outro):
+        chamar(robo_engine, CATALOGAR, x=id, d=None, diag=json.dumps(diag))
+    assert linha(owner_engine, id)["diagnostico"] == {**primeiro, "anexos_orfaos": True}
+
+
+@pytest.mark.parametrize("nivel", ["REPEATABLE READ", "SERIALIZABLE"])
+def test_reserva_so_no_nivel_que_ve_as_outras(
+    nivel: str, par: str, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    """Com foto antiga da tabela, a 31ª do dia passaria."""
+    id = _execucao(owner_engine, equipe["gestor"].tenant, par)
+    preso = robo_engine.execution_options(isolation_level=nivel)
+    valores = {"x": id, "d": None, "passo": "abrir", "chave": True}
+    assert recusa(preso, RESERVAR, **valores) == "isolamento_invalido"
+    assert linha(owner_engine, id)["diagnostico"] is None
 
 
 @pytest.mark.parametrize("primeiro", ["novo", "atual"])
@@ -543,7 +678,7 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(owner_engine: Engine) -> None:
     antigas, todas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
     apoio = ("canario", "pedido", "bater", "ultima", "diagnostico")
     preparo = [f for f in todas if f.proname.split("_")[2] not in apoio]
-    assert (len(todas), len(preparo)) == (14, 6)
+    assert (len(todas), len(preparo)) == (15, 6)
     try:
         desce = _alembic("downgrade", "0112")
         assert desce.returncode == 0, desce.stderr
