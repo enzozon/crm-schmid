@@ -324,6 +324,10 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(
     antigas, todas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
     com = set(_owner(owner_engine, tabelas).scalars())
     gasto_antes = saldos(owner_engine)
+    historico = (
+        "SELECT has_function_privilege('crm_robo', oid, 'EXECUTE') FROM pg_proc"
+        " WHERE proname = 'robo_registrar_rodada'"
+    )
     try:
         desce = _alembic("downgrade", "0114")
         assert desce.returncode == 0, desce.stderr
@@ -335,9 +339,11 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(
         assert com - set(_owner(owner_engine, tabelas).scalars()) == {"robo_ia_reservas"}
         assert _antigas(owner_engine) == antigas
         assert saldos(owner_engine) == gasto_antes
+        assert _owner(owner_engine, historico).scalar_one() is False
     finally:
         sobe = _alembic("upgrade", "head")
         assert sobe.returncode == 0, sobe.stderr
     assert _owner(owner_engine, nomes).all() == todas
     assert set(_owner(owner_engine, tabelas).scalars()) == com
+    assert _owner(owner_engine, historico).scalar_one() is True
     assert _antigas(owner_engine) == antigas
