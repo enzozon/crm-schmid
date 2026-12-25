@@ -1,0 +1,137 @@
+# ruff: noqa: F811, E402
+"""Cotações da Justos gravadas por corretora e mês (#564): só dados fictícios, PostgreSQL com
+RLS."""
+
+import os
+import subprocess
+from datetime import date
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from tests.conftest import criar_sessao
+from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
+from tests.test_justos_db import sql
+from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
+
+A, B = (gerar_cnpj(f"{n}0000000000{n}"[:12]) for n in (1, 2))
+FEV = date(2026, 2, 1)
+TABELAS = ("justos_cotacoes", "justos_cotacoes_meses")
+
+
+def semear(engine: Engine, time: Time, *linhas: tuple[str, str | None, int]) -> None:
+    sql(
+        engine,
+        "INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto)"
+        " VALUES(:t,:m,now(),false)",
+        t=time.tenant,
+        m=FEV,
+    )
+    for slug, documento, total in linhas:
+        sql(
+            engine,
+            "INSERT INTO justos_cotacoes(tenant_id,competencia,slug,documento,a_conferir,total,"
+            "lida_em) VALUES(:t,:m,:s,:d,:a,:n,now())",
+            t=time.tenant,
+            m=FEV,
+            s=slug,
+            d=documento,
+            a=None if documento else "sem_ligacao",
+            n=total,
+        )
+
+
+def visiveis(app_engine: Engine, owner_engine: Engine, time: Time, quem: str) -> list[str]:
+    token = criar_sessao(owner_engine, time.tenant, time.ids[quem])
+    with app_engine.begin() as conn:
+        contexto(conn, time.tenant, token)
+        return list(conn.execute(text("SELECT slug FROM justos_cotacoes ORDER BY slug")).scalars())
+
+
+def test_isolamento_entre_inquilinos_e_so_leitura(
+    time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine
+) -> None:
+    semear(owner_engine, time_a, ("alfa", A, 5))
+    semear(owner_engine, time_b, ("beta", A, 7))
+    for time, slug in ((time_a, "alfa"), (time_b, "beta")):
+        assert visiveis(app_engine, owner_engine, time, "editor") == [slug]
+        token = criar_sessao(owner_engine, time.tenant, time.ids["editor"])
+        with app_engine.begin() as conn:
+            contexto(conn, time.tenant, token)
+            for tabela in TABELAS:
+                donos = conn.execute(text(f"SELECT tenant_id FROM {tabela}")).scalars()
+                assert list(donos) == [time.tenant]
+    with app_engine.begin() as conn:  # sem sessão não há papel
+        contexto(conn, time_a.tenant, None)
+        for tabela in TABELAS:
+            assert conn.execute(text(f"SELECT count(*) FROM {tabela}")).scalar_one() == 0
+    grants = sql(
+        owner_engine,
+        "SELECT r,t,p FROM unnest(ARRAY['crm_app','crm_auth','crm_publico']) r,"
+        " unnest(CAST(:t AS text[])) t,"
+        " unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p"
+        " WHERE has_table_privilege(r,t,p)",
+        t=list(TABELAS),
+    )
+    assert {tuple(g) for g in grants} == {("crm_app", t, "SELECT") for t in TABELAS}
+
+
+def test_comercial_so_ve_a_propria_carteira(
+    time_a: Time, app_engine: Engine, owner_engine: Engine
+) -> None:
+    with owner_engine.begin() as conn:
+        for quem, documento in (("davi", A), ("lia", B)):
+            inserir_corretor(
+                conn, time_a.tenant, time_a.ids[quem], quem, tipo="pj", documento=documento
+            )
+    semear(owner_engine, time_a, ("alfa", A, 5), ("beta", B, 7), ("sem-ligacao", None, 9))
+    assert visiveis(app_engine, owner_engine, time_a, "davi") == ["alfa"]
+    assert visiveis(app_engine, owner_engine, time_a, "gestor") == ["alfa", "beta", "sem-ligacao"]
+
+
+INCOERENTES = (
+    "total=NULL",  # sem contagem e sem falha
+    "total=-1",
+    "mensais=1",  # divisão pela metade
+    "mensais=1, anuais=1",  # não soma o total
+    "documento=NULL",  # sem ligação e sem motivo
+    "a_conferir='sem_ligacao'",  # ligada e a conferir
+    "falha='Texto livre'",
+)
+
+
+def test_banco_recusa_linha_incoerente(time_a: Time, owner_engine: Engine) -> None:
+    semear(owner_engine, time_a, ("alfa", A, 5))
+    for mudanca in INCOERENTES:  # um teste só: preparar o banco custa segundos
+        with pytest.raises(DBAPIError, match="violates check constraint"):
+            sql(owner_engine, f"UPDATE justos_cotacoes SET {mudanca}")
+            pytest.fail(f"o banco aceitou {mudanca}")
+    with pytest.raises(DBAPIError, match="violates check constraint"):
+        sql(owner_engine, "UPDATE justos_cotacoes_meses SET competencia='2026-02-02'")
+
+
+def test_migracao_desce_e_sobe(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def alembic(*args: str, recusa: str = "") -> None:
+        raiz = Path(__file__).resolve().parents[1]
+        r = subprocess.run(["alembic", *args], cwd=raiz, capture_output=True, text=True)
+        assert (r.returncode != 0) is bool(recusa) and recusa in r.stderr, r.stderr
+
+    semear(owner_engine, time_a, ("alfa", A, 5))
+    monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
+    alembic("downgrade", "0117", recusa="0118 recusado")
+    assert sql(owner_engine, "SELECT total FROM justos_cotacoes")[0].total == 5
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
+    try:
+        alembic("downgrade", "0117")
+        for tabela in TABELAS:
+            assert sql(owner_engine, "SELECT to_regclass(:t)", t=tabela)[0][0] is None
+    finally:
+        alembic("upgrade", "head")
+    semear(owner_engine, time_a, ("alfa", A, 5))
