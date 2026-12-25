@@ -168,7 +168,7 @@ function AppRoutes() {
     return <InvitePage />;
   }
 
-  if (location.pathname === '/termos') return <TermosPage />;
+  if (location.pathname === '/termos' || location.pathname === '/termos/') return <TermosPage />;
 
   if (status === 'loading') {
     return (

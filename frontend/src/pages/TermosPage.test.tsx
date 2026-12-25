@@ -4,8 +4,8 @@ import { App } from '../App';
 
 afterEach(() => vi.restoreAllMocks());
 
-it('abre os termos sem login e cita o Google Maps', async () => {
-  window.history.replaceState(null, '', '/termos');
+it.each(['/termos', '/termos/'])('abre %s sem login e cita o Google Maps', async (caminho) => {
+  window.history.replaceState(null, '', caminho);
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }));
   render(<App />);
   expect(
