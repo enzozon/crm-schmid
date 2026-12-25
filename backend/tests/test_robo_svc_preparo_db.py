@@ -97,15 +97,13 @@ def linha(owner_engine: Engine, execucao_id: uuid.UUID) -> dict[str, Any]:
     )
 
 
-@pytest.fixture
-def do_t2(disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> str:
-    """Cópia do pedido no segundo inquilino, com outro nome, depois na fila."""
-    t2 = equipe["gestor_t2"].tenant
+def _copia_pedido(owner_engine: Engine, tenant_id: uuid.UUID, razao_social: str) -> uuid.UUID:
     pedido_id = uuid.uuid4()
     novo = {
         "id": str(pedido_id),
-        "tenant_id": str(t2),
-        "razao_social": "Corretora Do Segundo Ltda",
+        "tenant_id": str(tenant_id),
+        "protocolo": pedido_id.hex[:10].upper(),
+        "razao_social": razao_social,
         "token_hash": None,
         "corretor_id": None,
         "responsavel_id": None,
@@ -113,9 +111,18 @@ def do_t2(disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> st
     _owner(
         owner_engine,
         "INSERT INTO pedidos_cadastro SELECT n.* FROM pedidos_cadastro p,"
-        " jsonb_populate_record(p, CAST(:n AS jsonb)) n",
+        " jsonb_populate_record(p, CAST(:n AS jsonb)) n"
+        " WHERE p.id = (SELECT id FROM pedidos_cadastro ORDER BY criado_em, id LIMIT 1)",
         n=json.dumps(novo),
     )
+    return pedido_id
+
+
+@pytest.fixture
+def do_t2(disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> str:
+    """Cópia do pedido no segundo inquilino, com outro nome, depois na fila."""
+    t2 = equipe["gestor_t2"].tenant
+    pedido_id = _copia_pedido(owner_engine, t2, "Corretora Do Segundo Ltda")
     par_id = _owner(
         owner_engine,
         "INSERT INTO pedido_seguradoras (tenant_id, pedido_id, seguradora, cnpj, status)"
@@ -343,13 +350,18 @@ def test_envio_vencido_depois_do_clique_fica_indeterminado(
 # --- snapshot, documentos, config ---
 
 
-def _documento(owner_engine: Engine, chave: str, situacao: str = "ok") -> None:
+def _documento(
+    owner_engine: Engine, chave: str, situacao: str = "ok", pedido_id: uuid.UUID | None = None
+) -> None:
+    """Sem pedido_id, vai para o pedido do par da Excelsior (só pode haver um)."""
     _owner(
         owner_engine,
         "INSERT INTO pedido_documentos (tenant_id, pedido_id, tipo, storage_chave, mime, tamanho,"
-        " sha256, situacao) SELECT tenant_id, pedido_id, 'contrato_social', :c, 'application/pdf',"
-        " 10, sha256(convert_to(:c, 'UTF8')), :s FROM pedido_seguradoras"
-        " WHERE seguradora = 'excelsior'",
+        " sha256, situacao) SELECT tenant_id, id, 'contrato_social', :c, 'application/pdf',"
+        " 10, sha256(convert_to(:c, 'UTF8')), :s FROM pedidos_cadastro"
+        " WHERE id = coalesce(CAST(:p AS uuid),"
+        " (SELECT pedido_id FROM pedido_seguradoras WHERE seguradora = 'excelsior'))",
+        p=pedido_id,
         c=chave,
         s=situacao,
     )
@@ -375,6 +387,21 @@ def test_documentos_so_os_ok_do_pedido(
         "tamanho",
         "sha256",
     )
+
+
+def test_documentos_nunca_de_outro_pedido_nem_de_outro_inquilino(
+    do_t2: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    dono, dono_t2 = uuid.uuid4(), uuid.uuid4()
+    meu, do_outro = reivindicar(robo_engine, dono), reivindicar(robo_engine, dono_t2)
+    assert meu.tenant_id != do_outro.tenant_id
+    vizinho = _copia_pedido(owner_engine, meu.tenant_id, "Corretora Vizinha Ltda")
+    _documento(owner_engine, "f/meu", pedido_id=meu.pedido_id)
+    _documento(owner_engine, "f/vizinho", pedido_id=vizinho)
+    _documento(owner_engine, "f/t2", pedido_id=do_outro.pedido_id)
+    for exe, quem, chave in ((meu, dono, "f/meu"), (do_outro, dono_t2, "f/t2")):
+        lidos = chamar(robo_engine, COM_TRAVA["documentos"], x=exe.id, d=quem)
+        assert [d.storage_chave for d in lidos] == [chave]
 
 
 def test_config_da_seguradora(par: str, robo_engine: Engine, owner_engine: Engine) -> None:
@@ -530,7 +557,7 @@ def test_desce_e_sobe_de_novo(owner_engine: Engine) -> None:
     antigas, novas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
     assert len(novas) == 6
     try:
-        desce = _alembic("downgrade", "0098")
+        desce = _alembic("downgrade", _migracao().down_revision)
         assert desce.returncode == 0, desce.stderr
         assert _owner(owner_engine, nomes).all() == []
         assert _antigas(owner_engine) == antigas
