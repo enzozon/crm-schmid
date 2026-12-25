@@ -89,7 +89,9 @@ function responderScript() {
       mapas += 1;
     }
     addListener(evento: string, ouvinte: () => void) {
-      if (evento !== 'idle') return;
+      // Como o real: o mapa sossega (idle) mesmo sem nenhuma imagem de fundo.
+      if (evento === 'idle') ouvinte();
+      if (evento !== 'tilesloaded') return;
       desenhar = ouvinte;
       if (desenha) ouvinte();
     }
@@ -286,7 +288,7 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(mapas).toBe(1);
   }
 
-  it('mapa criado que nunca desenha vai para o 3D em 15 s, e a nova tentativa recupera', async () => {
+  it('mapa parado (idle) sem imagem de fundo vai para o 3D em 15 s, e a nova tentativa recupera', async () => {
     await abrirSemDesenhar();
     expect(screen.getByText('Abrindo o Google Maps…')).toBeVisible();
     await avancar(14_000);

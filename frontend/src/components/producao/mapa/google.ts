@@ -27,7 +27,7 @@ export class FalhaMapa extends Error {
 export interface MapaGoogle {
   elemento: HTMLDivElement;
   mapa: google.maps.Map;
-  /** Resolve no primeiro desenho: criar o mapa não falha quando os módulos do Google não chegam. */
+  /** Resolve com as imagens de fundo na tela: criar o mapa não falha sem elas, e o `idle` vem mesmo assim. */
   desenhado: Promise<unknown>;
 }
 
@@ -130,7 +130,6 @@ async function abrir(): Promise<MapaGoogle> {
     fullscreenControl: false,
   });
   const desenhado = new Promise<void>((resolve) => {
-    mapa.addListener('idle', () => resolve());
     mapa.addListener('tilesloaded', () => resolve());
   });
   return { elemento, mapa, desenhado };
