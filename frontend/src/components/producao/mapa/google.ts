@@ -27,9 +27,12 @@ export class FalhaMapa extends Error {
 export interface MapaGoogle {
   elemento: HTMLDivElement;
   mapa: google.maps.Map;
+  /** Resolve no primeiro desenho: criar o mapa não falha quando os módulos do Google não chegam. */
+  desenhado: Promise<unknown>;
 }
 
-const ESPERA = 15_000;
+export const ESPERA = 15_000;
+const ENDERECO = 'https://maps.googleapis.com/maps/api/js';
 const RETORNO = '__crmMapaPronto';
 
 type Janela = Window & { [RETORNO]?: () => void; gm_authFailure?: () => void };
@@ -55,6 +58,15 @@ export function aoRecusar(ouvinte: () => void) {
   };
 }
 
+function comPrazo<T>(espera: Promise<T>, motivo: Motivo) {
+  const prazo = new Promise<never>((_, rejeitar) => {
+    setTimeout(rejeitar, ESPERA);
+  });
+  return Promise.race([espera, prazo]).catch(() => {
+    throw new FalhaMapa(motivo);
+  });
+}
+
 function carregarScript(chaveApi: string) {
   return new Promise<void>((resolve, reject) => {
     const janela = window as Janela;
@@ -77,7 +89,7 @@ function carregarScript(chaveApi: string) {
     };
     script.async = true;
     script.onerror = falhar;
-    script.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({
+    script.src = `${ENDERECO}?${new URLSearchParams({
       key: chaveApi,
       v: 'quarterly',
       loading: 'async',
@@ -102,9 +114,10 @@ async function abrir(): Promise<MapaGoogle> {
     chave = abertura.chave;
   }
   if (!window.google?.maps) await carregarScript(chave);
-  const { Map: Mapa, RenderingType } = (await google.maps.importLibrary('maps').catch(() => {
-    throw new FalhaMapa('sem_rede');
-  })) as google.maps.MapsLibrary;
+  const { Map: Mapa, RenderingType } = (await comPrazo(
+    google.maps.importLibrary('maps'),
+    'sem_rede',
+  )) as google.maps.MapsLibrary;
   if (recusada) throw new FalhaMapa('chave_recusada');
   const elemento = document.createElement('div');
   elemento.className = 'google-tela';
@@ -118,15 +131,26 @@ async function abrir(): Promise<MapaGoogle> {
     mapTypeControl: false,
     fullscreenControl: false,
   });
-  return { elemento, mapa };
+  const desenhado = new Promise<void>((resolve) => {
+    mapa.addListener('idle', () => resolve());
+    mapa.addListener('tilesloaded', () => resolve());
+  });
+  return { elemento, mapa, desenhado };
 }
 
 /** Uma instância e uma abertura por sessão da tela (regras 10 e 11). */
 export function obterMapa(): Promise<MapaGoogle> {
   if (recusada) return Promise.reject(new FalhaMapa('chave_recusada'));
   sessao ??= abrir().catch((e: unknown) => {
-    sessao = null;
+    descartarMapa();
     throw e instanceof FalhaMapa ? e : new FalhaMapa('sem_rede');
   });
   return sessao;
+}
+
+/** O Google que carregou pela metade não se recupera sozinho: a nova tentativa baixa o Google de novo. */
+export function descartarMapa() {
+  sessao = null;
+  delete (window as { google?: unknown }).google;
+  document.querySelector(`script[src^="${ENDERECO}"]`)?.remove();
 }

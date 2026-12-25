@@ -7,7 +7,10 @@ const camada = vi.hoisted(() => ({ props: [] as { layers: { props: { data: unkno
 vi.mock('@deck.gl/google-maps', () => ({
   GoogleMapsOverlay: class {
     setMap() {}
-    finalize() {}
+    // Como a real: sem o Google na página, desfazer a camada lança erro.
+    finalize() {
+      if (!window.google) throw new Error('google is not defined');
+    }
     setProps(props: (typeof camada.props)[number]) {
       camada.props.push(props);
     }
@@ -70,6 +73,9 @@ const dados: RegioesProducao = {
 let aberturas = 0;
 let mapas = 0;
 let placa = true;
+let desenha = true;
+let desenhar: () => void = () => {};
+let verMapa: (visivel: boolean) => void = () => {};
 const panTo = vi.fn();
 const pedidosFora: string[] = [];
 
@@ -81,6 +87,11 @@ function responderScript() {
   class Mapa {
     constructor() {
       mapas += 1;
+    }
+    addListener(evento: string, ouvinte: () => void) {
+      if (evento !== 'idle') return;
+      desenhar = ouvinte;
+      if (desenha) ouvinte();
     }
     setOptions() {}
     setZoom() {}
@@ -121,10 +132,23 @@ describe('Mapa das corretoras com Google Maps', () => {
     aberturas = 0;
     mapas = 0;
     placa = true;
+    desenha = true;
     camada.props = [];
     pedidosFora.length = 0;
     panTo.mockClear();
     vi.stubGlobal('WebGL2RenderingContext', class {});
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(avisar: (entradas: { isIntersecting: boolean }[]) => void) {
+          verMapa = (isIntersecting) => avisar([{ isIntersecting }]);
+        }
+        observe() {
+          verMapa(true);
+        }
+        disconnect() {}
+      },
+    );
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
       () => (placa ? { getExtension: () => null } : null) as never,
     );
@@ -246,5 +270,51 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(aviso).toBeVisible();
     expect(aviso).not.toHaveTextContent(CHAVE);
     expect(within(document.body).queryByText('Tentar o Google Maps')).toBeNull();
+  });
+
+  const avancar = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  async function abrirSemDesenhar() {
+    desenha = false;
+    await abrir(pode);
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    vi.useFakeTimers();
+    await act(async () => responderScript());
+    await avancar(0);
+    expect(mapas).toBe(1);
+  }
+
+  it('mapa criado que nunca desenha vai para o 3D em 15 s, e a nova tentativa recupera', async () => {
+    await abrirSemDesenhar();
+    expect(screen.getByText('Abrindo o Google Maps…')).toBeVisible();
+    await avancar(14_000);
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    await avancar(1_500);
+    expect(screen.getByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    vi.useRealTimers();
+    desenha = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    await act(async () => responderScript());
+    await waitFor(() => expect(camada.props.length).toBeGreaterThan(0));
+    expect(screen.queryByText('Abrindo o Google Maps…')).toBeNull();
+    expect(aberturas).toBe(1);
+  });
+
+  it('o prazo do desenho não corre com o mapa fora da área visível', async () => {
+    await abrirSemDesenhar();
+    await avancar(5_000);
+    act(() => verMapa(false));
+    await avancar(60_000);
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    act(() => verMapa(true));
+    await avancar(5_000);
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    await act(async () => desenhar());
+    await avancar(60_000);
+    expect(screen.queryByText('Abrindo o Google Maps…')).toBeNull();
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    expect(camada.props.length).toBeGreaterThan(0);
   });
 });

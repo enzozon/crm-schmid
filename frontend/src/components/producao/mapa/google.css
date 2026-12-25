@@ -13,6 +13,10 @@
 .mapa-coluna > .seg-control {
   justify-self: start;
 }
+/* O 3D traz col-12: aqui criaria 12 colunas e o aviso cairia sobre os botões. */
+.mapa-coluna > .col-12 {
+  grid-column: 1;
+}
 .google-vista {
   position: relative;
   height: 560px;
@@ -30,6 +34,9 @@
   display: grid;
   place-items: center;
   margin: 0;
+  /* Cobre o quadro vazio do Google até o primeiro desenho. */
+  z-index: 1;
+  background: var(--bg-canvas);
   color: var(--text-secondary);
 }
 .google-motivo {

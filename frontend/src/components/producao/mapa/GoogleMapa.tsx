@@ -2,7 +2,7 @@ import { GoogleMapsOverlay } from '@deck.gl/google-maps';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { agrupar, camadas, type Pino } from './camadas';
-import { aoRecusar, FalhaMapa, obterMapa, type Motivo } from './google';
+import { aoRecusar, descartarMapa, ESPERA, FalhaMapa, obterMapa, type Motivo } from './google';
 
 const ESCURO: google.maps.MapTypeStyle[] = [
   { elementType: 'geometry', stylers: [{ color: '#232b36' }] },
@@ -49,14 +49,12 @@ export default function GoogleMapa({
     };
     const parar = aoRecusar(() => avisar('chave_recusada'));
     obterMapa().then(
-      ({ elemento, mapa }) => {
+      ({ elemento, mapa, desenhado }) => {
         if (!ativo) return;
         const perdeu = () => avisar('contexto');
         // O evento não sobe pela árvore: só a fase de captura alcança o canvas da deck.gl.
         elemento.addEventListener('webglcontextlost', perdeu, true);
         caixa.current!.append(elemento);
-        const camada = new GoogleMapsOverlay({ interleaved: false, onError: perdeu });
-        camada.setMap(mapa);
         const pintar = () =>
           mapa.setOptions({
             styles: document.documentElement.dataset.theme === 'dark' ? ESCURO : null,
@@ -67,11 +65,38 @@ export default function GoogleMapa({
           attributes: true,
           attributeFilter: ['data-theme'],
         });
-        setPronto({ mapa, camada });
+        // Só conta o tempo com o mapa à vista: fora dela o Google não desenha.
+        let visivel = false;
+        const vista = new IntersectionObserver((entradas) => {
+          visivel = entradas.at(-1)!.isIntersecting;
+        });
+        vista.observe(caixa.current!);
+        let camada: GoogleMapsOverlay | undefined;
+        let esperado = 0;
+        const relogio = setInterval(() => {
+          if (!visivel || document.hidden) return;
+          esperado += 1000;
+          if (esperado < ESPERA) return;
+          descartarMapa();
+          avisar('sem_rede');
+        }, 1000);
+        const pararRelogio = () => {
+          clearInterval(relogio);
+          vista.disconnect();
+        };
+        void desenhado.then(() => {
+          pararRelogio();
+          if (!ativo) return;
+          // Só agora: sem os módulos do Google, desfazer a camada lança erro e derruba a página.
+          camada = new GoogleMapsOverlay({ interleaved: false, onError: perdeu });
+          camada.setMap(mapa);
+          setPronto({ mapa, camada });
+        });
         desfazer = () => {
+          pararRelogio();
           tema.disconnect();
           elemento.removeEventListener('webglcontextlost', perdeu, true);
-          camada.finalize();
+          camada?.finalize();
           elemento.remove();
         };
       },
