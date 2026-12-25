@@ -301,6 +301,34 @@ def test_mensal_que_muda_de_mes_segura_desde_o_mes_em_que_contava(novembro: Cena
     assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 13000, 0)
 
 
+def test_emitida_do_mes_com_mensal_a_conferir_nao_confere(novembro: Cenario) -> None:
+    c = novembro
+
+    def selo(medida: str, mes: date = NOV) -> tuple[Any, ...]:
+        [r] = sql(
+            c.engine,
+            "SELECT situacao,motivo,arquivo,banco FROM conferencias"
+            " WHERE tenant_id=:t AND mes=:m AND medida=:d",
+            t=c.time.tenant,
+            m=mes,
+            d=medida,
+        )
+        return tuple(r)
+
+    assert c.coletar(date(2026, 11, 25), [ANUAL_NOV, MENSAL_NOV[0], OUTUBRO]) is True
+    assert selo("emitida") == ("confere", None, 13000, 13000)
+    # a cobrança de novembro sumiu e outubro está ilegível: a venda falta no arquivo e no CRM
+    assert c.coletar(date(2026, 12, 1), [ANUAL_NOV, MENSAL_NOV[1], *ILEGIVEL]) is True
+    assert (c.aberta, c.nas_metas(NOV)) == (NOV, 10000)
+    assert selo("emitida") == ("parcial", "historico_incompleto", 10000, 10000)
+    assert selo("emissoes") == ("parcial", "historico_incompleto", 1, 1)
+    assert selo("liquida")[0] == "parcial"
+    # o portal voltou ao normal
+    assert c.coletar(date(2026, 12, 2), [ANUAL_NOV, *MENSAL_NOV, OUTUBRO]) is True
+    assert (c.aberta, c.nas_metas(NOV)) == (DEZ, 13000)
+    assert selo("emitida") == ("confere", None, 13000, 13000)
+
+
 def fechar_como_antes(c: Cenario) -> None:
     """Até a 0111 o mês fechava sem a mensal a conferir: pode haver registro assim no banco."""
     assert c.aberta == NOV

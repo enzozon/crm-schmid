@@ -321,7 +321,7 @@ def _gravar(
             db, tenant, ident, extratos, apuracao.defeitos, agora, falha_apolices, situacoes
         )
         falhas_prova += conferencia.conferir(
-            db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista)
+            db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista), a_conferir
         )
         try:
             puladas = db.scalar(

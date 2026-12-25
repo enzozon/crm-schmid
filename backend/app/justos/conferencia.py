@@ -9,7 +9,7 @@ Escrito a partir das specs 045, 046, 052 e 053 e da auditoria, sem importar nada
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -847,7 +847,7 @@ def _medir_mes(
 
 def _calcular(
     db: Session, tenant: UUID, titular: UUID, publicar: list[dict[str, Any]], agora: datetime,
-    conferida: bool,
+    conferida: bool, a_conferir: Collection[str],
 ) -> tuple[list[Resultado], set[str] | None]:  # fmt: skip
     """Os resultados e as apólices do extrato; None no lugar delas se algum mês ficou sem ler."""
     indice: dict[date, str] = {
@@ -922,7 +922,7 @@ def _calcular(
             originais.add("parcelas_mudaram")
         resultados += _medir_mes(
             mes, meses[mes], banco, pela_prova, pelo_crm, len(do_mes),
-            any(v.apolice in duvidas for v in do_mes),
+            str(mes) in a_conferir or any(v.apolice in duvidas for v in do_mes),
             max(filter(None, originais), default=None), conferida,
             cancelados.get(mes, _Cancelado()), sem_lista,
         )  # fmt: skip
@@ -973,11 +973,12 @@ def _gravar_faltas(db: Session, tenant: UUID, agora: datetime, faltas: set[str])
 
 def conferir(
     db: Session, tenant: UUID, importacao: UUID, agora: datetime, conferida: bool,
-    ativas: Callable[[], set[str] | None],
+    ativas: Callable[[], set[str] | None], a_conferir: Collection[str],
 ) -> list[str]:  # fmt: skip
     """Confere a posição `importacao` com os arquivos da coleta de `agora` e guarda o resultado, na
     transação e com a trava da coleta. `conferida` é falso quando a coleta não conferiu os
-    cancelamentos; `ativas` dá os códigos das anuais ativas na lista do portal, se ela foi lida.
+    cancelamentos; `ativas` dá os códigos das anuais ativas na lista do portal, se ela foi lida;
+    `a_conferir` são os meses com mensal fora das Metas à espera de prova (spec 046, regra 15).
     Nunca derruba a coleta: em falha os meses ficam sem prova, e volta só o código."""
     try:
         with db.begin_nested():
@@ -991,7 +992,9 @@ def conferir(
             publicar = payload["months"]
         try:
             with db.begin_nested():
-                resultados, no_extrato = _calcular(db, tenant, titular, publicar, agora, conferida)
+                resultados, no_extrato = _calcular(
+                    db, tenant, titular, publicar, agora, conferida, a_conferir
+                )
                 _gravar(db, tenant, importacao, agora, resultados)
                 # Com mês sem ler, a falta pode ser nossa e não do portal: fica a lista de antes.
                 da_lista = ativas()
