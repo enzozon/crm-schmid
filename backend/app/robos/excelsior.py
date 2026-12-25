@@ -52,12 +52,12 @@ from urllib.parse import urljoin, urlparse
 from playwright.sync_api import BrowserContext, Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db import sqlalchemy_url
 from app.robos import batimento, configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
+from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
 from app.robos.previa import (
     UrlRecusada,
@@ -1338,7 +1338,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos import canario, finalizar
@@ -1354,7 +1355,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     limpar_falhas(pasta_falhas())  # retenção de 30 dias vale mesmo sem falha nova
     limpar_prints()
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         while True:
