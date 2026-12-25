@@ -205,7 +205,8 @@ def test_falha_de_transporte_retem_reserva_e_da_vez_a_outro_documento(
     primeiro = enviar(portal, token, INJECAO)
     assert primeiro.status_code == 201, primeiro.text
     documento = primeiro.json()["id"]
-    outro = enviar(portal, token, INJECAO)
+    # mesmo tamanho (mesma estimativa), conteúdo diferente: arquivo repetido é recusado (#518)
+    outro = enviar(portal, token, INJECAO.replace(b"ficticio", b"ficticia"))
     assert outro.status_code == 201, outro.text
     erro = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.invalid"))
     cliente = Falso(erro=erro)

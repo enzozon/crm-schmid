@@ -7,10 +7,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import IntegrityError
 
 from app.cli import main as cli
@@ -430,6 +431,77 @@ def _preparo(owner_engine: Engine, par: str, situacao: str, motivo: str | None =
                 {"par": par, "s": situacao, "m": motivo},
             ).scalar_one()
         )
+
+
+def test_ultima_previa_pronta_por_seguradora(
+    par: str, equipe: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    def ultimas(papel: str) -> dict[str, str | None]:
+        cartoes = interno(equipe[papel]).get("/robos").json()
+        return {c["robo"]: c["ultima_previa_em"] for c in cartoes}
+
+    def datar(execucao: str, quando: datetime) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE robo_execucoes SET criado_em=:q, concluido_em=:q WHERE id=:id"),
+                {"q": quando, "id": execucao},
+            )
+
+    assert set(ultimas("gestor").values()) == {None}
+    agora = datetime.now(UTC)
+    antiga, recente = agora - timedelta(days=60), agora - timedelta(days=40)
+    datar(_preparo(owner_engine, par, "previa_pronta"), antiga)
+    previa = _preparo(owner_engine, par, "previa_pronta")
+    datar(previa, recente)
+    # o que veio depois não é prévia pronta: uma falha e um envio
+    _preparo(owner_engine, par, "revisao_manual", "tela")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,etapa,situacao,concluido_em,
+                previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash,intencao_clique_em,
+                protocolo_seguradora)
+            SELECT tenant_id,par_id,'finalizar','enviado',now(),id,
+                (SELECT u.id FROM usuarios u WHERE u.tenant_id=e.tenant_id LIMIT 1),now(),
+                previa_sha256,now(),'PROT-FICT'
+            FROM robo_execucoes e WHERE id=:previa
+        """),
+            {"previa": previa},
+        )
+    consultas: list[str] = []
+
+    def anotar(_c: Any, _cur: Any, sql: str, *_: Any) -> None:
+        consultas.append(sql)
+
+    event.listen(Engine, "before_cursor_execute", anotar)
+    try:
+        vistas = ultimas("administrativo")
+    finally:
+        event.remove(Engine, "before_cursor_execute", anotar)
+    # uma leitura dos eventos, e nunca a lista de todos os envios
+    assert sum("robos_eventos()" in sql for sql in consultas) == 1
+    assert not any("cadastro_envios_robo" in sql for sql in consultas)
+    assert datetime.fromisoformat(vistas.pop("excelsior") or "") == recente
+    assert set(vistas.values()) == {None}
+    assert set(ultimas("gestor_t2").values()) == {None}
+    # conciliado pelo robô e seguido de outra finalização do par: continua não sendo prévia
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE robo_execucoes SET motivo='reconciliado_auto', criado_em=now()-interval '1 hour'
+             WHERE etapa='finalizar'
+        """)
+        )
+        conn.execute(
+            text("""
+            INSERT INTO robo_execucoes (tenant_id,par_id,etapa,situacao,motivo,concluido_em,
+                previa_execucao_id,aprovada_por,aprovada_em,aprovada_hash)
+            SELECT tenant_id,par_id,'finalizar','abortada','tela',now(),previa_execucao_id,
+                aprovada_por,now(),aprovada_hash
+            FROM robo_execucoes WHERE etapa='finalizar'
+        """)
+        )
+    assert datetime.fromisoformat(ultimas("gestor")["excelsior"] or "") == recente
 
 
 def _envio(owner_engine: Engine, previa: str, situacao: str) -> None:

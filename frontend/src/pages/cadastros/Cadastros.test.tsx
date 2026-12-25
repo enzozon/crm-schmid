@@ -2059,6 +2059,7 @@ describe('Cadastros — anexar documento pelo CRM (spec 032)', () => {
     [413, {}, /10 MB/],
     [422, { detail: { campo: 'arquivo' } }, /PDF, JPG ou PNG válido/],
     [422, { detail: { campo: 'cota' } }, /limite de arquivos/],
+    [422, { detail: { campo: 'duplicado' } }, /mesmo arquivo já está anexado/],
     [503, {}, /indisponível/],
   ])('erro %i exibe mensagem em português no diálogo e preserva o arquivo escolhido', async (status, corpo, padrao) => {
     let falhar = true;
