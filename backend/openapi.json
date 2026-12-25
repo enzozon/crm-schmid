@@ -3190,6 +3190,113 @@
         }
       }
     },
+    "/producao/fechamento": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Consultar",
+        "description": "O m\u00eas pedido, ou o anterior. S\u00f3 as seguradoras e as linhas que a pessoa pode ver.",
+        "operationId": "consultar_producao_fechamento_get",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mes"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FechamentoMensal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/fechamento/marcas": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Marcar",
+        "operationId": "marcar_producao_fechamento_marcas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NovaMarca"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeguradoraFechamento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -23620,6 +23727,33 @@
         ],
         "title": "Fechamento"
       },
+      "FechamentoMensal": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "pode_marcar": {
+            "type": "boolean",
+            "title": "Pode Marcar"
+          },
+          "seguradoras": {
+            "items": {
+              "$ref": "#/components/schemas/SeguradoraFechamento"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "pode_marcar",
+          "seguradoras"
+        ],
+        "title": "FechamentoMensal"
+      },
       "FechamentoPendenteJustos": {
         "properties": {
           "competencias": {
@@ -27468,6 +27602,37 @@
         ],
         "title": "LoteSaida"
       },
+      "MarcaFechamento": {
+        "properties": {
+          "por": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Por"
+          },
+          "em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Em"
+          },
+          "mudou": {
+            "type": "boolean",
+            "title": "Mudou"
+          }
+        },
+        "type": "object",
+        "required": [
+          "por",
+          "em",
+          "mudou"
+        ],
+        "title": "MarcaFechamento"
+      },
       "Marcacao": {
         "properties": {
           "acao": {
@@ -27805,6 +27970,132 @@
           "situacao"
         ],
         "title": "MedidaConferidaBradesco"
+      },
+      "MedidaFechamento": {
+        "properties": {
+          "medida": {
+            "type": "string",
+            "title": "Medida"
+          },
+          "periodo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mes",
+                  "ano"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periodo"
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Produto"
+          },
+          "unidade": {
+            "type": "string",
+            "enum": [
+              "reais",
+              "quantidade"
+            ],
+            "title": "Unidade"
+          },
+          "portal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portal"
+          },
+          "crm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crm"
+          },
+          "metas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metas"
+          },
+          "segundo_calculo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segundo Calculo"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "confere",
+              "diverge",
+              "parcial",
+              "sem_prova"
+            ],
+            "title": "Situacao"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "dados_de": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados De"
+          }
+        },
+        "type": "object",
+        "required": [
+          "medida",
+          "unidade",
+          "situacao"
+        ],
+        "title": "MedidaFechamento"
       },
       "MesAConferirJustos": {
         "properties": {
@@ -28613,6 +28904,36 @@
           "candidatos"
         ],
         "title": "NaoVinculadoPrevia"
+      },
+      "NovaMarca": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "enum": [
+              "justos",
+              "bradesco",
+              "youse"
+            ],
+            "title": "Seguradora"
+          },
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "versao": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Versao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "mes",
+          "versao"
+        ],
+        "title": "NovaMarca"
       },
       "NovaVersao": {
         "properties": {
@@ -33927,6 +34248,59 @@
           "ordem"
         ],
         "title": "Seguradora"
+      },
+      "SeguradoraFechamento": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "enum": [
+              "justos",
+              "bradesco",
+              "youse"
+            ],
+            "title": "Seguradora"
+          },
+          "dados_ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados Ate"
+          },
+          "medidas": {
+            "items": {
+              "$ref": "#/components/schemas/MedidaFechamento"
+            },
+            "type": "array",
+            "title": "Medidas"
+          },
+          "marca": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarcaFechamento"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versao": {
+            "type": "string",
+            "title": "Versao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "medidas",
+          "versao"
+        ],
+        "title": "SeguradoraFechamento"
       },
       "SeguradoraMetas": {
         "properties": {
