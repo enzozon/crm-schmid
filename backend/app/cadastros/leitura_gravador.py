@@ -8,6 +8,7 @@ base_corretores.leitura_portal, com os mesmos freios. Não pode importar Playwri
 import csv
 from collections import Counter
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -285,33 +286,40 @@ def gravar(
             if aberta is None:  # repetido ou nunca reservado: o que já foi registrado fica
                 return "falha", "leitura_nao_aberta", None, Counter()
             try:
-                entrega = leitura_arquivo.ler(arquivo)
-                if entrega.tenant != tenant:
-                    raise FalhaLista("arquivo_outro_inquilino")
-                if entrega.seguradora != seguradora:
-                    raise FalhaLista("arquivo_outra_seguradora")
-                if entrega.leitura != leitura:
-                    raise FalhaLista("arquivo_outra_leitura")
-                if not aberta.iniciada_em <= entrega.coletada_em <= aberta.agora:
-                    raise FalhaLista("arquivo_fora_da_hora")
-                # queda entre aplicar e encerrar: a leitura segue aberta, mas a lista já valeu
-                if aberta.aplicada_em is not None and aberta.aplicada_em >= entrega.coletada_em:
-                    raise FalhaLista("arquivo_repetido")
-            except FalhaLista as falha:
-                resultado: Resultado = ("falha", str(falha), None, Counter())
-            else:
-                resultado = aplicar_coleta(
-                    engine,
-                    tenant,
-                    seguradora,
-                    consultas,
-                    False,
-                    lambda _: (entrega.linhas, entrega.total),
-                    processar=partial(leitura_arquivo.processar, pasta=pasta),
-                    lista_em=entrega.coletada_em,
-                )
-            _concluir(engine, tenant, leitura, *resultado)
-            return resultado
+                try:
+                    entrega = leitura_arquivo.ler(arquivo)
+                    if entrega.tenant != tenant:
+                        raise FalhaLista("arquivo_outro_inquilino")
+                    if entrega.seguradora != seguradora:
+                        raise FalhaLista("arquivo_outra_seguradora")
+                    if entrega.leitura != leitura:
+                        raise FalhaLista("arquivo_outra_leitura")
+                    if not aberta.iniciada_em <= entrega.coletada_em <= aberta.agora:
+                        raise FalhaLista("arquivo_fora_da_hora")
+                    # queda entre aplicar e encerrar: a leitura segue aberta, mas a lista já valeu
+                    if aberta.aplicada_em is not None and aberta.aplicada_em >= entrega.coletada_em:
+                        raise FalhaLista("arquivo_repetido")
+                except FalhaLista as falha:
+                    resultado: Resultado = ("falha", str(falha), None, Counter())
+                else:
+                    resultado = aplicar_coleta(
+                        engine,
+                        tenant,
+                        seguradora,
+                        consultas,
+                        False,
+                        lambda _: (entrega.linhas, entrega.total),
+                        processar=partial(leitura_arquivo.processar, pasta=pasta),
+                        lista_em=entrega.coletada_em,
+                    )
+                _concluir(engine, tenant, leitura, *resultado)
+                return resultado
+            except Exception:
+                # motivo fixo: o erro pode citar dado pessoal; falhar aqui não esconde o original
+                with suppress(Exception):
+                    _concluir(engine, tenant, leitura, "falha", "erro_inesperado", None, Counter())
+                raise
         finally:
-            arquivo.unlink(missing_ok=True)
+            with suppress(OSError):  # sobra é apagada na reserva seguinte
+                arquivo.unlink(missing_ok=True)
             conn.execute(text("SELECT pg_advisory_unlock(hashtext(:c))"), chave)

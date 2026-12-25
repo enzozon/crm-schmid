@@ -380,14 +380,7 @@ def test_trava_do_gravador_e_solta(
     leitura = _reservar(owner_engine, tenant, pastas)
     _entregar(tenant, leitura, pastas, [("E1", "Sigma Exemplo", OUTRA, "Ativo")])
     lg.gravar(owner_engine, tenant, "ezze", leitura, Falsas(), **pastas)
-    with owner_engine.connect() as conn:
-        presas = conn.execute(
-            text(
-                "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database"
-                " WHERE l.locktype = 'advisory' AND d.datname = current_database()"
-            )
-        ).scalar_one()
-    assert presas == 0
+    assert _travas(owner_engine) == 0
 
 
 def test_gravador_nao_importa_navegador() -> None:
@@ -406,3 +399,52 @@ def test_escrita_do_arquivo_nao_carrega_banco() -> None:
         " for m in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", codigo], check=False).returncode == 0
+
+
+def _travas(engine: Engine) -> int:
+    with engine.connect() as conn:
+        presas: int = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database"
+                " WHERE l.locktype = 'advisory' AND d.datname = current_database()"
+            )
+        ).scalar_one()
+    return presas
+
+
+@pytest.mark.parametrize("encerramento_falha", [False, True])
+def test_erro_nao_previsto_encerra_e_relanca(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    pastas: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    encerramento_falha: bool,
+) -> None:
+    def quebrar(*_: object, **__: object) -> None:
+        raise RuntimeError("conteudo do erro original")
+
+    def quebrar_encerramento(*_: object) -> None:
+        raise OSError("outro erro")
+
+    monkeypatch.setattr(lg, "aplicar_coleta", quebrar)
+    if encerramento_falha:
+        monkeypatch.setattr(lg, "_concluir", quebrar_encerramento)
+    leitura = _reservar(owner_engine, tenant, pastas)
+    arquivo = _entregar(tenant, leitura, pastas)
+    with pytest.raises(RuntimeError, match="conteudo do erro original"):
+        lg.gravar(owner_engine, tenant, "ezze", leitura, Falsas(), **pastas)
+    esperado = ("rodando", None) if encerramento_falha else ("falha", "erro_inesperado")
+    assert _leituras(owner_engine, tenant) == [(*esperado, None, 0, 0, 0)]
+    assert not arquivo.exists()
+    assert _travas(owner_engine) == 0
+
+
+def test_falha_ao_apagar_nao_prende_a_trava(
+    owner_engine: Engine, tenant: uuid.UUID, pastas: dict[str, Path]
+) -> None:
+    leitura = _reservar(owner_engine, tenant, pastas)
+    la.caminho(pastas["entregas"], tenant, "ezze", leitura).mkdir(parents=True)
+    resultado = lg.gravar(owner_engine, tenant, "ezze", leitura, Falsas(), **pastas)
+    assert resultado[:2] == ("falha", "arquivo_inseguro")
+    assert _leituras(owner_engine, tenant) == [("falha", "arquivo_inseguro", None, 0, 0, 0)]
+    assert _travas(owner_engine) == 0

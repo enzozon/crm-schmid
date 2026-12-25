@@ -232,6 +232,10 @@ recusado, porque ele tem dado pessoal. Sobras de um processo que caiu são apaga
   `arquivo_inseguro`, `arquivo_grande`, `arquivo_formato`, `arquivo_outro_inquilino`,
   `arquivo_outra_seguradora`, `arquivo_outra_leitura`, `arquivo_fora_da_hora`, `arquivo_repetido`. Valem
   também os motivos que já existiam (`total_incompleto`, `lista_vazia`, `total_abaixo_de_80_por_cento`).
+- Erro não previsto: a leitura termina em `falha` com o motivo fixo `erro_inesperado`, sem o conteúdo do erro,
+  e o erro segue para quem chamou.
+- Limite: se o processo cair entre aplicar e encerrar, a base fica certa, mas repetir a gravação encerra a
+  leitura em `arquivo_repetido` com as contagens zeradas, e ela gasta uma das 2 do dia.
 - Repetido: a leitura já encerrada devolve `leitura_nao_aberta` e o registro dela não muda. Uma trava no
   banco, por inquilino e seguradora, impede dois gravadores ao mesmo tempo.
 - Aviso: o de sempre, por `_avisar`. Falha avisa na segunda do dia, como hoje.
@@ -246,8 +250,12 @@ recusado, porque ele tem dado pessoal. Sobras de um processo que caiu são apaga
    Reservar antes de toda leitura gastaria o único login do dia sem precisar, e a renda da Justos divide a mesma
    reserva. Proposta: na primeira passada, a função entregue ao coletor só levanta
    `FalhaLista("login_necessario")`; o gravador então faz a reserva no banco (com a trava da Youse entre
-   inquilinos) e, se conseguir, o navegador roda mais uma vez, com uma função que não faz nada. Reserva negada
-   encerra em `login_bloqueado`. São no máximo duas passadas, com a mesma leitura reservada, e
+   inquilinos) e, se conseguir, o navegador roda mais uma vez, com uma função de uso único: a primeira chamada
+   passa e a segunda levanta `FalhaLista("login_bloqueado")`. Motivo: o portal pode devolver ao login depois de
+   entrar, `listas._ler` chama a reserva de novo, e sem isso haveria um segundo login no dia. A parte 18 leva
+   teste disso. Reserva negada encerra em `login_bloqueado`; na Youse mantém o motivo de hoje,
+   `navegador_sem_login`, que não bloqueia o dia. O `login_necessario` da Youse chega como `FalhaVistoria`:
+   o lado do navegador trata `FalhaVistoria` além de `FalhaLista`. São no máximo duas passadas, com a mesma leitura reservada, e
    `_reservar_login` muda para o gravador. `login_necessario` nunca é gravado como motivo final.
 4. **Gravador:** `gravar` para cada seguradora e, no fim da rodada, um só `_avisar` com todos os resultados,
    porque o mesmo motivo não avisa duas vezes na mesma hora. Batimento e `_revincular_producao` também ficam aqui.
