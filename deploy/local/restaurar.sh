@@ -5,16 +5,23 @@
 # Nunca restaura por cima de um banco existente. Para trocar a produção, veja README-local.md.
 #   restaurar.sh --uploads <arquivo.uploads.tar.age> <chave-privada-age> <diretório-novo>
 # (spec 017g) restaura os documentos do cadastro num diretório novo; depois rode o expurgo.
+#   restaurar.sh --provas <arquivo.provas.tar.age> <chave-privada-age> <diretório-novo>
+# (spec 053) restaura as provas da Justos num diretório novo e confere o SHA-256 de cada uma.
 # Imprime só as contagens por tabela do banco restaurado.
 # shellcheck source=comum.sh source-path=SCRIPTDIR
 . "$(dirname "$0")/comum.sh"
 
-if [[ ${1:-} == --uploads ]]; then
-  [[ $# -eq 4 ]] || falha "uso: restaurar.sh --uploads <arquivo.uploads.tar.age> <chave-privada-age> <diretório-novo>"
+if [[ ${1:-} == --uploads || ${1:-} == --provas ]]; then
+  [[ $# -eq 4 ]] || falha "uso: restaurar.sh $1 <arquivo.${1#--}.tar.age> <chave-privada-age> <diretório-novo>"
   [[ -r "$2" ]] || falha "não consigo ler $2"
   [[ -r "$3" ]] || falha "não consigo ler a chave $3"
   ferramentas
-  restaura_uploads "$2" "$3" "$4"
+  restaura_pasta "$2" "$3" "$4"
+  if [[ $1 == --provas ]]; then
+    total=$(confere_provas "$4") || falha "$4 tem prova alterada"
+    info "provas restauradas em $4 ($total arquivos conferidos)"
+    exit 0
+  fi
   info "uploads restaurados em $4 ($(find "$4" -type f | wc -l) arquivos); rode o expurgo (README-local.md)"
   exit 0
 fi

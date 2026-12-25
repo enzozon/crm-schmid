@@ -30,6 +30,8 @@ from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada
+from tests.ia_falsa import IAFalsa
+from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -714,6 +716,34 @@ def test_retrato_do_preparo_nao_leva_nome_a_ia(
         assert nome.lower() not in retrato.lower()
 
 
+@pytest.mark.navegador
+def test_ia_aponta_o_botao_de_envio_e_nada_e_gravado(
+    chromium: None, disparado: str, owner_engine: Engine, falsa: Falsa, ia_falsa: IAFalsa
+) -> None:
+    falsa.modos = {"sem_termo": True}
+    ia_falsa.procurar = "PRÓXIMO"
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    exe = execucao(owner_engine, "preparar")
+    provavel = exe["diagnostico"]["elemento_provavel"]
+    assert provavel["nome"] == "PRÓXIMO" and provavel["alerta_envio"] is True
+    assert len(ia_falsa.pedidos) == 1 and falsa.criados == []
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("recusa", [{"sem_cep": True}, {"outro_termo": True}])
+def test_recusa_ou_termo_nao_chama_a_ia(
+    chromium: None,
+    disparado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    ia_falsa: IAFalsa,
+    recusa: dict[str, Any],
+) -> None:
+    falsa.modos = recusa
+    assert preparar(owner_engine, falsa) == "revisao_manual"
+    assert ia_falsa.pedidos == []
+
+
 # --- enviar e anexar ---
 
 
@@ -729,11 +759,19 @@ def aprovado(
 
 @pytest.mark.navegador
 def test_duas_aprovacoes_geram_um_unico_cadastro(
-    aprovado: str, owner_engine: Engine, falsa: Falsa, equipe: dict[str, Pessoa]
+    batidas: list[str],
+    aprovado: str,
+    owner_engine: Engine,
+    falsa: Falsa,
+    equipe: dict[str, Pessoa],
 ) -> None:
     preparo = execucao(owner_engine, "preparar")
+    # R16: uma batida por passo, no preparo e no envio
+    assert batidas == ["youse"] * len(preparo["tempos"][0]["passos"]) and len(batidas) > 3
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
+    batidas.clear()
     assert enviar(owner_engine, falsa) == "enviado"
+    assert set(batidas) == {"youse"} and len(batidas) > 3
     assert enviar(owner_engine, falsa) is None
     aprovar(owner_engine, equipe["gestor"], aprovado, esperado=409)
     (criado,) = falsa.criados
@@ -861,6 +899,7 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     situacao: str,
     motivo: str | None,
     consta: bool,
+    batidas: list[str],
 ) -> None:
     monkeypatch.setattr(robo, "ESPERA_ENVIO_MS", 1_000)
     falsa.criar, falsa.modos["paginas"] = resposta, 3
@@ -872,6 +911,8 @@ def test_resposta_incerta_consulta_a_lista_e_nunca_reenvia(
     assert depois.count("queryCnpjValidator") == 1
     assert [b["achado"] for b in exe["reconciliacao_busca"]] == [consta]
     assert status(owner_engine) == situacao
+    # a busca na carteira ainda é o trecho entre o clique e a confirmação: não bate o ponto
+    assert set(batidas) == {"youse"}
     assert enviar(owner_engine, falsa) is None and len(falsa.criados) == 1
 
 

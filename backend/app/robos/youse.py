@@ -52,18 +52,18 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
 from app.cadastros.listas import CAMPO_SENHA, sem_login
 from app.cadastros.vistoria import _PORTAL
-from app.db import sqlalchemy_url
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos.batimento import bater
+from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha
 from app.robos.mapfre import limpar_anexos, pasta_anexos
 from app.robos.previa import (
@@ -769,12 +769,17 @@ def ler_previa(page: Page, valores: Valores) -> Previa:
 
 
 def _guardar_retrato(
-    page: Page, snap: dict[str, Any] | None, passo: str, erro: base.Parada | PlaywrightError
+    page: Page,
+    snap: dict[str, Any] | None,
+    passo: str,
+    erro: base.Parada | PlaywrightError,
+    preparo: bool = False,
 ) -> None:
     """O retrato vai para a IA: nenhum nome de pessoa ou corretora. Sem os sócios no snapshot
     (ou depois de expurgados) não há o que filtrar, e nenhum texto da página entra."""
     motivo = base._motivo(erro)
-    if motivo not in ("formulario_mudou", "seletor", "tela") or _tela_login(page):
+    motivos = base.MOTIVOS_ELEMENTO if preparo else ("formulario_mudou", "seletor", "tela")
+    if motivo not in motivos or _tela_login(page):
         return
     snap = snap or {}
     pedido = snap.get("pedido") or {}
@@ -787,6 +792,7 @@ def _guardar_retrato(
         motivo,
         erro,
         com_texto=bool(snap.get("socios")),
+        preparo=preparo,
     )
 
 
@@ -817,7 +823,7 @@ def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Pr
                 base._anotar_tempos(passos, motivo)
                 if not isinstance(erro, base.Parada) or erro.situacao == "revisao_manual":
                     base._print_da_falha(page)
-                    _guardar_retrato(page, snap, passos[-1], erro)
+                    _guardar_retrato(page, snap, passos[-1], erro, preparo=True)
                 raise
             finally:
                 _fotografar_final(page)
@@ -889,6 +895,7 @@ def _anotar_falta(engine: Engine, execucao_id: uuid.UUID, campos: list[str]) -> 
 # --- preparar ---
 
 
+@batimento.durante("youse")
 def preparar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
     """Situação final, 'lease_perdida' ou None (fila vazia)."""
     dono = dono or uuid.uuid4()
@@ -1128,7 +1135,9 @@ def ja_consta(page: Page, portal: str, cnpj: str) -> bool | None:
 
 def procurar(page: Page, portal: str, cnpj: str) -> str | None:
     """Id da corretora na lista "Corretoras", página a página (como a vistoria, spec 030). O CNPJ
-    estava livre antes do envio: se está lá, foi este envio que criou."""
+    estava livre antes do envio: se está lá, foi este envio que criou.
+
+    Não bate o ponto: o cadastro já saiu e esta busca é que o confirma (spec 047, regra 13)."""
     try:
         numero, paginas = 1, 1
         while numero <= paginas:
@@ -1292,8 +1301,9 @@ def enviar_no_navegador(
                 page.on("response", lambda r: envio.respostas.append(r))
                 page.on("requestfailed", lambda r: envio.falhas.append(r))
                 page.route("**/*", _guarda_de_envio(envio, passos, app_env))
-                etapas = ["abrir"]
+                etapas = batimento.Passos()
                 try:
+                    etapas.append("abrir")
                     if corretora is None:
                         assert valores is not None
                         _abrir_para_preencher(page, portal)
@@ -1345,6 +1355,7 @@ def _motivo_anexar(engine: Engine, execucao: fin.Finalizacao) -> str | None:
     return None if linha.canario else "canario_falhou"
 
 
+@batimento.durante("youse")
 def enviar_um(
     engine: Engine, enviar: Callable[[Envio], Enviar], dono: uuid.UUID | None = None
 ) -> str | None:
@@ -1536,7 +1547,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.canario import dia_util
@@ -1549,7 +1561,6 @@ def main(argv: list[str] | None = None) -> int:
     except UrlRecusada as erro:
         print(f"YOUSE_URL recusada: {erro}", file=sys.stderr)
         return 2
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         canario = AgendaCanario()

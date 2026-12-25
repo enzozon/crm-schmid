@@ -1,0 +1,10 @@
+# Toda segunda às 10h (horário de São Paulo). DESABILITADO POR PADRÃO.
+[Unit]
+Description=CRM Schmid conferência semanal na Receita (segunda)
+
+[Timer]
+OnCalendar=Mon *-*-* 10:00:00 America/Sao_Paulo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

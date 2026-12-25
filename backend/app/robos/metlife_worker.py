@@ -8,15 +8,15 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.cadastros import consultas
 from app.cadastros.expurgo import MESES_ABANDONO, MESES_RETENCAO
-from app.db import sqlalchemy_url
 from app.robos import excelsior as base
 from app.robos import historico
 from app.robos.batimento import bater
+from app.robos.conexao import abrir_engine
 from app.robos.metlife import conferir, montar_snapshot
 from app.robos.metlife_executor import Executor, LeitorAnexos, pasta_par
 from app.robos.metlife_fluxo import EXTERNAS, Complemento, PedidoAcao
@@ -295,10 +295,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.intervalo < 1:
         parser.error("intervalo deve ser positivo")
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Configure o papel operador do worker (crm_owner).")
         return 2
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         while True:
             expurgar(engine, MESES_ABANDONO, MESES_RETENCAO)

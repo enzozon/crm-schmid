@@ -4,8 +4,10 @@ from uuid import UUID
 import pytest
 
 from app.justos.corretoras_calculo import (
+    Apolices,
     fechado,
     insights,
+    insights_cancelamento,
     meses_comparacao,
     participacao,
     situacao,
@@ -72,3 +74,43 @@ def test_insights_em_ordem_e_com_periodo() -> None:
         "e",
     ]
     assert insights(MAR, FEV, None, None, None, None, [], [], ABR) == []
+
+
+def test_insights_de_cancelamento() -> None:
+    alfa, beta, gama = (UUID(int=n) for n in (1, 2, 3))
+    jan: dict[UUID | None, Apolices] = {
+        alfa: Apolices("Alfa", 1000, 0),
+        beta: Apolices("Beta", 1000, 500),
+    }
+    fev: dict[UUID | None, Apolices] = {
+        alfa: Apolices("Alfa", 1000, 400),
+        beta: Apolices("Beta", 1000, 100),
+        gama: Apolices("Gama", 0, 50),  # sem emitida não há percentual, mas o aumento conta
+        None: Apolices("", 1000, 50),
+    }
+    assert insights_cancelamento(FEV, JAN, {JAN: jan, FEV: fev}) == [
+        (
+            "f",
+            "Cancelamento acima da média de 02/2026 (20,0%) em 1 corretora; maior: Alfa (40,0%).",
+        ),
+        (
+            "g",
+            "01/2026 a 02/2026: o cancelamento aumentou em 2 corretoras; "
+            "maior aumento: Alfa (R$ 4,00).",
+        ),
+    ]
+    assert [r for r, _ in insights_cancelamento(JAN, None, {JAN: jan})] == ["f"]
+    igual: dict[UUID | None, Apolices] = {
+        i: Apolices(n, 1000, 100) for i, n in ((alfa, "Alfa"), (beta, "Beta"))
+    }
+    assert insights_cancelamento(FEV, JAN, {JAN: igual, FEV: igual}) == []
+    assert insights_cancelamento(None, None, {JAN: jan}) == []
+    assert insights_cancelamento(FEV, JAN, {}) == []
+
+
+def test_aumento_do_cancelamento_ignora_mes_anterior_negativo() -> None:
+    alfa = UUID(int=1)
+    jan: dict[UUID | None, Apolices] = {alfa: Apolices("Alfa", 1000, -5000)}
+    fev: dict[UUID | None, Apolices] = {alfa: Apolices("Alfa", 1000, 100)}
+    frases = dict(insights_cancelamento(FEV, JAN, {JAN: jan, FEV: fev}))
+    assert frases["g"].endswith("maior aumento: Alfa (R$ 1,00).")

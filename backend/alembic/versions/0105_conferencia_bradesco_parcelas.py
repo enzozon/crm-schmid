@@ -1,7 +1,7 @@
 """Soma das parcelas de Prêmio Aceito para a conferência do Bradesco (spec 058, #528)
 
 Revision ID: 0105
-Revises: 0093
+Revises: 0103
 Create Date: 2026-12-24
 
 crm_app segue sem SELECT em premio_aceito_parcelas. A função devolve só a importação, a soma e a
@@ -12,7 +12,7 @@ e só para gestor. Nunca nome, documento ou apólice. A descida remove só a fun
 from alembic import op
 
 revision = "0105"
-down_revision = "0093"
+down_revision = "0103"
 branch_labels = None
 depends_on = None
 

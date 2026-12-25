@@ -53,6 +53,7 @@ GRANT CONNECT ON DATABASE $1 TO crm_app;
 REVOKE TEMPORARY ON DATABASE $1 FROM PUBLIC;
 DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_auth') THEN GRANT CONNECT ON DATABASE $1 TO crm_auth; END IF; END \$\$;
 DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_publico') THEN GRANT CONNECT ON DATABASE $1 TO crm_publico; END IF; END \$\$;
+DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'crm_robo') THEN GRANT CONNECT ON DATABASE $1 TO crm_robo; END IF; END \$\$;
 SQL
 }
 
@@ -76,22 +77,45 @@ dump_cifrado() {
   mv -f "$destino.parcial" "$destino"
 }
 
-# uploads do cadastro (spec 017g) num tar cifrado próprio, separado do dump; .parcial até o fim
-uploads_cifrados() {
-  local destino=$1
+# uma pasta de $RAIZ num tar cifrado próprio, separado do dump; .parcial até o fim. O comando que
+# escreve o tar vem depois do destino. Cada passo confere o erro: no backup das provas o set -e não vale.
+pasta_cifrada() {
+  local pasta=$1 destino=$2; shift 2
   [[ -r "$AGE_PUB" ]] || falha "sem a chave pública age em $AGE_PUB (veja README-local.md)"
-  mkdir -p "$RAIZ/uploads" "$(dirname "$destino")"
-  tar --ignore-failed-read --exclude=.quarentena -C "$RAIZ" -cf - uploads | age -R "$AGE_PUB" > "$destino.parcial"
+  mkdir -p "$RAIZ/$pasta" "$(dirname "$destino")" || return 1
+  if ! "$@" | age -R "$AGE_PUB" > "$destino.parcial"; then
+    rm -f "$destino.parcial"
+    return 1
+  fi
   mv -f "$destino.parcial" "$destino"
 }
 
-# restaura o tar cifrado dos uploads num diretório NOVO (nunca por cima)
-restaura_uploads() {
+# uploads do cadastro (spec 017g)
+uploads_cifrados() { pasta_cifrada uploads "$1" tar --ignore-failed-read --exclude=.quarentena -C "$RAIZ" -cf - uploads; }
+
+# provas de coleta da Justos (spec 053): arquivo que não dá para ler é falha (saída 2). A saída 1 é
+# a pasta que mudou durante a leitura, porque uma coleta gravou: a prova nova entra no próximo.
+tar_provas() { tar '--exclude=.*.parcial' -C "$RAIZ" -cf - justos-prova || (($? == 1)); }
+provas_cifradas() { pasta_cifrada justos-prova "$1" tar_provas; }
+
+# cada prova tem o SHA-256 do conteúdo no nome; imprime quantas conferem
+confere_provas() {
+  local arquivo soma total=0
+  while IFS= read -r -d '' arquivo; do
+    soma=$(sha256sum < "$arquivo")
+    [[ "$(basename "$arquivo")" == "${soma%% *}.json" ]] || falha "arquivo de prova alterado"
+    total=$((total + 1))
+  done < <(find "$1" -type f -print0)
+  echo "$total"
+}
+
+# restaura um tar cifrado (uploads ou provas) num diretório NOVO (nunca por cima)
+restaura_pasta() {
   local arquivo=$1 chave=$2 destino=$3
   [[ ! -e "$destino" ]] || falha "$destino já existe; escolha um diretório novo"
   mkdir -m 700 -p "$destino"
   if ! age -d -i "$chave" "$arquivo" | tar -C "$destino" -xf - --no-same-owner --no-same-permissions; then
-    falha "restauração dos uploads falhou; $destino ficou incompleto"
+    falha "restauração dos arquivos falhou; $destino ficou incompleto"
   fi
 }
 

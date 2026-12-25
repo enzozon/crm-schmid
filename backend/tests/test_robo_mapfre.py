@@ -198,6 +198,14 @@ def pronta(disparado: str, owner_engine: Engine) -> str:
     return disparado
 
 
+def test_preparo_bate_o_ponto_a_cada_passo(
+    disparado: str, owner_engine: Engine, batidas: list[str]
+) -> None:
+    assert robo.preparar_um(owner_engine, foto, converter=converter) == "previa_pronta"
+    passos = execucao(owner_engine, "preparar")["tempos"][0]["passos"]
+    assert batidas == ["mapfre"] * len(passos) and len(passos) > 3
+
+
 def ligar(owner_engine: Engine, canario_ok: bool = True) -> None:
     """Envio real e canário verdes sem mudar a versão da config (não invalida a prévia)."""
     _owner(owner_engine, "UPDATE seguradora_config SET envio_real_ativo = true")
@@ -479,6 +487,28 @@ def test_documentos_juntados_convertidos_e_recusados() -> None:
         me.montar_documentos(truncado, converter)
 
 
+def test_documento_repetido_entra_uma_vez_no_anexo() -> None:
+    contrato, alteracao = pdf(1), pdf(2)
+    fotos = iter(range(1, 5))
+
+    def converter_variavel(_dados: bytes, _mime: str) -> bytes:
+        return pdf(next(fotos))  # a conversão da mesma foto nem sempre dá os mesmos bytes
+
+    docs = [
+        me.Documento("contrato_social", me.PDF, contrato),
+        me.Documento("contrato_social", me.PDF, contrato),
+        me.Documento("cartao_cnpj", "image/jpeg", b"jpeg-ficticio"),
+        me.Documento("cartao_cnpj", "image/jpeg", b"jpeg-ficticio"),
+        me.Documento("comprovante_susep", me.PDF, contrato),
+    ]
+    anexos = me.montar_documentos(docs, converter_variavel)
+    assert anexos["contrato_social.pdf"] == anexos["cartao_susep.pdf"] == contrato
+    assert len(PdfReader(BytesIO(anexos["cartao_cnpj.pdf"])).pages) == 1
+    # diferentes seguem juntos, na ordem
+    juntado = PdfReader(BytesIO(me._juntar([contrato, alteracao, contrato])))
+    assert len(juntado.pages) == 3
+
+
 @pytest.mark.parametrize(
     ("mudar", "motivo"),
     [
@@ -543,10 +573,11 @@ def test_mudanca_depois_da_previa_invalida_e_recusa_aprovacao(
 
 
 def test_envio_feliz_sai_uma_vez_com_message_id_fixo(
-    aprovada: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+    aprovada: str, owner_engine: Engine, equipe: dict[str, Pessoa], batidas: list[str]
 ) -> None:
     caixa = TransporteFalso()
     assert robo.enviar_um(owner_engine, caixa) == "enviado"
+    assert batidas == ["mapfre"] * 2  # R16: antes de cada consulta à caixa
     assert robo.enviar_um(owner_engine, caixa) is None
     with owner_engine.connect() as conn:
         (rodada,) = conn.execute(

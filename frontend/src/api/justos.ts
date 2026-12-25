@@ -5,6 +5,7 @@ type Schemas = components['schemas'];
 export type RankingJustos = Schemas['RankingJustos'];
 export type NaoVinculadasJustos = Schemas['NaoVinculadasJustos'];
 export type MesCorretoraJustos = Schemas['MesCorretoraJustos'];
+export type ValoresApolicesJustos = Schemas['ValoresApolicesJustos'];
 export type FiltrosJustos = paths['/justos/corretoras']['get']['parameters']['query'];
 
 export async function lerRankingJustos(filtros: FiltrosJustos, signal: AbortSignal): Promise<RankingJustos> {

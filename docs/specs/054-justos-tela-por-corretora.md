@@ -12,10 +12,10 @@ Pedido do dono: separar a produção da Justos por corretora e dar os insights p
 1. **Ranking completo** por mês e por ano, com busca por nome, sem corte nas primeiras posições, com participação e situação de cada corretora.
 2. **Ficha** da corretora: evolução mensal da Justos desde janeiro de 2026, com o Bradesco ao lado. Cada seguradora com o seu rótulo e a sua definição (050, regra 2). **Nunca há soma nem comparação entre as duas.**
 3. **Não vinculadas** (CNPJ sem cadastro) e **pessoa física**, só para quem já tem essa permissão na 051.
-4. **Insights** por regra fixa, sem IA, até 5 frases, sempre com número e período (050, regra 10). Regra sem dado suficiente não gera frase.
+4. **Insights** por regra fixa, sem IA, até 5 frases, sempre com número e período (050, regra 10), mais os dois de cancelamento da #499. Regra sem dado suficiente não gera frase.
 5. **Só meses fechados na comparação.** Fechado é o conceito das Metas (045, regra 7), sem critério próprio: é a competência anterior à primeira ainda aberta do tenant, lida por `abertura_justos()` (`backend/app/justos/rotas.py`). O mês corrente é sempre aberto; o anterior segue aberto até a primeira posição conferida do primeiro dia útil ou depois ser publicada. O mês aberto aparece no ranking, mas nunca entra como atual nem como base.
 6. **Mês sem detalhe** (`competencias_sem_detalhe`, 051) aparece como "faltando" no ranking, na ficha e no gráfico. Ano com mês faltando traz o aviso "ano incompleto: faltam <meses>" e não gera situação nem insight.
-7. **Valores em centavos inteiros.** O prêmio é o emitido (051, regra 1); a cancelada e a líquida da 052 só existem no total. Por corretora elas entram depois, na #499, porque exigem migração. Até lá, a tela da corretora diz "prêmio emitido, sem descontar cancelamentos".
+7. **Valores em centavos inteiros.** O prêmio é o emitido (051, regra 1); a tela o rotula "prêmio emitido, sem descontar cancelamentos". Emitida, cancelada e líquida por corretora são outra conta (seção abaixo).
 
 ## Definições testáveis
 Seja `A` o prêmio da corretora no mês fechado escolhido e `B` o do mês fechado imediatamente anterior, ambos com detalhe gravado.
@@ -30,7 +30,17 @@ Seja `A` o prêmio da corretora no mês fechado escolhido e `B` o do mês fechad
 - **Mês aberto escolhido:** sem situação. Os insights usam os dois últimos meses fechados e dizem quais.
 - **Ano:** não há ano anterior no CRM (só 2026). A situação do ano é a do último mês fechado contra o anterior, com rótulo "último mês fechado"; o ranking do ano ordena e mostra participação.
 - **Sem produção desde janeiro de 2026:** corretora ativa da base (decisão 1) sem nenhuma linha com `quantidade > 0` em qualquer mês com detalhe desde 2026-01. Se algum mês desde janeiro estiver sem detalhe, a frase diz "nos meses com detalhe" e lista os que faltam. O texto da tela é sempre "sem produção desde janeiro de 2026", nunca "nunca produziu".
-- **Insights** (fixos, nesta ordem; cada um cita o mês): (a) a maior alta e a maior queda em reais entre `B` e `A`; (b) quantas pararam e quanto elas somavam em `B`; (c) as 3 maiores respondem por X% do mês; (d) quantas corretoras ativas da base estão sem produção desde janeiro de 2026; (e) mês sem detalhe. Corta em 5.
+- **Insights** (fixos, nesta ordem; cada um cita o mês): (a) a maior alta e a maior queda em reais entre `B` e `A`; (b) quantas pararam e quanto elas somavam em `B`; (c) as 3 maiores respondem por X% do mês; (d) quantas corretoras ativas da base estão sem produção desde janeiro de 2026; (e) mês sem detalhe; (f) e (g), só para quem vê cancelamentos (seção abaixo).
+
+## Emitida, cancelada e líquida por corretora (#499)
+1. As três saem das apólices (052), nunca de `justos_corretoras`: o prêmio do ranking congela no mês fechado e pode diferir da emitida. A tela avisa disso.
+2. O cancelamento vale no mês em que aparece e na corretora da apólice; a de emissão em mês fechado não troca (`justos_apolices.corretora`, 0096). A líquida do mês pode ser negativa.
+3. **Percentual cancelado** = cancelada / emitida do período. Emitida zero → sem percentual. Pode passar de 100%.
+4. **Sem corretora** junta o que não casa com cadastro: vazia, pessoa física, CNPJ sem cadastro e anonimizada. Corretoras + sem corretora = `/justos/cancelamentos`, em centavos, por mês e no ano.
+5. Corretora que só tem valor nas apólices (cancelou agora o que emitiu antes) entra no ranking com prêmio zero.
+6. **Insights**, só entre os dois últimos meses fechados: (f) corretoras com percentual cancelado acima da média, que é o percentual do total do mês; (g) corretoras em que a cancelada aumentou de um mês para o outro, em reais.
+7. **Permissão:** a RLS da 052 (editor de Metas e titular da posição vigente). O comercial não recebe, nem se for o titular. Para os outros, e enquanto não houver nenhuma conferência com a lista do portal, os campos não vêm e as colunas não aparecem.
+8. **API:** `apolices` em cada item do ranking e em cada mês da ficha; `apolices_sem_corretora` e `apolices_total` no ranking; `apolices_ano` na ficha (de janeiro até o mês).
 
 ## Contrato da API
 **Já existe (051)**, `backend/app/justos/corretoras_rotas.py` (no ramo da PR #496): `GET /justos/corretoras` (linhas 62-78) devolve posição, corretor, prêmio, quantidade, comissão (só editor, linha 27) e o período com `competencias_sem_detalhe` e `atualizado_em` (35-59). `GET /justos/corretoras/nao-vinculadas` (81-95), só gestor e administrativo, inclui a linha de pessoa física (`documento` nulo). Schemas em `schemas.py:200-235`. Falta: total do mês, participação, mês anterior, situação, ficha mensal, insights e as sem produção. Não há migração: tudo sai de `justos_corretoras` e `justos_corretoras_meses`.
@@ -86,4 +96,4 @@ Só totais por CNPJ já cadastrado; não vinculadas mostram o CNPJ como a 051. C
 4. **Comercial** vê "sem produção" só das próprias corretoras, sem contagem.
 
 ## Fora do escopo
-Cancelada e líquida por corretora (#499), comissão nos insights, produção anterior a 2026, mapa (F6) e metas por corretora.
+Comissão nos insights, produção anterior a 2026, mapa (F6) e metas por corretora.

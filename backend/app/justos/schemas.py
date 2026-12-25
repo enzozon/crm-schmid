@@ -153,11 +153,29 @@ class PendenciasJustos(BaseModel):
     mensais_com_duas_cobrancas: int
     dia_fora_do_extrato: int
     provisorios_antigos: int  # meses provisórios anteriores ao mês passado
+    # Com padrão: a última coleta guardada pode ser de antes destas contagens.
+    anuais_com_estorno: int = 0  # parcela devolvida: a comissão cai, as Metas ficam a conferir
+    estornos_sem_cobranca: int = 0  # devolução de anual sem a cobrança dela no extrato
+    meses_com_defeito: int = 0  # meses fechados com os números que já tinham
+    mensais_a_conferir: int = 0  # soma de `meses_a_conferir`
+    # Anuais ativas na lista de apólices e sem nenhuma linha no extrato, na última coleta que leu a
+    # lista; nulo se ela nunca foi lida (spec 052).
+    anuais_sem_linha: int | None = None
 
 
 class CompetenciaPulada(BaseModel):
     competencia: date
     motivo: Literal["lancamento_manual", "outro_titular"]
+
+
+class MesComDefeitoJustos(BaseModel):
+    competencia: date
+    motivo: str  # em português
+
+
+class MesAConferirJustos(BaseModel):
+    competencia: date
+    quantidade: int  # vendas mensais fora das Metas
 
 
 class FechamentoPendenteJustos(BaseModel):
@@ -172,6 +190,10 @@ class ColetaJustos(BaseModel):
     ultima_tentativa_em: datetime | None = None
     falha: str | None = None  # motivo da última tentativa, em português
     pendencias: PendenciasJustos | None = None
+    # Meses fechados que a última coleta não conferiu: seguem com os números que já tinham.
+    meses_com_defeito: list[MesComDefeitoJustos] = []
+    # Meses com venda mensal em conferência, também os que já fecharam sem ela.
+    meses_a_conferir: list[MesAConferirJustos] = []
     publicar_automatico: bool = False
     # Vazio com a automática inativa: falta a primeira publicação do editor.
     suspensa_por: Literal["despublicada", "titular_trocado", "coleta_desligada"] | None = None
@@ -199,6 +221,15 @@ class CancelamentosJustos(BaseModel):
     a_conferir: int
 
 
+class ValoresApolicesJustos(BaseModel):
+    """Conta das apólices (spec 052). Não é o prêmio do ranking, que congela no mês fechado."""
+
+    emitida_centavos: int
+    cancelada_centavos: int
+    liquida_centavos: int
+    cancelado_bp: int | None  # cancelada / emitida em pontos-base; vazio sem emitida
+
+
 class CorretoraJustos(BaseModel):
     participacao_bp: int | None = None
     anterior_premio_centavos: int | None = None
@@ -210,6 +241,7 @@ class CorretoraJustos(BaseModel):
     premio_centavos: int
     quantidade: int
     comissao_centavos: int | None = None
+    apolices: ValoresApolicesJustos | None = None  # ausente para quem não vê cancelamentos
 
 
 class NaoVinculadaJustos(BaseModel):
@@ -253,6 +285,9 @@ class RankingJustos(PeriodoCorretorasJustos):
     insights: list[InsightCorretorasJustos] | None = None
     sem_producao: list[CorretoraSemProducaoJustos] | None = None
     sem_producao_meses_faltantes: list[date] | None = None  # desde 01/2026, não só o período
+    # Ausentes para quem não vê cancelamentos. Itens + sem corretora = total.
+    apolices_sem_corretora: ValoresApolicesJustos | None = None
+    apolices_total: ValoresApolicesJustos | None = None
 
 
 class MesCorretoraJustos(BaseModel):
@@ -262,6 +297,9 @@ class MesCorretoraJustos(BaseModel):
     situacao_mes: Literal["ok", "sem_detalhe"]
     fechado: bool
     comissao_centavos: int | None = None
+    # Ausentes para quem não vê cancelamentos. O do ano soma de janeiro até este mês.
+    apolices: ValoresApolicesJustos | None = None
+    apolices_ano: ValoresApolicesJustos | None = None
 
 
 class NaoVinculadasJustos(PeriodoCorretorasJustos):
@@ -308,6 +346,10 @@ class TitularJustos(BaseModel):
     nome: str
     codigo_comercial: str | None
     ativo: bool
+
+
+class LembreteJustos(BaseModel):
+    pendentes: int
 
 
 class ConsultaJustos(BaseModel):

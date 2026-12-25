@@ -97,6 +97,53 @@
         }
       }
     },
+    "/auth/senha": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Trocar Senha",
+        "description": "Spec 056: troca a pr\u00f3pria senha, mant\u00e9m a sess\u00e3o atual e encerra as outras.",
+        "operationId": "trocar_senha_auth_senha_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrocarSenhaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/convites/preview": {
       "post": {
         "tags": [
@@ -4146,6 +4193,34 @@
         }
       }
     },
+    "/producao/regioes/mapa": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Abrir Mapa",
+        "description": "Conta uma abertura do Google Maps e s\u00f3 ent\u00e3o entrega a chave (spec 049).",
+        "operationId": "abrir_mapa_producao_regioes_mapa_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AberturaMapa"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/producao/regioes.xlsx": {
       "get": {
         "tags": [
@@ -7902,6 +7977,135 @@
         }
       }
     },
+    "/cadastros/pares/{id}/ja-cadastrado/descartar": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Descartar Ja Cadastrado",
+        "description": "Vale s\u00f3 para a marca atual: execu\u00e7\u00e3o ou sondagem posterior volta a bloquear o disparo.",
+        "operationId": "descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescartarJaCadastrado"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescarteRecusado"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cadastros/pares/{id}/robo/cancelar": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Cancelar Robo",
+        "description": "#542: tira da fila a execu\u00e7\u00e3o que o rob\u00f4 ainda n\u00e3o come\u00e7ou; nada \u00e9 reenfileirado.",
+        "operationId": "cancelar_robo_cadastros_pares__id__robo_cancelar_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboCancelado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelamentoRecusado"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cadastros/pares/{id}/previa": {
       "get": {
         "tags": [
@@ -9256,7 +9460,7 @@
           "cadastros"
         ],
         "summary": "Remover Documento",
-        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado; 409 `robo_em_execucao` com o rob\u00f4 rodando.",
+        "description": "S\u00f3 em pedido `equipe`: arquivo errado sai e leva junto o bloqueio dele. 409 `par_liberado`\nse j\u00e1 valeu para um par liberado e n\u00e3o sobra c\u00f3pia igual (mesmo tipo e conte\u00fado); 409\n`youse_aguarda_documentos` se a Youse vai retomar com a lista aprovada; 409\n`robo_em_execucao` com o rob\u00f4 rodando.",
         "operationId": "remover_documento_cadastros_pedidos__id__documentos__documento__delete",
         "parameters": [
           {
@@ -9503,6 +9707,28 @@
                   },
                   "type": "array",
                   "title": "Response Titulares Justos Renda Titulares Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/justos/renda/lembrete": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Lembrete",
+        "description": "Titulares com o m\u00eas corrente sem publicar, nos 3 \u00faltimos dias \u00fateis. Zero para quem n\u00e3o\npublica: a tela inicial consulta sem saber o papel nas Metas.",
+        "operationId": "lembrete_justos_renda_lembrete_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LembreteJustos"
                 }
               }
             }
@@ -12518,7 +12744,7 @@
           "publico"
         ],
         "summary": "Remover Documento",
-        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco.",
+        "description": "Mesmo token e Turnstile do envio. S\u00f3 documento do pr\u00f3prio pedido, antes de ir \u00e0\nseguradora; o arquivo sai do armazenamento depois do commit do banco. 422\n`remocao_indisponivel`: o documento n\u00e3o pode ser removido agora.",
         "operationId": "remover_documento_publico_documentos__documento__delete",
         "parameters": [
           {
@@ -12894,6 +13120,48 @@
   },
   "components": {
     "schemas": {
+      "AberturaMapa": {
+        "properties": {
+          "pode_abrir": {
+            "type": "boolean",
+            "title": "Pode Abrir"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "limite",
+                  "sem_chave",
+                  "indisponivel"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "chave": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chave"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pode_abrir",
+          "motivo",
+          "chave"
+        ],
+        "title": "AberturaMapa"
+      },
       "AceitarConviteIn": {
         "properties": {
           "token": {
@@ -14470,6 +14738,23 @@
         ],
         "title": "CanarioExecucao"
       },
+      "CancelamentoRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "robo_em_execucao",
+              "sem_execucao_pendente"
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "CancelamentoRecusado"
+      },
       "CancelamentosJustos": {
         "properties": {
           "ano": {
@@ -14781,6 +15066,18 @@
                 "type": "null"
               }
             ]
+          },
+          "ultima_previa_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Previa Em"
           }
         },
         "type": "object",
@@ -14802,7 +15099,8 @@
           "acionavel",
           "pedido_pendente",
           "rodando",
-          "ultima_rodada"
+          "ultima_rodada",
+          "ultima_previa_em"
         ],
         "title": "Cartao"
       },
@@ -15348,6 +15646,22 @@
                 "type": "null"
               }
             ]
+          },
+          "meses_com_defeito": {
+            "items": {
+              "$ref": "#/components/schemas/MesComDefeitoJustos"
+            },
+            "type": "array",
+            "title": "Meses Com Defeito",
+            "default": []
+          },
+          "meses_a_conferir": {
+            "items": {
+              "$ref": "#/components/schemas/MesAConferirJustos"
+            },
+            "type": "array",
+            "title": "Meses A Conferir",
+            "default": []
           },
           "publicar_automatico": {
             "type": "boolean",
@@ -19485,6 +19799,16 @@
               }
             ],
             "title": "Comissao Centavos"
+          },
+          "apolices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -19496,6 +19820,197 @@
           "quantidade"
         ],
         "title": "CorretoraJustos"
+      },
+      "CorretoraRanking": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "responsavel_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Responsavel Id"
+          },
+          "responsavel_nome": {
+            "type": "string",
+            "title": "Responsavel Nome"
+          },
+          "municipio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipio"
+          },
+          "grupo": {
+            "type": "string",
+            "enum": [
+              "regiao",
+              "fora_es",
+              "sem_localizacao"
+            ],
+            "title": "Grupo"
+          },
+          "regiao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regiao"
+          },
+          "realizado": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realizado"
+          },
+          "objetivo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objetivo"
+          },
+          "pct_real_obj": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Real Obj"
+          },
+          "cresc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cresc"
+          },
+          "alerta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queda",
+                  "sem_producao"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alerta"
+          },
+          "posicao_geral": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posicao Geral"
+          },
+          "posicao_regiao": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posicao Regiao"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          },
+          "precisao": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precisao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nome",
+          "responsavel_id",
+          "responsavel_nome",
+          "municipio",
+          "grupo",
+          "regiao",
+          "realizado",
+          "objetivo",
+          "pct_real_obj",
+          "cresc",
+          "alerta",
+          "posicao_geral",
+          "posicao_regiao",
+          "lat",
+          "lng",
+          "precisao"
+        ],
+        "title": "CorretoraRanking",
+        "description": "Corretora no ranking do mapa (spec 049). Sem produ\u00e7\u00e3o na refer\u00eancia, os valores s\u00e3o nulos."
       },
       "CorretoraSemProducaoJustos": {
         "properties": {
@@ -20365,6 +20880,40 @@
         "type": "object",
         "title": "DesafioPatch"
       },
+      "DescartarJaCadastrado": {
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 5,
+            "pattern": "^[^\\u0000]*$",
+            "title": "Motivo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "motivo"
+        ],
+        "title": "DescartarJaCadastrado"
+      },
+      "DescarteRecusado": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "sem_marca_ja_cadastrado",
+              "execucao_em_andamento"
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "DescarteRecusado"
+      },
       "DetalheErro": {
         "properties": {
           "resolvida": {
@@ -20718,6 +21267,17 @@
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Confianca"
+          },
+          "elemento_provavel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementoProvavel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Campo ou bot\u00e3o que o rob\u00f4 provavelmente procurava. Uma pessoa confere"
           }
         },
         "type": "object",
@@ -21664,6 +22224,39 @@
         "type": "object",
         "title": "EditarPedido",
         "description": "Spec 017m: campos parciais; ausente n\u00e3o muda, null/vazio apaga. CNPJ e raz\u00e3o social\nficam travados (extra proibido). O banco valida tudo de novo, como no portal."
+      },
+      "ElementoProvavel": {
+        "properties": {
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "botao",
+              "link",
+              "campo",
+              "lista",
+              "marcacao",
+              "arquivo"
+            ],
+            "title": "Tipo"
+          },
+          "alerta_envio": {
+            "type": "boolean",
+            "title": "Alerta Envio",
+            "description": "Parece enviar a proposta",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "nome",
+          "tipo"
+        ],
+        "title": "ElementoProvavel",
+        "description": "S\u00f3 para a tela. Nome e tipo saem do retrato saneado, nunca do texto da IA."
       },
       "Endereco": {
         "properties": {
@@ -24724,7 +25317,9 @@
               "b",
               "c",
               "d",
-              "e"
+              "e",
+              "f",
+              "g"
             ],
             "title": "Regra"
           },
@@ -26017,6 +26612,19 @@
         "title": "LeituraPortal",
         "description": "\u00daltima leitura autom\u00e1tica de uma seguradora (spec 043): s\u00f3 contagens, nunca nomes."
       },
+      "LembreteJustos": {
+        "properties": {
+          "pendentes": {
+            "type": "integer",
+            "title": "Pendentes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pendentes"
+        ],
+        "title": "LembreteJustos"
+      },
       "Limiar": {
         "properties": {
           "ativo": {
@@ -27198,6 +27806,25 @@
         ],
         "title": "MedidaConferidaBradesco"
       },
+      "MesAConferirJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "quantidade"
+        ],
+        "title": "MesAConferirJustos"
+      },
       "MesCancelamentosJustos": {
         "properties": {
           "competencia": {
@@ -27269,6 +27896,25 @@
           "regras_falhas"
         ],
         "title": "MesColetaYouse"
+      },
+      "MesComDefeitoJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "motivo"
+        ],
+        "title": "MesComDefeitoJustos"
       },
       "MesConferido": {
         "properties": {
@@ -27360,6 +28006,26 @@
               }
             ],
             "title": "Comissao Centavos"
+          },
+          "apolices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apolices_ano": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -30553,6 +31219,37 @@
           "provisorios_antigos": {
             "type": "integer",
             "title": "Provisorios Antigos"
+          },
+          "anuais_com_estorno": {
+            "type": "integer",
+            "title": "Anuais Com Estorno",
+            "default": 0
+          },
+          "estornos_sem_cobranca": {
+            "type": "integer",
+            "title": "Estornos Sem Cobranca",
+            "default": 0
+          },
+          "meses_com_defeito": {
+            "type": "integer",
+            "title": "Meses Com Defeito",
+            "default": 0
+          },
+          "mensais_a_conferir": {
+            "type": "integer",
+            "title": "Mensais A Conferir",
+            "default": 0
+          },
+          "anuais_sem_linha": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anuais Sem Linha"
           }
         },
         "type": "object",
@@ -31463,6 +32160,26 @@
               }
             ],
             "title": "Sem Producao Meses Faltantes"
+          },
+          "apolices_sem_corretora": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apolices_total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValoresApolicesJustos"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -32099,6 +32816,13 @@
             "type": "array",
             "title": "Corretores"
           },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraRanking"
+            },
+            "type": "array",
+            "title": "Ranking"
+          },
           "responsaveis": {
             "items": {
               "$ref": "#/components/schemas/ResponsavelRegiao"
@@ -32120,6 +32844,7 @@
           "kpis",
           "regioes",
           "corretores",
+          "ranking",
           "responsaveis",
           "faixas"
         ],
@@ -32906,6 +33631,30 @@
           "execucoes_canceladas"
         ],
         "title": "RoboAtivacao"
+      },
+      "RoboCancelado": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "cancelada",
+              "faltam_documentos"
+            ],
+            "title": "Situacao",
+            "description": "faltam_documentos: o cadastro j\u00e1 existe na Youse e o novo disparo s\u00f3 anexa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "situacao"
+        ],
+        "title": "RoboCancelado"
       },
       "RoboDisparado": {
         "properties": {
@@ -34791,6 +35540,28 @@
         ],
         "title": "TrocaOut"
       },
+      "TrocarSenhaIn": {
+        "properties": {
+          "senha_atual": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Senha Atual"
+          },
+          "senha_nova": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Senha Nova"
+          }
+        },
+        "type": "object",
+        "required": [
+          "senha_atual",
+          "senha_nova"
+        ],
+        "title": "TrocarSenhaIn"
+      },
       "UltimaRodada": {
         "properties": {
           "resultado": {
@@ -35114,6 +35885,42 @@
           "valor"
         ],
         "title": "ValorFonte"
+      },
+      "ValoresApolicesJustos": {
+        "properties": {
+          "emitida_centavos": {
+            "type": "integer",
+            "title": "Emitida Centavos"
+          },
+          "cancelada_centavos": {
+            "type": "integer",
+            "title": "Cancelada Centavos"
+          },
+          "liquida_centavos": {
+            "type": "integer",
+            "title": "Liquida Centavos"
+          },
+          "cancelado_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelado Bp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "emitida_centavos",
+          "cancelada_centavos",
+          "liquida_centavos",
+          "cancelado_bp"
+        ],
+        "title": "ValoresApolicesJustos",
+        "description": "Conta das ap\u00f3lices (spec 052). N\u00e3o \u00e9 o pr\u00eamio do ranking, que congela no m\u00eas fechado."
       },
       "VerificarIn": {
         "properties": {

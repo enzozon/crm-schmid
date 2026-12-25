@@ -23,7 +23,7 @@ from uuid import UUID
 
 import httpx
 from playwright.sync_api import Error as PlaywrightError
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -35,8 +35,8 @@ from app.base_corretores.receita import consultar as consultar_receita
 from app.base_corretores.susep import RegistroSusep, consultar_susep
 from app.cadastros import listas
 from app.cadastros.vistoria import FalhaVistoria, _tenant, cliente_youse
-from app.db import sqlalchemy_url
 from app.producao import revincular
+from app.robos.conexao import abrir_engine
 
 CHAVE = "CRM_LEITURA_PORTAIS"
 ROBO = "leitura_portais"
@@ -254,6 +254,22 @@ def _avisar(engine: Engine, tenant: UUID, resultados: dict[str, tuple[str, Count
         avisar(engine, tenant, ROBO, "leitura_cadastros", ", ".join(criados))
 
 
+def _registrar_ocupado(engine: Engine, tenant: UUID) -> None:
+    """A rodada saiu sem ler nada: batimento em falha e um aviso por dia."""
+    from app.robos.avisos import FUSO, avisar
+    from app.robos.batimento import bater, proxima_do_timer
+
+    try:
+        bater(engine, ROBO, "falha", proxima_do_timer(TIMER))
+        hoje = datetime.now(FUSO).replace(hour=0, minute=0, second=0, microsecond=0)
+        avisar(
+            engine, tenant, ROBO, "chrome_ocupado",
+            "Nenhum portal foi lido nesta rodada. A próxima tenta de novo.", desde=hoje,
+        )  # fmt: skip
+    except SQLAlchemyError:
+        print("falha_banco", file=sys.stderr)
+
+
 def _revincular_producao(engine: Engine, tenant: UUID) -> None:
     """Regra 13: a produção sem corretor encontra quem a leitura criou e quem a revisão ligou.
 
@@ -271,7 +287,8 @@ def _revincular_producao(engine: Engine, tenant: UUID) -> None:
 def leitura_portais_cli(
     url: str | None, tenant: str, seguradoras: list[str] | None, dry_run: bool
 ) -> int:
-    if not url:
+    engine = abrir_engine(url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     alvos = [s for s in lp.SEGURADORAS if s in (seguradoras or ligadas())]
@@ -289,7 +306,6 @@ def leitura_portais_cli(
     from app.justos import coleta as justos_coleta
 
     justos_ok = True
-    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     resultados: dict[str, tuple[str, Counter[str]]] = {}
     try:
         with engine.begin() as conn:
@@ -335,6 +351,8 @@ def leitura_portais_cli(
                 _revincular_producao(engine, tenant_id)
     except (listas.FalhaLista, FalhaVistoria) as falha:
         print(str(falha), file=sys.stderr)
+        if str(falha) == "chrome_ocupado" and not dry_run:
+            _registrar_ocupado(engine, tenant_id)
         return 1
     except SQLAlchemyError:
         print("falha_banco", file=sys.stderr)

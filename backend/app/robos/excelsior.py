@@ -52,13 +52,14 @@ from urllib.parse import urljoin, urlparse
 from playwright.sync_api import BrowserContext, Locator, Page, Request, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db import sqlalchemy_url
-from app.robos import configurar_logs, historico
+from app.robos import batimento, configurar_logs, historico
 from app.robos.campos import CampoComErro, descrever, diagnostico_campos, ler_campos
-from app.robos.diagnostico import Falha, diagnosticar_execucao, seletor_do_erro
+from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
+from app.robos.diagnostico import Falha, diagnosticar_execucao
 from app.robos.previa import (
     UrlRecusada,
     caminho_print,
@@ -71,7 +72,7 @@ from app.robos.previa import (
     rastreador,
     validar_url,
 )
-from app.robos.saneador import retrato
+from app.robos.saneador import retrato, retrato_numerado, seletor_do_erro, seletores_fixos
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -926,7 +927,7 @@ _PRINTS: ContextVar[list[str] | None] = ContextVar("robo_prints", default=None)
 _TEMPOS: ContextVar[list[dict[str, Any]] | None] = ContextVar("robo_tempos", default=None)
 
 
-class Cronometro(list[str]):
+class Cronometro(batimento.Passos):
     """Lista de passos (a de preencher_pagina) que anota quando cada um começou."""
 
     def __init__(self) -> None:
@@ -994,6 +995,23 @@ def reiniciar_prints() -> None:
         shutil.rmtree(pasta_prints(execucao), ignore_errors=True)
 
 
+# O campo ou o botão procurado não está onde estava: a única parada em que a IA aponta um elemento
+MOTIVOS_ELEMENTO = frozenset(
+    {"seletor", "formulario_mudou", "campo_nao_apareceu", "botao_inesperado"}
+)
+# Spec 048, regra 7. Só o visível: o hCaptcha invisível fica no DOM da página normal.
+LOGIN_OU_CAPTCHA = ", ".join(
+    f"{alvo}:visible"
+    for alvo in (
+        "input[type=password]",
+        "input[autocomplete=one-time-code]",
+        "input[name*=captcha i]",
+        "iframe[src*=captcha i][src*=challenge i]",
+        "iframe[title*='captcha challenge' i]",
+    )
+)
+
+
 def guardar_retrato(
     page: Page,
     snap: dict[str, Any],
@@ -1001,17 +1019,27 @@ def guardar_retrato(
     motivo: str | None,
     erro: BaseException,
     com_texto: bool = True,
+    preparo: bool = False,
 ) -> None:
-    """Retrato saneado da página (sem valores, sem dados do par) para diagnosticar depois."""
+    """Retrato saneado da página (sem valores, sem dados do par) para diagnosticar depois. No
+    preparo, sem login nem captcha na tela, e numerado se a parada for por campo ou botão."""
     falhas = _FALHAS.get()
     if falhas is None:
         return
     try:
+        if preparo and page.locator(LOGIN_OU_CAPTCHA).count():
+            return
         html = page.content()
     except PlaywrightError:
         html = ""
-    arvore = retrato(html, snap, com_texto=com_texto)
-    falhas.append(Falha(passo, motivo or "tela", arvore, seletor_do_erro(erro, snap)))
+    if preparo and motivo in MOTIVOS_ELEMENTO:
+        arvore, elementos = retrato_numerado(html, snap, com_texto)
+    else:
+        arvore, elementos = retrato(html, snap, com_texto=com_texto), ()
+    seletor = seletor_do_erro(erro, snap)
+    falhas.append(
+        Falha(passo, motivo or "tela", arvore, seletor, seletor in seletores_fixos(), elementos)
+    )
 
 
 def diagnosticar_falhas(engine: Engine, execucao_id: uuid.UUID, falhas: list[Falha]) -> None:
@@ -1206,7 +1234,9 @@ def preencher_no_navegador(url: str, app_env: str) -> Preencher:
                         ultima or motivo not in MOTIVOS_TRANSITORIOS
                     ):
                         _print_da_falha(page)
-                        guardar_retrato(page, snap, passos[-1], motivo, erro)
+                        guia = CATALOGO.get(f"excelsior.{motivo}") or CATALOGO.get(str(motivo))
+                        if guia is None or guia.tipo == "tecnico":  # dado e recusa não vão à IA
+                            guardar_retrato(page, snap, passos[-1], motivo, erro, preparo=True)
                         _guardar_falha(page, contexto, passos[-1], motivo)
                     elif situacao == "revisao_manual":  # vai ser refeita: print só no disco
                         _print_local(page, f"tentativa-{n}-falha.png")
@@ -1257,6 +1287,7 @@ def _guardar_falha(page: Page, contexto: Any, passo: str, motivo: str | None) ->
 # --- ciclo ---
 
 
+@batimento.durante("excelsior")
 def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = None) -> str | None:
     """Situação final da execução, 'lease_perdida', ou None se a fila está vazia."""
     dono = dono or uuid.uuid4()
@@ -1337,7 +1368,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos import canario, finalizar
@@ -1353,7 +1385,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     limpar_falhas(pasta_falhas())  # retenção de 30 dias vale mesmo sem falha nova
     limpar_prints()
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         while True:

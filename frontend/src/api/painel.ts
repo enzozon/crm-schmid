@@ -81,6 +81,9 @@ export const EVENTOS_AUDITORIA = [
   'mfa_reset_feito',
   'mfa_reset_operacional',
   'mfa_politica_alterada',
+  'login_falha',
+  'senha_falha',
+  'senha_trocada',
 ] as const;
 
 export type EventoAuditoria = (typeof EVENTOS_AUDITORIA)[number];
@@ -109,6 +112,9 @@ export const EVENTO_AUDITORIA_LABEL: Record<EventoAuditoria, string> = {
   mfa_reset_feito: 'Redefinição de 2FA executada',
   mfa_reset_operacional: 'Redefinição operacional de 2FA',
   mfa_politica_alterada: 'Política de 2FA alterada',
+  login_falha: 'Senha errada na entrada',
+  senha_falha: 'Senha atual errada',
+  senha_trocada: 'Senha trocada pelo usuário',
 };
 
 export const EVENTOS_SEGURANCA: ReadonlySet<string> = new Set([
@@ -118,6 +124,8 @@ export const EVENTOS_SEGURANCA: ReadonlySet<string> = new Set([
   'papel_alterado',
   'mfa_reset_operacional',
   'mfa_politica_alterada',
+  'login_falha',
+  'senha_falha',
 ]);
 
 export function getEventoAuditoriaLabel(evento: string): string {
