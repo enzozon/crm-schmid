@@ -1,7 +1,7 @@
 """Troca da própria senha e registro de senha errada (spec 056, #415)
 
 Revision ID: 0099
-Revises: 0093
+Revises: 0107
 Create Date: 2026-12-23
 
 - auth_trocar_senha (crm_auth): o titular vem da sessão. Trava o usuário antes da sessão (ordem de
@@ -23,7 +23,7 @@ from types import ModuleType
 from alembic import op
 
 revision: str = "0099"
-down_revision: str | None = "0093"
+down_revision: str | None = "0107"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
