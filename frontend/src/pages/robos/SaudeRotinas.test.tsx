@@ -34,6 +34,21 @@ describe('saúde das rotinas', () => {
     expect(linhas[1]?.querySelector('.badge-success')).toBeNull();
   });
 
+  it('Youse sem registro diz que nenhum pacote foi importado, só nela', async () => {
+    const api = new ApiDeTeste();
+    api.rotinas = [
+      rotina('coleta_youse', 'Coleta Youse', 'sem_registro', null),
+      rotina('b', 'Outra', 'sem_registro', null),
+    ];
+    api.montar('gestor');
+    const bloco = await screen.findByRole('region', { name: 'Saúde das rotinas' });
+    const linhas = await within(bloco).findAllByRole('listitem');
+    expect(linhas.map((l) => l.textContent)).toEqual([
+      'Coleta YouseSem pacoteNenhum pacote importado ainda',
+      'OutraSem registroÚltima boa: sem registro',
+    ]);
+  });
+
   it.each(['com_erro', 'atrasada'])('não diz "Tudo em dia" com rotina %s', async (situacao) => {
     const api = new ApiDeTeste();
     api.rotinas = [rotina('a', 'Rotina ruim', situacao, iso(60))];

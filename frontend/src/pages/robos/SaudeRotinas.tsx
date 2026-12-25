@@ -55,7 +55,10 @@ export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
       {rotinas.length > 0 ? (
         <ul className="surface-card saude-lista">
           {rotinas.map((r) => {
-            const { texto, tom, forma } = SITUACOES[r.situacao];
+            const { tom, forma, ...situacao } = SITUACOES[r.situacao];
+            // A Youse entra por pacote à mão (spec 055): sem registro é pacote nunca importado.
+            const semPacote = r.id === 'coleta_youse' && r.situacao === 'sem_registro';
+            const texto = semPacote ? 'Sem pacote' : situacao.texto;
             const boa = r.ultima_boa ? quando(r.ultima_boa) : null;
             const tentativa = r.ultima_tentativa ? quando(r.ultima_tentativa) : null;
             return (
@@ -67,7 +70,7 @@ export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
                   </SeloEstado>
                 </span>
                 <span className="saude-quando">
-                  Última boa: {boa ?? 'sem registro'}
+                  {semPacote ? 'Nenhum pacote importado ainda' : `Última boa: ${boa ?? 'sem registro'}`}
                   {tentativa && tentativa !== boa ? ` · tentativa: ${tentativa}` : null}
                 </span>
               </li>
