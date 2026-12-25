@@ -9,10 +9,19 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 PAUSA_MS = 1_000
 TETO = 250  # pedidos por rodada
+FALHAS_SEGUIDAS = 3  # portal fora do ar: não insiste com as outras corretoras
+_POR_STATUS = {
+    401: "navegador_sem_login",
+    403: "navegador_sem_login",
+    429: "excesso_de_consultas",
+}
+_ENCERRAM = set(_POR_STATUS.values())
 
 # shortcut: nomes da divisão (`meta.monthly` e `meta.annual`) não provados no portal; ausentes,
 # ela fica vazia e o total vale. Conferir na primeira leitura real.
@@ -20,14 +29,19 @@ _LER_TOTAL = """async (consulta) => {
     const token = localStorage.getItem('token');
     if (!token) return {status: 401};
     const num = v => v === undefined || v === null ? null : typeof v === 'number' ? v : 'ilegivel';
-    const resposta = await fetch(
-        'https://api.justos.com.br/consulting/cotacoes?' + new URLSearchParams(consulta),
-        {headers: {Authorization: `Bearer ${token}`}, redirect: 'error',
-         signal: AbortSignal.timeout(30000)});
-    if (!resposta.ok) return {status: resposta.status};
-    const meta = (await resposta.json())?.meta;
-    return {status: resposta.status, total: num(meta?.total),
-        mensais: num(meta?.monthly), anuais: num(meta?.annual)};
+    try {
+        const resposta = await fetch(
+            'https://api.justos.com.br/consulting/cotacoes?' + new URLSearchParams(consulta),
+            {headers: {Authorization: `Bearer ${token}`}, redirect: 'error',
+             signal: AbortSignal.timeout(30000)});
+        if (!resposta.ok) return {status: resposta.status};
+        const meta = (await resposta.json())?.meta;
+        return {status: resposta.status, total: num(meta?.total),
+            mensais: num(meta?.monthly), anuais: num(meta?.annual)};
+    } catch (e) {
+        return {erro: e instanceof SyntaxError ? 'formato_novo'
+            : e?.name === 'TimeoutError' ? 'tempo_esgotado' : 'erro_portal'};
+    }
 }"""
 
 
@@ -47,35 +61,62 @@ def _contagem(valor: Any) -> int | None:
     return valor if type(valor) is int and 0 <= valor < 2**31 else None
 
 
-def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
-    fim = (mes + timedelta(days=31)).replace(day=1) - timedelta(days=1)
-    bruto = pagina.evaluate(
-        _LER_TOTAL,
-        {
-            "partner": slug,
-            "created_from": str(mes),
-            "created_to": str(min(fim, hoje)),
-            "per_page": "1",
-            "with_total": "true",
-        },
-    )
+def _interpretar(slug: str, bruto: Any) -> Leitura:
+    if not isinstance(bruto, dict):
+        return Leitura(slug, falha="formato_novo")
+    if "erro" in bruto:
+        return Leitura(slug, falha=bruto["erro"])
+    if bruto["status"] != 200:
+        return Leitura(slug, falha=_POR_STATUS.get(bruto["status"], "erro_portal"))
     total = _contagem(bruto["total"])
+    if total is None:
+        ausente = bruto["total"] is None
+        return Leitura(slug, falha="total_ausente" if ausente else "total_ilegivel")
     mensais, anuais = _contagem(bruto["mensais"]), _contagem(bruto["anuais"])
     if mensais is None or anuais is None or mensais + anuais != total:
         mensais = anuais = None
     return Leitura(slug, total, mensais, anuais)
 
 
+def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
+    fim = (mes + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+    consulta = {
+        "partner": slug,
+        "created_from": str(mes),
+        "created_to": str(min(fim, hoje)),
+        "per_page": "1",
+        "with_total": "true",
+    }
+    try:
+        bruto = pagina.evaluate(_LER_TOTAL, consulta)
+    except PlaywrightTimeout:
+        return Leitura(slug, falha="tempo_esgotado")
+    except PlaywrightError:  # a mensagem pode trazer a corretora
+        return Leitura(slug, falha="erro_portal")
+    return _interpretar(slug, bruto)
+
+
 def ler_cotacoes(
     pagina: Page, slugs: Iterable[str], mes: date, hoje: date, teto: int = TETO
 ) -> list[Leitura]:
-    """Uma leitura por corretora, na ordem recebida; `mes` é o dia 1."""
+    """Uma leitura por corretora, na ordem recebida; `mes` é o dia 1.
+
+    Sessão vencida, limite do portal ou falhas seguidas encerram a rodada: as que faltam saem com
+    o mesmo código."""
     leituras: list[Leitura] = []
+    encerrada: str | None = None
+    seguidas = 0
     for n, slug in enumerate(dict.fromkeys(slugs)):
-        if n >= teto:
-            leituras.append(Leitura(slug, falha="teto_da_rodada"))
+        if encerrada is None and n >= teto:
+            encerrada = "teto_da_rodada"
+        if encerrada:
+            leituras.append(Leitura(slug, falha=encerrada))
             continue
         if n:
             pagina.wait_for_timeout(PAUSA_MS)
-        leituras.append(_consultar(pagina, slug, mes, hoje))
+        leitura = _consultar(pagina, slug, mes, hoje)
+        leituras.append(leitura)
+        seguidas = seguidas + 1 if leitura.falha else 0
+        if leitura.falha in _ENCERRAM or seguidas == FALHAS_SEGUIDAS:
+            encerrada = leitura.falha
     return leituras

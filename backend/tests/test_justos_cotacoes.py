@@ -4,6 +4,8 @@ from datetime import date
 from typing import Any
 
 import pytest
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from app.justos import cotacoes
 from app.justos.cotacoes import Leitura, ler_cotacoes
@@ -86,3 +88,62 @@ def test_a_pagina_so_consulta_e_nao_devolve_as_linhas() -> None:
 @pytest.mark.parametrize("divisao", [(None, None), (3, None), ("ilegivel", 2), (3, 3), (-1, 6)])
 def test_divisao_que_nao_soma_o_total_fica_vazia(divisao: tuple[Any, Any]) -> None:
     assert ler(Pagina(alfa=ok(5, *divisao)), "alfa") == [Leitura("alfa", 5)]
+
+
+@pytest.mark.parametrize(
+    ("resposta", "falha"),
+    [
+        (ok(None), "total_ausente"),
+        (ok("ilegivel"), "total_ilegivel"),
+        (ok(-1), "total_ilegivel"),
+        (ok(1.5), "total_ilegivel"),
+        (ok(True), "total_ilegivel"),
+        (ok(2**31), "total_ilegivel"),
+        ({"status": 200, "erro": "formato_novo"}, "formato_novo"),
+        ({"status": 500}, "erro_portal"),
+        ({"status": 503}, "erro_portal"),
+        ({"status": 404}, "erro_portal"),
+        ({"erro": "tempo_esgotado"}, "tempo_esgotado"),
+        ({"erro": "erro_portal"}, "erro_portal"),
+        (None, "formato_novo"),
+        (PlaywrightTimeout("alfa"), "tempo_esgotado"),
+        (PlaywrightError("alfa"), "erro_portal"),
+    ],
+)
+def test_falha_tem_codigo_nunca_zero_e_as_outras_seguem(resposta: Any, falha: str) -> None:
+    pagina = Pagina(alfa=resposta)
+    assert ler(pagina, "alfa", "beta") == [
+        Leitura("alfa", falha=falha),
+        Leitura("beta", 5, 3, 2),
+    ]
+
+
+def test_zero_so_quando_o_portal_responde_zero() -> None:
+    assert ler(Pagina(alfa=ok(0, 0, 0)), "alfa") == [Leitura("alfa", 0, 0, 0)]
+
+
+@pytest.mark.parametrize(
+    ("status", "falha"),
+    [(401, "navegador_sem_login"), (403, "navegador_sem_login"), (429, "excesso_de_consultas")],
+)
+def test_sessao_ou_limite_do_portal_encerra_a_rodada(status: int, falha: str) -> None:
+    pagina = Pagina(beta={"status": status})
+    leituras = ler(pagina, "alfa", "beta", "gama")
+    assert pagina.lidas == ["alfa", "beta"]
+    assert leituras == [
+        Leitura("alfa", 5, 3, 2),
+        Leitura("beta", falha=falha),
+        Leitura("gama", falha=falha),
+    ]
+
+
+def test_tres_falhas_seguidas_encerram_a_rodada() -> None:
+    fora = {"status": 500}
+    pagina = Pagina(a=fora, b=fora, d=fora, e=fora, f=fora)
+    leituras = ler(pagina, *"abcdefgh")
+    assert pagina.lidas == list("abcdef")  # o acerto em "c" recomeça a conta
+    assert [x.falha for x in leituras[6:]] == ["erro_portal", "erro_portal"]
+
+
+def test_a_corretora_nao_aparece_no_repr() -> None:
+    assert "alfa" not in repr(ler(Pagina(alfa=PlaywrightError("alfa")), "alfa"))
