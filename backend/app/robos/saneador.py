@@ -63,6 +63,8 @@ TIPO_DA_TAG: dict[str, TipoElemento] = {
     "button": "botao", "a": "link", "input": "campo", "textarea": "campo", "select": "lista",
 }  # fmt: skip
 ENVIO = re.compile(r"envi|finaliz|confirm|conclu|transmit|submit|salvar|gravar")
+# Na Youse, "PRÓXIMO" cria a corretora; sem type=submit, só troca de etapa (Excelsior).
+ENVIO_SUBMIT = re.compile(r"proximo")
 
 
 @cache
@@ -225,6 +227,7 @@ class _Alvo:
     rotulos: list[str]  # ids do aria-labelledby
     envolve: _Rotulo | None  # <label> em volta
     vizinho: _Rotulo | None  # <label> logo antes, no mesmo pai, sem "for"
+    submete: bool = False  # type="submit" declarado
     dentro: int = 0  # tags iguais abertas dentro dele
     texto: list[str] = field(default_factory=list)
 
@@ -310,6 +313,7 @@ class _Retrato(HTMLParser):
             rotulos=a.get("aria-labelledby", "").split(),
             envolve=self.labels[-1] if self.labels else None,
             vizinho=self.vizinho[1] if self.vizinho and tipo not in ("botao", "link") else None,
+            submete=a.get("type", "").lower() == "submit",
         )
         self.vizinho = None  # um rótulo solto vale só para o primeiro campo depois dele
         self.alvos.append(alvo)
@@ -378,8 +382,10 @@ class _Retrato(HTMLParser):
         nome = next((c for c in candidatos if _da_nome(c)), None)
         if nome is None:
             return None
-        textos = " ".join([nome, *alvo.cru, *(r.cru for r in rotulos)])
-        envio = alvo.tipo in ("botao", "link") and ENVIO.search(normalizar(textos))
+        textos = normalizar(" ".join([nome, *alvo.cru, *(r.cru for r in rotulos)]))
+        envio = alvo.tipo in ("botao", "link") and (
+            ENVIO.search(textos) or (alvo.submete and ENVIO_SUBMIT.search(textos))
+        )
         return ElementoProvavel(nome=nome.strip(" *:"), tipo=alvo.tipo, alerta_envio=bool(envio))
 
 

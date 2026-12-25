@@ -118,6 +118,9 @@ def test_elemento_cortado_pelo_limite_nao_pode_ser_apontado() -> None:
         ("<label id=x>Enviar proposta</label><button aria-labelledby=x>Continuar</button>", True),
         ("<label id=x>Continuar</label><button aria-labelledby=x></button>", False),
         ('<input type="submit" value="Transmitir" aria-label="Continuar">', True),
+        # na Youse, o "PRÓXIMO" que submete cria a corretora; na Excelsior, só troca de etapa
+        ('<button type="submit">PRÓXIMO</button>', True),
+        ('<button id="btnProximo">Próximo</button>', False),
         ("<button>Continuar</button>", False),
         ('<label for="e">Data de envio</label><input id="e">', False),
     ],

@@ -724,7 +724,8 @@ def test_ia_aponta_o_botao_de_envio_e_nada_e_gravado(
     ia_falsa.procurar = "PRÓXIMO"
     assert preparar(owner_engine, falsa) == "revisao_manual"
     exe = execucao(owner_engine, "preparar")
-    assert exe["diagnostico"]["elemento_provavel"]["nome"] == "PRÓXIMO"
+    provavel = exe["diagnostico"]["elemento_provavel"]
+    assert provavel["nome"] == "PRÓXIMO" and provavel["alerta_envio"] is True
     assert len(ia_falsa.pedidos) == 1 and falsa.criados == []
 
 
