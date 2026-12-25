@@ -6157,6 +6157,240 @@ dialog.crm-dialog:not([open]) {
   margin-top: 14px;
 }
 
+.just-canc {
+  margin: 8px 0 32px;
+}
+
+.data-table.just-destaque {
+  min-width: 0;
+}
+
+.data-table.just-destaque tbody th {
+  padding: 12px 14px;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.data-table.just-destaque tbody td {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.data-table.just-destaque tbody tr + tr td {
+  font-size: 17px;
+}
+
+.just-legenda-linha {
+  width: 16px;
+  border-top: 2px dashed;
+}
+
+.data-table.just-densa td,
+.data-table.just-densa th {
+  padding-inline: 7px;
+  font-size: 12.5px;
+}
+
+.just-realizado {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.just-total {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-total strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.just-insights {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+
+.just-insight {
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.just-insight.alerta {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.just-insight h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.just-insight h4 span {
+  display: inline-flex;
+}
+
+.just-insight p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.just-insight strong {
+  color: var(--text-primary);
+}
+
+/* Ranking: cada corretora é uma faixa. Os papéis explícitos mantêm a tabela para o leitor de tela. */
+.data-table.just-ranking,
+.just-ranking tbody {
+  display: block;
+  min-width: 0;
+}
+
+.just-ranking thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.just-ranking tbody tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 16px;
+}
+
+.just-ranking tbody tr::after {
+  content: '';
+  order: 1;
+  flex-basis: 100%;
+  margin-top: -8px;
+}
+
+.data-table.just-ranking tbody td {
+  display: block;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  min-width: 0;
+}
+
+.data-table.just-ranking td:empty {
+  display: none;
+}
+
+.just-ranking td[data-rotulo]::before {
+  content: attr(data-rotulo);
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.data-table.just-ranking td.just-pos {
+  width: 34px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.data-table.just-ranking td.just-nome {
+  flex: 1 1 200px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.data-table.just-ranking td.just-premio {
+  width: 128px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.data-table.just-ranking td.just-part {
+  width: 170px;
+}
+
+/* Sem participação, o lugar fica: as colunas continuam alinhadas. */
+.data-table.just-ranking td.just-part:empty {
+  display: block;
+}
+
+.just-part-valor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-barra {
+  flex: 1;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.just-barra span {
+  display: block;
+  height: 100%;
+  background: var(--s-auto);
+}
+
+.data-table.just-ranking td.just-sit {
+  width: 140px;
+}
+
+.data-table.just-ranking td.just-extra {
+  order: 2;
+  width: 108px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-ranking td.just-vazia {
+  display: none;
+}
+
+.just-ranking tr.just-soma {
+  background: var(--bg-surface-subtle);
+}
+
+.just-chips {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.just-chips li {
+  padding: 5px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .just-config {
   gap: 14px;
 }
@@ -6215,6 +6449,25 @@ dialog.crm-dialog:not([open]) {
 }
 
 @media (max-width: 640px) {
+  .data-table.just-ranking td.just-nome {
+    flex-basis: calc(100% - 50px);
+  }
+
+  .data-table.just-ranking td.just-premio,
+  .data-table.just-ranking td.just-part,
+  .data-table.just-ranking td.just-sit,
+  .data-table.just-ranking td.just-extra {
+    width: calc(50% - 8px);
+  }
+
+  .data-table.just-destaque tbody th {
+    padding: 0 0 4px;
+  }
+
+  .data-table.just-destaque tbody td {
+    font-size: 19px;
+  }
+
   .just-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

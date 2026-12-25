@@ -63,6 +63,14 @@ describe('ranking de corretoras Justos', () => {
     expect(screen.getByText('Nenhuma corretora encontrada')).toBeInTheDocument();
   });
 
+  it('dá título ao insight, mantém a frase e mostra nome comprido inteiro', async () => {
+    const nome = 'Corretora de Seguros e Planejamento Patrimonial Fictícia do Vale Ltda';
+    abrir({ dados: { ...ranking, itens: [{ ...ranking.itens[0]!, nome }] } });
+    expect(await screen.findByRole('link', { name: nome })).toBeInTheDocument();
+    const cartao = screen.getByRole('heading', { name: 'Maior alta e maior queda' }).closest('li');
+    expect(cartao).toHaveTextContent(ranking.insights![0]!.texto);
+  });
+
   const comApolices: RankingJustos = {
     ...ranking,
     itens: ranking.itens.map((item, i) => ({
