@@ -1,5 +1,7 @@
 """Ranking da Justos por corretora e as que não têm cadastro na nossa base (spec 051)."""
 
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import date
 from typing import Any, Literal
 from uuid import UUID
@@ -19,6 +21,7 @@ from app.justos.schemas import (
     NaoVinculadaJustos,
     NaoVinculadasJustos,
     RankingJustos,
+    ValoresApolicesJustos,
 )
 from app.metas.contexto import Contexto, Ctx
 
@@ -101,6 +104,54 @@ def _total(ctx: Contexto, inicio: date, fim: date) -> tuple[int, int]:
     return r.premio, r.quantidade
 
 
+def _ve_apolices(ctx: Contexto, comercial: bool) -> bool:
+    """A RLS só entrega apólices ao editor de Metas e ao titular da posição vigente; o comercial
+    não vê mesmo sendo o titular, porque aqui ele só tem a própria carteira. Sem nenhuma conferência
+    com a lista do portal não há cancelamento a mostrar."""
+    return (
+        not comercial
+        and ctx.sql("SELECT max(conferida_em) FROM justos_apolices").scalar() is not None
+    )
+
+
+def _apolices(ctx: Contexto, inicio: date, fim: date) -> dict[date, calculo.ApolicesMes]:
+    """Emitida e cancelada por mês e corretora, com a mesma conta de /justos/cancelamentos. O que
+    não casa com cadastro (sem corretora, pessoa física, CNPJ solto, anonimizada) fica em None."""
+    meses: dict[date, dict[UUID | None, calculo.Apolices]] = {}
+    for r in ctx.sql(
+        f"""SELECT date_trunc('month',j.dia)::date AS mes,c.id AS corretor_id,c.nome,
+            sum(j.emitida)::bigint AS emitida,sum(j.cancelada)::bigint AS cancelada
+        FROM (
+            SELECT tenant_id,corretora AS documento,emissao AS dia,
+                emitido_centavos AS emitida,0 AS cancelada
+            FROM justos_apolices WHERE a_conferir IS DISTINCT FROM 'fora_do_extrato'
+            UNION ALL
+            SELECT a.tenant_id,a.corretora,m.dia,0,m.centavos
+            FROM justos_apolices_movimentos m
+            JOIN justos_apolices a ON a.tenant_id=m.tenant_id AND a.codigo=m.codigo
+            WHERE a.a_conferir IS DISTINCT FROM 'fora_do_extrato') j
+        LEFT JOIN {LIGACAO}
+        WHERE date_trunc('month',j.dia)::date BETWEEN :a AND :b
+        GROUP BY 1,2,3""",
+        a=inicio,
+        b=fim,
+    ):
+        meses.setdefault(r.mes, {})[r.corretor_id] = calculo.Apolices(
+            r.nome or "", r.emitida, r.cancelada
+        )
+    return dict(meses)
+
+
+def _valores(linhas: Iterable[calculo.Apolices]) -> ValoresApolicesJustos:
+    soma = calculo.somar_apolices(linhas)
+    return ValoresApolicesJustos(
+        emitida_centavos=soma.emitida,
+        cancelada_centavos=soma.cancelada,
+        liquida_centavos=soma.emitida - soma.cancelada,
+        cancelado_bp=calculo.participacao(soma.cancelada, soma.emitida),
+    )
+
+
 def _sem_producao(ctx: Contexto, comercial: bool, fim: date) -> list[CorretoraSemProducaoJustos]:
     return [
         CorretoraSemProducaoJustos(corretor_id=r.id, nome=r.nome)
@@ -177,6 +228,24 @@ def ranking(
             for corretor_id, (nome, premio) in anterior.items()
             if premio > 0 and corretor_id not in ids
         )
+    ve_apolices = _ve_apolices(ctx, comercial)
+    por_mes = (
+        _apolices(ctx, min(p["inicio"], base or fim, atual or fim), fim) if ve_apolices else {}
+    )
+    apolices: dict[UUID | None, list[calculo.Apolices]] = defaultdict(list)
+    for mes, do_mes in por_mes.items():
+        if mes >= p["inicio"]:
+            for corretor_id, valores in do_mes.items():
+                apolices[corretor_id].append(valores)
+    # Quem só tem valor nas apólices (cancelou agora o que emitiu antes) também entra na soma.
+    ids = {r["corretor_id"] for r in visiveis}
+    visiveis.extend(
+        dict(corretor_id=corretor_id, nome=valores[0].nome, premio_centavos=0, quantidade=0)
+        for corretor_id, valores in apolices.items()
+        if corretor_id is not None
+        and corretor_id not in ids
+        and any(v.emitida or v.cancelada for v in valores)
+    )
     ordenadas = sorted(visiveis, key=lambda r: (-r["premio_centavos"], r["nome"], r["corretor_id"]))
     itens = []
     for posicao, r in enumerate(ordenadas, 1):
@@ -194,6 +263,8 @@ def ranking(
                 valor_atual, valor_base, base_gravada=anterior is not None
             )
             item.variacao_bp = calculo.variacao(valor_atual, valor_base)
+        if ve_apolices:
+            item.apolices = _valores(apolices[item.corretor_id])
         itens.append(item)
 
     sem_producao = _sem_producao(ctx, comercial, fim_historico) if gravados else []
@@ -218,6 +289,7 @@ def ranking(
                 sorted(faltantes),
                 fim_historico,
             )
+            + calculo.insights_cancelamento(atual, base, por_mes)
         ]
     resultado = RankingJustos(
         **p,
@@ -233,6 +305,9 @@ def ranking(
     if not comercial:
         resultado.total_centavos = total
         resultado.total_quantidade = quantidade
+    if ve_apolices:
+        resultado.apolices_sem_corretora = _valores(apolices[None])
+        resultado.apolices_total = _valores(v for lista in apolices.values() for v in lista)
     return resultado
 
 
@@ -299,6 +374,12 @@ def ficha(
             fim=fim,
         )
     }
+    ve_apolices = _ve_apolices(ctx, comercial)
+    da_corretora = {
+        mes: do_mes[corretor_id]
+        for mes, do_mes in (_apolices(ctx, calculo.INICIO, fim) if ve_apolices else {}).items()
+        if corretor_id in do_mes
+    }
     itens = []
     for mes in _meses_da_serie(fim):
         detalhe = gravados.get(mes)
@@ -311,5 +392,10 @@ def ficha(
         )
         if editor:
             item.comissao_centavos = detalhe.comissao if detalhe is not None else None
+        if ve_apolices:
+            item.apolices = _valores(v for m, v in da_corretora.items() if m == mes)
+            item.apolices_ano = _valores(
+                v for m, v in da_corretora.items() if m.year == mes.year and m <= mes
+            )
         itens.append(item)
     return itens

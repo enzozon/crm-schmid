@@ -17,6 +17,8 @@ Operador (crm_owner, MIGRATION_DATABASE_URL). Idempotente:
 4. apaga os prints da prévia do robô com mais de 24 h (spec 024), mesmo com o worker parado.
 5. apaga o complemento e a pasta privada da MetLife pelo prazo do próprio par (6 meses
    abandonado, 12 encerrado) ou do pedido expurgado (spec 040), mesmo com o worker desligado.
+6. tira do índice as provas de coleta da Justos com mais de 5 anos e apaga os arquivos que
+   nenhuma coleta usa mais (spec 053).
 Rodar de novo depois de restaurar um backup (a exclusão é refeita).
 """
 
@@ -30,6 +32,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, text
 
 from app.db import sqlalchemy_url
+from app.justos import prova
 from app.publico.documentos import QUARENTENA, caminho_da_chave, raiz_uploads
 from app.robos import metlife_retencao
 from app.robos.previa import pastas_vencidas, raiz_estado
@@ -149,6 +152,8 @@ class Contagens:
     rodadas: int = 0
     pastas_prints: int = 0
     pastas_historico: int = 0
+    provas_justos: int = 0
+    arquivos_prova: int = 0
     bancarios: int = 0
     falhas: int = 0
 
@@ -245,6 +250,9 @@ def executar(engine: Engine, agora: float | None = None, *, dry_run: bool = Fals
                 r.pastas_prints += 1
         except OSError:
             r.falhas += 1
+    provas = prova.expurgar(engine, agora, dry_run=dry_run)
+    r.provas_justos, r.arquivos_prova = provas.provas, provas.arquivos
+    r.falhas += provas.falhas
     return r
 
 

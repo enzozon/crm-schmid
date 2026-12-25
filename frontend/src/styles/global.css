@@ -2681,6 +2681,10 @@ dialog.crm-dialog:not([open]) {
     overflow-wrap: anywhere;
   }
 
+  .tabela-bloco-movel td:empty {
+    display: none;
+  }
+
   .tabela-bloco-movel td::before {
     content: attr(data-rotulo);
     font-size: 12px;

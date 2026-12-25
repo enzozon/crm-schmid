@@ -9,7 +9,7 @@ vi.mock('../../components/producao/EChart', () => ({
   ),
 }));
 
-function abrir(statusJustos = 200) {
+function abrir(statusJustos = 200, comApolices = false) {
   const fetchMock = vi.fn(async (entrada: RequestInfo | URL) => {
     const url = new URL(String(entrada), window.location.origin);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -22,7 +22,13 @@ function abrir(statusJustos = 200) {
       return statusJustos === 404 ? json({}, 404) : json([
         { competencia: '2026-01-01', premio_centavos: 12345, quantidade: 2, situacao_mes: 'ok', fechado: true },
         { competencia: '2026-02-01', premio_centavos: null, quantidade: null, situacao_mes: 'sem_detalhe', fechado: true },
-        { competencia: '2026-03-01', premio_centavos: 0, quantidade: 0, situacao_mes: 'ok', fechado: false },
+        {
+          competencia: '2026-03-01', premio_centavos: 0, quantidade: 0, situacao_mes: 'ok', fechado: false,
+          ...(comApolices && {
+            apolices: { emitida_centavos: 0, cancelada_centavos: 7000, liquida_centavos: -7000, cancelado_bp: null },
+            apolices_ano: { emitida_centavos: 20000, cancelada_centavos: 7000, liquida_centavos: 13000, cancelado_bp: 3500 },
+          }),
+        },
       ]);
     }
     if (url.pathname.endsWith('/producao/corretoras/alfa')) {
@@ -58,6 +64,19 @@ it('mostra a série da Justos com lacunas e o realizado Bradesco em blocos separ
     'href', '/producao/justos/corretoras?competencia=2026-03-01&periodo=ano',
   );
   expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/alfa/meses?competencia=2026-03-01'))).toBe(true);
+});
+
+it('mostra emitida, cancelada e líquida por mês e no ano só quando a API devolve', async () => {
+  abrir(200, true);
+  const marco = (await screen.findByText('mar/2026')).closest('tr');
+  expect(marco).toHaveTextContent(/70,00/);
+  expect(marco).not.toHaveTextContent('%');
+  expect(screen.getByText('Ano até mar/2026').closest('tr')).toHaveTextContent(/200,00.*70,00.*130,00.*35,0%/);
+  cleanup();
+  abrir();
+  await screen.findByText('mar/2026');
+  expect(screen.queryByText('Cancelada')).not.toBeInTheDocument();
+  expect(screen.queryByText('Ano até mar/2026')).not.toBeInTheDocument();
 });
 
 it('não consulta o Bradesco quando a corretora não está disponível na Justos', async () => {

@@ -19,7 +19,7 @@ from app.robos import avisos
 from tests.test_justos_apolices_db import cancelamentos
 from tests.test_justos_automatica_db import publicar, realizado
 from tests.test_justos_coleta_db import configurar, outro_dia, portal, posicoes  # noqa: F401
-from tests.test_justos_coletor import bruto, linha
+from tests.test_justos_coletor import bruto, linha, pagas
 from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, oficializar, sql
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
 
@@ -210,7 +210,7 @@ def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
     # a velha foi cancelada depois de 3 das 10 parcelas, e a mensal, devolvida
     cancelou = mudou | {
         FECHADA: [
-            linha("velha", "100.00", str(FECHADA), (1, 3)),
+            *pagas("velha", "100.00", str(FECHADA), 3),
             linha("mensal", "40.00", str(FECHADA)),
         ],
         ABERTA: [
@@ -225,6 +225,51 @@ def test_registros_do_mes_fechado_ficam_e_o_cancelamento_comprovado_desconta(
         assert (guardados(), do_ano(FECHADA)) == (antes, (103000, 0))
         assert do_ano(ABERTA) == (8000, 73000)  # 7 x 100 e os 30 que a mensal contou
         assert (realizado(time_a, mes=FECHADA), realizado(time_a)) == (103000, 8000 - 73000)
+
+
+def test_desconto_com_mes_ilegivel_ja_nasce_pela_regra_do_valor_pago(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    """Apólice guardada antes da 0101. Sem a `diferenca_regra`, a virada do mês tomaria o desconto
+    por um da regra antiga, e um estorno posterior ficaria sem descontar."""
+    preparar(owner_engine, time_a, portal)
+    sql(owner_engine, "UPDATE justos_apolices SET diferenca_regra=NULL")
+    cancelou = {
+        ANTIGA: [linha("x", "10.00", str(ANTIGA), (3, 10))] * 2,  # ilegível
+        FECHADA: [*pagas("velha", "100.00", str(FECHADA), 3), MENSAL],
+        ABERTA: DE_AGORA,
+    }
+    lista = {"velha": "cancelada", "anual": "vigente"}
+    assert coletar(owner_engine, time_a, portal, cancelou, lista) is True
+    [movida] = sql(
+        owner_engine,
+        "SELECT a.diferenca_regra,m.centavos FROM justos_apolices a"
+        " JOIN justos_apolices_movimentos m USING (tenant_id,codigo)",
+    )
+    assert tuple(movida) == (0, 70000)
+
+
+def test_linha_da_apolice_em_mes_ilegivel_anterior_a_emissao_nao_comprova(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    """A parcela 2 está em ANTIGA, que é ilegível e anterior à emissão: o valor pode estar errado,
+    e nada desconta até o portal corrigir."""
+    preparar(owner_engine, time_a, portal)
+    lista = {"velha": "cancelada", "anual": "vigente"}
+    primeira, _, terceira = pagas("velha", "100.00", str(FECHADA), 3)
+    segunda = linha("velha", "100.00", str(ANTIGA), (2, 3))
+    outra = linha("x", "10.00", str(ANTIGA), (3, 10))
+    por_mes = {FECHADA: [primeira, terceira, MENSAL], ABERTA: DE_AGORA}
+    movimentos = "SELECT centavos FROM justos_apolices_movimentos"
+    for _ in range(2):
+        ruim = por_mes | {ANTIGA: [segunda, outra, outra]}
+        assert coletar(owner_engine, time_a, portal, ruim, lista) is True
+        assert sql(owner_engine, movimentos) == []
+        assert realizado(time_a) == 8000
+    corrigido = por_mes | {ANTIGA: [segunda, outra]}
+    assert coletar(owner_engine, time_a, portal, corrigido, lista) is True
+    assert [tuple(r) for r in sql(owner_engine, movimentos)] == [(70000,)]
+    assert realizado(time_a) == 8000 - 70000
 
 
 def test_total_fora_do_limite_no_mes_fechado_nao_impede_o_atual(
@@ -325,3 +370,54 @@ def test_estorno_anual_grava_e_nao_muda_as_metas(
     assert portal.avisos == []
     estado = time_a.cliente("editor").get("/justos/coleta").json()
     assert estado["pendencias"]["anuais_com_estorno"] == 1
+
+
+def sem_linha(engine: Engine) -> Any:
+    return sql(engine, "SELECT anuais_sem_linha FROM justos_coleta_config")[0][0]
+
+
+@pytest.mark.parametrize("caso", ["linha_errada", "estorno_perdido", "so_a_comissao"])
+def test_mes_ilegivel_desde_a_emissao_nao_comprova_o_pago(
+    time_a: Time, owner_engine: Engine, portal: Any, caso: str
+) -> None:
+    """Emitida em ANTIGA e cancelada com 2 de 10 parcelas pagas. O defeito está em FECHADA: se o
+    prêmio dela não é confiável, pode faltar ali um estorno que ninguém vê, e nada desconta até o
+    portal corrigir. Defeito só na comissão não mexe no prêmio, e desconta."""
+
+    def ler(situacao: str, de_fechada: list[dict[str, Any]], **resumo: str) -> tuple[Any, int]:
+        por_mes = {ANTIGA: inteira if situacao == "ativa" else pagas("velha", "100.00", dia, 2)}
+        por_mes[FECHADA] = de_fechada
+        outro_dia(owner_engine)
+        sql(
+            owner_engine,
+            "UPDATE justos_renda_importacoes SET gerado_em=gerado_em-interval '2 days'",
+        )
+        sql(owner_engine, "UPDATE justos_apolices SET vista_em=vista_em-interval '2 days'")
+        lidos = []
+        for m in meses_ate(datetime.now(FUSO).date()):
+            muda = {"provisorio": m == ABERTA} | (resumo if m == FECHADA else {})
+            lidos.append(extrato(m, bruto(f"{m:%Y-%m}", por_mes.get(m, []), **muda)))
+        portal(lidos, {"velha": situacao, "fora": "ativa"})
+        assert coleta.rodar(owner_engine, time_a.tenant) is True
+        [(movido,)] = sql(
+            owner_engine,
+            "SELECT coalesce(sum(centavos),0)::bigint FROM justos_apolices_movimentos",
+        )
+        return sem_linha(owner_engine), movido
+
+    dia = str(ANTIGA)
+    inteira = [linha("velha", "100.00", dia, (1, 10))]
+    outra = linha("outra", "50.00", str(FECHADA), (1, 1))
+    fora = linha("fora", "10.00", str(FECHADA), (3, 10))
+    estorno = linha("velha", "-40.00", str(FECHADA), (2, 2))
+    configurar(time_a)
+    assert ler("ativa", [outra, fora]) == (0, 0)
+    if caso == "so_a_comissao":
+        # a linha que falta na lista é contada: o extrato do mês foi lido
+        assert ler("cancelada", [outra], comissao="999.00") == (1, 80000)
+        assert ler("cancelada", [outra]) == (1, 80000)
+        return
+    ruim = [outra, estorno] if caso == "linha_errada" else [outra]
+    for _ in range(2):  # nem desconta, nem conta como sem linha a que está no mês ilegível
+        assert ler("cancelada", ruim, premio="999.00") == (0, 0)
+    assert ler("cancelada", [outra, fora, estorno]) == (0, 84000)
