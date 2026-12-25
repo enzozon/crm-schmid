@@ -65,6 +65,8 @@ export interface Cartao {
   taxa_7d: number | null;
   taxa_30d: number | null;
   ultimo_erro: UltimoErro | null;
+  /** "Bradesco em manutenção até 27/12": o portal está fora de propósito. */
+  manutencao?: string | null;
   /** Só no canário: seguradoras com falha ainda aberta. */
   canario_falhas?: NomeRobo[];
   bloqueio: string | null;

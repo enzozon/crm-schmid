@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.producao.coletas import GestorDep, pedir_coleta
 from app.robos import batimento
+from app.robos.avisos import manutencao_bradesco
 from app.robos.campos import CampoComErro, citar_campos, ler_campos
 from app.robos.catalogo import CATALOGO, Orientacao, Robo, Tipo
 from app.robos.diagnostico import CONFIANCA_SELETOR, Diagnostico
@@ -122,6 +123,7 @@ class Cartao(BaseModel):
     taxa_7d: float | None
     taxa_30d: float | None
     ultimo_erro: UltimoErro | None
+    manutencao: str | None = None  # "Bradesco em manutenção até 27/12" (#583)
     canario_falhas: list[Robo] = []
     etapas: Etapas | None
     sete_dias: SeteDias | None
@@ -350,6 +352,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
         )
     }
     cartoes = []
+    manutencao = manutencao_bradesco(db)
     sessao = batidas.get(("bradesco", "sessao"))
     sessao_login_desde = None
     if sessao and sessao.resultado == "login":
@@ -367,6 +370,10 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
             falhas[robo] = UltimoErro(
                 codigo="sessao_login", em=sessao_login_desde, resolvida=False, campos=[]
             )
+        aviso_manutencao = manutencao if robo == "bradesco" else None
+        if aviso_manutencao:  # portal fora de propósito: nem erro, nem pedido de login
+            estado = "no_ar" if estado == "com_erro" else estado
+            falhas.pop(robo, None)
         bloqueio = None
         if robo == "backup":
             bloqueio = BLOQUEIO_BACKUP
@@ -395,6 +402,7 @@ def saude(db: DbDep, usuario: Leitor) -> list[Cartao]:
                 taxa_7d=sete.get(robo),
                 taxa_30d=trinta.get(robo),
                 ultimo_erro=falhas.get(robo),
+                manutencao=aviso_manutencao,
                 canario_falhas=canario_falhas if robo == "canario" else [],
                 acionavel=robo in SEGURADORAS
                 or (usuario.papel == "gestor" and robo in ("canario", "bradesco")),

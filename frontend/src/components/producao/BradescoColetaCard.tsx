@@ -21,6 +21,7 @@ const SITUACAO_COLETA_LABEL: Record<SituacaoColeta, string> = {
   concluida: 'Concluída',
   parcial: 'Parcial',
   precisa_login: 'Precisa de login',
+  manutencao: 'Em manutenção',
   erro: 'Erro',
 };
 
@@ -30,6 +31,7 @@ const SITUACAO_COLETA_BADGE: Record<SituacaoColeta, string> = {
   concluida: 'badge badge-success',
   parcial: 'badge badge-warn',
   precisa_login: 'badge badge-warn',
+  manutencao: 'badge badge-neutral',
   erro: 'badge badge-error',
 };
 
@@ -90,7 +92,7 @@ function descreverMomento(coleta: ColetaBradesco): string | null {
   if (coleta.situacao === 'concluida' && coleta.concluido_em) {
     return `Concluída em ${formatarDataHora(coleta.concluido_em)}`;
   }
-  if (['precisa_login', 'erro', 'parcial'].includes(coleta.situacao) && coleta.concluido_em) {
+  if (['precisa_login', 'manutencao', 'erro', 'parcial'].includes(coleta.situacao) && coleta.concluido_em) {
     return `Finalizada em ${formatarDataHora(coleta.concluido_em)}`;
   }
   if (coleta.situacao === 'rodando' && coleta.iniciado_em) {
@@ -106,6 +108,12 @@ function descreverMomento(coleta: ColetaBradesco): string | null {
     return `Atualizada em ${formatarDataHora(coleta.concluido_em)}`;
   }
   return null;
+}
+
+function textoManutencao(resumo: ColetaBradesco['resumo']): string {
+  const ate = resumo?.manutencao_ate; // AAAA-MM-DD
+  const fim = typeof ate === 'string' ? ` até ${ate.slice(8, 10)}/${ate.slice(5, 7)}` : '';
+  return `Bradesco em manutenção${fim}`;
 }
 
 function pluralizar(quantidade: number, singular: string, plural: string): string {
@@ -332,6 +340,12 @@ export function BradescoColetaCard({
             <div className="alert alert-warn" role="status">
               {IconWarning}
               <span>Entre no portal Bradesco no Chrome do escritório</span>
+            </div>
+          ) : null}
+
+          {coleta.situacao === 'manutencao' ? (
+            <div className="alert" role="status">
+              <span>{textoManutencao(coleta.resumo)}</span>
             </div>
           ) : null}
 

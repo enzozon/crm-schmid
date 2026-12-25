@@ -3,7 +3,7 @@
 import logging
 import os
 import uuid
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -50,6 +50,7 @@ MOTIVOS = {
     "filtros_bi": "os filtros do Power BI mudaram. Revise a prévia em Produção → Importar",
     "parado": "robô parado",
     "voltou": "a coleta voltou a funcionar",
+    "manutencao": "em manutenção",  # #583: o texto do aviso é o de texto_manutencao
     # spec 028, regra 12: sondagem do pré-credenciamento (só o título do catálogo, nunca o CNPJ)
     "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
     "aceite_atrasado": "pedido criado pela equipe há 30 dias sem o aceite da corretora",
@@ -99,7 +100,7 @@ RECENTES = text("""
      WHERE situacao = 'erro' AND concluido_em > now() - interval '60 minutes'
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
-                          AND n.situacao = 'concluida')
+                          AND n.situacao IN ('concluida', 'manutencao'))
     UNION ALL
     SELECT b.tenant_id, 'bradesco', 'precisa_login', 'login', ''
       FROM coletas_bradesco b
@@ -108,19 +109,25 @@ RECENTES = text("""
        AND b.concluido_em > now() - interval '24 hours'
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
-                          AND n.situacao = 'concluida')
+                          AND n.situacao IN ('concluida', 'manutencao'))
     UNION ALL
     SELECT b.tenant_id, 'bradesco', 'parcial', coalesce(resumo->>'codigo', 'coletor'), ''
       FROM coletas_bradesco b
      WHERE b.situacao = 'parcial' AND b.concluido_em IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM coletas_bradesco n
                         WHERE n.tenant_id = b.tenant_id AND n.concluido_em > b.concluido_em
-                          AND n.situacao IN ('concluida', 'erro', 'precisa_login'))
+                          AND n.situacao IN ('concluida', 'erro', 'precisa_login', 'manutencao'))
+    UNION ALL
+    SELECT u.tenant_id, 'bradesco', 'manutencao', coalesce(u.resumo->>'manutencao_ate', ''), ''
+      FROM (SELECT DISTINCT ON (tenant_id) tenant_id, situacao, resumo, concluido_em
+              FROM coletas_bradesco WHERE situacao NOT IN ('pendente', 'rodando')
+             ORDER BY tenant_id, concluido_em DESC NULLS LAST, id DESC) u
+     WHERE u.situacao = 'manutencao' AND u.concluido_em > now() - interval '24 hours'
     UNION ALL
     SELECT a.tenant_id, 'bradesco', 'voltou', 'voltou', ''
       FROM robo_avisos a
      WHERE a.robo = 'bradesco' AND a.chave = ''
-       AND a.motivo IN ('falha_final', 'precisa_login', 'parcial', 'voltou')
+       AND a.motivo IN ('falha_final', 'precisa_login', 'parcial', 'manutencao', 'voltou')
        AND a.enviado_em > now() - interval '7 days'
      GROUP BY a.tenant_id
     HAVING max(a.enviado_em) FILTER (WHERE a.motivo <> 'voltou')
@@ -161,12 +168,55 @@ REGISTRAR_BRADESCO = text("""
            AND enviado_em > coalesce(CASE WHEN :motivo = 'voltou'
                THEN (SELECT max(enviado_em) FROM robo_avisos
                       WHERE tenant_id = :tenant AND robo = 'bradesco' AND chave = ''
-                        AND motivo IN ('falha_final', 'precisa_login', 'parcial'))
+                        AND motivo IN ('falha_final', 'precisa_login', 'parcial', 'manutencao'))
                ELSE (SELECT max(concluido_em) FROM coletas_bradesco
-                      WHERE tenant_id = :tenant AND situacao = 'concluida') END,
+                      WHERE tenant_id = :tenant
+                        AND situacao IN ('concluida', 'manutencao')) END,
                '-infinity'))
     RETURNING id
 """)
+
+
+# Uma vez por manutenção: até a próxima coleta que trouxer dados (#583).
+REGISTRAR_MANUTENCAO = text("""
+    INSERT INTO robo_avisos (tenant_id, robo, motivo)
+    SELECT :tenant, 'bradesco', :motivo
+     WHERE NOT EXISTS (
+        SELECT 1 FROM robo_avisos
+         WHERE tenant_id = :tenant AND robo = 'bradesco' AND chave = '' AND motivo = :motivo
+           AND enviado_em > coalesce((SELECT max(concluido_em) FROM coletas_bradesco
+                WHERE tenant_id = :tenant AND situacao IN ('concluida', 'parcial')), '-infinity'))
+    RETURNING id
+""")
+
+
+def texto_manutencao(ate: str | None) -> str:
+    """ "Bradesco em manutenção até 27/12"; sem data anunciada, sem o "até"."""
+    fim = f" até {date.fromisoformat(ate):%d/%m}" if ate else ""
+    return f"Bradesco em manutenção{fim}"
+
+
+def manutencao_bradesco(db: Session) -> str | None:
+    """Texto para as telas quando a última coleta achou o portal em manutenção e o keep-alive
+    ainda não viu o portal de volta."""
+    ultima = db.execute(
+        text("""
+        SELECT situacao, resumo->>'manutencao_ate' AS ate, concluido_em FROM coletas_bradesco
+         WHERE situacao NOT IN ('pendente', 'rodando')
+         ORDER BY concluido_em DESC NULLS LAST, id DESC LIMIT 1
+    """)
+    ).one_or_none()
+    if ultima is None or ultima.situacao != "manutencao":
+        return None
+    sessao = db.execute(
+        text(
+            "SELECT resultado, ultimo_em FROM robos_saude()"
+            " WHERE robo = 'bradesco' AND etapa = 'sessao'"
+        )
+    ).one_or_none()
+    if sessao and sessao.resultado in ("ok", "login") and sessao.ultimo_em > ultima.concluido_em:
+        return None
+    return texto_manutencao(ultima.ate)
 
 
 # A coleta e o cadastro Bradesco usam processos distintos. O vínculo com o tenant vem da
@@ -326,6 +376,8 @@ def titulo(robo: str, codigo: str) -> str | None:
 
 def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
     """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
+    if motivo == "manutencao":  # código = data de fim (ou vazio)
+        return f"{texto_manutencao(codigo or None)}\n{LINK}"
     descricao = MOTIVOS[motivo]
     if robo == "youse" and motivo == "precisa_login":
         descricao = "precisa de login"
@@ -391,6 +443,8 @@ def avisar(
             and motivo in ("falha_final", "precisa_login", "voltou")
         ):
             sql = REGISTRAR_BRADESCO
+        elif motivo == "manutencao":
+            sql = REGISTRAR_MANUTENCAO
         novo = db.execute(
             sql,
             {
@@ -466,7 +520,16 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
                 enviados += avisar(
                     engine, b.tenant_id, b.robo, "parado", "", cliente, desde=b.ultimo_em
                 )
+        # a linha da coleta vale 24 h; o keep-alive diz se a manutenção continua (fim de semana)
+        parados_de_proposito = {t for t, _, motivo, _, _ in linhas if motivo == "manutencao"} | {
+            b.tenant_id
+            for b in batimentos
+            if (b.robo, b.etapa, b.resultado) == ("bradesco", "sessao", "manutencao")
+            and agora - b.ultimo_em < timedelta(hours=1)
+        }
         for r in atualizacoes:
+            if r.tenant_id in parados_de_proposito:
+                continue
             for motivo, atualizacao in (("sem_mapa", r.mapa), ("sem_coleta", r.coleta)):
                 if _atrasou(atualizacao, agora):
                     enviados += avisar(
