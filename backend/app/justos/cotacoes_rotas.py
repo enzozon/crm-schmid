@@ -17,9 +17,7 @@ router = APIRouter(
     dependencies=[Depends(exige_papel("gestor", "administrativo", "comercial"))],
 )
 # Lida antes de o mês acabar (horário de São Paulo), a contagem ainda ia crescer.
-PRODUCAO_FECHADA = (
-    "atualizado_em AT TIME ZONE 'America/Sao_Paulo' >= competencia + interval '1 month'"
-)
+LIDA_DEPOIS_DO_FIM = "AT TIME ZONE 'America/Sao_Paulo' >= competencia + interval '1 month'"
 
 
 class CotacoesCorretoraJustos(BaseModel):
@@ -36,32 +34,49 @@ class CotacoesJustos(BaseModel):
     completo: bool  # cotações e produção lidas sem falha, depois de o mês acabar
     regra: str
     itens: list[CotacoesCorretoraJustos]
-    cotam_e_nao_vendem: list[CotacoesCorretoraJustos]
+    cotam_e_nao_vendem: list[CotacoesCorretoraJustos]  # vazia sem a produção do mês fechado
     sem_cotacao: list[CotacoesCorretoraJustos]
-    sem_dado: list[CotacoesCorretoraJustos]  # sem leitura; no mês incompleto, todas
+    sem_dado: list[CotacoesCorretoraJustos]  # falhou, não foi lida ou foi antes de o mês acabar
+    # Cadastros da Justos no mês sem ligação segura a um CNPJ; None para o comercial e sem leitura.
+    sem_ligacao: int | None
 
 
 @router.get("")
 def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJustos:
     """Cotações, apólices emitidas e conversão no mês, na carteira de quem consulta. Traz as
-    corretoras ativas e as que cotaram ou emitiram no mês."""
+    corretoras ativas e as que cotaram ou emitiram no mês. Cada corretora é julgada por si: a falha
+    de uma não tira as outras das listas."""
     mes = competencia.replace(day=1)
+    comercial = usuario.papel == "comercial"
     lido = ctx.sql(
         f"""SELECT
             (SELECT NOT incompleto FROM justos_cotacoes_meses
               WHERE tenant_id = :tenant AND competencia = :mes) AS cotacoes,
-            (SELECT {PRODUCAO_FECHADA} FROM justos_corretoras_meses
-              WHERE tenant_id = :tenant AND competencia = :mes) AS producao""",
+            (SELECT atualizado_em {LIDA_DEPOIS_DO_FIM} FROM justos_corretoras_meses
+              WHERE tenant_id = :tenant AND competencia = :mes) AS producao,
+            (SELECT count(*) FROM justos_cotacoes
+              WHERE tenant_id = :tenant AND competencia = :mes
+                AND a_conferir IS NOT NULL) AS sem_ligacao""",
         tenant=ctx.tenant,
         mes=mes,
     ).one()
-    completo = bool(lido.cotacoes and lido.producao)
-    itens = [
-        CotacoesCorretoraJustos(
-            conversao_bp=conversao(r["emitidas"] or 0, r["cotacoes"], incompleto=not completo), **r
+    lidas = [
+        (
+            r["lida"],
+            CotacoesCorretoraJustos(
+                corretor_id=r["corretor_id"],
+                nome=r["nome"],
+                cotacoes=r["cotacoes"],
+                emitidas=r["emitidas"],
+                conversao_bp=conversao(
+                    r["emitidas"] or 0, r["cotacoes"], incompleto=not (r["lida"] and lido.producao)
+                ),
+                lida_em=r["lida_em"],
+            ),
         )
         for r in ctx.sql(
             f"""SELECT c.id AS corretor_id,c.nome,q.cotacoes,q.lida_em,
+                coalesce(q.lida,false) AS lida,
                 CASE WHEN :producao_lida THEN coalesce(j.quantidade,0) END AS emitidas
             FROM corretores c
             LEFT JOIN justos_corretoras j ON j.tenant_id = c.tenant_id
@@ -69,7 +84,8 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
             LEFT JOIN (
                 SELECT documento,
                     CASE WHEN bool_and(total IS NOT NULL) THEN sum(total) END AS cotacoes,
-                    CASE WHEN bool_and(total IS NOT NULL) THEN min(lida_em) END AS lida_em
+                    CASE WHEN bool_and(total IS NOT NULL) THEN min(lida_em) END AS lida_em,
+                    bool_and(falha IS NULL AND lida_em {LIDA_DEPOIS_DO_FIM}) AS lida
                 FROM justos_cotacoes
                 WHERE tenant_id = :tenant AND competencia = :mes AND documento IS NOT NULL
                 GROUP BY documento) q ON q.documento = c.documento
@@ -80,16 +96,19 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
             tenant=ctx.tenant,
             mes=mes,
             producao_lida=lido.producao is not None,
-            comercial=usuario.papel == "comercial",
+            comercial=comercial,
             usuario=ctx.usuario,
         ).mappings()
     ]
     return CotacoesJustos(
         competencia=mes,
-        completo=completo,
+        completo=bool(lido.cotacoes and lido.producao),
         regra=REGRA_CONVERSAO,
-        itens=itens,
-        cotam_e_nao_vendem=[i for i in itens if completo and i.cotacoes and i.emitidas == 0],
-        sem_cotacao=[i for i in itens if completo and i.cotacoes == 0],
-        sem_dado=[i for i in itens if not completo or i.cotacoes is None],
+        itens=[i for _, i in lidas],
+        cotam_e_nao_vendem=[
+            i for lida, i in lidas if lida and lido.producao and i.cotacoes and i.emitidas == 0
+        ],
+        sem_cotacao=[i for lida, i in lidas if lida and i.cotacoes == 0],
+        sem_dado=[i for lida, i in lidas if not lida],
+        sem_ligacao=None if comercial or lido.cotacoes is None else lido.sem_ligacao,
     )

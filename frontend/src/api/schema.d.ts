@@ -2907,7 +2907,8 @@ export interface paths {
         /**
          * Cotacoes
          * @description Cotações, apólices emitidas e conversão no mês, na carteira de quem consulta. Traz as
-         *     corretoras ativas e as que cotaram ou emitiram no mês.
+         *     corretoras ativas e as que cotaram ou emitiram no mês. Cada corretora é julgada por si: a falha
+         *     de uma não tira as outras das listas.
          */
         get: operations["cotacoes_justos_cotacoes_get"];
         put?: never;
@@ -5894,6 +5895,8 @@ export interface components {
             sem_cotacao: components["schemas"]["CotacoesCorretoraJustos"][];
             /** Sem Dado */
             sem_dado: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Sem Ligacao */
+            sem_ligacao: number | null;
         };
         /** CriarPedidoEquipe */
         CriarPedidoEquipe: {

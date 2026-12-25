@@ -104,6 +104,7 @@ def test_soma_os_slugs_do_cnpj_antes_da_taxa_e_separa_as_listas(
     r = ler(time_a, "editor", date(2026, 2, 17))  # qualquer dia vale pelo mês
     assert (r["competencia"], r["completo"]) == ("2026-02-01", True)
     assert "com repetição" in r["regra"]
+    assert r["sem_ligacao"] == 1
     alfa = r["itens"][0]
     assert datetime.fromisoformat(alfa.pop("lida_em")) == DEPOIS  # a mais antiga das somadas
     assert alfa == {
@@ -126,45 +127,99 @@ def test_soma_os_slugs_do_cnpj_antes_da_taxa_e_separa_as_listas(
     }
 
 
-def test_mes_incompleto_ou_sem_leitura_vira_sem_dado(time_a: Time, owner_engine: Engine) -> None:
-    for nome, documento in (("Alfa", A), ("Beta", B), ("Gama", C)):
+def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    for nome, documento in (("Alfa", A), ("Beta", B), ("Gama", C), ("Delta", D), ("Eta", E)):
         cadastrar(owner_engine, time_a, nome, documento)
-    todas = {"cotam_e_nao_vendem": [], "sem_cotacao": [], "sem_dado": ["Alfa", "Beta", "Gama"]}
     r = ler(time_a, "editor")  # nada lido
-    assert r["completo"] is False and nomes(r) == todas
+    assert r["completo"] is False and r["sem_ligacao"] is None
+    assert nomes(r) == {
+        "cotam_e_nao_vendem": [],
+        "sem_cotacao": [],
+        "sem_dado": ["Alfa", "Beta", "Delta", "Eta", "Gama"],
+    }
     assert {(i["cotacoes"], i["emitidas"], i["lida_em"]) for i in r["itens"]} == {
         (None, None, None)
     }
-    # Um dos slugs da Alfa nunca foi lido: a soma parcial não vale.
+    # Alfa: um dos slugs nunca foi lido, e a soma parcial não vale. Delta: um dos slugs foi lido
+    # antes de o mês acabar. Eta: a releitura falhou, e o total é o da leitura anterior.
     cotacoes(
         owner_engine, time_a,
-        ("alfa-1", A, 4, DEPOIS), ("alfa-2", A, None, None), ("beta", B, 3, DEPOIS),
-        ("gama", C, 0, DEPOIS), incompleto=True,
+        ("alfa-1", A, 4, DEPOIS), ("alfa-2", A, None, None), ("beta", B, 8, DEPOIS),
+        ("gama", C, 0, DEPOIS), ("delta-1", D, 0, DURANTE), ("delta-2", D, 0, DEPOIS),
+        ("eta", E, 5, DEPOIS), incompleto=True,
     )  # fmt: skip
-    producao(owner_engine, time_a, (B, 1))
+    sql(owner_engine, "UPDATE justos_cotacoes SET falha='erro_portal' WHERE slug='eta'")
+    producao(owner_engine, time_a, (A, 1))
     r = ler(time_a, "editor")
-    assert r["completo"] is False
+    assert r["completo"] is False  # alguma falhou
     assert {i["nome"]: (i["cotacoes"], i["conversao_bp"]) for i in r["itens"]} == {
         "Alfa": (None, None),
-        "Beta": (3, None),
+        "Beta": (8, 0),
         "Gama": (0, None),
+        "Delta": (0, None),
+        "Eta": (5, None),
     }
-    assert {k: sorted(v) for k, v in nomes(r).items()} == todas
+    assert {k: sorted(v) for k, v in nomes(r).items()} == {
+        "cotam_e_nao_vendem": ["Beta"],
+        "sem_cotacao": ["Gama"],
+        "sem_dado": ["Alfa", "Delta", "Eta"],
+    }
 
 
 @pytest.mark.parametrize("quando", [None, DURANTE])
-def test_producao_ausente_ou_lida_antes_do_fim_deixa_o_mes_incompleto(
+def test_sem_a_producao_do_mes_fechado_so_vale_a_lista_sem_cotacao(
     time_a: Time, owner_engine: Engine, quando: datetime | None
 ) -> None:
     cadastrar(owner_engine, time_a, "Alfa", A)
-    cotacoes(owner_engine, time_a, ("alfa", A, 3, DEPOIS))
+    cadastrar(owner_engine, time_a, "Beta", B)
+    cotacoes(owner_engine, time_a, ("alfa", A, 3, DEPOIS), ("beta", B, 0, DEPOIS))
     if quando:
         producao(owner_engine, time_a, quando=quando)
     r = ler(time_a, "editor")
     assert r["completo"] is False
-    assert nomes(r) == {"cotam_e_nao_vendem": [], "sem_cotacao": [], "sem_dado": ["Alfa"]}
+    assert nomes(r) == {"cotam_e_nao_vendem": [], "sem_cotacao": ["Beta"], "sem_dado": []}
     # Sem o detalhe da produção, "não emitiu" não foi lido: não é zero.
-    assert r["itens"][0]["emitidas"] == (0 if quando else None)
+    assert [(i["emitidas"], i["conversao_bp"]) for i in r["itens"]] == [
+        (0 if quando else None, None)
+    ] * 2
+
+
+def test_mes_corrente_fica_sem_taxa_e_com_as_listas_vazias(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    cadastrar(owner_engine, time_a, "Beta", B)
+    cotacoes(
+        owner_engine, time_a, ("alfa", A, 3, DURANTE), ("beta", B, 0, DURANTE), incompleto=True
+    )
+    producao(owner_engine, time_a, quando=DURANTE)
+    r = ler(time_a, "editor")
+    assert r["completo"] is False
+    assert nomes(r) == {
+        "cotam_e_nao_vendem": [],
+        "sem_cotacao": [],
+        "sem_dado": ["Alfa", "Beta"],
+    }
+    assert {i["conversao_bp"] for i in r["itens"]} == {None}
+
+
+def test_quantidade_sem_ligacao_so_para_quem_ve_todas_as_carteiras(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    cotacoes(
+        owner_engine, time_a,
+        ("alfa", A, 3, DEPOIS), ("solta-1", None, 9, DEPOIS), ("solta-2", None, None, None),
+        incompleto=True,
+    )  # fmt: skip
+    cotacoes(owner_engine, time_b, ("alheia", None, 1, DEPOIS))
+    r = time_a.cliente("editor").get("/justos/cotacoes", params={"competencia": str(FEV)})
+    assert r.json()["sem_ligacao"] == 2
+    assert "solta" not in r.text
+    assert ler(time_a, "davi")["sem_ligacao"] is None  # nem zero: o comercial não recebe
+    assert ler(time_b, "editor")["sem_ligacao"] == 1
 
 
 def test_comercial_so_recebe_a_propria_carteira(time_a: Time, owner_engine: Engine) -> None:
