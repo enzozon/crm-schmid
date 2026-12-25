@@ -507,6 +507,9 @@ FUNCOES = {
     "robo_svc_abortar": "p_execucao p_dono p_situacao p_motivo p_diagnostico",
     "robo_svc_devolver": "p_execucao p_dono",
     "robo_svc_previa_aprovada": "p_execucao p_dono",
+    # orçamento da IA (migração 0115)
+    "robo_svc_ia_reservar": "p_execucao p_dono p_uso p_valor",
+    "robo_svc_ia_acertar": "p_execucao p_dono p_reserva p_real",
 }
 CATALOGO = """
     SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text AS dono, p.prosrc,
