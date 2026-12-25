@@ -749,6 +749,41 @@ Content-Type: application/json
 null
 ```
 
+### POST /cadastros/pares/{id}/ja-cadastrado/descartar
+
+Descarta a marca "já cadastrado" que estiver errada.
+
+**Acesso.** `gestor` e `administrativo`.
+
+**Parâmetros e corpo.**
+- `id` no caminho · texto (uuid) · obrigatório.
+- Corpo `application/json` · [`DescartarJaCadastrado`](#descartarjacadastrado).
+
+**Resposta.**
+- `204` · Sem corpo.
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · O papel, o escopo ou a verificação exigida não permite a operação.
+- `404` · Registro, convite ou recurso inexistente ou indisponível para esta conta.
+- `409` · Não há marca ativa ou há execução pendente ou rodando. Corpo de tipo [`DescarteRecusado`](#descarterecusado).
+- `422` · Campo ou combinação de valores fora das regras.
+
+**Efeitos.** A conferência e o acompanhamento deixam de ver as marcas ativas do par. Uma execução ou sondagem posterior volta a marcar. O status, a fila, a execução e a sondagem não mudam. A auditoria registra quem, quando e qual marca, sem o motivo.
+
+**Exemplo fictício de requisição.**
+
+```http
+POST /api/cadastros/pares/11111111-1111-4111-8111-111111111111/ja-cadastrado/descartar HTTP/1.1
+Host: crm.tschmid.com.br
+Origin: https://crm.tschmid.com.br
+X-Requested-With: crm
+Cookie: __Host-crm_sessao=<sessão fictícia>
+Content-Type: application/json
+
+{"motivo": "Conferido no portal: não há cadastro"}
+```
+
 ### POST /cadastros/pares/{id}/robo/confirmar
 
 Autoriza o envio do cadastro com base na prévia que o gestor conferiu.
@@ -1190,6 +1225,14 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `percentual` (número ou nulo; obrigatório).
 - `extracoes` (inteiro; obrigatório).
 - `pedidos_sem_ia_por_teto` (inteiro; obrigatório).
+
+#### DescartarJaCadastrado
+
+- `motivo` (texto; obrigatório). De 5 a 300 caracteres, sem contar os espaços das pontas.
+
+#### DescarteRecusado
+
+- `detail` (texto (`sem_marca_ja_cadastrado` ou `execucao_em_andamento`); obrigatório).
 
 #### EditarPedido
 

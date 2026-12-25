@@ -21,6 +21,7 @@ import type {
   PaginaCorretores,
   PaginaInteracoes,
   ResponsavelOut,
+  TrocarSenhaRequest,
   UsuarioItem,
   UsuarioSessao,
 } from './types';
@@ -241,6 +242,10 @@ export async function login(payload: LoginRequest): Promise<Desafio> {
 
 export async function logout(): Promise<void> {
   await apiFetch('/auth/logout', { method: 'POST' });
+}
+
+export async function trocarSenha(payload: TrocarSenhaRequest): Promise<void> {
+  await apiFetch('/auth/senha', { method: 'POST', body: payload });
 }
 
 export async function getMe(signal?: AbortSignal): Promise<UsuarioSessao> {

@@ -502,6 +502,32 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
 
 
 @router.post(
+    "/pares/{id}/ja-cadastrado/descartar",
+    dependencies=[Depends(_edita_par)],
+    status_code=204,
+    response_model=None,
+    responses={404: {}, 409: {"model": s.DescarteRecusado}},
+)
+def descartar_ja_cadastrado(
+    id: UUID, dados: s.DescartarJaCadastrado, db: DbDep
+) -> JSONResponse | None:
+    """Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo."""
+    with erros_cadastro(campo="motivo"):
+        try:
+            db.execute(
+                text("SELECT cadastro_descartar_ja_cadastrado(:id, :motivo)"),
+                {"id": id, "motivo": dados.motivo},
+            )
+        except DBAPIError as erro:
+            codigo = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if codigo not in get_args(s.DescarteRecusado.model_fields["detail"].annotation):
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    return None
+
+
+@router.post(
     "/pares/{id}/robo/cancelar",
     dependencies=[Depends(_edita_par)],
     response_model=s.RoboCancelado,

@@ -130,6 +130,7 @@ export type UsuarioItem = Omit<components['schemas']['UsuarioOut'], 'papel'> & {
 };
 
 export type LoginRequest = components['schemas']['LoginIn'];
+export type TrocarSenhaRequest = components['schemas']['TrocarSenhaIn'];
 export type ConvitePreviewResponse = components['schemas']['ConvitePreviewOut'];
 export type AceitarConviteRequest = components['schemas']['AceitarConviteIn'];
 export type CriarConviteRequest = components['schemas']['ConviteIn'];
