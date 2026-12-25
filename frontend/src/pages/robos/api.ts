@@ -379,6 +379,9 @@ export interface LeituraRobo {
 /** Coleta da Justos e leitura das corretoras (#462): só o que a origem registra. */
 export type Fonte = components['schemas']['Fonte'];
 
+export type Rotina = components['schemas']['Rotina'];
+export type SituacaoRotina = Rotina['situacao'];
+
 export interface Visao {
   /** Início da última leitura em que tudo respondeu. */
   boaEm: number;
