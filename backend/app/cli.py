@@ -105,6 +105,7 @@ from app.producao.schemas import (
 from app.producao.youse import MAX_PACOTE, importar_pacote
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha, diagnosticar_execucao
 from app.robos.saneador import retrato
 from app.settings import get_settings
@@ -1551,11 +1552,10 @@ def _codigo_motivo(valor: str) -> str:
 
 
 def baixar_documentos_legados_cli(limite: int, pausa: float, *, navegador: bool = False) -> int:
-    url = get_settings().migration_database_url
-    if not url:
+    engine = abrir_engine(get_settings().migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
-    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with engine.connect() as conn:
             if conn.scalar(text("SELECT current_user")) != "crm_owner":

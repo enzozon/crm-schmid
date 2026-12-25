@@ -7,14 +7,14 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import proxima_visita
-from app.db import sqlalchemy_url
 from app.justos.lembrete import pendentes
 from app.robos.batimento import LIMITES
 from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
 from app.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -490,11 +490,10 @@ def testar() -> int:
 
 def main() -> int:
     logging.basicConfig(level=logging.WARNING)
-    url = get_settings().migration_database_url
-    if not url:
+    engine = abrir_engine(get_settings().migration_database_url)
+    if engine is None:
         log.error("Defina MIGRATION_DATABASE_URL (papel crm_owner).")
         return 2
-    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         verificar(engine)
     finally:

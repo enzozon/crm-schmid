@@ -34,10 +34,9 @@ from pathlib import Path
 from typing import Any
 
 from pypdf import PdfWriter
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.db import sqlalchemy_url
 from app.publico.documentos import caminho_da_chave
 from app.robos import batimento, configurar_logs, historico
 from app.robos import excelsior as base
@@ -45,6 +44,7 @@ from app.robos import finalizar as fin
 from app.robos import mapfre_email as me
 from app.robos.campos import CampoComErro, diagnostico_campos
 from app.robos.catalogo import CATALOGO
+from app.robos.conexao import abrir_engine
 from app.robos.previa import caminho_print, caminhos_prints, previa_sha256, raiz_estado
 from app.robos.transporte import Transporte, TransporteErro, transporte_do_ambiente
 from app.settings import get_settings
@@ -648,7 +648,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intervalo", type=float, default=30.0)
     args = parser.parse_args(argv)
     settings = get_settings()
-    if not settings.migration_database_url:
+    engine = abrir_engine(settings.migration_database_url)
+    if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
     from app.robos.batimento import bater
@@ -656,7 +657,6 @@ def main(argv: list[str] | None = None) -> int:
     from app.robos.suhai import AgendaCanario
 
     transporte = transporte_do_ambiente(settings.app_env)
-    engine = create_engine(sqlalchemy_url(settings.migration_database_url), hide_parameters=True)
     try:
         ultima_batida = float("-inf")
         agenda = AgendaCanario()

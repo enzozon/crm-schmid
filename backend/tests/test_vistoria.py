@@ -659,7 +659,7 @@ def test_vistoria_cli_oculta_erro_inesperado(
     def falhar(*args: object, **kwargs: object) -> None:
         raise RuntimeError("detalhe interno fictício")
 
-    monkeypatch.setattr(vistoria, "create_engine", falhar)
+    monkeypatch.setattr(vistoria, "abrir_engine", falhar)
     assert vistoria.vistoria_cli("postgresql://ficticio", "youse", "ficticio", True, None, 0) == 2
     captura = capsys.readouterr()
     assert captura.out == ""
