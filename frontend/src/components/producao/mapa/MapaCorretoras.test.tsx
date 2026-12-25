@@ -103,7 +103,7 @@ function responderScript() {
   (window as unknown as Record<string, () => void>).__crmMapaPronto!();
 }
 
-async function abrir(resposta: AberturaMapa | 'erro') {
+async function abrir(resposta: AberturaMapa | 'erro' | 'pendurado') {
   window.history.replaceState(null, '', '/producao/bradesco/regioes');
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input), window.location.origin);
@@ -112,6 +112,7 @@ async function abrir(resposta: AberturaMapa | 'erro') {
     if (url.pathname.endsWith('/producao/referencias')) return Response.json(REFERENCIAS_ATIVAS);
     if (url.pathname.endsWith('/producao/regioes/mapa')) {
       aberturas += 1;
+      if (resposta === 'pendurado') return new Promise<Response>(() => {});
       return resposta === 'erro' ? new Response(null, { status: 500 }) : Response.json(resposta);
     }
     if (url.pathname.endsWith('/producao/regioes')) return Response.json(dados);
@@ -341,5 +342,15 @@ describe('Mapa das corretoras com Google Maps', () => {
     fireEvent.click(linha);
     expect(panTo).toHaveBeenCalledTimes(2);
     expect(linha).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('contador que não responde em 15 s vai para o 3D', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir('pendurado');
+    await waitFor(() => expect(aberturas).toBe(1));
+    await avancar(15_500);
+    expect(screen.getByText(/contador de aberturas não respondeu/)).toBeVisible();
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    expect(scripts()).toHaveLength(0);
   });
 });

@@ -105,9 +105,7 @@ function carregarScript(chaveApi: string) {
 async function abrir(): Promise<MapaGoogle> {
   if (!temPlaca()) throw new FalhaMapa('sem_placa');
   if (!chave) {
-    const abertura = await abrirMapaRegioes().catch(() => {
-      throw new FalhaMapa('indisponivel');
-    });
+    const abertura = await comPrazo(abrirMapaRegioes(), 'indisponivel');
     if (!abertura.pode_abrir || !abertura.chave)
       throw new FalhaMapa(abertura.motivo ?? 'sem_chave');
     // Guardada só na memória: se o script falhar, a nova tentativa não conta outra abertura.
