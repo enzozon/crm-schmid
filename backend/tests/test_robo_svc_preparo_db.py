@@ -734,7 +734,10 @@ def _antigas(owner_engine: Engine) -> dict[str, str]:
         r[0]: r[1]
         for r in _owner(
             owner_engine,
-            "SELECT p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || p.proacl::text"
+            # o EXECUTE do histórico para o crm_robo é da 0115: sai e volta com a descida
+            "SELECT p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid))"
+            " || CASE WHEN p.proname = 'robo_registrar_rodada'"
+            " THEN replace(p.proacl::text, ',crm_robo=X/crm_owner', '') ELSE p.proacl::text END"
             " FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'"
             " AND p.proowner = 'crm_owner'::regrole AND p.proname NOT LIKE 'robo\\_svc\\_%'"
             " AND p.proname <> 'robo_diagnostico_conferido'",

@@ -1,5 +1,7 @@
 """Spec 057: o crm_robo entra no banco, não alcança tabela e só executa a lista fechada."""
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
@@ -45,6 +47,8 @@ FUNCOES_CRM_ROBO = {
     "robo_svc_motivo_finalizar(uuid,uuid)",
     "robo_svc_ia_reservar(uuid,uuid,text,numeric)",
     "robo_svc_ia_acertar(uuid,uuid,uuid,numeric)",
+    # histórico das rodadas (0058, spec 057 seção 3): insere uma rodada e poda as antigas
+    "robo_registrar_rodada(uuid,uuid,text,timestamp with time zone,text,text,text,jsonb,text[])",
 }
 
 
@@ -158,3 +162,29 @@ def test_robo_nao_chama_funcoes_internas(robo_engine: Engine, chamada: str) -> N
     with pytest.raises(DBAPIError) as erro, robo_engine.connect() as conn:
         conn.execute(text(f"SELECT {chamada}"))
     assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def test_robo_registra_rodada_sem_alcancar_o_historico(
+    robo_engine: Engine, owner_engine: Engine
+) -> None:
+    rodada = uuid4()
+    try:
+        with robo_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "SELECT robo, id FROM robo_registrar_rodada("
+                    ":id, NULL, 'canario', now(), 'ok', 'x', NULL, '{}', '{}')"
+                ),
+                {"id": rodada},
+            )
+        with owner_engine.connect() as conn:
+            gravadas = text("SELECT count(*) FROM robo_rodadas WHERE id = :id")
+            assert conn.execute(gravadas, {"id": rodada}).scalar_one() == 1
+        for tabela in ("robo_rodadas", "robo_rodadas_resumo"):
+            with pytest.raises(DBAPIError) as erro, robo_engine.connect() as conn:
+                conn.execute(text(f"SELECT robo FROM {tabela}"))
+            assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+    finally:
+        with owner_engine.begin() as conn:
+            conn.execute(text("DELETE FROM robo_rodadas WHERE id = :id"), {"id": rodada})
+            conn.execute(text("DELETE FROM robo_rodadas_resumo WHERE robo = 'canario'"))

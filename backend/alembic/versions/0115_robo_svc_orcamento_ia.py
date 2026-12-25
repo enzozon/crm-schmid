@@ -11,7 +11,9 @@ Create Date: 2026-12-25
   uma vez só. Sem dado de cliente; só o dono lê e grava, e a linha some com a execução.
 - Teto de uma linha nova de orcamento_ia: o da linha mais recente do mesmo inquilino e uso, para um
   teto diferente não se perder na virada do mês; sem linha anterior, US$ 20, o padrão do código.
-- Só aditiva; a descida remove as duas funções e a tabela. O gasto já somado em orcamento_ia fica.
+- Histórico (spec 057, seção 3): o crm_robo passa a executar robo_registrar_rodada (0058).
+- Só aditiva; a descida remove as duas funções, o EXECUTE do histórico e a
+  tabela. O gasto já somado em orcamento_ia fica.
 """
 
 from alembic import op
@@ -133,6 +135,7 @@ FUNCOES = {
     "robo_svc_ia_reservar(uuid, uuid, text, numeric)": _RESERVAR,
     "robo_svc_ia_acertar(uuid, uuid, uuid, numeric)": _ACERTAR,
 }
+_RODADA = "robo_registrar_rodada(uuid,uuid,text,timestamptz,text,text,text,jsonb,text[])"
 
 
 def upgrade() -> None:
@@ -145,9 +148,11 @@ def upgrade() -> None:
             " FROM PUBLIC, crm_app, crm_auth, crm_publico"
         )
         op.execute(f"GRANT EXECUTE ON FUNCTION public.{assinatura} TO crm_robo")
+    op.execute(f"GRANT EXECUTE ON FUNCTION public.{_RODADA} TO crm_robo")
 
 
 def downgrade() -> None:
+    op.execute(f"REVOKE EXECUTE ON FUNCTION public.{_RODADA} FROM crm_robo")
     for assinatura in FUNCOES:
         op.execute(f"DROP FUNCTION public.{assinatura}")
     op.execute("DROP TABLE robo_ia_reservas")
