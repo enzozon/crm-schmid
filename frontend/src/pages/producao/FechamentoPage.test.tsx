@@ -16,7 +16,7 @@ const justos = (medidas: Medida[], extra: Partial<Seguradora> = {}): Seguradora 
 });
 const DIVERGE = medida('emitida', { situacao: 'diverge', motivo: 'metas_diferente', metas: '90.00' });
 const SEM_PROVA = medida('comissao', { situacao: 'sem_prova', motivo: 'sem_valor_nas_metas', metas: null });
-const MARCA = { por: 'Pessoa Teste', em: '2026-12-02T12:00:00Z', mudou: false };
+const MARCA = { por: 'Pessoa Teste', em: '2026-12-02T12:00:00Z', mudou: false, coleta_nova: null };
 
 function abrir(seguradoras: Seguradora[], opcoes: { pode?: boolean; envio?: { status: number; corpo: unknown } } = {}) {
   const chamadas: { url: string; corpo?: unknown }[] = [];
@@ -73,6 +73,27 @@ describe('Fechamento mensal', () => {
     abrir([justos([medida('emitida')], { marca: { ...MARCA, mudou: true } })]);
     expect(await screen.findByText('Mudou depois de conferido.')).toBeInTheDocument();
     expect(await botao()).toBeEnabled();
+  });
+
+  it.each([
+    ['depois_da_marca', 'Houve coleta depois da marca.'],
+    ['antes_da_marca', 'A última coleta ainda não foi conferida.'],
+  ] as const)('com coleta nova (%s) a faixa não fica verde e dá para marcar de novo', async (coleta_nova, texto) => {
+    const antiga = medida('emitida', { situacao: 'sem_prova', motivo: 'conferencia_antiga' });
+    abrir([justos([antiga], { marca: { ...MARCA, coleta_nova } })]);
+    const faixa = (await screen.findByText(texto)).closest('.alert');
+    expect(faixa).toHaveClass('alert-warn');
+    expect(faixa).toHaveTextContent('Conferido por Pessoa Teste');
+    expect(screen.queryByText('Mudou depois de conferido.')).not.toBeInTheDocument();
+    expect(screen.getByText(/Sem prova completa em 1 medida/)).toBeInTheDocument();
+    expect(await botao()).toBeEnabled();
+  });
+
+  it('mostra o motivo das Metas e o da conferência antes de marcar', async () => {
+    abrir([justos([{ ...SEM_PROVA, motivo_conferencia: 'comissao_provisoria' }])]);
+    const linha = await screen.findByRole('row', { name: /Comissão/ });
+    expect(linha).toHaveTextContent('As Metas não têm a coleta deste mês.');
+    expect(linha).toHaveTextContent('O portal ainda mostra a comissão como provisória.');
   });
 
   it('na recusa mostra o motivo e lê os números de novo', async () => {

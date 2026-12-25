@@ -29,6 +29,7 @@ InternoDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrati
 
 Seguradora = Literal["justos", "bradesco", "youse"]
 Situacao = Literal["confere", "diverge", "parcial", "sem_prova"]
+CENTAVO = Decimal("0.01")
 QUANTIDADES = {
     *("emissoes", "linhas", "premio_aceito_parcelas", "apolices_ativas", "vendas_realizadas"),
     *("cotacoes_realizadas", "renovacoes", "cancelamentos_qtd"),
@@ -55,6 +56,8 @@ class MedidaFechamento(BaseModel):
     segundo_calculo: Decimal | None = None
     situacao: Situacao
     motivo: str | None = None
+    # O que a conferência tinha apontado, quando `motivo` fala das Metas ou de coleta nova.
+    motivo_conferencia: str | None = None
     dados_de: datetime | None = None  # hora da coleta que alimentou a conferência
 
 
@@ -62,6 +65,8 @@ class MarcaFechamento(BaseModel):
     por: str | None
     em: datetime
     mudou: bool  # a conferência ou as Metas mudaram depois da marca
+    # Há coleta que a conferência ainda não leu. Não quer dizer que os números mudaram.
+    coleta_nova: Literal["depois_da_marca", "antes_da_marca"] | None = None
 
 
 class SeguradoraFechamento(BaseModel):
@@ -95,7 +100,8 @@ class _Linha:
     crm: Decimal | None = None
     segundo_calculo: Decimal | None = None
     metas: Decimal | None = None
-    sem_metas: str = "fora_das_metas"  # por que não há valor das Metas
+    # Por que não há valor das Metas, ou por que ele não pode ser comparado.
+    sem_metas: str | None = "fora_das_metas"
     metas_divergem: bool = False
     antiga: bool = False  # conferência de uma coleta que já não é a atual
     dados_de: datetime | None = None
@@ -109,7 +115,7 @@ class _Linha:
                 situacao, motivo = "diverge", "metas_diferente"
             elif self.antiga:
                 situacao, motivo = "sem_prova", "conferencia_antiga"
-            elif self.metas is None:
+            elif self.sem_metas:
                 situacao, motivo = "sem_prova", self.sem_metas
         return MedidaFechamento(
             medida=self.medida,
@@ -122,6 +128,7 @@ class _Linha:
             segundo_calculo=self.segundo_calculo,
             situacao=situacao,
             motivo=motivo,
+            motivo_conferencia=self.motivo if self.motivo != motivo else None,
             dados_de=self.dados_de,
         )
 
@@ -134,24 +141,23 @@ def _valor(centavos: int | None, medida: str) -> Decimal | None:
 
 CONFERENCIAS = """
 SELECT c.medida, c.situacao, c.motivo, c.portal, c.arquivo, c.banco, c.conferida_em,
-       NOT EXISTS (SELECT 1 FROM justos_renda_importacoes i
-                    WHERE i.tenant_id = c.tenant_id AND i.id = c.importacao_id AND i.ativa)
-       OR c.conferida_em < greatest(
-            (SELECT max(lida_em) FROM justos_provas WHERE tenant_id = c.tenant_id),
-            (SELECT max(vista_em) FROM justos_apolices WHERE tenant_id = c.tenant_id)) AS antiga
+       justos_conferencia_antiga(c.mes, c.medida) AS antiga
   FROM conferencias c
  WHERE c.tenant_id = :t AND c.seguradora = 'justos' AND c.mes = :m
 """
 # O que vale nas Metas é a posição publicada para a competência, não a vigente.
 METAS_JUSTOS = """
-SELECT i.id IS NOT NULL AS visivel, i.mes
+SELECT i.id IS NOT NULL AS visivel, m.mes
   FROM justos_renda_competencias c
-  LEFT JOIN (
-        SELECT id, m.mes FROM justos_renda_importacoes
-         CROSS JOIN LATERAL jsonb_array_elements(payload->'months') AS m(mes)
-         WHERE tenant_id = :t AND CAST(m.mes->>'month' AS date) = :m) i ON i.id = c.importacao_id
+  LEFT JOIN justos_renda_importacoes i ON i.tenant_id = c.tenant_id AND i.id = c.importacao_id
+  LEFT JOIN LATERAL jsonb_array_elements(i.payload->'months') AS m(mes)
+       ON CAST(m.mes->>'month' AS date) = c.competencia
  WHERE c.tenant_id = :t AND c.competencia = :m
 """
+# A política da 0082 esconde a competência de quem não edita nem está ativo nas Metas.
+LE_COMPETENCIA = "SELECT app_current_editor_metas() OR app_current_codigo_comercial() IS NOT NULL"
+# Motivos de quem não pode ler o valor das Metas: não dá para dizer que ele mudou.
+METAS_OCULTAS = ("metas_de_outro_titular", "sem_leitura_das_metas")
 
 
 def _justos(db: Session, tenant: UUID, mes: date, editor: bool) -> list[_Linha]:
@@ -160,8 +166,12 @@ def _justos(db: Session, tenant: UUID, mes: date, editor: bool) -> list[_Linha]:
     publicada = db.execute(text(METAS_JUSTOS), p).first()
     metas: dict[str, int | None] = {}
     sem_metas = "sem_valor_nas_metas"
-    if publicada and not publicada.visivel:
+    if not db.execute(text(LE_COMPETENCIA)).scalar_one():
+        sem_metas = "sem_leitura_das_metas"
+    elif publicada and not publicada.visivel:
         sem_metas = "metas_de_outro_titular"
+    elif publicada and publicada.mes is None:
+        sem_metas = "mes_fora_da_posicao"
     elif publicada:
         m = publicada.mes
         metas = {
@@ -178,8 +188,9 @@ def _justos(db: Session, tenant: UUID, mes: date, editor: bool) -> list[_Linha]:
         if medida == "comissao" and not editor:
             continue
         r = lidas.get(medida)
-        linha = _Linha(medida, "sem_prova", "sem_conferencia", sem_metas=sem_metas)
+        linha = _Linha(medida, "sem_prova", "sem_conferencia")
         linha.metas = _valor(metas.get(medida), medida)
+        linha.sem_metas = sem_metas if linha.metas is None else None
         if r:
             linha.situacao, linha.motivo = r.situacao, r.motivo
             linha.portal, linha.crm = _valor(r.portal, medida), _valor(r.banco, medida)
@@ -189,6 +200,52 @@ def _justos(db: Session, tenant: UUID, mes: date, editor: bool) -> list[_Linha]:
         linha.metas_divergem = None not in (linha.crm, linha.metas) and linha.crm != linha.metas
         linhas.append(linha)
     return linhas
+
+
+# O último corte do mês é o que o relatório das Metas soma (metas/relatorio.py), venha da coleta ou
+# da mão do comercial, que é quem recebeu a leitura do mês ou, sem leitura, o vinculado.
+ACUMULADO_BRADESCO = """
+WITH dono AS (
+    SELECT coalesce(
+        (SELECT usuario_id FROM metas_leituras_coleta
+          WHERE tenant_id = :t AND seguradora_codigo = 'bradesco' AND usuario_id IS NOT NULL
+            AND data >= :m AND data < CAST(:m AS date) + interval '1 month'
+          ORDER BY situacao = 'aplicada' DESC, data DESC, em DESC LIMIT 1),
+        (SELECT usuario_id FROM metas_coleta_vinculos
+          WHERE tenant_id = :t AND seguradora_codigo = 'bradesco')) AS id
+)
+SELECT a.data, a.produtos,
+       EXISTS (SELECT 1 FROM metas_vendas v
+                WHERE v.tenant_id = :t AND v.usuario_id = dono.id
+                  AND v.seguradora_codigo = 'bradesco'
+                  AND v.data >= :m AND v.data < CAST(:m AS date) + interval '1 month') AS vendas
+  FROM dono LEFT JOIN LATERAL (
+       SELECT data, produtos FROM metas_acumulados
+        WHERE tenant_id = :t AND usuario_id = dono.id AND seguradora_codigo = 'bradesco'
+          AND data >= :m AND data < CAST(:m AS date) + interval '1 month'
+        ORDER BY data DESC LIMIT 1) a ON true
+"""
+
+
+def _por_metas_bradesco(
+    linha: _Linha, nome: str, acumulado: Any, referencia: date | None, leitura: Any
+) -> None:
+    """O lado das Metas, no produto `nome`. `leitura`: o que a spec 058 concluiu, se for BI."""
+    if acumulado.vendas:
+        linha.sem_metas = "vendas_individuais"  # as Metas somam as vendas ao acumulado
+    elif acumulado.data is None:
+        linha.sem_metas = (leitura and leitura.motivo) or "acumulado_ausente"
+        linha.metas_divergem = leitura is not None and leitura.situacao == "diverge"
+    else:
+        centavos = acumulado.produtos.get(nome)
+        linha.metas = _valor(centavos, linha.medida)
+        linha.sem_metas = "produto_fora_do_acumulado" if centavos is None else None
+        if linha.metas is None or linha.crm is None or abs(linha.metas - linha.crm) <= CENTAVO:
+            return
+        if referencia and acumulado.data < referencia:
+            linha.sem_metas = "acumulado_de_dia_anterior"  # o CRM andou, as Metas ainda não
+        else:
+            linha.metas_divergem = True
 
 
 def _bradesco(
@@ -211,10 +268,23 @@ def _bradesco(
         key=lambda i: i.referencia,
         default=None,
     )
+    acumulado = (
+        db.execute(text(ACUMULADO_BRADESCO), {"t": usuario.tenant_id, "m": mes}).one()
+        if editor
+        else None
+    )
     linhas: list[_Linha] = []
-    for imp, ausentes in ((producao, ("producao",)), (premio, ("premio_aceito",))):
+    for imp, medida in ((producao, "producao"), (premio, "premio_aceito")):
         if imp is None:
-            linhas += [_Linha(m, "sem_prova", "sem_arquivo") for m in ausentes]
+            if medida == "premio_aceito":
+                linhas.append(_Linha(medida, "sem_prova", "sem_arquivo"))
+                continue
+            # As mesmas linhas para todos: elas entram na impressão que cada um compara.
+            for produto, nome in bradesco_conferencia.SEGMENTOS.items():
+                linha = _Linha(medida, "sem_prova", "sem_arquivo", periodo="mes", produto=produto)
+                if acumulado:
+                    _por_metas_bradesco(linha, nome, acumulado, None, None)
+                linhas.append(linha)
             continue
         metas = {(m.periodo, m.produto): m for m in imp.medidas if m.medida == "metas"}
         for m in imp.medidas:
@@ -231,10 +301,13 @@ def _bradesco(
                 periodo=m.periodo,
                 produto=m.produto,
             )
-            if nas_metas := metas.get((m.periodo, m.produto)):
-                linha.metas = nas_metas.publicado
-                linha.metas_divergem = nas_metas.situacao == "diverge"
-                linha.sem_metas = nas_metas.motivo or linha.sem_metas
+            nome_nas_metas = bradesco_conferencia.SEGMENTOS.get(m.produto) if m.produto else None
+            if m.periodo == "mes" and nome_nas_metas:
+                if acumulado is None:
+                    linha.sem_metas = "sem_acesso_metas"
+                else:
+                    leitura = metas.get((m.periodo, m.produto))
+                    _por_metas_bradesco(linha, nome_nas_metas, acumulado, imp.referencia, leitura)
             linhas.append(linha)
     # Nenhum arquivo do Bradesco traz as duas (spec 058); a comissão só o editor vê.
     fora = ["cancelamento", *(["comissao"] if editor else [])]
@@ -301,6 +374,19 @@ SELECT m.parte, m.impressao, m.marcada_em, u.nome
 """
 
 
+def _coleta_nova(
+    db: Session, mes: date, linhas: list[_Linha], marcada_em: datetime
+) -> Literal["depois_da_marca", "antes_da_marca"] | None:
+    antiga = next((li.medida for li in linhas if li.antiga), None)
+    if antiga is None:
+        return None
+    depois = db.execute(
+        text("SELECT justos_conferencia_antiga(:m, :n, :d)"),
+        {"m": mes, "n": antiga, "d": marcada_em},
+    ).scalar_one()
+    return "depois_da_marca" if depois else "antes_da_marca"
+
+
 def _montar(
     db: Session, tenant: UUID, seguradora: Seguradora, mes: date,
     linhas: list[_Linha], dados_ate: date | None,
@@ -310,14 +396,12 @@ def _montar(
     marca = None
     gravadas = db.execute(text(MARCAS), {"t": tenant, "s": seguradora, "m": mes}).all()
     if gravadas:
-        # O titular não lê a posição publicada para outro: não dá para dizer que ela mudou.
-        ocultas = (
-            {"metas"} if any(li.sem_metas == "metas_de_outro_titular" for li in linhas) else ()
-        )
+        ocultas = {"metas"} if any(li.sem_metas in METAS_OCULTAS for li in linhas) else ()
         marca = MarcaFechamento(
             por=gravadas[0].nome,
             em=gravadas[0].marcada_em,
             mudou=any(g.impressao != partes[g.parte] for g in gravadas if g.parte not in ocultas),
+            coleta_nova=_coleta_nova(db, mes, linhas, gravadas[0].marcada_em),
         )
     # A versão leva também a situação final, que muda com uma coleta nova ainda não conferida.
     versao = _impressao([*partes.items(), *((m.situacao, m.motivo) for m in medidas)])
@@ -374,6 +458,8 @@ def consultar(db: DbDep, usuario: InternoDep, mes: Mes | None = None) -> Fechame
 def marcar(dados: NovaMarca, db: DbDep, usuario: InternoDep) -> SeguradoraFechamento:
     if not _editor(db):
         raise HTTPException(403, "Só quem edita as Metas marca o mês como conferido")
+    if dados.mes >= hoje_sp().replace(day=1):
+        raise HTTPException(409, "Este mês ainda não terminou: só dá para marcar mês encerrado")
     lidas = _ler(db, usuario, dados.mes, True, dados.seguradora)
     if not lidas:
         raise HTTPException(403, "Sem acesso a esta seguradora")

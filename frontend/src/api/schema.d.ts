@@ -8200,6 +8200,8 @@ export interface components {
             em: string;
             /** Mudou */
             mudou: boolean;
+            /** Coleta Nova */
+            coleta_nova?: ("depois_da_marca" | "antes_da_marca") | null;
         };
         /** Marcacao */
         Marcacao: {
@@ -8324,6 +8326,8 @@ export interface components {
             situacao: "confere" | "diverge" | "parcial" | "sem_prova";
             /** Motivo */
             motivo?: string | null;
+            /** Motivo Conferencia */
+            motivo_conferencia?: string | null;
             /** Dados De */
             dados_de?: string | null;
         };

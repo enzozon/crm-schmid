@@ -10,6 +10,9 @@ Create Date: 2026-12-25
   valor das Metas e 'comissao' só o editor lê. Cada pessoa compara apenas as partes que enxerga.
 - Leitura: Justos, o editor de Metas e o titular da posição vigente (0090 e 0103); as demais
   seguradoras, só o gestor. Grava só o editor de Metas que também lê a seguradora.
+- justos_conferencia_antiga: só o booleano "houve coleta depois da conferência". Depende de
+  justos_provas, que o titular comercial não lê (0102); a política dela não muda. Responde NULL a
+  quem não lê a linha em conferencias (0103), e o tenant vem só da sessão.
 - A marca não é lida por nenhuma publicação. Sem UPDATE nem DELETE para o crm_app.
 - A descida apaga as marcas e recusa se houver alguma (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 confirma).
 """
@@ -57,6 +60,35 @@ CREATE POLICY inserir ON conferencia_marcas FOR INSERT TO crm_app WITH CHECK ({T
 REVOKE ALL ON conferencia_marcas FROM PUBLIC, crm_app, crm_auth, crm_publico;
 GRANT SELECT ON conferencia_marcas TO crm_app;
 GRANT INSERT (seguradora, mes, parte, impressao) ON conferencia_marcas TO crm_app;
+
+-- Com p_desde, só conta a coleta que também é posterior a ele (a marca).
+CREATE FUNCTION public.justos_conferencia_antiga(
+    p_mes date, p_medida text, p_desde timestamptz DEFAULT '-infinity'
+) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT (ativa.id IS NULL OR c.conferida_em < lida.em)
+           AND greatest(lida.em, (
+               SELECT max(i.importado_em) FROM public.justos_renda_importacoes i
+                WHERE i.tenant_id = c.tenant_id AND i.ativa)) >= p_desde
+      FROM public.conferencias c
+      LEFT JOIN public.justos_renda_importacoes ativa
+        ON ativa.tenant_id = c.tenant_id AND ativa.id = c.importacao_id AND ativa.ativa
+     CROSS JOIN LATERAL (SELECT coalesce(greatest(
+               (SELECT max(p.lida_em) FROM public.justos_provas p
+                 WHERE p.tenant_id = c.tenant_id),
+               (SELECT max(a.vista_em) FROM public.justos_apolices a
+                 WHERE a.tenant_id = c.tenant_id)), '-infinity') AS em) lida
+     WHERE c.tenant_id = public.app_current_tenant() AND c.seguradora = 'justos'
+       AND c.mes = p_mes AND c.medida = p_medida
+       AND (public.app_current_editor_metas()
+            OR p_medida <> 'comissao' AND EXISTS (
+                SELECT 1 FROM public.justos_renda_importacoes t
+                 WHERE t.tenant_id = c.tenant_id AND t.ativa
+                   AND t.usuario_id = public.app_current_usuario()))
+$$;
+REVOKE ALL ON FUNCTION public.justos_conferencia_antiga(date, text, timestamptz)
+    FROM PUBLIC, crm_app, crm_auth, crm_publico;
+GRANT EXECUTE ON FUNCTION public.justos_conferencia_antiga(date, text, timestamptz) TO crm_app;
 """
 
 
@@ -71,4 +103,5 @@ def downgrade() -> None:
             "Downgrade da 0116 recusado: apagaria quem marcou cada mês como conferido "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
+    op.execute("DROP FUNCTION public.justos_conferencia_antiga(date, text, timestamptz)")
     op.execute("DROP TABLE conferencia_marcas")

@@ -27623,6 +27623,21 @@
           "mudou": {
             "type": "boolean",
             "title": "Mudou"
+          },
+          "coleta_nova": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "depois_da_marca",
+                  "antes_da_marca"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coleta Nova"
           }
         },
         "type": "object",
@@ -28075,6 +28090,17 @@
               }
             ],
             "title": "Motivo"
+          },
+          "motivo_conferencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Conferencia"
           },
           "dados_de": {
             "anyOf": [

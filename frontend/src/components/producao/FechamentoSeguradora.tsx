@@ -21,6 +21,7 @@ function Linha({ m, comHora }: { m: MedidaFechamento; comHora: boolean }) {
         <div>
           <span className={s.classe}>{s.rotulo}</span>
           {m.motivo ? <div style={{ ...discreto, marginTop: '4px' }}>{textoMotivo(m.motivo)}</div> : null}
+          {m.motivo_conferencia ? <div style={discreto}>{textoMotivo(m.motivo_conferencia)}</div> : null}
           {diferencas(m).map((d) => (
             <div key={d} style={{ fontSize: '12.5px', fontWeight: 600 }}>{d}</div>
           ))}
@@ -30,6 +31,11 @@ function Linha({ m, comHora }: { m: MedidaFechamento; comHora: boolean }) {
     </tr>
   );
 }
+
+const COLETA_NOVA = {
+  depois_da_marca: 'Houve coleta depois da marca.',
+  antes_da_marca: 'A última coleta ainda não foi conferida.',
+} as const;
 
 function resumo(divergem: number, incompletas: number): string {
   if (divergem) return `${contar(divergem)} ${divergem === 1 ? 'diverge' : 'divergem'}. O mês só pode ser marcado quando nada divergir.`;
@@ -42,6 +48,7 @@ export function FechamentoSeguradora({ dados, mes, podeMarcar, ocupado, erro, on
 }) {
   const { nome, nota } = SEGURADORA[dados.seguradora];
   const { marca, medidas } = dados;
+  const emDia = marca && !marca.mudou && !marca.coleta_nova;
   const divergem = medidas.filter((m) => m.situacao === 'diverge').length;
   const incompletas = medidas.filter((m) => m.situacao === 'parcial' || m.situacao === 'sem_prova').length;
   const horas = [...new Set(medidas.flatMap((m) => (m.dados_de ? [m.dados_de] : [])))];
@@ -59,9 +66,10 @@ export function FechamentoSeguradora({ dados, mes, podeMarcar, ocupado, erro, on
         {quando ? <p className="surface-card-desc">{quando.charAt(0).toUpperCase() + quando.slice(1)}</p> : null}
       </div>
       {marca ? (
-        <div className={marca.mudou ? 'alert alert-warn' : 'alert alert-success'} role="status">
+        <div className={emDia ? 'alert alert-success' : 'alert alert-warn'} role="status">
           <span>
             {marca.mudou ? <><strong>Mudou depois de conferido.</strong>{' '}</> : null}
+            {marca.coleta_nova ? <><strong>{COLETA_NOVA[marca.coleta_nova]}</strong>{' '}</> : null}
             Conferido{marca.por ? ` por ${marca.por}` : ''} em {formatarDataHora(marca.em)}.
           </span>
         </div>
@@ -87,7 +95,7 @@ export function FechamentoSeguradora({ dados, mes, podeMarcar, ocupado, erro, on
       </div>
       <p className="surface-card-desc">{nota}</p>
       {erro ? <div className="alert alert-error" role="alert">{erro}</div> : null}
-      {marca && !marca.mudou ? null : (
+      {emDia ? null : (
         <div className="row-actions" style={{ justifyContent: 'space-between', gap: '12px' }}>
           <p id={resumoId} className="surface-card-desc">{resumo(divergem, incompletas)}</p>
           {podeMarcar ? (

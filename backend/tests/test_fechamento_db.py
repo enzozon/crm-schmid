@@ -2,9 +2,11 @@
 """Fechamento mensal (spec 053, #577): portal, CRM e Metas e a marca de conferido. Só dados
 fictícios, PostgreSQL com RLS."""
 
+import json
 import os
 import subprocess
-from datetime import date
+import uuid
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app.justos.conferencia import MEDIDAS
+from app.producao.fechamento import _Linha
 from tests.conftest import criar_sessao, criar_usuario, logar, novo_cliente
 from tests.test_bradesco_conferencia_db import COMPETENCIA, MARCA, bi, premio
 from tests.test_carteira_db import contexto, sqlstate
@@ -25,6 +28,7 @@ from tests.test_justos_db import (
     ANTERIOR,
     FECHADA,
     importar,
+    linha,
     montar,
     oficializar,
     sql,
@@ -181,14 +185,7 @@ def test_conferencia_de_outra_coleta_nao_prova(
 ) -> None:
     """A gravação da conferência falhou, ou a posição trocou: a de antes não vale verde."""
     editor = time_a.cliente("editor")
-    sql(
-        owner_engine,
-        "INSERT INTO justos_provas (tenant_id,mes,lida_em,importacao_id,sha256,tamanho,regra,"
-        "versao) VALUES (:t,:m,now()+interval '1 minute',:i,repeat('b',64),1,'ficticia',1)",
-        t=time_a.tenant,
-        m=FECHADA,
-        i=justos,
-    )
+    coleta(owner_engine, time_a, justos)
     antiga = {("sem_prova", "conferencia_antiga")}
     assert {estado(m) for m in da(ler(editor, FECHADA), "justos")["medidas"]} == antiga
     sql(owner_engine, "DELETE FROM justos_provas")
@@ -355,11 +352,9 @@ def test_rls_das_marcas(
         assert sqlstate(erro) == "42501", comando
 
 
-def test_bradesco_pelo_que_a_conferencia_concluiu(time_a: Time, owner_engine: Engine) -> None:
-    vigencia(owner_engine, time_a)
-    assert vincular_bradesco(time_a, "--automatico", "on") == 0
-    ident = bi(owner_engine, time_a)
-    assert sinc(owner_engine, time_a, ident, "2027-03-10") == "aplicada"
+def test_bradesco_pelo_que_a_conferencia_concluiu(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
     premio(owner_engine, time_a)
     bi(owner_engine, time_a, referencia=date(2027, 3, 9))  # a última posição do mês é que vale
     editor = time_a.cliente("editor")
@@ -386,7 +381,7 @@ def test_bradesco_pelo_que_a_conferencia_concluiu(time_a: Time, owner_engine: En
         owner_engine,
         "UPDATE metas_acumulados SET produtos = produtos || '{\"auto\": 10110}'"
         " WHERE importacao_producao_id = :i",
-        i=ident,
+        i=bradesco,
     )
     s = da(ler(editor, COMPETENCIA), "bradesco")
     assert estado(medida(s, *AUTO)) == ("diverge", "metas_diferente")
@@ -406,6 +401,12 @@ def test_youse_fica_sem_prova_e_divergencia_trava(time_a: Time, owner_engine: En
     premio_emitido = medida(s, "premio_emitido")
     assert (premio_emitido["portal"], premio_emitido["metas"]) == ("2000.00", None)
     assert estado(premio_emitido) == ("sem_prova", "fora_das_metas")
+    assert premio_emitido["motivo_conferencia"] is None
+    parcial = _Linha("premio_emitido", "parcial", "linhas_fora_do_indicador").final()
+    assert (parcial.motivo, parcial.motivo_conferencia) == (
+        "fora_das_metas",
+        "linhas_fora_do_indicador",
+    )
     assert marcar(editor, NOV, s).status_code == 200
     sql(
         owner_engine,
@@ -415,6 +416,308 @@ def test_youse_fica_sem_prova_e_divergencia_trava(time_a: Time, owner_engine: En
     assert estado(medida(s, "premio_emitido")) == ("diverge", "diferente")
     assert s["marca"]["mudou"] is True
     assert marcar(editor, NOV, s).status_code == 409
+
+
+def coleta(engine: Engine, time: Time, ident: str, depois: str = "1 minute") -> None:
+    """Uma coleta que a conferência ainda não leu."""
+    sql(
+        engine,
+        "INSERT INTO justos_provas (tenant_id,mes,lida_em,importacao_id,sha256,tamanho,regra,"
+        "versao) VALUES (:t,:m,now()+CAST(:d AS interval),:i,repeat('b',64),1,'ficticia',1)",
+        t=time.tenant,
+        m=FECHADA,
+        d=depois,
+        i=ident,
+    )
+
+
+def test_conferencia_antiga_igual_para_quem_ve_a_linha(
+    time_a: Time, time_b: Time, app_engine: Engine, owner_engine: Engine, justos: str
+) -> None:
+    sql(owner_engine, "UPDATE usuarios SET papel='comercial' WHERE id=:u", u=time_a.ids["lia"])
+    com_justos(owner_engine, time_b)
+    coleta(owner_engine, time_a, justos)
+    antiga = ("sem_prova", "conferencia_antiga")
+    for quem in ("editor", "lia"):  # lia: titular comercial, que não lê justos_provas
+        s = da(ler(time_a.cliente(quem), FECHADA), "justos")
+        assert {estado(m) for m in s["medidas"]} == {antiga}, quem
+    # a coleta de um tenant não envelhece a conferência do outro
+    s = da(ler(time_b.cliente("editor"), FECHADA), "justos")
+    assert {estado(m) for m in s["medidas"]} == {("confere", None)}
+
+    def perguntar(time: Time, quem: str, nome: str = "emitida") -> Any:
+        token = criar_sessao(owner_engine, time.tenant, time.ids[quem])
+        with app_engine.begin() as conn:
+            contexto(conn, time.tenant, token)
+            pergunta = text("SELECT justos_conferencia_antiga(:m, :n)")
+            return conn.scalar(pergunta, {"m": FECHADA, "n": nome})
+
+    assert perguntar(time_a, "editor") is True and perguntar(time_a, "lia") is True
+    assert perguntar(time_a, "editor", "comissao") is True
+    assert perguntar(time_a, "lia", "comissao") is None
+    assert perguntar(time_a, "davi") is None  # comercial sem posição
+    assert perguntar(time_a, "gestor") is None
+    assert perguntar(time_b, "editor") is False
+    with app_engine.begin() as conn:
+        assert conn.scalar(text("SELECT justos_conferencia_antiga('2026-01-01','emitida')")) is None
+    with owner_engine.connect() as conn:
+        [f] = conn.execute(
+            text(
+                "SELECT oid, prosecdef, proconfig, pg_get_userbyid(proowner) AS dono FROM pg_proc"
+                " WHERE proname='justos_conferencia_antiga'"
+            )
+        )
+        assert f.prosecdef and f.dono == "crm_owner"
+        assert f.proconfig == ["search_path=pg_catalog, public, pg_temp"]
+        pode = {
+            papel: conn.scalar(
+                text("SELECT has_function_privilege(:p, CAST(:f AS oid), 'EXECUTE')"),
+                {"p": papel, "f": f.oid},
+            )
+            for papel in ("crm_app", "crm_auth", "crm_publico")
+        }
+    assert pode == {"crm_app": True, "crm_auth": False, "crm_publico": False}
+
+
+def test_coleta_depois_da_marca(time_a: Time, owner_engine: Engine, justos: str) -> None:
+    editor, lia = time_a.cliente("editor"), time_a.cliente("lia")
+    assert marcar(editor, FECHADA, da(ler(editor, FECHADA), "justos")).status_code == 200
+    for cliente in (editor, lia):
+        assert da(ler(cliente, FECHADA), "justos")["marca"]["coleta_nova"] is None
+    coleta(owner_engine, time_a, justos)
+    for cliente in (editor, lia):
+        marca = da(ler(cliente, FECHADA), "justos")["marca"]
+        # não entra na impressão: os números conferidos são os mesmos
+        assert (marca["coleta_nova"], marca["mudou"]) == ("depois_da_marca", False)
+    # motivo pior na linha não esconde a coleta nova
+    piores: dict[str, Any] = dict.fromkeys(VALORES, ("sem_prova", "sem_resumo"))
+    conferir(owner_engine, time_a, justos, **piores)
+    marca = da(ler(editor, FECHADA), "justos")["marca"]
+    assert (marca["coleta_nova"], marca["mudou"]) == ("depois_da_marca", True)
+    # marcado com a conferência já antiga: a coleta não é posterior à marca
+    sql(owner_engine, "DELETE FROM justos_provas")
+    sql(owner_engine, "UPDATE conferencias SET conferida_em = now() - interval '2 hours'")
+    coleta(owner_engine, time_a, justos, "-1 hour")
+    r = marcar(editor, FECHADA, da(ler(editor, FECHADA), "justos"))
+    assert r.status_code == 200 and r.json()["marca"]["coleta_nova"] == "antes_da_marca"
+
+
+def test_posicao_nova_depois_da_marca(time_a: Time, owner_engine: Engine, justos: str) -> None:
+    editor = time_a.cliente("editor")
+    assert marcar(editor, FECHADA, da(ler(editor, FECHADA), "justos")).status_code == 200
+    assert importar(editor, time_a, montar({FECHADA: 20000}, idade=1)).status_code == 200
+    assert da(ler(editor, FECHADA), "justos")["marca"]["coleta_nova"] == "depois_da_marca"
+
+
+def test_titular_fora_das_metas_nao_ve_mudanca_falsa(
+    time_a: Time, owner_engine: Engine, justos: str
+) -> None:
+    editor = time_a.cliente("editor")
+    assert marcar(editor, FECHADA, da(ler(editor, FECHADA), "justos")).status_code == 200
+    assert vincular(time_a.emails["lia"], "--comercial", "off") == 0
+    lia = time_a.cliente("lia")
+    s = da(ler(lia, FECHADA), "justos")
+    assert {estado(m) for m in s["medidas"]} == {("sem_prova", "sem_leitura_das_metas")}
+    assert s["marca"]["mudou"] is False
+    assert da(ler(editor, FECHADA), "justos")["marca"]["mudou"] is False
+    conferir(owner_engine, time_a, justos, linhas=("diverge", "soma_das_linhas"))
+    assert da(ler(lia, FECHADA), "justos")["marca"]["mudou"] is True
+
+
+def test_motivo_da_conferencia_nao_some_sem_as_metas(
+    time_a: Time, owner_engine: Engine, justos: str
+) -> None:
+    conferir(
+        owner_engine,
+        time_a,
+        justos,
+        comissao=("parcial", "comissao_provisoria"),
+        emitida=("parcial", "historico_incompleto"),
+    )
+    editor = time_a.cliente("editor")
+    s = da(ler(editor, FECHADA), "justos")
+    assert medida(s, "comissao")["motivo"] == "comissao_provisoria"
+    assert medida(s, "comissao")["motivo_conferencia"] is None  # já é o motivo mostrado
+    sql(owner_engine, "DELETE FROM justos_renda_competencias")
+    r = editor.get(ROTA, params={"mes": str(FECHADA)})
+    s = da(r.json(), "justos")
+    for nome, motivo in (
+        ("comissao", "comissao_provisoria"),
+        ("emitida", "historico_incompleto"),
+        ("linhas", None),
+    ):
+        assert estado(medida(s, nome)) == ("sem_prova", "sem_valor_nas_metas")
+        assert medida(s, nome)["motivo_conferencia"] == motivo
+    r = time_a.cliente("lia").get(ROTA, params={"mes": str(FECHADA)})
+    assert "historico_incompleto" in r.text and "comissao" not in r.text
+
+
+def test_posicao_publicada_sem_o_mes(time_a: Time, owner_engine: Engine, justos: str) -> None:
+    editor = time_a.cliente("editor")
+    assert marcar(editor, FECHADA, da(ler(editor, FECHADA), "justos")).status_code == 200
+    sql(
+        owner_engine,
+        "UPDATE justos_renda_importacoes SET payload=jsonb_set(payload,'{months}','[]')"
+        " WHERE id=:i",
+        i=justos,
+    )
+    for quem in ("editor", "lia"):
+        s = da(ler(time_a.cliente(quem), FECHADA), "justos")
+        assert {estado(m) for m in s["medidas"]} == {("sem_prova", "mes_fora_da_posicao")}
+        assert s["marca"]["mudou"] is True  # todos leem que o valor saiu das Metas
+
+
+def test_so_marca_mes_encerrado(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = time_a.cliente("editor")
+    futuro = (ABERTA + timedelta(days=32)).replace(day=1)
+    for mes in (ABERTA, futuro):
+        r = marcar(editor, mes, da(ler(editor, mes), "justos"))
+        assert r.status_code == 409 and "não terminou" in r.json()["detail"]
+    assert marcas(owner_engine) == 0
+    s = da(ler(editor, FECHADA), "justos")
+    hoje_e(monkeypatch, FECHADA + timedelta(days=27))
+    assert marcar(editor, FECHADA, s).status_code == 409
+    hoje_e(monkeypatch, ANTERIOR)  # o primeiro dia seguinte já vale
+    assert marcar(editor, FECHADA, s).status_code == 200
+
+
+def hoje_e(monkeypatch: pytest.MonkeyPatch, dia: date) -> None:
+    monkeypatch.setattr("app.producao.fechamento.hoje_sp", lambda: dia)
+
+
+ABRIL = date(2027, 4, 1)  # COMPETENCIA já encerrada
+
+
+def acumular(engine: Engine, time: Time, dia: date, quem: str = "lia", **centavos: int) -> None:
+    """Acumulado lançado à mão pelo comercial."""
+    produtos = {"auto": 10010, "residencial": 5000, "demais re": 35} | {
+        nome.replace("_", " "): valor for nome, valor in centavos.items()
+    }
+    sql(
+        engine,
+        "INSERT INTO metas_acumulados (tenant_id,usuario_id,seguradora_codigo,data,produtos)"
+        " VALUES (:t,:u,'bradesco',:d,CAST(:p AS jsonb))"
+        " ON CONFLICT (tenant_id,usuario_id,seguradora_codigo,data)"
+        " DO UPDATE SET produtos=excluded.produtos,origem='manual',importacao_producao_id=NULL,"
+        " confirmado_em_origem=NULL",
+        t=time.tenant,
+        u=time.ids[quem],
+        d=dia,
+        p=json.dumps(produtos),
+    )
+
+
+@pytest.fixture
+def bradesco(time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> uuid.UUID:
+    hoje_e(monkeypatch, ABRIL)
+    vigencia(owner_engine, time_a)
+    assert vincular_bradesco(time_a, "--automatico", "on") == 0
+    ident = bi(owner_engine, time_a)
+    assert sinc(owner_engine, time_a, ident, "2027-03-10") == "aplicada"
+    return ident
+
+
+def test_bradesco_usa_o_ultimo_acumulado_do_mes(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
+    editor = time_a.cliente("editor")
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("parcial", "resumo_nao_cobre")
+    assert marcar(editor, COMPETENCIA, s).status_code == 200
+    # mesmo valor em dia posterior, e acumulado de outra pessoa ou de outro mês: nada muda
+    acumular(owner_engine, time_a, date(2027, 3, 11))
+    acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi", auto=1)
+    acumular(owner_engine, time_a, ABRIL, auto=1)
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("parcial", "resumo_nao_cobre")
+    assert s["marca"]["mudou"] is False
+
+    acumular(owner_engine, time_a, date(2027, 3, 31), auto=20010)
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    auto = medida(s, *AUTO)
+    assert estado(auto) == ("diverge", "metas_diferente")
+    assert (Decimal(auto["crm"]), Decimal(auto["metas"])) == (Decimal("100.10"), Decimal("200.10"))
+    assert auto["motivo_conferencia"] == "resumo_nao_cobre"
+    assert estado(medida(s, "producao", "mes", "residencial")) == ("parcial", "resumo_nao_cobre")
+    assert s["marca"]["mudou"] is True
+    assert marcar(editor, COMPETENCIA, s).status_code == 409
+
+
+def test_bradesco_mapa_mais_novo_que_o_bi(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
+    editor = time_a.cliente("editor")
+    mapa = bi(owner_engine, time_a, "mapa_pdf", referencia=date(2027, 3, 20))
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert s["dados_ate"] == "2027-03-20"
+    auto = medida(s, *AUTO)  # o mesmo número nos dois dias: dá para comparar
+    assert estado(auto) == ("parcial", "resumo_nao_cobre")
+    assert Decimal(auto["metas"]) == Decimal("100.10")
+    # o CRM andou e as Metas ainda não: não é divergência nem medida que elas não recebem
+    for tabela in ("producao_grupo", "producao_corretor"):
+        sql(
+            owner_engine,
+            f"UPDATE {tabela} SET realizado=realizado*2 WHERE importacao_id=:i AND periodo='mes'",
+            i=mapa,
+        )
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    auto = medida(s, *AUTO)
+    assert estado(auto) == ("sem_prova", "acumulado_de_dia_anterior")
+    assert (Decimal(auto["crm"]), Decimal(auto["metas"])) == (Decimal("200.20"), Decimal("100.10"))
+    assert auto["motivo_conferencia"] == "resumo_nao_cobre"
+    sql(owner_engine, "DELETE FROM metas_acumulados")
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("sem_prova", "acumulado_ausente")
+
+
+def test_bradesco_sem_como_comparar_tem_motivo_proprio(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
+    editor = time_a.cliente("editor")
+    acumular(owner_engine, time_a, date(2027, 3, 31))
+    sql(
+        owner_engine,
+        "UPDATE metas_acumulados SET produtos = produtos - 'auto' WHERE data='2027-03-31'",
+    )
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("sem_prova", "produto_fora_do_acumulado")
+    # venda lançada uma a uma entra na soma das Metas: o acumulado sozinho não é o valor delas
+    sql(
+        owner_engine,
+        "INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)"
+        " VALUES(:t,:u,'bradesco','ficticia','2027-03-05',1000)",
+        t=time_a.tenant,
+        u=time_a.ids["lia"],
+    )
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("sem_prova", "vendas_individuais")
+    assert medida(s, *AUTO)["metas"] is None
+
+
+def test_bradesco_sem_arquivo_mostra_o_mesmo_valor_do_relatorio_das_metas(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    vigencia(owner_engine, time_a)
+    assert vincular_bradesco(time_a) == 0
+    acumular(owner_engine, time_a, FECHADA + timedelta(days=9))
+    acumular(owner_engine, time_a, FECHADA + timedelta(days=19), auto=20010)
+    editor = time_a.cliente("editor")
+    [b] = [
+        x for x in linha(editor, time_a, mes=FECHADA)["seguradoras"]
+        if x["seguradora_codigo"] == "bradesco"
+    ]  # fmt: skip
+    s = da(ler(editor, FECHADA), "bradesco")
+    for produto, nome in (("auto", "auto"), ("demais_re", "demais re")):
+        m = medida(s, "producao", "mes", produto)
+        assert estado(m) == ("sem_prova", "sem_arquivo")
+        assert Decimal(m["metas"]) * 100 == b["produtos"][nome]
+    assert medida(s, *AUTO)["metas"] == "200.10"
+    # o gestor que não edita as Metas tem as mesmas linhas, senão veria mudança que não houve
+    assert marcar(editor, FECHADA, s).status_code == 200
+    s = da(ler(time_a.cliente("gestor"), FECHADA), "bradesco")
+    assert medida(s, *AUTO)["metas"] is None and s["marca"]["mudou"] is False
 
 
 def test_pedido_invalido(time_a: Time) -> None:
@@ -434,14 +737,17 @@ def test_migracao_desce_e_sobe(time_a: Time, owner_engine: Engine, justos: str) 
             capture_output=True,
         ).returncode
 
-    existe = "SELECT to_regclass('public.conferencia_marcas') IS NOT NULL AS e"
+    existe = (
+        "SELECT to_regclass('public.conferencia_marcas') IS NOT NULL AS e,"
+        " to_regproc('public.justos_conferencia_antiga') IS NOT NULL AS f"
+    )
     editor = time_a.cliente("editor")
     assert marcar(editor, FECHADA, da(ler(editor, FECHADA), "justos")).status_code == 200
     try:
         assert alembic("downgrade", "0116-1") != 0  # apagaria a marca
-        assert sql(owner_engine, existe)[0].e is True
+        assert tuple(sql(owner_engine, existe)[0]) == (True, True)
         assert alembic("downgrade", "0116-1", CRM_PERMITIR_DOWNGRADE_COM_DADOS="1") == 0
-        assert sql(owner_engine, existe)[0].e is False
+        assert tuple(sql(owner_engine, existe)[0]) == (False, False)
     finally:
         assert alembic("upgrade", "head") == 0
-    assert sql(owner_engine, existe)[0].e is True
+    assert tuple(sql(owner_engine, existe)[0]) == (True, True)
