@@ -246,7 +246,7 @@ formato do que é gravado, não a autoria. Só um papel por robô (pergunta 1) r
 **Diagnóstico recusado no fim do preparo.** `robo_svc_concluir_preparo` recusa a conclusão inteira se o
 diagnóstico estiver fora do formato (`parametro_invalido`). O robô repete a conclusão com o diagnóstico
 nulo e registra a recusa no log; sem isso, a execução volta à fila e termina em `tentativas`, sem o motivo
-real. Vale para as partes 8 a 12.
+real. O mesmo vale para `robo_svc_abortar`. Regra das partes 8 a 12.
 
 ## 4. Migração em fases
 
