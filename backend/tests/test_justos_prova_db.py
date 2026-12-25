@@ -24,7 +24,7 @@ from sqlalchemy import Engine, text
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
-from app.cadastros import listas
+from app.cadastros import expurgo, listas
 from app.justos import coleta, prova
 from app.justos.apolices import SEGREDO
 from app.justos.coletor import FUSO, Extrato, Linha, extrato, meses_ate
@@ -466,6 +466,32 @@ def test_limpeza_so_apaga_o_que_passou_de_5_anos(
     assert set(no_disco) - set(arquivos()) == apagados
     assert recente.exists()  # fora do índice, mas ainda dentro dos 5 anos
     assert prova.expurgar(owner_engine) == prova.Limpeza()
+
+
+def test_expurgo_geral_limpa_as_provas_da_justos(
+    time_a: Time, owner_engine: Engine, portal: Any
+) -> None:
+    configurar(time_a)
+    coletar(owner_engine, time_a, portal, leitura())
+    velhas = {r.sha256 for r in indice(owner_engine)}
+    sql(owner_engine, "UPDATE justos_provas SET lida_em=lida_em-interval '5 years 1 day'")
+    coletar(owner_engine, time_a, portal, leitura("101.00"))
+    # a segunda coleta fica a um mês do prazo
+    sql(
+        owner_engine,
+        "UPDATE justos_provas SET lida_em=lida_em-interval '4 years 11 months'"
+        " WHERE lida_em>now()-interval '1 year'",
+    )
+    meses = len(meses_ate(datetime.now(FUSO).date()))
+    novas = {r.sha256 for r in indice(owner_engine)[meses:]}
+    assert len(indice(owner_engine)) == 2 * meses and velhas - novas
+    for a in arquivos():
+        os.utime(a, (1, 1))
+    r = expurgo.executar(owner_engine)
+    assert (r.provas_justos, r.arquivos_prova) == (meses, len(velhas - novas))
+    assert len(indice(owner_engine)) == meses
+    assert {r.sha256 for r in indice(owner_engine)} == novas
+    assert {a.stem for a in arquivos()} == novas
 
 
 def antigo(caminho: Path) -> Path:
