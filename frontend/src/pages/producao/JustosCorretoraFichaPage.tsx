@@ -34,6 +34,9 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
 
   const apolices = !comercial && meses.some((mes) => mes.apolices != null);
   const ultimo = meses[meses.length - 1];
+  // Mês sem detalhe vem com as apólices zeradas na API: no gráfico é lacuna, não zero.
+  const serieApolices = (campo: 'emitida_centavos' | 'cancelada_centavos' | 'liquida_centavos') =>
+    meses.map((mes) => mes.situacao_mes === 'sem_detalhe' ? null : mes.apolices?.[campo] ?? null);
 
   if (meses.length === 0) return <p className="chart-note">Nenhuma competência disponível.</p>;
 
@@ -84,13 +87,13 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
               itemStyle: { color: palette.auto },
               // Com apólices, a barra é a delas: emitida menos cancelada tem de dar a líquida.
               data: apolices
-                ? meses.map((mes) => mes.apolices?.emitida_centavos ?? null)
+                ? serieApolices('emitida_centavos')
                 : meses.map((mes) => mes.situacao_mes === 'sem_detalhe' ? null : mes.premio_centavos ?? null),
             },
             ...(apolices ? seriesApolices(
               palette,
-              meses.map((mes) => mes.apolices?.cancelada_centavos ?? null),
-              meses.map((mes) => mes.apolices?.liquida_centavos ?? null),
+              serieApolices('cancelada_centavos'),
+              serieApolices('liquida_centavos'),
             ) : []),
           ],
         }}

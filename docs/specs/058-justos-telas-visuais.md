@@ -20,7 +20,8 @@
 - **Justos:** prêmio emitido em barras. Quando a API devolve apólices, a barra passa a ser a **emitida das
   apólices** (legenda e texto alternativo dizem isso), com cancelada (barra) e líquida (linha): emitida menos
   cancelada dá a líquida em todo mês. O prêmio emitido segue na tabela.
-  Responde: "essa corretora está crescendo na Justos?" Mês faltando e mês aberto marcados no eixo.
+  Responde: "essa corretora está crescendo na Justos?" Mês faltando e mês aberto marcados no eixo;
+  no mês faltando as séries ficam sem valor, nunca zero.
 - **Bradesco:** bloco próprio, com o prêmio aceito mensal (Auto e RE) da rota já existente
   `GET /producao/evolucao?corretor_id=`. Responde: "como vai no Bradesco?"
 - Sem soma, eixo comum ou comparação entre as duas (054, regra 2).

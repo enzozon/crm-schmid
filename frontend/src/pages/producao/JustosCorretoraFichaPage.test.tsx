@@ -86,11 +86,11 @@ it('mostra emitida, cancelada e líquida por mês e no ano só quando a API devo
   expect(marco).toHaveTextContent(/70,00/);
   expect(marco).not.toHaveTextContent('%');
   expect(screen.getByRole('img', { name: /da Justos/ }))
-    .toHaveAttribute('data-series', expect.stringContaining('"data":[12000,0,-7000]'));
+    .toHaveAttribute('data-series', expect.stringContaining('"data":[12000,null,-7000]'));
   const grafico = screen.getByRole('img', { name: /apólices emitidas/i });
   const series = JSON.parse(grafico.getAttribute('data-series')!) as { name: string; data: unknown[] }[];
   expect(series.map((serie) => [serie.name, serie.data])).toEqual([
-    ['Emitida (apólices)', [13000, 0, 0]], ['Cancelada', [1000, 0, 7000]], ['Líquida', [12000, 0, -7000]],
+    ['Emitida (apólices)', [13000, null, 0]], ['Cancelada', [1000, null, 7000]], ['Líquida', [12000, null, -7000]],
   ]);
   expect(screen.getByText('Emitida (apólices)')).toBeInTheDocument();
   expect(screen.getByText('Ano até mar/2026').closest('tr')).toHaveTextContent(/200,00.*70,00.*130,00.*35,0%/);
