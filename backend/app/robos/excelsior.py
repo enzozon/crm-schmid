@@ -198,6 +198,7 @@ class Execucao:
     par_id: uuid.UUID
     # quem reivindicou: as funções robo_svc_* só atendem o dono da trava viva
     dono: uuid.UUID | None = field(default=None, compare=False)
+    pedido_id: uuid.UUID | None = field(default=None, compare=False)
 
 
 Preencher = Callable[[dict[str, Any]], list[dict[str, Any]]]
@@ -207,7 +208,7 @@ Recarregar = Callable[[float], None]  # recarregar(timeout_ms)
 # --- fila com lease ---
 
 _REIVINDICAR = """
-    SELECT id, tenant_id, par_id
+    SELECT id, tenant_id, par_id, pedido_id
       FROM robo_svc_reivindicar(:seguradora, 'preparar', :dono, :lease)
 """
 
@@ -223,7 +224,9 @@ def reivindicar(
         linha = s.execute(
             text(_REIVINDICAR), {"dono": dono, "lease": lease, "seguradora": seguradora}
         ).one_or_none()
-    return Execucao(linha.id, linha.tenant_id, linha.par_id, dono) if linha else None
+    if linha is None:
+        return None
+    return Execucao(linha.id, linha.tenant_id, linha.par_id, dono, linha.pedido_id)
 
 
 def com_diagnostico(
@@ -1335,6 +1338,7 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         motivo if ok else None,
         campos_erro if ok else [],
         par_id=execucao.par_id,
+        pedido_id=execucao.pedido_id,
         previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:

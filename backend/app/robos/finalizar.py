@@ -64,13 +64,14 @@ class Finalizacao:
     aprovada_hash: bytes
     # quem reivindicou: as funções robo_svc_* só atendem o dono da trava viva
     dono: uuid.UUID | None = field(default=None, compare=False)
+    pedido_id: uuid.UUID | None = field(default=None, compare=False)
 
 
 Barreira = Callable[[list[dict[str, Any]]], None]
 Finalizar = Callable[[dict[str, Any], Barreira], str]
 
 _REIVINDICAR = """
-    SELECT id, tenant_id, par_id, previa_execucao_id, aprovada_hash
+    SELECT id, tenant_id, par_id, previa_execucao_id, aprovada_hash, pedido_id
       FROM robo_svc_reivindicar(:seguradora, 'finalizar', :dono, :lease)
 """
 
@@ -95,6 +96,7 @@ def reivindicar(
         linha.previa_execucao_id,
         bytes(linha.aprovada_hash),
         dono,
+        linha.pedido_id,
     )
 
 
@@ -426,4 +428,5 @@ def registrar_rodada_envio(
         motivo,
         campos,
         par_id=execucao.par_id,
+        pedido_id=execucao.pedido_id,
     )

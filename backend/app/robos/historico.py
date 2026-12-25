@@ -205,6 +205,7 @@ def registrar_execucao(
     campos: Sequence[CampoComErro] = (),
     *,
     par_id: uuid.UUID | None = None,
+    pedido_id: uuid.UUID | None = None,
     previa: Sequence[Path] = (),
 ) -> None:
     """Registra os prints da prévia e a página final (ou uma imagem com a situação da rodada)."""
@@ -231,7 +232,10 @@ def registrar_execucao(
         "campos": [campo.model_dump() for campo in campos],
         "o_que_aconteceu": citar_campos(explicacao, campos),
     }
-    if par_id is not None:
+    # o crm_robo não lê pedido_seguradoras: o núcleo passa o pedido que a reivindicação devolveu
+    if pedido_id is not None:
+        detalhe["pedido_id"] = str(pedido_id)
+    elif par_id is not None:
         try:
             with Session(engine) as db:
                 pedido_id = db.scalar(

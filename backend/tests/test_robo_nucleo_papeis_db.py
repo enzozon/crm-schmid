@@ -68,16 +68,6 @@ def do_zero(owner_engine: Engine) -> None:
     _owner(owner_engine, "DELETE FROM robo_batimentos")
 
 
-@pytest.fixture
-def com_rodada(owner_engine: Engine) -> Any:
-    """Falta nas migrações o EXECUTE do crm_robo em robo_registrar_rodada, previsto na spec 057.
-    Dado aqui só para comparar o histórico; sem ele, ver test_sem_o_grant_da_rodada."""
-    funcao = "robo_registrar_rodada"
-    _owner(owner_engine, f"GRANT EXECUTE ON FUNCTION {funcao} TO crm_robo")
-    yield
-    _owner(owner_engine, f"REVOKE EXECUTE ON FUNCTION {funcao} FROM crm_robo")
-
-
 def historico_do_par(owner_engine: Engine, par_id: str) -> list[Any]:
     sql = (
         "SELECT de, para, origem, observacao FROM pedido_historico"
@@ -91,9 +81,6 @@ def gravado(owner_engine: Engine, tabela: str) -> dict[str, Any]:
     ordem = "terminada_em" if tabela == "robo_rodadas" else "criado_em"
     sql = f"SELECT * FROM {tabela} ORDER BY {ordem} DESC LIMIT 1"
     achada = dict(_owner(owner_engine, sql).mappings().one())
-    if tabela == "robo_rodadas":
-        # O crm_robo não lê pedido_seguradoras: historico.py ainda procura o pedido por SQL direto.
-        achada["detalhe"] = {k: v for k, v in achada["detalhe"].items() if k != "pedido_id"}
     return {k: v for k, v in achada.items() if k not in VOLATEIS}
 
 
@@ -131,7 +118,6 @@ def test_preparo_igual_nos_dois_papeis(
     preencher: Callable[[dict[str, Any]], Any],
     situacao: str,
     disparado: str,
-    com_rodada: None,
     owner_engine: Engine,
     robo_engine: Engine,
 ) -> None:
@@ -143,6 +129,7 @@ def test_preparo_igual_nos_dois_papeis(
         assert exe["concluido_em"] is not None
         assert pasta_prints(exe["id"]).joinpath("1.png").exists() == bool(exe["prints"])
         rodada = gravado(owner_engine, "robo_rodadas")
+        assert rodada["detalhe"]["pedido_id"]
         vistos.append((gravado(owner_engine, "robo_execucoes"), rodada))
         _owner(owner_engine, "DELETE FROM robo_rodadas")
         nova_execucao(owner_engine, disparado)
@@ -179,7 +166,6 @@ def test_envio_igual_nos_dois_papeis(
     situacao: str,
     cliques: int,
     confirmada: str,
-    com_rodada: None,
     owner_engine: Engine,
     robo_engine: Engine,
 ) -> None:
@@ -194,6 +180,7 @@ def test_envio_igual_nos_dois_papeis(
         assert finalizar.processar_um(engine, site) is None and site.cliques == cliques
         exe = exec_final(owner_engine)
         assert (exe["intencao_clique_em"] is not None) is bool(cliques)
+        assert gravado(owner_engine, "robo_rodadas")["detalhe"]["pedido_id"]
         vistos.append(
             (
                 {k: v for k, v in exe.items() if k not in VOLATEIS},
@@ -205,17 +192,6 @@ def test_envio_igual_nos_dois_papeis(
         if engine is owner_engine:
             _copia_na_fila(owner_engine, exe["id"], confirmada)
     assert vistos[0] == vistos[1]
-
-
-def test_sem_o_grant_da_rodada(
-    disparado: str, robo_engine: Engine, owner_engine: Engine, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Hoje, como crm_robo, a execução termina certa, mas a rodada não entra no histórico: só o
-    aviso no log. Este teste sai com o grant."""
-    _owner(owner_engine, "DELETE FROM robo_rodadas")
-    assert robo.processar_um(robo_engine, falso) == "previa_pronta"
-    assert _owner(owner_engine, "SELECT count(*) FROM robo_rodadas").scalar_one() == 0
-    assert "rodada não registrada" in caplog.text
 
 
 def test_robo_pausado_devolve_a_confirmacao(
@@ -350,7 +326,7 @@ def test_painel_mostra_o_robo_sem_permissao_e_a_volta_ao_normal(
 
 
 def test_trava_perdida_no_preparo_descarta_o_resultado(
-    disparado: str, com_rodada: None, banco: Engine, owner_engine: Engine
+    disparado: str, banco: Engine, owner_engine: Engine
 ) -> None:
     def demora(snap: dict[str, Any]) -> list[dict[str, Any]]:
         vencer_lease(owner_engine)
