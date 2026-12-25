@@ -1541,6 +1541,9 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> bool:
     return ok
 
 
+PAUSA_ENTRE_VOLTAS = 6.0
+
+
 def main(argv: list[str] | None = None) -> int:
     configurar_logs()
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
@@ -1595,6 +1598,8 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(args.intervalo)
                 continue
             if preparado is not None or enviado is not None:
+                # Brecha com a trava solta: a leitura dos portais a tenta a cada 5 s.
+                time.sleep(PAUSA_ENTRE_VOLTAS)
                 continue
             if args.uma_vez:
                 return 0

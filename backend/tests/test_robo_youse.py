@@ -1403,6 +1403,7 @@ def laco(owner_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(robo, "preencher_no_navegador", lambda *_args: preencher)
     monkeypatch.setattr(robo, "enviar_no_navegador", lambda *_args: para)
     monkeypatch.setattr(robo, "verificar_no_navegador", lambda *_args: verificar)
+    monkeypatch.setattr(time, "sleep", lambda _segundos: None)
     return laco
 
 
@@ -1479,3 +1480,25 @@ def test_canario_adiado_pela_trava_nao_gasta_retentativa(
         robo.main([])
     assert laco.usos == [("canario", True)]
     assert esperas == [30.0, 30.0]  # só o intervalo do laço: a trava não segura o batimento
+
+
+def test_volta_com_trabalho_pausa_com_a_trava_solta(
+    disparado: str, laco: Laco, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leitura dos portais tenta a trava a cada 5 s: com fila cheia, precisa de uma brecha."""
+    esperas: list[float] = []
+
+    class Fim(BaseException):
+        pass
+
+    def dormir(segundos: float) -> None:
+        with listas.trava_chrome(espera=0):  # solta durante a espera
+            esperas.append(segundos)
+        if len(esperas) == 2:
+            raise Fim
+
+    monkeypatch.setattr(time, "sleep", dormir)
+    with pytest.raises(Fim):
+        robo.main([])
+    assert laco.usos == [("canario", True), ("preparo", True)]
+    assert esperas == [6.0, 30.0]  # pausa curta depois do trabalho; sem trabalho, o intervalo
