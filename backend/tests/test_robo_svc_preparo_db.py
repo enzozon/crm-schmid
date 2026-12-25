@@ -746,11 +746,13 @@ def _antigas(owner_engine: Engine) -> dict[str, str]:
 
 
 def test_desce_e_sobe_de_novo(owner_engine: Engine) -> None:
+    propria = _alembic("downgrade", _migracao().revision)  # sem as migrações de cima
+    assert propria.returncode == 0, propria.stderr  # o volta_ao_head repõe a cabeça
     nomes = "SELECT p.proname, p.prosrc, p.proacl::text FROM pg_proc p"
     nomes += " WHERE p.proname LIKE 'robo\\_svc\\_%' OR p.proname = 'robo_diagnostico_conferido'"
     nomes += " ORDER BY 1"
     antigas, novas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
-    assert len(novas) == len(FUNCOES) + 1  # e a interna, robo_diagnostico_conferido
+    assert len(novas) == 6 + 1  # as da 0112 e a interna, robo_diagnostico_conferido
     try:
         desce = _alembic("downgrade", _migracao().down_revision)
         assert desce.returncode == 0, desce.stderr
@@ -759,7 +761,7 @@ def test_desce_e_sobe_de_novo(owner_engine: Engine) -> None:
         existe = "SELECT 1 FROM pg_roles WHERE rolname = 'crm_robo'"
         assert _owner(owner_engine, existe).scalar_one() == 1
     finally:
-        sobe = _alembic("upgrade", "head")
+        sobe = _alembic("upgrade", _migracao().revision)
         assert sobe.returncode == 0, sobe.stderr
     assert _owner(owner_engine, nomes).all() == novas
     assert _antigas(owner_engine) == antigas

@@ -316,6 +316,8 @@ def test_reserva_some_com_a_execucao_e_ninguem_mais_le(
 def test_desce_so_o_que_criou_e_sobe_de_novo(
     disparado: str, robo_engine: Engine, owner_engine: Engine
 ) -> None:
+    propria = _alembic("downgrade", "0115")  # sem as migrações de cima
+    assert propria.returncode == 0, propria.stderr  # o volta_ao_head repõe a cabeça
     dono = uuid.uuid4()
     assert reservar(robo_engine, reivindicar(robo_engine, dono).id, dono) is not None
     nomes = "SELECT p.proname, p.prosrc, p.proacl::text FROM pg_proc p"
@@ -341,7 +343,7 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(
         assert saldos(owner_engine) == gasto_antes
         assert _owner(owner_engine, historico).scalar_one() is False
     finally:
-        sobe = _alembic("upgrade", "head")
+        sobe = _alembic("upgrade", "0115")
         assert sobe.returncode == 0, sobe.stderr
     assert _owner(owner_engine, nomes).all() == todas
     assert set(_owner(owner_engine, tabelas).scalars()) == com

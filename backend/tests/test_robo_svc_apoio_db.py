@@ -688,6 +688,8 @@ def test_duas_reservas_ao_mesmo_tempo_respeitam_o_limite(
 
 
 def test_desce_so_o_que_criou_e_sobe_de_novo(owner_engine: Engine) -> None:
+    propria = _alembic("downgrade", "0113")  # sem as migrações de cima
+    assert propria.returncode == 0, propria.stderr  # o volta_ao_head repõe a cabeça
     nomes = "SELECT p.proname, p.prosrc, p.proacl::text FROM pg_proc p"
     nomes += " WHERE p.proname LIKE 'robo\\_svc\\_%' ORDER BY 1"
     antigas, todas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
@@ -700,7 +702,7 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(owner_engine: Engine) -> None:
         assert _owner(owner_engine, nomes).all() == preparo
         assert _antigas(owner_engine) == antigas
     finally:
-        sobe = _alembic("upgrade", "head")
+        sobe = _alembic("upgrade", "0113")
         assert sobe.returncode == 0, sobe.stderr
     assert _owner(owner_engine, nomes).all() == todas
     assert _antigas(owner_engine) == antigas
