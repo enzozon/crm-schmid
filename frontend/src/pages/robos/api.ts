@@ -379,15 +379,8 @@ export interface LeituraRobo {
 /** Coleta da Justos e leitura das corretoras (#462): só o que a origem registra. */
 export type Fonte = components['schemas']['Fonte'];
 
-/** Saúde das rotinas (#575): a rota fica fora do OpenAPI, por isso o tipo é escrito aqui. */
-export type SituacaoRotina = 'com_erro' | 'atrasada' | 'sem_registro' | 'sem_prazo' | 'em_dia';
-export interface Rotina {
-  id: string;
-  nome: string;
-  ultima_boa: string | null;
-  ultima_tentativa: string | null;
-  situacao: SituacaoRotina;
-}
+export type Rotina = components['schemas']['Rotina'];
+export type SituacaoRotina = Rotina['situacao'];
 
 export interface Visao {
   /** Início da última leitura em que tudo respondeu. */

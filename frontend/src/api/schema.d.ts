@@ -1423,6 +1423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/rotinas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saude Das Rotinas */
+        get: operations["saude_das_rotinas_robos_rotinas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/robos/motivos": {
         parameters: {
             query?: never;
@@ -10180,6 +10197,22 @@ export interface components {
             /** Prints */
             prints: number;
         };
+        /** Rotina */
+        Rotina: {
+            /** Id */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Ultima Boa */
+            ultima_boa: string | null;
+            /** Ultima Tentativa */
+            ultima_tentativa: string | null;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "em_dia" | "atrasada" | "com_erro" | "sem_registro" | "sem_prazo";
+        };
         /** SalvarComplemento */
         SalvarComplemento: {
             /** Versao */
@@ -15548,6 +15581,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeituraPortal"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saude_das_rotinas_robos_rotinas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rotina"][];
                 };
             };
             /** @description Unauthorized */

@@ -692,8 +692,7 @@ def leituras_portal(db: DbDep, _usuario: Leitor) -> list[LeituraPortal]:
     return [LeituraPortal.model_validate(dict(linha)) for linha in linhas]
 
 
-# Fora do OpenAPI: a tela declara o tipo em pages/robos/api.ts (#575 não mexeu no contrato gerado).
-@router.get("/rotinas", include_in_schema=False)
+@router.get("/rotinas")
 def saude_das_rotinas(db: DbDep, usuario: Leitor) -> list[Rotina]:
     return rotinas(db, usuario.papel)
 
