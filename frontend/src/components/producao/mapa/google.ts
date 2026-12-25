@@ -40,6 +40,7 @@ type Janela = Window & { [RETORNO]?: () => void; gm_authFailure?: () => void };
 // Vivem enquanto a página estiver carregada: trocar de aba e voltar reaproveita o mesmo mapa.
 let sessao: Promise<MapaGoogle> | null = null;
 let chave: string | null = null;
+let contagem: Promise<AberturaMapa> | null = null;
 let recusada = false;
 const ouvintes = new Set<() => void>();
 
@@ -102,14 +103,25 @@ function carregarScript(chaveApi: string) {
   });
 }
 
+/** Um pedido por vez ao contador. A chave que chega depois do prazo vale para a tentativa seguinte. */
+function contar() {
+  contagem ??= abrirMapaRegioes()
+    .then((abertura) => {
+      // Guardada só na memória: se o script falhar, a nova tentativa não conta outra abertura.
+      if (abertura.pode_abrir) chave = abertura.chave;
+      return abertura;
+    })
+    .finally(() => {
+      contagem = null;
+    });
+  return contagem;
+}
+
 async function abrir(): Promise<MapaGoogle> {
   if (!temPlaca()) throw new FalhaMapa('sem_placa');
   if (!chave) {
-    const abertura = await comPrazo(abrirMapaRegioes(), 'indisponivel');
-    if (!abertura.pode_abrir || !abertura.chave)
-      throw new FalhaMapa(abertura.motivo ?? 'sem_chave');
-    // Guardada só na memória: se o script falhar, a nova tentativa não conta outra abertura.
-    chave = abertura.chave;
+    const { motivo } = await comPrazo(contar(), 'indisponivel');
+    if (!chave) throw new FalhaMapa(motivo ?? 'sem_chave');
   }
   if (!window.google?.maps) await carregarScript(chave);
   const { Map: Mapa, RenderingType } = (await comPrazo(

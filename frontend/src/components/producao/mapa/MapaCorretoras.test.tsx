@@ -105,7 +105,7 @@ function responderScript() {
   (window as unknown as Record<string, () => void>).__crmMapaPronto!();
 }
 
-async function abrir(resposta: AberturaMapa | 'erro' | 'pendurado') {
+async function abrir(resposta: AberturaMapa | 'erro' | 'pendurado' | Promise<Response>) {
   window.history.replaceState(null, '', '/producao/bradesco/regioes');
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input), window.location.origin);
@@ -114,6 +114,7 @@ async function abrir(resposta: AberturaMapa | 'erro' | 'pendurado') {
     if (url.pathname.endsWith('/producao/referencias')) return Response.json(REFERENCIAS_ATIVAS);
     if (url.pathname.endsWith('/producao/regioes/mapa')) {
       aberturas += 1;
+      if (resposta instanceof Promise) return resposta;
       if (resposta === 'pendurado') return new Promise<Response>(() => {});
       return resposta === 'erro' ? new Response(null, { status: 500 }) : Response.json(resposta);
     }
@@ -373,5 +374,37 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(screen.getByText(/contador de aberturas não respondeu/)).toBeVisible();
     expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
     expect(scripts()).toHaveLength(0);
+  });
+
+  it('a nova tentativa reaproveita o contador em curso, e só conta outra se ele falhar', async () => {
+    let responder: (resposta: Response) => void = () => {};
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir(new Promise<Response>((resolve) => (responder = resolve)));
+    await waitFor(() => expect(aberturas).toBe(1));
+    const tentar = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await avancar(15_500);
+    tentar();
+    expect(await screen.findByText('Abrindo o Google Maps…')).toBeVisible();
+    await avancar(1_000);
+    expect(aberturas).toBe(1);
+    await act(async () => responder(new Response(null, { status: 500 })));
+    await avancar(1_000);
+    expect(screen.getByText(/contador de aberturas não respondeu/)).toBeVisible();
+    tentar();
+    await waitFor(() => expect(aberturas).toBe(2));
+  });
+
+  it('contador que responde depois do prazo vale para a nova tentativa', async () => {
+    let responder: (resposta: Response) => void = () => {};
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir(new Promise<Response>((resolve) => (responder = resolve)));
+    await waitFor(() => expect(aberturas).toBe(1));
+    await avancar(15_500);
+    await act(async () => responder(Response.json(pode)));
+    await avancar(1_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    expect(aberturas).toBe(1);
   });
 });
