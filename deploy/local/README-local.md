@@ -67,11 +67,12 @@ cluster (`psql -h ~/.local/run/postgresql -d postgres`), com senha nova, guardad
 
 ```sql
 CREATE ROLE crm_robo LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
-\password crm_robo
 GRANT CONNECT ON DATABASE crm_producao TO crm_robo;
+\password crm_robo
 ```
 
-O `\password` pede a senha sem deixá-la no histórico. Não a ponha nos arquivos de segredo acima:
+O `\password` fica por último: colado antes do `GRANT`, ele engole a linha seguinte. Ele pede a
+senha sem deixá-la no histórico. Não a ponha nos arquivos de segredo acima:
 ela terá um arquivo próprio quando o primeiro robô trocar de papel.
 
 **Crie o papel antes de restaurar um backup que tenha concessões a ele** (os feitos depois da
