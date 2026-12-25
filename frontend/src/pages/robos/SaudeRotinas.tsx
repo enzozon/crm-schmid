@@ -1,5 +1,5 @@
 import { apiFetch } from '../../api/client';
-import { useConsulta, type Rotina, type SituacaoRotina } from './api';
+import { type Rotina, type SituacaoRotina } from './api';
 import { SeloEstado } from './Chips';
 import { quando } from './robosUtils';
 
@@ -10,20 +10,25 @@ const SITUACOES: Record<
 > = {
   com_erro: { texto: 'Com erro', tom: 'error', forma: 'erro' },
   atrasada: { texto: 'Atrasada', tom: 'warn', forma: 'aviso' },
+  em_andamento: { texto: 'Em andamento', tom: 'neutral', forma: 'neutro' },
   sem_registro: { texto: 'Sem registro', tom: 'neutral', forma: 'neutro' },
   sem_prazo: { texto: 'Sem prazo definido', tom: 'neutral', forma: 'neutro' },
   em_dia: { texto: 'Em dia', tom: 'success', forma: 'ok' },
 };
 const ORDEM = Object.keys(SITUACOES);
 
-async function lerRotinas(signal: AbortSignal): Promise<Rotina[]> {
+export async function lerRotinas(signal: AbortSignal): Promise<Rotina[]> {
   const dados = (await (await apiFetch('/robos/rotinas', { signal })).json()) as unknown;
   if (!Array.isArray(dados)) throw new Error('Resposta inválida em /robos/rotinas');
   return dados as Rotina[];
 }
 
-export function SaudeRotinas({ onUnauthorized }: { onUnauthorized: () => void }) {
-  const { dados, erro } = useConsulta(lerRotinas, { onUnauthorized, recarga: 0 });
+export interface LeituraRotinas {
+  dados: Rotina[] | null;
+  erro: boolean;
+}
+
+export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
   const rotinas = [...(dados ?? [])].sort(
     (a, b) => ORDEM.indexOf(a.situacao) - ORDEM.indexOf(b.situacao),
   );
@@ -39,6 +44,11 @@ export function SaudeRotinas({ onUnauthorized }: { onUnauthorized: () => void })
       {erro ? (
         <p className="alert alert-warn" role="status">
           {dados ? 'Sem atualização da saúde das rotinas.' : 'Não foi possível carregar a saúde das rotinas.'}
+        </p>
+      ) : null}
+      {!dados && !erro ? (
+        <p className="surface-card robo-vazio" role="status">
+          Carregando…
         </p>
       ) : null}
       {rotinas.length > 0 ? (

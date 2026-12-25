@@ -136,3 +136,68 @@ def test_papeis_e_isolamento_entre_tenants(owner_engine: Engine, equipe: dict[st
     )
     assert _linhas(a)["coleta_justos"]["situacao"] == "sem_registro"
     assert interno(equipe["comercial"]).get("/robos/rotinas").status_code == 403
+
+
+def test_coleta_parcial_e_erro_e_nao_conta_como_boa(
+    owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    a = equipe["gestor"]
+    _coleta(owner_engine, a.tenant, "concluida", 3)
+    _coleta(owner_engine, a.tenant, "parcial", 1)
+    x = _linhas(a)["coleta_bradesco"]
+    assert x["situacao"] == "com_erro"
+    assert x["ultima_boa"] < x["ultima_tentativa"]
+
+
+def test_tentativa_em_curso_nunca_e_em_dia(owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    a = equipe["gestor"]
+    _sql(
+        owner_engine,
+        "INSERT INTO metas_usuarios (tenant_id, usuario_id, codigo_comercial, comercial_ativo,"
+        " editor_metas_ponto) VALUES (:t, :u, 'ficticio', true, true)",
+        t=a.tenant,
+        u=a.id,
+    )
+    _sql(
+        owner_engine,
+        "INSERT INTO justos_coleta_config (tenant_id, titular_id, falha, ultima_coleta_em,"
+        " ultima_tentativa_em, atualizado_por) VALUES (:t, :u, 'interrompida',"
+        " now() - interval '20 hours', now(), :u)",
+        t=a.tenant,
+        u=a.id,
+    )
+    _coleta(owner_engine, a.tenant, "concluida", 20)
+    _sql(
+        owner_engine,
+        "INSERT INTO coletas_bradesco (tenant_id, situacao) VALUES (:t, 'pendente')",
+        t=a.tenant,
+    )
+    for situacao, horas in (("concluida", 20), ("rodando", 0)):
+        _sql(
+            owner_engine,
+            "INSERT INTO leituras_portal (tenant_id, seguradora, situacao, iniciada_em,"
+            " concluida_em) VALUES (:t, 'ezze', :s, now() - make_interval(hours => :h),"
+            " CASE WHEN :s = 'concluida' THEN now() - make_interval(hours => :h) END)",
+            t=a.tenant,
+            s=situacao,
+            h=horas,
+        )
+    linhas = _linhas(a)
+    for chave in ("coleta_justos", "coleta_bradesco", "leitura_ezze"):
+        assert linhas[chave]["situacao"] == "em_andamento", chave
+
+    # A última boa já passou do limite (10 dias cobre qualquer feriado): segue atrasada.
+    _sql(
+        owner_engine,
+        "UPDATE coletas_bradesco SET concluido_em = now() - interval '10 days'"
+        " WHERE situacao = 'concluida'",
+    )
+    assert _linhas(a)["coleta_bradesco"]["situacao"] == "atrasada"
+
+
+def test_sucesso_em_dia_nao_util_conta_a_partir_do_util_seguinte() -> None:
+    sabado = datetime(2026, 12, 19, 10, tzinfo=FUSO)
+    assert not atrasada(sabado, datetime(2026, 12, 21, 13, tzinfo=FUSO), True)
+    assert not atrasada(sabado, datetime(2026, 12, 22, 1, tzinfo=FUSO), True)
+    assert atrasada(sabado, datetime(2026, 12, 22, 3, tzinfo=FUSO), True)
+    assert atrasada(sabado, datetime(2026, 12, 21, 13, tzinfo=FUSO), False)

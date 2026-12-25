@@ -33639,6 +33639,7 @@
             "type": "string",
             "enum": [
               "em_dia",
+              "em_andamento",
               "atrasada",
               "com_erro",
               "sem_registro",

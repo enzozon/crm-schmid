@@ -84,9 +84,11 @@ Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comi
 - **Saúde:** última execução boa de coleta, leitura, backup e teste diário, reaproveitando `frontend/src/pages/robos` (`RobosPage.tsx`, `CartaoRobo.tsx`) e `GET /robos` (`robos/rotas.py:277`, `quadro_saude`) mais batimento (`robos/batimento.py:67`). Backup e teste diário **não existem hoje** como batimento: entram na entrega b.
 
 ### Saúde, como ficou (#575)
-- `GET /robos/rotinas` (gestor e administrativo), bloco "Saúde das rotinas" em `/robos`. Situações: em dia, atrasada, com erro, sem registro e sem prazo definido.
+- `GET /robos/rotinas` (gestor e administrativo), bloco "Saúde das rotinas" em `/robos`. Situações: em dia, em andamento, atrasada, com erro, sem registro e sem prazo definido.
+- Com tentativa em curso (coleta Bradesco pendente ou rodando; Justos e leitura há pouco iniciadas) nunca é "em dia": sem erro anterior nem atraso, fica "em andamento". Coleta Bradesco `parcial` conta como erro.
+- "Precisa de você agora" mostra rotina com erro ou atrasada, ou a falha de leitura da rota; não diz "Tudo em dia" antes da resposta.
 - Última boa é só sucesso registrado, nunca batimento: `coletas_bradesco`, `justos_coleta_config`, `producao_youse_coletas`, `leituras_portal` (freio não é sucesso), `robo_rodadas` (backup) e `robo_canario_execucoes` (teste diário).
-- Atraso: 26 h sem sucesso (o limite diário do batimento). Fora o backup, fim de semana e feriado não contam, como nos timers e canários.
+- Atraso: 26 h sem sucesso (o limite diário do batimento). Fora o backup, fim de semana e feriado não contam, como nos timers e canários. Sucesso em dia não útil conta o prazo a partir do dia útil seguinte.
 - A coleta da Youse é importada à mão (spec 055): sem agenda, fica "sem prazo definido".
 - A linha da Justos só vem para o editor de Metas; a da Youse, só para o gestor (RLS).
 - Limite: `robo_rodadas` guarda 3 rodadas; após 3 backups com erro seguidos a última boa some e a linha fica "com erro".

@@ -10211,7 +10211,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "em_dia" | "atrasada" | "com_erro" | "sem_registro" | "sem_prazo";
+            situacao: "em_dia" | "em_andamento" | "atrasada" | "com_erro" | "sem_registro" | "sem_prazo";
         };
         /** SalvarComplemento */
         SalvarComplemento: {

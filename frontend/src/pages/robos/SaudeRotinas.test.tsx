@@ -34,6 +34,24 @@ describe('saúde das rotinas', () => {
     expect(linhas[1]?.querySelector('.badge-success')).toBeNull();
   });
 
+  it.each(['com_erro', 'atrasada'])('não diz "Tudo em dia" com rotina %s', async (situacao) => {
+    const api = new ApiDeTeste();
+    api.rotinas = [rotina('a', 'Rotina ruim', situacao, iso(60))];
+    api.montar('gestor');
+    const bloco = await screen.findByRole('region', { name: 'Precisa de você agora' });
+    expect(await within(bloco).findByText('1 rotina com problema')).toBeInTheDocument();
+    expect(within(bloco).queryByText('Tudo em dia')).toBeNull();
+  });
+
+  it('não diz "Tudo em dia" quando a leitura das rotinas falha', async () => {
+    const api = new ApiDeTeste();
+    api.falhas['/robos/rotinas'] = 500;
+    api.montar('gestor');
+    const bloco = await screen.findByRole('region', { name: 'Precisa de você agora' });
+    expect(await within(bloco).findByText('Rotinas sem conferência')).toBeInTheDocument();
+    expect(within(bloco).queryByText('Tudo em dia')).toBeNull();
+  });
+
   it('avisa quando não consegue ler', async () => {
     const api = new ApiDeTeste();
     api.falhas['/robos/rotinas'] = 500;

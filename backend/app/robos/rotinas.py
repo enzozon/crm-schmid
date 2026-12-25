@@ -15,7 +15,9 @@ from app.base_corretores.dias_uteis import feriados
 from app.base_corretores.leitura_portal import SEGURADORAS
 from app.robos.batimento import LIMITES
 
-SituacaoRotina = Literal["em_dia", "atrasada", "com_erro", "sem_registro", "sem_prazo"]
+SituacaoRotina = Literal[
+    "em_dia", "em_andamento", "atrasada", "com_erro", "sem_registro", "sem_prazo"
+]
 
 LIMITE = LIMITES["backup"]  # 26 h: o mesmo dos diários do batimento
 FUSO = ZoneInfo("America/Sao_Paulo")
@@ -47,6 +49,12 @@ def _util(dia: date) -> bool:
 def atrasada(boa: datetime, agora: datetime, so_dias_uteis: bool) -> bool:
     """Passou o limite desde a última boa. Rotina de dia útil não conta fim de semana e feriado."""
     boa, agora = boa.astimezone(FUSO), agora.astimezone(FUSO)
+    if so_dias_uteis and not _util(boa.date()):
+        # Sucesso em dia não útil: o prazo começa no dia útil seguinte.
+        dia = boa.date()
+        while not _util(dia):
+            dia += timedelta(days=1)
+        boa = datetime.combine(dia, datetime.min.time(), FUSO)
     parado = agora - boa
     if so_dias_uteis:
         dia = boa.date() + timedelta(days=1)
@@ -66,14 +74,17 @@ def _rotina(
     tentativa: datetime | None,
     erro: bool,
     dias_uteis: bool = True,
+    em_curso: bool = False,
 ) -> Rotina:
     situacao: SituacaoRotina
     if erro:
         situacao = "com_erro"
-    elif boa is None:
-        situacao = "sem_registro"
+    elif boa is not None and atrasada(boa, agora, dias_uteis):
+        situacao = "atrasada"
+    elif em_curso:
+        situacao = "em_andamento"
     else:
-        situacao = "atrasada" if atrasada(boa, agora, dias_uteis) else "em_dia"
+        situacao = "sem_registro" if boa is None else "em_dia"
     return Rotina(id=id_, nome=nome, ultima_boa=boa, ultima_tentativa=tentativa, situacao=situacao)
 
 
@@ -81,11 +92,13 @@ def _coletas(db: Session, agora: datetime, papel: str) -> list[Rotina]:
     c: Any = db.execute(
         text("""
         SELECT (SELECT max(concluido_em) FROM coletas_bradesco WHERE situacao='concluida') AS boa,
-               u.em, u.situacao
-          FROM (SELECT 1) x LEFT JOIN LATERAL (
-              SELECT coalesce(concluido_em, iniciado_em, criado_em) AS em, situacao
-                FROM coletas_bradesco WHERE situacao IN ('concluida','erro','precisa_login')
-               ORDER BY 1 DESC LIMIT 1) u ON true
+               (SELECT max(coalesce(concluido_em, iniciado_em, criado_em))
+                  FROM coletas_bradesco) AS em,
+               (SELECT situacao FROM coletas_bradesco
+                 WHERE situacao NOT IN ('pendente','rodando')
+                 ORDER BY coalesce(concluido_em, iniciado_em, criado_em) DESC LIMIT 1) AS fim,
+               EXISTS (SELECT 1 FROM coletas_bradesco
+                        WHERE situacao IN ('pendente','rodando')) AS em_curso
     """)
     ).one()
     saida = [
@@ -95,7 +108,8 @@ def _coletas(db: Session, agora: datetime, papel: str) -> list[Rotina]:
             "Coleta de produção · Bradesco",
             c.boa,
             c.em,
-            c.situacao in ("erro", "precisa_login"),
+            c.fim in ("erro", "precisa_login", "parcial"),
+            em_curso=c.em_curso,
         )
     ]
     # As políticas (RLS) escondem estas tabelas de quem não pode ver: sem a linha, nada de "vazio".
@@ -120,6 +134,7 @@ def _coletas(db: Session, agora: datetime, papel: str) -> list[Rotina]:
                 boa,
                 tentativa,
                 bool(j and j.falha and not rodando),
+                em_curso=rodando,
             )
         )
     if papel == "gestor":
@@ -140,6 +155,8 @@ def _leituras(db: Session, agora: datetime) -> list[Rotina]:
             SELECT seguradora,
                    max(concluida_em) FILTER (WHERE situacao='concluida') AS boa,
                    max(iniciada_em) AS tentativa,
+                   bool_or(situacao = 'rodando'
+                           AND iniciada_em > now() - interval '1 hour') AS em_curso,
                    -- rodando há mais de 1 h é leitura que caiu (mesmo critério de fontes.py)
                    (array_agg(situacao <> 'concluida' ORDER BY iniciada_em DESC, id DESC)
                       FILTER (WHERE situacao <> 'rodando'
@@ -159,6 +176,7 @@ def _leituras(db: Session, agora: datetime) -> list[Rotina]:
                 r.boa if r else None,
                 r.tentativa if r else None,
                 bool(r and r.erro),
+                em_curso=bool(r and r.em_curso),
             )
         )
     return saida

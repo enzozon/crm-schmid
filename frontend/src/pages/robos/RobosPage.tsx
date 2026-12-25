@@ -3,14 +3,14 @@ import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link } from '../../router';
-import { ROBOS, SEGURADORAS, type Cartao, type Catalogo, type Fonte, type LeituraRobo, type NomeRobo } from './api';
+import { ROBOS, SEGURADORAS, useConsulta, type Cartao, type Catalogo, type Fonte, type LeituraRobo, type NomeRobo } from './api';
 import { CartaoFonte } from './CartaoFonte';
 import { CaixaFalha, CartaoRobo } from './CartaoRobo';
 import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { situacaoDe } from './disparo';
 import { AlternadorVisao } from './NavegacaoRobos';
 import { PrecisaDeVoce } from './PrecisaDeVoce';
-import { SaudeRotinas } from './SaudeRotinas';
+import { lerRotinas, SaudeRotinas } from './SaudeRotinas';
 import {
   formatarVersaoRobo,
   fraseRodada,
@@ -101,6 +101,8 @@ function RobosConteudo() {
     janelaDisparo,
     onUnauthorized,
   } = useTelaRobos();
+  // Uma leitura só, para o bloco de saúde e para o "Precisa de você agora".
+  const rotinas = useConsulta(lerRotinas, { onUnauthorized, recarga: 0 });
 
   const porGrupo = (grupo: readonly NomeRobo[]) =>
     grupo.flatMap((robo) => cartoes?.find((c) => c.robo === robo) ?? []);
@@ -159,9 +161,9 @@ function RobosConteudo() {
             </div>
           ) : (
             <>
-              <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} />
+              <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} rotinas={rotinas} />
 
-              <SaudeRotinas onUnauthorized={onUnauthorized} />
+              <SaudeRotinas {...rotinas} />
 
               <section className="robo-secao" aria-labelledby="sec-seguradoras">
                 <div className="robo-secao-topo">
