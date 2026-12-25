@@ -10280,6 +10280,50 @@
         }
       }
     },
+    "/justos/cotacoes": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Cotacoes",
+        "description": "Cota\u00e7\u00f5es, ap\u00f3lices emitidas e convers\u00e3o no m\u00eas, na carteira de quem consulta. Traz as\ncorretoras ativas e as que cotaram ou emitiram no m\u00eas.",
+        "operationId": "cotacoes_justos_cotacoes_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CotacoesJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/justos/cancelamentos": {
       "get": {
         "tags": [
@@ -20146,6 +20190,130 @@
           "produtos"
         ],
         "title": "Corte"
+      },
+      "CotacoesCorretoraJustos": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "cotacoes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cotacoes"
+          },
+          "emitidas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emitidas"
+          },
+          "conversao_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversao Bp"
+          },
+          "lida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lida Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "cotacoes",
+          "emitidas",
+          "conversao_bp",
+          "lida_em"
+        ],
+        "title": "CotacoesCorretoraJustos"
+      },
+      "CotacoesJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "completo": {
+            "type": "boolean",
+            "title": "Completo"
+          },
+          "regra": {
+            "type": "string",
+            "title": "Regra"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "cotam_e_nao_vendem": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Cotam E Nao Vendem"
+          },
+          "sem_cotacao": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Sem Cotacao"
+          },
+          "sem_dado": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Sem Dado"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "completo",
+          "regra",
+          "itens",
+          "cotam_e_nao_vendem",
+          "sem_cotacao",
+          "sem_dado"
+        ],
+        "title": "CotacoesJustos"
       },
       "CriarPedidoEquipe": {
         "properties": {
