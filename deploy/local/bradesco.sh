@@ -215,6 +215,7 @@ if [[ "$modo" == manter ]]; then
     ok) rm -f "$marca_sessao" ;;
     manutencao)
       limpar_marcas
+      motivo=manutencao # o CRM sabe que o portal voltou quando o batimento deixa de ser este
       ate=$(jq -r '.ate // ""' <<< "$saida")
       [[ "$ate" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ate=""
       achar_tenant

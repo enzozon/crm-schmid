@@ -201,3 +201,42 @@ def test_sucesso_em_dia_nao_util_conta_a_partir_do_util_seguinte() -> None:
     assert not atrasada(sabado, datetime(2026, 12, 22, 1, tzinfo=FUSO), True)
     assert atrasada(sabado, datetime(2026, 12, 22, 3, tzinfo=FUSO), True)
     assert atrasada(sabado, datetime(2026, 12, 21, 13, tzinfo=FUSO), False)
+
+
+def test_manutencao_nao_e_erro_nem_pede_login_e_some_quando_o_portal_volta(
+    owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    a = equipe["gestor"]
+    _coleta(owner_engine, a.tenant, "concluida", 60)
+    _coleta(owner_engine, a.tenant, "precisa_login", 2)
+    _sql(
+        owner_engine,
+        "INSERT INTO coletas_bradesco (tenant_id, situacao, concluido_em, resumo) VALUES"
+        " (:t, 'manutencao', now() - interval '1 hour', '{\"manutencao_ate\":\"2026-12-27\"}')",
+        t=a.tenant,
+    )
+    _sql(
+        owner_engine,
+        "INSERT INTO robo_batimentos (robo, resultado) VALUES ('bradesco', 'ok')",
+    )
+    texto = "Bradesco em manutenção até 27/12"
+
+    def cartao() -> dict[str, Any]:
+        cartoes: dict[str, dict[str, Any]] = {c["robo"]: c for c in interno(a).get("/robos").json()}
+        return cartoes["bradesco"]
+
+    linha = _linhas(a)["coleta_bradesco"]
+    assert (linha["situacao"], linha["aviso"]) == ("manutencao", texto)
+    card = cartao()
+    assert (card["manutencao"], card["estado"], card["ultimo_erro"]) == (texto, "no_ar", None)
+    ultima = interno(a).get("/producao/coletas/ultima").json()
+    assert ultima["situacao"] == "manutencao"
+    assert ultima["resumo"] == {"manutencao_ate": "2026-12-27"}
+
+    # o keep-alive voltou a ver o portal: a tela deixa de falar em manutenção
+    _sql(
+        owner_engine,
+        "INSERT INTO robo_batimentos (robo, etapa, resultado) VALUES ('bradesco','sessao','ok')",
+    )
+    assert cartao()["manutencao"] is None
+    assert _linhas(a)["coleta_bradesco"]["situacao"] != "manutencao"

@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import feriados
 from app.base_corretores.leitura_portal import SEGURADORAS
+from app.robos.avisos import manutencao_bradesco
 from app.robos.batimento import LIMITES
 
 SituacaoRotina = Literal[
-    "em_dia", "em_andamento", "atrasada", "com_erro", "sem_registro", "sem_prazo"
+    "em_dia", "em_andamento", "atrasada", "com_erro", "sem_registro", "sem_prazo", "manutencao"
 ]
 
 LIMITE = LIMITES["backup"]  # 26 h: o mesmo dos diários do batimento
@@ -40,6 +41,7 @@ class Rotina(BaseModel):
     ultima_boa: datetime | None
     ultima_tentativa: datetime | None
     situacao: SituacaoRotina
+    aviso: str | None = None  # texto da situação "manutencao"
 
 
 def _util(dia: date) -> bool:
@@ -112,6 +114,8 @@ def _coletas(db: Session, agora: datetime, papel: str) -> list[Rotina]:
             em_curso=c.em_curso,
         )
     ]
+    if aviso := manutencao_bradesco(db):
+        saida[0].situacao, saida[0].aviso = "manutencao", aviso
     # As políticas (RLS) escondem estas tabelas de quem não pode ver: sem a linha, nada de "vazio".
     if db.execute(text("SELECT app_current_editor_metas()")).scalar_one():
         j = db.execute(

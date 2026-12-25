@@ -959,3 +959,55 @@ def test_canario_leva_a_seguradora_no_aviso_no_erro_e_no_cartao(
     c = cartao()
     assert (c["canario_falhas"], c["estado"]) == ([], "no_ar")
     assert c["ultimo_erro"]["resolvida"] is True
+
+
+def _manutencao_cli(tenant: uuid.UUID, ate: str | None) -> None:
+    args = ["coleta-manutencao", "--tenant", str(tenant)]
+    assert cli.main(args + (["--ate", ate] if ate else [])) == 0
+
+
+@pytest.mark.parametrize(
+    ("ate", "texto"),
+    [
+        ("2026-12-27", "Bradesco em manutenção até 27/12"),
+        (None, "Bradesco em manutenção"),
+    ],
+)
+def test_manutencao_avisa_uma_vez_e_login_depois_avisa(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    ate: str | None,
+    texto: str,
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    textos: list[str] = []
+
+    def enviar(mensagem: str, _cliente: object = None) -> bool:
+        textos.append(mensagem)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    # queda de login já avisada antes da manutenção
+    _coleta(owner_engine, tenant_id, "precisa_login", 60)
+    avisos.verificar(owner_engine, cliente)
+    assert any("precisa de login" in t for t in textos)
+    textos.clear()
+    _avisos_antigos(owner_engine, 50)
+
+    _manutencao_cli(tenant_id, ate)
+    _manutencao_cli(tenant_id, ate)  # o keep-alive repete a cada 10 min
+    with owner_engine.connect() as conn:
+        total = conn.execute(
+            text("SELECT count(*) FROM coletas_bradesco WHERE situacao='manutencao'")
+        ).scalar_one()
+    assert total == 1
+    avisos.verificar(owner_engine, cliente)
+    avisos.verificar(owner_engine, cliente)
+    assert textos == [f"{texto}\n{avisos.LINK}"]
+    textos.clear()
+
+    _coleta(owner_engine, tenant_id, "precisa_login", 0)
+    assert avisos.avisar(owner_engine, tenant_id, "bradesco", "precisa_login", "login", cliente)
+    assert len(textos) == 1

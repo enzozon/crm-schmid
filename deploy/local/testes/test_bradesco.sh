@@ -438,7 +438,7 @@ executar_cenario "manter_manutencao" manter
 [[ "$rc" -eq 0 ]] || falhar "manter_manutencao: rc=$rc $(cat "$TMP_BASE/manter_manutencao/stderr.log")"
 grep -qx "coleta-manutencao --tenant $TENANT --ate 2026-12-27" "$TMP_BASE/manter_manutencao/cli.log" \
   || falhar "manter_manutencao: não registrou: $(cat "$TMP_BASE/manter_manutencao/cli.log")"
-grep -qx "robo-bater bradesco ok --etapa sessao" "$TMP_BASE/manter_manutencao/cli.log" \
+grep -qx "robo-bater bradesco manutencao --etapa sessao" "$TMP_BASE/manter_manutencao/cli.log" \
   || falhar "manter_manutencao: batimento inesperado"
 [[ -z "$(ls "$estado" | grep -v '^trava$')" ]] || falhar "manter_manutencao: sobraram marcas: $(ls "$estado")"
 [[ ! -e "$TMP_BASE/manter_manutencao/notificar.log" && ! -e "$TMP_BASE/manter_manutencao/gh.log" ]] \
