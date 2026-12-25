@@ -119,11 +119,9 @@ export function PortalShell({ children }: PortalShellProps) {
               {theme === 'dark' ? IconSun : IconMoon}
             </button>
 
-            {(user?.mfa_ativo || user?.mfa_pendente) && (
-              <Link className="btn btn-secondary btn-sm" to="/minha-conta">
-                Minha conta{user.mfa_pendente ? ' · 2FA pendente' : ''}
-              </Link>
-            )}
+            <Link className="btn btn-secondary btn-sm" to="/minha-conta">
+              Minha conta{user?.mfa_pendente ? ' · 2FA pendente' : ''}
+            </Link>
             <button
               type="button"
               className="btn btn-secondary btn-sm portal-signout-btn"
