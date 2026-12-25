@@ -1,8 +1,10 @@
-"""Spec 057, parte 1: o crm_robo existe, entra no banco e não alcança nada diretamente."""
+"""Spec 057: o crm_robo entra no banco, não alcança tabela e só executa a lista fechada."""
 
 import pytest
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError
+
+from tests.test_crm_auth import FUNCOES_PUBLIC_SQL
 
 # O CASE garante que cada função só veja o tipo de objeto que ela aceita.
 ALCANCAVEIS = text(
@@ -15,6 +17,17 @@ ALCANCAVEIS = text(
     " OR has_any_column_privilege('crm_robo', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')"
     " ELSE false END"
 )
+
+# Tudo o que o crm_robo executa em public (fora as funções da extensão vector). Função nova sem
+# REVOKE de PUBLIC, ou GRANT novo, entra aqui só com revisão.
+FUNCOES_CRM_ROBO = {
+    "robo_svc_reivindicar(text,text,uuid,integer)",
+    "robo_svc_renovar(uuid,uuid)",
+    "robo_svc_snapshot(uuid,uuid)",
+    "robo_svc_documentos(uuid,uuid)",
+    "robo_svc_concluir_preparo(uuid,uuid,text,text,jsonb,bytea,bytea,integer,text[],jsonb,jsonb)",
+    "robo_svc_config(text)",
+}
 
 
 def _alcancaveis(conn: Connection) -> set[str]:
@@ -85,4 +98,39 @@ def test_conferencia_acusa_concessao(
 def test_select_em_usuarios_e_negado(robo_engine: Engine) -> None:
     with pytest.raises(DBAPIError) as erro, robo_engine.connect() as conn:
         conn.execute(text("SELECT id FROM usuarios"))
+    assert getattr(erro.value.orig, "sqlstate", None) == "42501"
+
+
+def _funcoes(conn: Connection) -> set[str]:
+    return set(
+        conn.execute(
+            text(
+                f"SELECT nome FROM ({FUNCOES_PUBLIC_SQL}) f"
+                " WHERE has_function_privilege('crm_robo', f.oid, 'EXECUTE')"
+            )
+        ).scalars()
+    )
+
+
+def test_lista_fechada_do_robo(robo_engine: Engine, owner_engine: Engine) -> None:
+    with owner_engine.connect() as conn:
+        assert _funcoes(conn) == FUNCOES_CRM_ROBO
+        # a mesma consulta acusa uma concessão indevida (desfeita no rollback)
+        conn.execute(text("GRANT EXECUTE ON FUNCTION robo_em_pausa(uuid, text) TO crm_robo"))
+        assert _funcoes(conn) == FUNCOES_CRM_ROBO | {"robo_em_pausa(uuid,text)"}
+
+
+@pytest.mark.parametrize(
+    "chamada",
+    [
+        "robo_snapshot(gen_random_uuid(), gen_random_uuid())",
+        "robo_dados_sha256(gen_random_uuid(), gen_random_uuid())",
+        "robo_em_pausa(gen_random_uuid(), 'excelsior')",
+        "robo_canario_ok(gen_random_uuid(), 'excelsior')",
+        "robo_marcar_indeterminado(gen_random_uuid(), 'tela')",
+    ],
+)
+def test_robo_nao_chama_funcoes_internas(robo_engine: Engine, chamada: str) -> None:
+    with pytest.raises(DBAPIError) as erro, robo_engine.connect() as conn:
+        conn.execute(text(f"SELECT {chamada}"))
     assert getattr(erro.value.orig, "sqlstate", None) == "42501"
