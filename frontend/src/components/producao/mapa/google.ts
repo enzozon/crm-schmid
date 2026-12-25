@@ -58,7 +58,7 @@ export function aoRecusar(ouvinte: () => void) {
   };
 }
 
-function comPrazo<T>(espera: Promise<T>, motivo: Motivo) {
+export function comPrazo<T>(espera: Promise<T>, motivo: Motivo) {
   const prazo = new Promise<never>((_, rejeitar) => {
     setTimeout(rejeitar, ESPERA);
   });

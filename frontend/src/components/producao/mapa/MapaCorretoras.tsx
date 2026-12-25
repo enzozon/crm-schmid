@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { Link } from '../../../router';
-import { MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
+import { semRecarga } from '../../../utils/lazyPage';
+import { comPrazo, MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
 import './google.css';
 
 function SemPedaco({ falhou }: { falhou: (motivo: Motivo) => void }) {
@@ -12,7 +13,7 @@ function SemPedaco({ falhou }: { falhou: (motivo: Motivo) => void }) {
 // Um lazy por tentativa: o React guarda para sempre o resultado do primeiro.
 const baixar = () =>
   lazy(() =>
-    import('./GoogleMapa')
+    comPrazo(semRecarga(import('./GoogleMapa')), 'sem_rede')
       .then((m) => ({ default: m.default }))
       .catch(() => ({ default: SemPedaco })),
   );

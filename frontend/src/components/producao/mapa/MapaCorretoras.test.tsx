@@ -336,6 +336,25 @@ describe('Mapa das corretoras com Google Maps', () => {
     await waitFor(() => expect(scripts()).toHaveLength(1));
   });
 
+  it('pedaço do Google que não responde em 15 s abre o 3D, e a falha tardia não muda a tela', async () => {
+    let cair: (erro: Error) => void = () => {};
+    vi.doMock('./GoogleMapa', () => new Promise((_, rejeitar) => (cair = rejeitar)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir(pode);
+    expect(await screen.findByText('Carregando mapa…')).toBeVisible();
+    await avancar(15_500);
+    expect(screen.getByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    await act(async () => cair(new TypeError('Failed to fetch dynamically imported module')));
+    await avancar(1_000);
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    vi.useRealTimers();
+    vi.doUnmock('./GoogleMapa');
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    expect(aberturas).toBe(1);
+  });
+
   it('clicar de novo na corretora já selecionada leva o mapa até ela', async () => {
     await abrirGoogle();
     const linha = screen.getByRole('button', { name: /Alfa Fictícia/ });
