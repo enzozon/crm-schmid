@@ -20,7 +20,7 @@ Quando o preparo parar porque a página mudou, o aviso de erro diz qual campo ou
 5. A indicação só aparece com confiança de pelo menos 0,7 e número que existe no retrato. Sem isso, o aviso é o de hoje.
 6. **O texto não manda clicar.** Diz "Provável: botão «Continuar»" e "Confira no portal antes de clicar". Se o elemento parecer de envio (enviar, finalizar, confirmar, concluir, transmitir, salvar, gravar), acrescenta "pode enviar a proposta". Esse alerta é só ajuda: a segurança não depende dele.
 7. Não há chamada em captcha, código, senha, login, dado faltando nem recusa da seguradora.
-8. **Uma chamada por execução**, a mesma do diagnóstico.
+8. **Uma chamada por execução**, a mesma do diagnóstico. Sem o raciocínio do modelo, que gastaria o limite de saída e cortaria a resposta.
 9. **Gasto:** US$ 20 por mês, reservados antes da chamada e acertados pelo uso real. Aviso no Telegram em 80%, uma vez por mês. No limite, sem chave ou com erro, o aviso é o de hoje. A leitura de documentos mantém o teto próprio.
 
 ## Modelo de dados

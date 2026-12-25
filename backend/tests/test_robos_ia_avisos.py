@@ -282,6 +282,7 @@ def test_diagnosticar_com_resposta_simulada(monkeypatch: pytest.MonkeyPatch) -> 
     [pedido] = cliente.pedidos  # type: ignore[attr-defined]
     corpo = json.loads(pedido.content)
     assert (corpo["model"], corpo["max_tokens"]) == ("claude-haiku-5-5", 1024)
+    assert corpo["thinking"] == {"type": "disabled"}  # pensar gastaria o limite e cortaria o JSON
     assert pedido.headers["x-api-key"] == "chave-ficticia"
     enviado = json.dumps(corpo, ensure_ascii=False)
     assert "#btnProximo" in enviado and "empresa" in enviado

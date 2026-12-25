@@ -222,6 +222,8 @@ def chamar(
             json={
                 "model": MODELO,
                 "max_tokens": MAX_TOKENS,
+                # o Haiku 5.5 pensa por padrão, e o pensamento conta em max_tokens
+                "thinking": {"type": "disabled"},
                 "system": SISTEMA,
                 "messages": [{"role": "user", "content": _pedido(falha)}],
             },
