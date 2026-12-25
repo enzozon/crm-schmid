@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 
-from app.db import Papel, confere_papel_robo, make_robo_engine
+from app.db import PAPEL_SQL, Papel, confere_papel_robo, make_robo_engine
 from app.robos import conexao
 
 SENHA = "senha-ficticia"
@@ -85,6 +85,16 @@ def test_papel_do_robo_aceito() -> None:
 def test_papel_do_robo_recusado(mudar: dict[str, Any]) -> None:
     with pytest.raises(RuntimeError, match="^Conexão do robô recusada"):
         confere_papel_robo(_papel(**mudar))
+
+
+def test_consulta_do_papel_ve_participacao_e_set_role(owner_engine: Engine) -> None:
+    """O dono do banco participa de pg_database_owner: serve de prova sem o crm_robo local."""
+    with owner_engine.connect() as conn:
+        dono = Papel(*conn.execute(text(PAPEL_SQL)).one())
+        conn.execute(text("SET LOCAL ROLE pg_database_owner"))
+        trocado = Papel(*conn.execute(text(PAPEL_SQL)).one())
+    assert (dono.membro_outro, dono.login_proprio) == (True, True)
+    assert (trocado.rolname, trocado.login_proprio) == ("pg_database_owner", False)
 
 
 # --- seletor ---
