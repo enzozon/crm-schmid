@@ -33,7 +33,7 @@ Trazer a produção da Justos para as Metas todo dia útil, sem arquivo enviado 
     - **a mensal a conferir segura o fechamento (#556, decisão do dono em 24/12/2026).** O mês dela e os seguintes não fecham, nem pela coleta nem pela publicação do editor; os anteriores a ela fecham. Os números dos meses abertos continuam atualizando. A coleta seguinte que ler o mês antigo inteiro inclui a venda, se for do mês, e fecha normalmente. Mês ilegível sem mensal a conferir em mês a fechar não segura nada. Não há botão para liberar: a tela da Justos diz que o fechamento está parado, em que meses e por qual mês antigo;
     - registro de mês que fechou sem a mensal, antes da #556, continua: o mês não muda, e a apólice não se registra em outro mês nem segura outro fechamento;
     - apólice que aparece como anual e mensal põe em defeito todos os meses em que tem linha; se um deles estiver aberto, a coleta recusa;
-    - os registros por apólice que sustentam os meses fechados (spec 052) também ficam como estão, e apólice nova de mês fechado espera o portal corrigir. O cancelamento comprovado ainda desconta no mês aberto, sobre o valor guardado;
+    - os registros por apólice que sustentam os meses fechados (spec 052) também ficam como estão, e apólice nova de mês fechado espera o portal corrigir. O cancelamento comprovado ainda desconta no mês aberto, sobre o valor guardado. Única exceção no registro: a `diferenca_regra` ainda vazia (spec 052, regra 2) é gravada na primeira comparação com prova, mesmo sem nada novo a descontar, para o estorno que vier depois descontar. A emitida, a situação e o mês fechado não mudam;
     - cancelamento de apólice do mês ilegível, e de mensal anterior a ele, espera o portal corrigir.
 
     Defeito que toca o mês aberto segue recusando tudo, assim como sessão vencida e portal fora do ar.
@@ -79,6 +79,7 @@ A coleta roda no servidor, junto da leitura dos portais (spec 043), com a mesma 
 ## Dados pessoais envolvidos
 - O extrato traz nome do segurado e placa. O coletor lê só os campos de valor, parcela, data e identificador da apólice; nome e placa são descartados na memória, nunca gravados, impressos ou enviados.
 - O identificador da apólice fica só na memória da coleta. O banco recebe somas por dia e por mês e, desde a [spec 052](052-justos-cancelamentos.md), um código irreversível (HMAC) por apólice.
+- Desde a [spec 053](053-conferencia-de-dados.md) (#506), as linhas usadas em cada coleta aceita ficam guardadas por 5 anos fora do banco, como arquivo de prova: apólice e corretora só por HMAC, parcela, data e valores. Nome, placa, CPF e o identificador da apólice em claro continuam fora. Falha ao guardar a prova não derruba a coleta.
 
 ## Fonte de dados
 - Portal de assessorias da Justos, consulta `production` por mês, 100 linhas por página, pela sessão já aberta no Chrome dos robôs. Token lido dentro da página e nunca registrado.

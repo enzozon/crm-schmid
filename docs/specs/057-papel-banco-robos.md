@@ -165,6 +165,7 @@ Direito direto do `crm_robo`: **nenhum** em todas as linhas. A tabela diz o que 
 | `robo_execucoes` | `robo_svc_indeterminadas(seguradora)` e `robo_svc_busca_registrar(execucao, achado)` † (MAPFRE, Bradesco, Youse) | id, tenant_id, par_id, datas e o identificador de busca, só `envio_indeterminado` | reconciliacao_busca, só acrescenta |
 | `robo_execucoes` | `robo_svc_rascunhos_vencidos(seguradora)` † (MAPFRE `mapfre.py:520`) | id, provedor_rascunho_id | provedor_rascunho_id, só para limpar |
 | `robo_execucoes`, `coletas_bradesco` | `robo_svc_diagnostico_reservar` e `_gravar` † | contagem do dia, só como sim/não | passo, diagnostico |
+| `robo_execucoes` | `robo_svc_diagnostico_catalogo` †, para o motivo que o catálogo explica sem IA | — | diagnostico, só o que falta |
 | `pedidos_cadastro`, `pedido_dados_bancarios`, `pedido_socios`, `pedido_aceites` | `robo_svc_snapshot(execucao, dono)` | o conteúdo atual de `robo_snapshot` do par reivindicado, hash e status | — |
 | `pedido_documentos` | `robo_svc_documentos(execucao, dono)` | id, tipo, socio_id, storage_chave, mime, tamanho, sha256, só `situacao = 'ok'` do pedido reivindicado | — |
 | `pedido_seguradoras` | `robo_svc_sondagem_pares`, `_reservar`, `_gravar` (só Bradesco) | tenant_id, par, cnpj e o necessário para agendar, só `enviado` | sondagem_em, sondagem_resultado; conclusão via `robo_bradesco_concluir_sondagem` |
@@ -231,6 +232,12 @@ com motivo escrito no teste, no estilo de `tests/test_privilegios_db.py`.
 sistema e guardam anexos em disco. Quem controlar o processo ainda alcança o que esse usuário alcança. O
 ganho completo depende também do isolamento do sistema (pergunta 3). E o `crm_robo` é comum aos robôs:
 um deles pode reivindicar a fila de outro (pergunta 1).
+
+**Mais dois limites do papel único.** Qualquer robô pode gravar um canário bom para qualquer inquilino e
+seguradora. Isso derruba só essa barreira: a aprovação do gestor, o envio real ligado e o hash continuam
+valendo. E, nos 15 minutos depois do fim de uma execução, quem souber o id grava o passo e o diagnóstico
+dela, mesmo de outro inquilino, porque a trava já foi limpa; os ids vêm da fila comum. O banco confere o
+formato do que é gravado, não a autoria. Só um papel por robô (pergunta 1) reduz os dois.
 
 ## 4. Migração em fases
 

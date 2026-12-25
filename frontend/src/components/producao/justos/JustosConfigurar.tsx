@@ -24,6 +24,7 @@ const PENDENCIA = {
   estornos_sem_cobranca: 'Devoluções de anual sem a cobrança correspondente no extrato, a conferir',
   meses_com_defeito: 'Meses fechados com defeito no portal, mantidos com os números que já tinham',
   mensais_a_conferir: 'Mensais em conferência, que podem ter começado em um mês com defeito (fora das Metas)',
+  anuais_sem_linha: 'Anuais ativas sem nenhuma linha no extrato (fora da produção)',
 } satisfies Record<keyof Pendencias, string>;
 
 const SUSPENSA = {

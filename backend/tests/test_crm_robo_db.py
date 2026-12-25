@@ -35,6 +35,7 @@ FUNCOES_CRM_ROBO = {
     "robo_svc_ultima_batida(text)",
     "robo_svc_diagnostico_reservar(uuid,uuid,text,boolean)",
     "robo_svc_diagnostico_gravar(uuid,uuid,jsonb)",
+    "robo_svc_diagnostico_catalogo(uuid,uuid,jsonb)",
     "robo_svc_intencao(uuid,uuid,bytea)",
     "robo_svc_concluir_envio(uuid,uuid,text)",
     "robo_svc_indeterminado(uuid,uuid,text)",
@@ -149,6 +150,7 @@ def test_lista_fechada_do_robo(robo_engine: Engine, owner_engine: Engine) -> Non
         "robo_concluir_finalizacao(gen_random_uuid(), gen_random_uuid(), 'x')",
         "robo_registrar_canario(gen_random_uuid(), 'excelsior', 'ok', true, true, NULL, NULL)",
         "robo_bater('excelsior', 'ok', NULL)",
+        "robo_diagnostico_conferido('{}')",
     ],
 )
 def test_robo_nao_chama_funcoes_internas(robo_engine: Engine, chamada: str) -> None:
