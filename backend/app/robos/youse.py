@@ -769,12 +769,17 @@ def ler_previa(page: Page, valores: Valores) -> Previa:
 
 
 def _guardar_retrato(
-    page: Page, snap: dict[str, Any] | None, passo: str, erro: base.Parada | PlaywrightError
+    page: Page,
+    snap: dict[str, Any] | None,
+    passo: str,
+    erro: base.Parada | PlaywrightError,
+    preparo: bool = False,
 ) -> None:
     """O retrato vai para a IA: nenhum nome de pessoa ou corretora. Sem os sócios no snapshot
     (ou depois de expurgados) não há o que filtrar, e nenhum texto da página entra."""
     motivo = base._motivo(erro)
-    if motivo not in ("formulario_mudou", "seletor", "tela") or _tela_login(page):
+    motivos = base.MOTIVOS_ELEMENTO if preparo else ("formulario_mudou", "seletor", "tela")
+    if motivo not in motivos or _tela_login(page):
         return
     snap = snap or {}
     pedido = snap.get("pedido") or {}
@@ -787,6 +792,7 @@ def _guardar_retrato(
         motivo,
         erro,
         com_texto=bool(snap.get("socios")),
+        preparo=preparo,
     )
 
 
@@ -817,7 +823,7 @@ def preencher_no_navegador(portal: str, app_env: str, abrir_aba: AbrirAba) -> Pr
                 base._anotar_tempos(passos, motivo)
                 if not isinstance(erro, base.Parada) or erro.situacao == "revisao_manual":
                     base._print_da_falha(page)
-                    _guardar_retrato(page, snap, passos[-1], erro)
+                    _guardar_retrato(page, snap, passos[-1], erro, preparo=True)
                 raise
             finally:
                 _fotografar_final(page)

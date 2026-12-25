@@ -70,6 +70,9 @@ MOTIVOS = {
     "justos_a_conferir": "a Justos tem venda mensal em conferência, fora das Metas. Mês ainda "
     "aberto não fecha enquanto o portal não corrigir. Quantidade por mês",
     "justos_provisorio": "a Justos ainda não fechou a comissão de mês anterior ao passado",
+    # spec 048, regra 9: um por mês
+    "ia_gasto": "a IA dos robôs já usou 80% do limite de gasto do mês",
+    "ia_excedente": "uma chamada da IA dos robôs passou do custo previsto; confira o gasto",
 }
 
 RECENTES = text("""
