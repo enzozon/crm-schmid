@@ -1,7 +1,7 @@
 """Orçamento da IA por uso (spec 048, #451)
 
 Revision ID: 0098
-Revises: 0104
+Revises: 0099
 Create Date: 2026-12-23
 
 - orcamento_ia.uso: a leitura de documentos ('extracao') e o diagnóstico dos robôs
@@ -20,7 +20,7 @@ from pathlib import Path
 from alembic import op, util
 
 revision = "0098"
-down_revision = "0104"
+down_revision = "0099"
 branch_labels = None
 depends_on = None
 

@@ -50,12 +50,12 @@ def test_0098_sobe_desce_e_sobe_com_linhas(
             {"t": tenant},
         )
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    recusa = _alembic("downgrade", "0104")
+    recusa = _alembic("downgrade", "0099")
     assert recusa.returncode != 0 and "0098 recusado" in recusa.stderr
     with owner_engine.begin() as conn:
         conn.execute(text("DELETE FROM orcamento_ia WHERE uso = 'diagnostico'"))
     try:
-        desce = _alembic("downgrade", "0104")
+        desce = _alembic("downgrade", "0099")
         assert desce.returncode == 0, desce.stderr
         assert _linhas(owner_engine, "mes, teto, reservado") == antes
     finally:
