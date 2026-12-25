@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/senha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trocar Senha
+         * @description Spec 056: troca a própria senha, mantém a sessão atual e encerra as outras.
+         */
+        post: operations["trocar_senha_auth_senha_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/convites/preview": {
         parameters: {
             query?: never;
@@ -1090,6 +1110,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/regioes/mapa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abrir Mapa
+         * @description Conta uma abertura do Google Maps e só então entrega a chave (spec 049).
+         */
+        post: operations["abrir_mapa_producao_regioes_mapa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/regioes.xlsx": {
         parameters: {
             query?: never;
@@ -2070,6 +2110,46 @@ export interface paths {
          * @description Confere e põe o par na fila do worker.
          */
         post: operations["disparar_robo_cadastros_pares__id__robo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/ja-cadastrado/descartar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descartar Ja Cadastrado
+         * @description Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo.
+         */
+        post: operations["descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cadastros/pares/{id}/robo/cancelar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancelar Robo
+         * @description #542: tira da fila a execução que o robô ainda não começou; nada é reenfileirado.
+         */
+        post: operations["cancelar_robo_cadastros_pares__id__robo_cancelar_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3656,6 +3736,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AberturaMapa */
+        AberturaMapa: {
+            /** Pode Abrir */
+            pode_abrir: boolean;
+            /** Motivo */
+            motivo: ("limite" | "sem_chave" | "indisponivel") | null;
+            /** Chave */
+            chave: string | null;
+        };
         /** AceitarConviteIn */
         AceitarConviteIn: {
             /** Token */
@@ -4161,6 +4250,14 @@ export interface components {
              * Format: date-time
              */
             executado_em: string;
+        };
+        /** CancelamentoRecusado */
+        CancelamentoRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "robo_em_execucao" | "sem_execucao_pendente";
         };
         /** CancelamentosJustos */
         CancelamentosJustos: {
@@ -5607,6 +5704,55 @@ export interface components {
             /** Comissao Centavos */
             comissao_centavos?: number | null;
         };
+        /**
+         * CorretoraRanking
+         * @description Corretora no ranking do mapa (spec 049). Sem produção na referência, os valores são nulos.
+         */
+        CorretoraRanking: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Responsavel Id
+             * Format: uuid
+             */
+            responsavel_id: string;
+            /** Responsavel Nome */
+            responsavel_nome: string;
+            /** Municipio */
+            municipio: string | null;
+            /**
+             * Grupo
+             * @enum {string}
+             */
+            grupo: "regiao" | "fora_es" | "sem_localizacao";
+            /** Regiao */
+            regiao: string | null;
+            /** Realizado */
+            realizado: number | null;
+            /** Objetivo */
+            objetivo: number | null;
+            /** Pct Real Obj */
+            pct_real_obj: number | null;
+            /** Cresc */
+            cresc: number | null;
+            /** Alerta */
+            alerta: ("queda" | "sem_producao") | null;
+            /** Posicao Geral */
+            posicao_geral: number | null;
+            /** Posicao Regiao */
+            posicao_regiao: number | null;
+            /** Lat */
+            lat: number | null;
+            /** Lng */
+            lng: number | null;
+            /** Precisao */
+            precisao: number | null;
+        };
         /** CorretoraSemProducaoJustos */
         CorretoraSemProducaoJustos: {
             /**
@@ -5889,6 +6035,19 @@ export interface components {
             ends_on?: string | null;
             /** Alvo */
             alvo?: number | null;
+        };
+        /** DescartarJaCadastrado */
+        DescartarJaCadastrado: {
+            /** Motivo */
+            motivo: string;
+        };
+        /** DescarteRecusado */
+        DescarteRecusado: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "sem_marca_ja_cadastrado" | "execucao_em_andamento";
         };
         /** DetalheErro */
         DetalheErro: {
@@ -9646,6 +9805,8 @@ export interface components {
             regioes: components["schemas"]["RegiaoProducao"][];
             /** Corretores */
             corretores: components["schemas"]["CorretorRegiao"][];
+            /** Ranking */
+            ranking: components["schemas"]["CorretoraRanking"][];
             /** Responsaveis */
             responsaveis: components["schemas"]["ResponsavelRegiao"][];
             faixas: components["schemas"]["FaixasRegioes"];
@@ -9936,6 +10097,20 @@ export interface components {
             envio_real_ativo: boolean;
             /** Execucoes Canceladas */
             execucoes_canceladas: number;
+        };
+        /** RoboCancelado */
+        RoboCancelado: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Situacao
+             * @description faltam_documentos: o cadastro já existe na Youse e o novo disparo só anexa
+             * @enum {string}
+             */
+            situacao: "cancelada" | "faltam_documentos";
         };
         /** RoboDisparado */
         RoboDisparado: {
@@ -10650,6 +10825,13 @@ export interface components {
              */
             expira_em: string;
         };
+        /** TrocarSenhaIn */
+        TrocarSenhaIn: {
+            /** Senha Atual */
+            senha_atual: string;
+            /** Senha Nova */
+            senha_nova: string;
+        };
         /** UltimaRodada */
         UltimaRodada: {
             /**
@@ -11093,6 +11275,65 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    trocar_senha_auth_senha_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrocarSenhaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14464,6 +14705,40 @@ export interface operations {
             };
         };
     };
+    abrir_mapa_producao_regioes_mapa_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AberturaMapa"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     regioes_xlsx_producao_regioes_xlsx_get: {
         parameters: {
             query?: {
@@ -17312,6 +17587,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisparoRecusado"];
+                };
+            };
+        };
+    };
+    descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescartarJaCadastrado"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescarteRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancelar_robo_cadastros_pares__id__robo_cancelar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoboCancelado"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelamentoRecusado"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

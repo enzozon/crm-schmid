@@ -4,6 +4,7 @@ import io
 import logging
 import re
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import httpx
 import pytest
 from sqlalchemy import Engine, text
 
+from app import cli
 from app.base_corretores.importador import importar
 from app.base_corretores.planilha import ler_planilha
 from app.base_corretores.receita import enriquecer
@@ -175,3 +177,78 @@ def test_logs_do_cli_sem_documento(
         configurar_logs(get_settings().app_env)
     textos = [saida.getvalue(), *(r.getMessage() for r in caplog.records)]
     assert not any(re.search(r"\d{11,14}", t) for t in textos)
+
+
+def test_renovar_ativa_que_vira_baixada_gera_um_item_so(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    rodar(owner_engine, tenant, tmp_path, {ALFA: brasil(ALFA, "ALFA LTDA", "Ativa")})
+    alfa = "SELECT id, etapa, situacao_receita FROM corretores WHERE documento = :d"
+    antes = consulta(owner_engine, alfa, d=ALFA)[0]
+    itens = "SELECT decisao FROM fila_revisao WHERE tipo = 'inativar_receita'"
+
+    def renovar(resposta: httpx.Response) -> Any:
+        def handler(req: httpx.Request) -> httpx.Response:  # só a ALFA existe na Receita
+            return resposta if req.url.path.endswith(ALFA) else httpx.Response(404)
+
+        cliente = httpx.Client(transport=httpx.MockTransport(handler))
+        return enriquecer(owner_engine, tenant, tmp_path, cliente, lambda s: None, renovar=True)
+
+    baixada = httpx.Response(200, json=brasil(ALFA, "ALFA LTDA", "Baixada"))
+    renovar(baixada)
+    renovar(baixada)
+    assert len(consulta(owner_engine, itens)) == 1
+
+    with owner_engine.begin() as conn:  # o gestor recusa o item
+        conn.execute(
+            text(
+                "UPDATE fila_revisao SET decisao = 'ignorar', resolvido_em = now(),"
+                " resolvido_por = (SELECT id FROM usuarios WHERE tenant_id = fila_revisao.tenant_id"
+                " AND sistema LIMIT 1)"
+                " WHERE tipo = 'inativar_receita'"
+            )
+        )
+    renovar(baixada)
+    assert [i.decisao for i in consulta(owner_engine, itens)] == ["ignorar"]
+
+    fora = renovar(httpx.Response(500))  # Receita fora do ar: nada é apagado
+    assert fora["nao_consultado"] >= 1 and fora["consultado"] == 0
+    depois = consulta(owner_engine, alfa, d=ALFA)[0]
+    assert depois.situacao_receita == "BAIXADA" and depois.etapa == antes.etapa
+
+
+def test_renovar_comeca_por_quem_foi_consultado_ha_mais_tempo(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
+) -> None:
+    rodar(owner_engine, tenant, tmp_path, {})
+    pedidos: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        pedidos.append(req.url.path.rstrip("/").split("/")[-1])
+        return httpx.Response(404)
+
+    for antigo in (ALFA, GAMA):  # os dois lados: a ordem do id não basta para passar
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE corretores SET receita_consultada_em ="
+                    " now() - CASE WHEN documento = :d THEN interval '9 days'"
+                    " ELSE interval '1 day' END"
+                ),
+                {"d": antigo},
+            )
+        pedidos.clear()
+        cliente = httpx.Client(transport=httpx.MockTransport(handler))
+        enriquecer(owner_engine, tenant, tmp_path, cliente, lambda s: None, renovar=True)
+        assert pedidos[0] == antigo
+
+
+@pytest.mark.parametrize(
+    ("contagem", "saida"),
+    [({"nao_consultado": 2}, 1), ({"nao_consultado": 1, "consultado": 1}, 0), ({}, 0)],
+)
+def test_cli_sai_com_erro_se_nenhuma_consulta_der_certo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, contagem: dict[str, int], saida: int
+) -> None:
+    monkeypatch.setattr(cli, "enriquecer", lambda *a, **k: Counter(contagem))
+    assert cli.enriquecer_receita(uuid.uuid4(), tmp_path, renovar=True) == saida

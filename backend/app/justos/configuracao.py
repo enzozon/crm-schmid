@@ -1,5 +1,6 @@
 """Configuração da coleta automática da Justos (spec 046): titular, chave e último resultado."""
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -94,6 +95,24 @@ def com_defeito(defeitos: dict[str, str] | None) -> list[MesComDefeitoJustos]:
     ]
 
 
+def _parado(pendencias: dict[str, Any], meses: list[date]) -> tuple[list[date], str]:
+    """Meses que já passaram e não fecham por causa de mês antigo ilegível, e o texto da tela."""
+    desde = pendencias.get("segura_desde")
+    presos = [m for m in meses if desde and str(m) >= desde]
+    if not presos:
+        return [], ""
+
+    def nomes(lista: list[date]) -> str:
+        return ", ".join(f"{m:%m/%Y}" for m in lista)
+
+    antigos = nomes([date.fromisoformat(m) for m in pendencias["ilegiveis"]])
+    return presos, (
+        f"O fechamento de {nomes(presos)} está parado: o portal entregou {antigos} com defeito, e "
+        "uma venda mensal pode ter começado lá ou ser nova. Quando o portal corrigir, a coleta "
+        "seguinte decide se ela conta e fecha sozinha."
+    )
+
+
 def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos | None:
     """Meses que já passaram e seguem abertos, com o que falta para fecharem."""
     meses: list[Any] = list(
@@ -107,6 +126,7 @@ def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos |
     )
     if not meses:
         return None
+    presos, parado = _parado(config["pendencias"] or {}, meses)
     if not config["ligada"]:
         motivo = "A coleta automática está desligada."
     elif falha := config["falha"]:
@@ -140,9 +160,13 @@ def _fechamento(ctx: Contexto, config: RowMapping) -> FechamentoPendenteJustos |
             f"{crua:%m/%Y} está publicado para outro titular por uma leitura que não conferiu os "
             "cancelamentos. Despublique essa leitura e publique a última."
         )
+    elif presos == meses:
+        motivo = parado
     else:
         dia = ctx.sql("SELECT justos_primeiro_dia_util(:m)", m=ctx.hoje.replace(day=1)).scalar_one()
         motivo = f"Fecha na primeira coleta conferida a partir de {dia:%d/%m/%Y}."
+    if parado and motivo != parado:
+        motivo = f"{motivo} {parado}"
     return FechamentoPendenteJustos(competencias=meses, motivo=motivo)
 
 

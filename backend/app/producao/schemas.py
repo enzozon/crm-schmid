@@ -637,6 +637,36 @@ class KpisRegioes(BaseModel):
     cobertura_cresc: CoberturaCrescimento | None
 
 
+class CorretoraRanking(BaseModel):
+    """Corretora no ranking do mapa (spec 049). Sem produção na referência, os valores são nulos."""
+
+    id: UUID
+    nome: str
+    responsavel_id: UUID
+    responsavel_nome: str
+    municipio: str | None
+    grupo: Literal["regiao", "fora_es", "sem_localizacao"]
+    regiao: str | None  # na divisão pedida
+    realizado: float | None
+    objetivo: float | None
+    pct_real_obj: float | None
+    cresc: float | None
+    alerta: Literal["queda", "sem_producao"] | None
+    # entre todas as corretoras do inquilino; nulas sem produção positiva
+    posicao_geral: int | None
+    posicao_regiao: int | None
+    lat: float | None
+    lng: float | None
+    # 1 e 2 exatos; 3 a 5 aproximados (rua, localidade, município)
+    precisao: int | None = Field(ge=1, le=5)
+
+
+class AberturaMapa(BaseModel):
+    pode_abrir: bool
+    motivo: Literal["limite", "sem_chave", "indisponivel"] | None
+    chave: str | None  # só quando pode abrir
+
+
 class RegioesProducao(BaseModel):
     responsavel_id: UUID | None = Field(default=None, exclude=True)
     referencia: date | None
@@ -647,5 +677,6 @@ class RegioesProducao(BaseModel):
     kpis: KpisRegioes
     regioes: list[RegiaoProducao]
     corretores: list[CorretorRegiao]
+    ranking: list[CorretoraRanking]
     responsaveis: list[ResponsavelRegiao]
     faixas: FaixasRegioes

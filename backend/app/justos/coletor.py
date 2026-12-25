@@ -143,6 +143,7 @@ class Apuracao:
     emissoes: list[Emissao] = field(repr=False)  # para os detalhes das specs 051 e 052
     # Mensal e o mês em que seria venda: pode ter começado em um mês que não foi lido inteiro.
     a_conferir: dict[str, date] = field(repr=False)
+    ilegiveis: list[date]  # os de `defeitos` em que as linhas podem faltar ou ter valor errado
 
     @property
     def mensais_a_conferir(self) -> int:
@@ -427,7 +428,7 @@ def apurar(
                     if anual:
                         raise FalhaLista("parcela_1_repetida")
                     if not fechado(conhecida):  # contou em outro mês ainda aberto
-                        a_conferir[emissao.apolice] = emissao.dia.replace(day=1)
+                        a_conferir[emissao.apolice] = min(conhecida, emissao.dia).replace(day=1)
                     continue
                 if conhecida is None and not anual:
                     if not fechado(emissao.dia):
@@ -495,6 +496,7 @@ def apurar(
         defeitos=dict(sorted(defeitos.items())),
         emissoes=emissoes,
         a_conferir=a_conferir,
+        ilegiveis=sorted(ilegiveis),
     )
 
 

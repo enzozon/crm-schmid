@@ -1,4 +1,4 @@
-"""/auth: login, logout, me e aceite de convite."""
+"""/auth: login, logout, me, troca da própria senha e aceite de convite."""
 
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -17,11 +17,12 @@ from app.auth.deps import (
     apagar_cookie,
     apagar_cookie_desafio,
     desafio_do_cookie,
+    erros_de_negocio,
     gravar_cookie,
     gravar_cookie_desafio,
     token_do_cookie,
 )
-from app.auth.rotas_2fa import user_agent
+from app.auth.rotas_2fa import auditar_senha_errada, reautenticar, user_agent
 from app.ip import grupo_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -60,6 +61,11 @@ class MeOut(BaseModel):
     mfa_carencia_ate: datetime | None = None
     # spec 015: sessão sem 2FA fora da carência = dispensada pela política (cadastro voluntário)
     mfa_dispensado: bool = False
+
+
+class TrocarSenhaIn(BaseModel):
+    senha_atual: Senha
+    senha_nova: Senha
 
 
 class ConviteTokenIn(BaseModel):
@@ -141,6 +147,7 @@ def login(dados: LoginIn, request: Request, response: Response, db: DbAuthDep) -
     db.commit()
     senha_hash = credencial.senha_hash if credencial else None
     if not seguranca.verificar_senha(senha_hash, dados.senha) or credencial is None:
+        auditar_senha_errada(db, dados.email, "login_falha", ip)
         raise HTTPException(401, detail=_CREDENCIAIS_INVALIDAS)
     # Transação 2: recusa se a credencial mudou durante o Argon2.
     desafio = seguranca.novo_token()
@@ -194,6 +201,30 @@ def me(usuario: UsuarioAtualDep, db: DbDep) -> MeOut:
         mfa_carencia_ate=estado.carencia_ate if sem_2fa and estado else None,
         mfa_dispensado=dispensado,
     )
+
+
+@router.post("/senha", status_code=204, responses={401: {}, 409: {}, 429: {}, 503: {}})
+def trocar_senha(
+    dados: TrocarSenhaIn, request: Request, usuario: UsuarioAtualDep, db: DbAuthDep
+) -> None:
+    """Spec 056: troca a própria senha, mantém a sessão atual e encerra as outras."""
+    if dados.senha_nova == dados.senha_atual:
+        raise HTTPException(422, detail="A senha nova precisa ser diferente da atual")
+    ip = seguranca.ip_cliente(request)
+    token = token_do_cookie(request)
+    assert token is not None  # usuario_atual já exigiu
+    versao = reautenticar(db, usuario, dados.senha_atual, ip)
+    senha_hash = seguranca.gerar_hash_senha(dados.senha_nova)
+    with erros_de_negocio():
+        db.execute(
+            text("SELECT auth_trocar_senha(:s, :v, :h, :ip)"),
+            {
+                "s": seguranca.hash_token(token),
+                "v": versao,
+                "h": senha_hash,
+                "ip": seguranca.truncar_ip(ip),
+            },
+        )
 
 
 def termo_pendente(db: Session, usuario: UsuarioAtual) -> bool:

@@ -18,9 +18,11 @@ from app.producao.coletas import router as coletas_router
 from app.producao.importacoes import erros_producao
 from app.producao.importacoes import router as importacoes_router
 from app.producao.regioes.calculo import FiltrosRegioes, calcular_regioes
+from app.producao.regioes.mapa import abrir
 from app.producao.regioes.planilha import planilha_regioes
 from app.producao.youse import router as youse_router
 from app.producao.youse_conferencia import router as youse_conferencia_router
+from app.settings import get_settings
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
@@ -271,6 +273,13 @@ def regioes(
     db: DbDep, usuario: InternoDep, filtros: Annotated[FiltrosRegioes, Query()]
 ) -> s.RegioesProducao:
     return calcular_regioes(db, usuario, filtros)
+
+
+@router.post("/regioes/mapa")
+def abrir_mapa(db: DbDep, resposta: Response) -> s.AberturaMapa:
+    """Conta uma abertura do Google Maps e só então entrega a chave (spec 049)."""
+    resposta.headers["Cache-Control"] = "no-store"
+    return abrir(db, get_settings().google_maps_browser_key)
 
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
