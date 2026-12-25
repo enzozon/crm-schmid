@@ -1,0 +1,69 @@
+import { apiFetch } from '../../api/client';
+import { useConsulta, type Rotina, type SituacaoRotina } from './api';
+import { SeloEstado } from './Chips';
+import { quando } from './robosUtils';
+
+/** Na ordem em que a pessoa precisa olhar. */
+const SITUACOES: Record<
+  SituacaoRotina,
+  { texto: string; tom: 'error' | 'warn' | 'neutral' | 'success'; forma: 'erro' | 'aviso' | 'neutro' | 'ok' }
+> = {
+  com_erro: { texto: 'Com erro', tom: 'error', forma: 'erro' },
+  atrasada: { texto: 'Atrasada', tom: 'warn', forma: 'aviso' },
+  sem_registro: { texto: 'Sem registro', tom: 'neutral', forma: 'neutro' },
+  sem_prazo: { texto: 'Sem prazo definido', tom: 'neutral', forma: 'neutro' },
+  em_dia: { texto: 'Em dia', tom: 'success', forma: 'ok' },
+};
+const ORDEM = Object.keys(SITUACOES);
+
+async function lerRotinas(signal: AbortSignal): Promise<Rotina[]> {
+  const dados = (await (await apiFetch('/robos/rotinas', { signal })).json()) as unknown;
+  if (!Array.isArray(dados)) throw new Error('Resposta inválida em /robos/rotinas');
+  return dados as Rotina[];
+}
+
+export function SaudeRotinas({ onUnauthorized }: { onUnauthorized: () => void }) {
+  const { dados, erro } = useConsulta(lerRotinas, { onUnauthorized, recarga: 0 });
+  const rotinas = [...(dados ?? [])].sort(
+    (a, b) => ORDEM.indexOf(a.situacao) - ORDEM.indexOf(b.situacao),
+  );
+
+  return (
+    <section className="robo-secao" aria-labelledby="sec-saude">
+      <div className="robo-secao-topo">
+        <h2 id="sec-saude" className="robo-titulo-secao">
+          Saúde das rotinas
+        </h2>
+        <span className="robo-sub">Quando cada uma deu certo pela última vez</span>
+      </div>
+      {erro ? (
+        <p className="alert alert-warn" role="status">
+          {dados ? 'Sem atualização da saúde das rotinas.' : 'Não foi possível carregar a saúde das rotinas.'}
+        </p>
+      ) : null}
+      {rotinas.length > 0 ? (
+        <ul className="surface-card saude-lista">
+          {rotinas.map((r) => {
+            const { texto, tom, forma } = SITUACOES[r.situacao];
+            const boa = r.ultima_boa ? quando(r.ultima_boa) : null;
+            const tentativa = r.ultima_tentativa ? quando(r.ultima_tentativa) : null;
+            return (
+              <li key={r.id} className="saude-linha">
+                <span className="saude-nome">{r.nome}</span>
+                <span className="saude-chip">
+                  <SeloEstado tom={tom} forma={forma}>
+                    {texto}
+                  </SeloEstado>
+                </span>
+                <span className="saude-quando">
+                  Última boa: {boa ?? 'sem registro'}
+                  {tentativa && tentativa !== boa ? ` · tentativa: ${tentativa}` : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </section>
+  );
+}

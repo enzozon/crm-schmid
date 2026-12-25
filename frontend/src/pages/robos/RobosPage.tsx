@@ -10,6 +10,7 @@ import { AvisoSemAtualizacao, ChipSituacao, SeloEstado } from './Chips';
 import { situacaoDe } from './disparo';
 import { AlternadorVisao } from './NavegacaoRobos';
 import { PrecisaDeVoce } from './PrecisaDeVoce';
+import { SaudeRotinas } from './SaudeRotinas';
 import {
   formatarVersaoRobo,
   fraseRodada,
@@ -98,6 +99,7 @@ function RobosConteudo() {
     recarregar,
     abrirDisparo,
     janelaDisparo,
+    onUnauthorized,
   } = useTelaRobos();
 
   const porGrupo = (grupo: readonly NomeRobo[]) =>
@@ -158,6 +160,8 @@ function RobosConteudo() {
           ) : (
             <>
               <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} />
+
+              <SaudeRotinas onUnauthorized={onUnauthorized} />
 
               <section className="robo-secao" aria-labelledby="sec-seguradoras">
                 <div className="robo-secao-topo">
