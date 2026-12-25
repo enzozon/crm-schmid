@@ -42,6 +42,7 @@ FUNCOES_CRM_ROBO = {
     "robo_svc_abortar(uuid,uuid,text,text,jsonb)",
     "robo_svc_devolver(uuid,uuid)",
     "robo_svc_previa_aprovada(uuid,uuid)",
+    "robo_svc_motivo_finalizar(uuid,uuid)",
     "robo_svc_ia_reservar(uuid,uuid,text,numeric)",
     "robo_svc_ia_acertar(uuid,uuid,uuid,numeric)",
 }

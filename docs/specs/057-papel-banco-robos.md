@@ -148,6 +148,9 @@ qualificados; sem SQL dinâmico; `REVOKE ALL ... FROM PUBLIC, crm_app, crm_auth,
 `GRANT EXECUTE` só ao `crm_robo`; colunas de retorno explícitas, nunca `SELECT *`. As que recebem execução
 exigem também o dono da trava e recusam com `lease_perdida` se ela não for dele ou tiver vencido. As
 exceções, que atuam depois do fim da execução, são só as marcadas com † em 2.3; nenhuma devolve dado pessoal.
+Há mais uma, só no prazo: `robo_svc_concluir_envio` aceita a trava vencida se a execução ainda for `rodando`,
+do mesmo dono e com a intenção de clique gravada, para não perder o protocolo já lido. É seguro porque a
+linha fica travada e a recuperação limpa o dono e muda a situação: execução já recuperada é recusada.
 
 ### 2.3 Permissão por tabela e coluna
 
@@ -162,6 +165,7 @@ Direito direto do `crm_robo`: **nenhum** em todas as linhas. A tabela diz o que 
 | `robo_execucoes` | `robo_svc_progresso(execucao, dono, ...)` (Youse, MAPFRE `mapfre.py:357`) | documentos_enviados, provedor_rascunho_id | provedor_rascunho_id, documentos_enviados |
 | `robo_execucoes` | `robo_svc_desfecho(execucao)` † | situacao e motivo, só códigos | — |
 | `robo_execucoes` | `robo_svc_previa_aprovada(execucao, dono)` | prévia ligada à própria execução | — |
+| `robo_execucoes` | `robo_svc_motivo_finalizar(execucao, dono)`, antes de abrir o navegador | o código de `robo_motivo_finalizar`, ou nulo se pode finalizar | — |
 | `robo_execucoes` | `robo_svc_indeterminadas(seguradora)` e `robo_svc_busca_registrar(execucao, achado)` † (MAPFRE, Bradesco, Youse) | id, tenant_id, par_id, datas e o identificador de busca, só `envio_indeterminado` | reconciliacao_busca, só acrescenta |
 | `robo_execucoes` | `robo_svc_rascunhos_vencidos(seguradora)` † (MAPFRE `mapfre.py:520`) | id, provedor_rascunho_id | provedor_rascunho_id, só para limpar |
 | `robo_execucoes`, `coletas_bradesco` | `robo_svc_diagnostico_reservar` e `_gravar` † | contagem do dia, só como sim/não | passo, diagnostico |
@@ -169,13 +173,13 @@ Direito direto do `crm_robo`: **nenhum** em todas as linhas. A tabela diz o que 
 | `pedidos_cadastro`, `pedido_dados_bancarios`, `pedido_socios`, `pedido_aceites` | `robo_svc_snapshot(execucao, dono)` | o conteúdo atual de `robo_snapshot` do par reivindicado, hash e status | — |
 | `pedido_documentos` | `robo_svc_documentos(execucao, dono)` | id, tipo, socio_id, storage_chave, mime, tamanho, sha256, só `situacao = 'ok'` do pedido reivindicado | — |
 | `pedido_seguradoras` | `robo_svc_sondagem_pares`, `_reservar`, `_gravar` (só Bradesco) | tenant_id, par, cnpj e o necessário para agendar, só `enviado` | sondagem_em, sondagem_resultado; conclusão via `robo_bradesco_concluir_sondagem` |
-| `pedido_seguradoras`, `pedido_historico` | `robo_svc_intencao`, `_concluir_envio`, `_indeterminado`, `_reconciliar` † | — | o que as funções de 0030 e 0052 já gravam |
+| `pedido_seguradoras`, `pedido_historico` | `robo_svc_intencao`, `_concluir_envio`, `_indeterminado`, `_reconciliar` † | — | o que as funções de 0030 e 0052 já gravam; se o par mudou durante o envio, também o protocolo, só na execução |
 | `seguradora_config` | `robo_svc_config(seguradora)` | tenant_id, versao, valores_fixos | **nenhuma** (`envio_real_ativo` e pausa seguem com o gestor) |
 | `robo_canario_execucoes` | `robo_svc_canario_estado`, `robo_svc_canario_gravar` | último resultado | uma linha, cancelando a fila só no caso atual |
 | `robo_pedidos` | `robo_svc_pedido_canario_*` | id do pedido pendente | situacao, trava, datas |
 | `robo_batimentos` | `robo_svc_bater`, `robo_svc_ultima_batida` | ultimo_em do próprio robô | a linha do robô |
 | `robo_rodadas*` | `robo_registrar_rodada` (já existe) | ids apagados pela retenção | uma rodada |
-| `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto |
+| `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto; a linha do mês herda o teto da mais recente do mesmo inquilino e uso, ou US$ 20 |
 | `metlife_acoes`, `metlife_dados` | `robo_svc_metlife_*` | ação reivindicada, dados do par, **"solicitante ainda pode?" como sim/não** em vez de `usuarios` | situação e resultado da ação |
 
 Detalhes que a implementação precisa respeitar:
@@ -345,7 +349,8 @@ N/A. Nenhuma fonte nova.
 8. **Suhai.**
 9. **Bradesco cadastro:** funções da sondagem.
 10. **Bradesco cadastro:** código e testes.
-11. **Youse.**
+11. **Youse.** Antes de trocar de papel, falta o `fim()` de `youse.py` chamar `_indeterminado` quando ela é
+    pausada com a intenção já gravada: `robo_svc_devolver` recusa, e a execução vai a `faltam_documentos`.
 12. **MAPFRE.**
 13. **Zurich**, com o orçamento de IA.
 14. **MetLife:** funções, com a troca da leitura de `usuarios` por sim/não.

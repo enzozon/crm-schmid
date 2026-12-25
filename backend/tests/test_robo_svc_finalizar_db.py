@@ -28,6 +28,7 @@ from tests.test_robo_excelsior import par as par
 from tests.test_robo_excelsior import pronta as pronta
 from tests.test_robo_finalizar import _pausa, previa_gravada, status_par, vencer_lease
 from tests.test_robo_finalizar import confirmada as confirmada
+from tests.test_robo_svc_preparo_db import DIAG as DIAG_VALIDO
 from tests.test_robo_svc_preparo_db import (
     VOLATEIS,
     _antigas,
@@ -43,6 +44,7 @@ INDETERMINADO = "SELECT robo_svc_indeterminado(:x, :d, :m)"
 ABORTAR = "SELECT robo_svc_abortar(:x, :d, :s, :m, CAST(:diag AS jsonb))"
 DEVOLVER = "SELECT robo_svc_devolver(:x, :d)"
 PREVIA = "SELECT robo_svc_previa_aprovada(:x, :d)"
+MOTIVO = "SELECT robo_svc_motivo_finalizar(:x, :d)"
 PROTOCOLO = "EXC-FICT-000123"
 HASH = b"\x00" * 32
 TODAS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -52,6 +54,7 @@ TODAS: dict[str, tuple[str, dict[str, Any]]] = {
     "abortar": (ABORTAR, {"s": "abortada", "m": "tela", "diag": None}),
     "devolver": (DEVOLVER, {}),
     "previa_aprovada": (PREVIA, {}),
+    "motivo_finalizar": (MOTIVO, {}),
 }
 
 
@@ -103,20 +106,55 @@ def test_etapa_do_preparo_e_recusada(
     assert linha(owner_engine, pega.id) == antes
 
 
-@pytest.mark.parametrize("nome", ["concluir_envio", "indeterminado"])
 def test_trava_vencida_depois_do_clique_fica_para_conferir(
-    nome: str, confirmada: str, robo_engine: Engine, owner_engine: Engine
+    confirmada: str, robo_engine: Engine, owner_engine: Engine
 ) -> None:
-    """Diferença do caminho atual, que ainda conclui: aqui a próxima busca marca a conferência."""
+    """Sem protocolo em mãos, a próxima busca marca a conferência; daí em diante nada conclui."""
     dono = uuid.uuid4()
     exe = clicar(robo_engine, dono)
     vencer_lease(owner_engine)
-    sql, extra = TODAS[nome]
-    assert recusa(robo_engine, sql, x=exe.id, d=dono, **extra) == "lease_perdida"
+    trava = {"x": exe.id, "d": dono}
+    assert recusa(robo_engine, INDETERMINADO, **trava, m="sem_protocolo") == "lease_perdida"
     assert reivindicar(robo_engine, uuid.uuid4(), "finalizar") is None
     gravada = linha(owner_engine, exe.id)
     assert (gravada["situacao"], gravada["motivo"]) == ("envio_indeterminado", "lease_vencida")
     assert status_par(owner_engine, confirmada)[0] == "envio_indeterminado"
+    assert recusa(robo_engine, CONCLUIR, **trava, p=PROTOCOLO) == "lease_perdida"
+    assert linha(owner_engine, exe.id) == gravada
+
+
+def test_trava_vencida_depois_do_clique_ainda_grava_o_protocolo(
+    confirmada: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    dono = uuid.uuid4()
+    exe = clicar(robo_engine, dono)
+    vencer_lease(owner_engine)
+    antes = linha(owner_engine, exe.id)
+    for d in (uuid.uuid4(), None):  # outro dono
+        assert recusa(robo_engine, CONCLUIR, x=exe.id, d=d, p=PROTOCOLO) == "lease_perdida"
+    assert linha(owner_engine, exe.id) == antes
+    chamar(robo_engine, CONCLUIR, x=exe.id, d=dono, p=PROTOCOLO)
+    gravada = linha(owner_engine, exe.id)
+    assert (gravada["situacao"], gravada["protocolo_seguradora"]) == ("enviado", PROTOCOLO)
+    assert status_par(owner_engine, confirmada) == ("enviado", PROTOCOLO)
+    assert reivindicar(robo_engine, uuid.uuid4(), "finalizar") is None
+
+
+def test_conclusao_atrasada_espera_a_recuperacao_e_e_recusada(
+    confirmada: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    dono = uuid.uuid4()
+    exe = clicar(robo_engine, dono)
+    vencer_lease(owner_engine)
+    with ThreadPoolExecutor(1) as pool, robo_engine.connect() as conn:
+        busca = "SELECT * FROM robo_svc_reivindicar('excelsior', 'finalizar', :d, 900)"
+        assert conn.execute(text(busca), {"d": uuid.uuid4()}).first() is None
+        valores = {"x": exe.id, "d": dono, "p": PROTOCOLO}
+        outra = pool.submit(_codigo, robo_engine, CONCLUIR, valores)
+        _esperar_trava(owner_engine, conn)
+        conn.commit()
+        assert outra.result(timeout=10) == "lease_perdida"
+    assert linha(owner_engine, exe.id)["situacao"] == "envio_indeterminado"
 
 
 # --- intenção de clique ---
@@ -187,6 +225,9 @@ def test_intencao_recusada_como_no_caminho_atual(
     exe = pegar(robo_engine, dono)
     preparo(owner_engine)
     antes = linha(owner_engine, exe.id)
+    # a consulta de antes do navegador já diz o mesmo, sem gravar nada
+    assert chamar(robo_engine, MOTIVO, x=exe.id, d=dono) == [(codigo,)]
+    assert finalizar.motivo_recusa(owner_engine, exe) == codigo
     assert recusa(robo_engine, INTENCAO, x=exe.id, d=dono, h=exe.aprovada_hash) == codigo
     with pytest.raises(robo.Parada) as parada:
         finalizar.registrar_intencao(owner_engine, exe, dono, exe.aprovada_hash)
@@ -211,7 +252,9 @@ def test_pausa_no_meio_recusa_e_devolve_a_fila(
 ) -> None:
     dono = uuid.uuid4()
     exe = pegar(robo_engine, dono)
+    assert chamar(robo_engine, MOTIVO, x=exe.id, d=dono) == [(None,)]  # pode finalizar
     _pausa(equipe["gestor"], "teste")
+    assert chamar(robo_engine, MOTIVO, x=exe.id, d=dono) == [("robo_pausado",)]
     assert recusa(robo_engine, INTENCAO, x=exe.id, d=dono, h=exe.aprovada_hash) == "robo_pausado"
     chamar(robo_engine, DEVOLVER, x=exe.id, d=dono)
     assert reivindicar(robo_engine, uuid.uuid4(), "finalizar") is None
@@ -291,9 +334,29 @@ def test_abortar_so_aceita_os_finais_de_antes_do_clique(
     assert linha(owner_engine, exe.id)["situacao"] == "rodando"
 
 
+@pytest.mark.parametrize(
+    "diag",
+    [{"causa": "outro"}, {**DIAG_VALIDO, "explicacao_pt": "CNPJ 11.222.333/0001-81"}, []],
+    ids=["incompleto", "com_documento", "lista"],
+)
+def test_abortar_confere_o_diagnostico(
+    diag: Any, confirmada: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    dono = uuid.uuid4()
+    exe = pegar(robo_engine, dono)
+    antes = linha(owner_engine, exe.id)
+    valores: dict[str, Any] = {"x": exe.id, "d": dono, "s": "abortada", "m": "tela"}
+    codigo = recusa(robo_engine, ABORTAR, **valores, diag=json.dumps(diag))
+    assert codigo == "parametro_invalido"
+    assert linha(owner_engine, exe.id) == antes
+    com_hora = json.dumps({**DIAG_VALIDO, "em": "2020-01-01"})  # a hora do robô é descartada
+    chamar(robo_engine, ABORTAR, **valores, diag=com_hora)
+    assert linha(owner_engine, exe.id)["diagnostico"] == DIAG_VALIDO
+
+
 # --- os dois caminhos ---
 
-DIAG = json.dumps({"causa": "outro"})
+DIAG = json.dumps(DIAG_VALIDO)
 
 
 def _atual(engine: Engine, exe: finalizar.Finalizacao, dono: uuid.UUID, fim: str) -> None:
@@ -346,7 +409,10 @@ def _novo(
 def test_mesmo_resultado_nos_dois_caminhos(
     fim: str, situacao: str, confirmada: str, robo_engine: Engine, owner_engine: Engine
 ) -> None:
-    """A mesma execução passa pelos dois caminhos; entre eles, uma cópia dela volta à fila."""
+    """A mesma execução passa pelos dois caminhos; entre eles, uma cópia dela volta à fila.
+
+    Única diferença: se o par mudou no meio do envio, o novo guarda o protocolo na execução.
+    """
     vistos = []
     for caminho in ("atual", "novo"):
         dono = uuid.uuid4()
@@ -379,6 +445,10 @@ def test_mesmo_resultado_nos_dois_caminhos(
         )
         if caminho == "atual":
             _copia_na_fila(owner_engine, exe.id, confirmada)
+    if fim == "status_mudou":
+        assert vistos[0][0].pop("protocolo_seguradora") is None
+        assert vistos[1][0].pop("protocolo_seguradora") == PROTOCOLO
+        assert vistos[1][2] == ("cancelado", None)  # o par fica como estava
     assert vistos[0] == vistos[1]
     assert vistos[1][0]["situacao"] == situacao
     assert bool(vistos[1][3]) == (fim in ("enviado", "indeterminado"))
@@ -521,7 +591,7 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(owner_engine: Engine) -> None:
         desce = _alembic("downgrade", "0113")
         assert desce.returncode == 0, desce.stderr
         ficaram = _owner(owner_engine, nomes).all()
-        assert len(ficaram) == 14 and not novas & {f.proname for f in ficaram}
+        assert len(ficaram) == 15 and not novas & {f.proname for f in ficaram}
         assert set(ficaram) <= set(todas)
         assert _antigas(owner_engine) == antigas
     finally:

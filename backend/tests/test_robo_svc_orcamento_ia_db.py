@@ -118,6 +118,42 @@ def test_com_e_sem_saldo(
     assert sem_saldo == 2
 
 
+def test_teto_da_linha_nova_vem_do_ultimo_mes(
+    do_t2: str, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    dono = uuid.uuid4()
+    minha, de_t2 = reivindicar(robo_engine, dono), reivindicar(robo_engine, dono)
+    for inquilino, uso, meses, teto in (
+        (minha.tenant_id, "extracao", 3, 7),
+        (minha.tenant_id, "extracao", 2, 50),  # mês pulado: vale o mais recente que houver
+        (minha.tenant_id, "diagnostico", 1, 3),
+        (de_t2.tenant_id, "diagnostico", 1, 9),
+    ):
+        _owner(
+            owner_engine,
+            "INSERT INTO orcamento_ia (tenant_id, mes, uso, teto, reservado) VALUES (:t,"
+            " (date_trunc('month', now()) - make_interval(months => :m))::date, :u, :teto, :teto)",
+            t=inquilino,
+            m=meses,
+            u=uso,
+            teto=teto,
+        )
+    for pega in (minha, de_t2):
+        for uso in ("extracao", "diagnostico"):
+            assert reservar(robo_engine, pega.id, dono, uso=uso) is not None
+    do_mes = _owner(
+        owner_engine,
+        "SELECT tenant_id, uso, teto, reservado FROM orcamento_ia"
+        " WHERE mes = date_trunc('month', now())::date",
+    ).all()
+    assert {tuple(r) for r in do_mes} == {
+        (minha.tenant_id, "extracao", 50, 1),
+        (minha.tenant_id, "diagnostico", 3, 1),
+        (de_t2.tenant_id, "extracao", 20, 1),  # sem linha anterior
+        (de_t2.tenant_id, "diagnostico", 9, 1),
+    }
+
+
 def test_acerto_so_devolve_o_reservado_e_uma_vez(
     disparado: str, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:

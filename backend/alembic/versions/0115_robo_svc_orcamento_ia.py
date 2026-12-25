@@ -9,7 +9,8 @@ Create Date: 2026-12-25
   atômica dentro do teto e acerto pelo uso real, inteiro. O inquilino sai da execução.
 - robo_ia_reservas: guarda o valor de cada reserva, para o acerto devolver só o que ela reservou e
   uma vez só. Sem dado de cliente; só o dono lê e grava, e a linha some com a execução.
-- Teto de uma linha nova de orcamento_ia: US$ 20, o padrão do código. Linha existente mantém o seu.
+- Teto de uma linha nova de orcamento_ia: o da linha mais recente do mesmo inquilino e uso, para um
+  teto diferente não se perder na virada do mês; sem linha anterior, US$ 20, o padrão do código.
 - Só aditiva; a descida remove as duas funções e a tabela. O gasto já somado em orcamento_ia fica.
 """
 
@@ -77,7 +78,11 @@ BEGIN
         RAISE EXCEPTION 'lease_perdida' USING ERRCODE = 'P0001';
     END IF;
     INSERT INTO public.orcamento_ia (tenant_id, mes, uso, teto)
-    VALUES (v_tenant, v_mes, p_uso, 20) ON CONFLICT DO NOTHING;
+    VALUES (v_tenant, v_mes, p_uso,
+            coalesce((SELECT o.teto FROM public.orcamento_ia o
+                       WHERE o.tenant_id = v_tenant AND o.uso = p_uso
+                       ORDER BY o.mes DESC LIMIT 1), 20))
+    ON CONFLICT DO NOTHING;
     UPDATE public.orcamento_ia o SET reservado = o.reservado + v_valor
      WHERE o.tenant_id = v_tenant AND o.mes = v_mes AND o.uso = p_uso
        AND o.reservado + v_valor <= o.teto;
