@@ -1230,6 +1230,99 @@ def test_no_preparo_so_sai_a_renovacao_da_sessao(pedido: Any, sai: bool) -> None
     assert robo._leitura_liberada(pedido, robo.operacao(pedido), "production") is sai
 
 
+COGNITO = "https://cognito-idp.sa-east-1.amazonaws.com/"
+ALVO = "AWSCognitoIdentityProviderService.InitiateAuth"
+RENOVA: dict[str, Any] = {
+    "ClientId": "cliente-ficticio",
+    "AuthFlow": "REFRESH_TOKEN_AUTH",
+    "AuthParameters": {"REFRESH_TOKEN": "token-ficticio", "DEVICE_KEY": "aparelho-ficticio"},
+}
+SO_TOKEN = {"REFRESH_TOKEN": "token-ficticio"}
+
+
+def _cognito(
+    corpo: Any = RENOVA, url: str = COGNITO, alvo: str | None = ALVO, metodo: str = "POST"
+) -> _Pedido:
+    texto = corpo if isinstance(corpo, str) else json.dumps(corpo)
+    pedido = _Pedido(texto, metodo, "application/x-amz-json-1.1", url)
+    if alvo is not None:
+        pedido.headers["x-amz-target"] = alvo
+    return pedido
+
+
+class _Rota:
+    def __init__(self, pedido: _Pedido) -> None:
+        self.request = pedido
+        self.saiu: bool | None = None
+
+    def continue_(self) -> None:
+        self.saiu = True
+
+    def abort(self) -> None:
+        self.saiu = False
+
+
+@pytest.mark.parametrize("guarda", ["leitura", "envio", "anexando"])
+@pytest.mark.parametrize(
+    ("pedido", "sai"),
+    [
+        (_cognito(), True),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN}), True),
+        # endereço
+        (_cognito(url=COGNITO.replace("https", "http")), False),
+        (_cognito(url=COGNITO.replace("sa-east-1", "us-east-1")), False),
+        (_cognito(url="https://amazonaws.com/"), False),
+        (_cognito(url="https://x.cognito-idp.sa-east-1.amazonaws.com/"), False),
+        (_cognito(url="https://cognito-idp.sa-east-1.amazonaws.com.exemplo.com/"), False),
+        (_cognito(url="https://cognito-idp.sa-east-1.amazonaws.com:8443/"), False),
+        (_cognito(url="https://a:b@cognito-idp.sa-east-1.amazonaws.com/"), False),
+        (_cognito(url=COGNITO + "token"), False),
+        (_cognito(url=COGNITO + "?a=b"), False),
+        # alvo
+        (_cognito(alvo=None), False),
+        (_cognito(alvo=ALVO.replace("InitiateAuth", "SignUp")), False),
+        (_cognito(alvo=ALVO.replace("InitiateAuth", "AdminInitiateAuth")), False),
+        (_cognito(alvo=ALVO.replace("InitiateAuth", "RespondToAuthChallenge")), False),
+        # corpo
+        (_cognito(RENOVA | {"AuthFlow": "USER_PASSWORD_AUTH"}), False),
+        (_cognito(RENOVA | {"AuthFlow": "USER_SRP_AUTH"}), False),
+        (_cognito(RENOVA | {"AuthFlow": ["REFRESH_TOKEN_AUTH"]}), False),
+        (_cognito(RENOVA | {"ClientMetadata": {"a": "b"}}), False),
+        (_cognito(RENOVA | {"ClientId": {"a": "b"}}), False),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"USERNAME": "x"}}), False),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"PASSWORD": "x"}}), False),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"DEVICE_KEY": {"a": "b"}}}), False),
+        (_cognito(RENOVA | {"AuthParameters": {}}), False),
+        (_cognito(RENOVA | {"AuthParameters": "x"}), False),
+        (_cognito({k: v for k, v in RENOVA.items() if k != "ClientId"}), False),
+        (_cognito([RENOVA]), False),
+        (_cognito('{"AuthFlow": "USER_PASSWORD_AUTH", ' + json.dumps(RENOVA)[1:]), False),
+        (_cognito("AuthFlow=REFRESH_TOKEN_AUTH"), False),
+        (_cognito(""), False),
+        (_cognito('{"query": "mutation x { d }"}'), False),
+        (_cognito(metodo="DELETE"), False),
+    ],
+)  # fmt: skip
+def test_guardas_liberam_so_a_renovacao_no_cognito(
+    pedido: Any, sai: bool, guarda: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    nunca: Any = None  # nenhum passo do envio pode ser chamado
+    rota: Any = _Rota(pedido)
+    if guarda == "leitura":
+        robo._guarda_de_leitura("production")(rota)
+    else:
+        envio = robo.Envio(armado=True, anexando=guarda == "anexando")
+        robo._guarda_de_envio(envio, nunca, "production")(rota)
+    assert rota.saiu is sai
+    assert "ficticio" not in caplog.text
+
+
+def test_fora_de_producao_o_cognito_nao_sai() -> None:
+    pedido: Any = _cognito()
+    assert not robo._leitura_liberada(pedido, robo.operacao(pedido), "test")
+
+
 @pytest.mark.navegador
 @pytest.mark.parametrize(
     ("pagina", "motivo"),
