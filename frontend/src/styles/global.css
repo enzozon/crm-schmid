@@ -6373,24 +6373,6 @@ dialog.crm-dialog:not([open]) {
   background: var(--bg-surface-subtle);
 }
 
-.just-chips {
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.just-chips li {
-  padding: 5px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
 .just-config {
   gap: 14px;
 }
@@ -6448,7 +6430,294 @@ dialog.crm-dialog:not([open]) {
   text-align: left;
 }
 
+/* Corretoras: quem vende mais e para quem ligar */
+.just-topo {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.just-topo .filter-toolbar {
+  flex: 0 1 560px;
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.just-topo .prod-search-input {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+
+.just-topo ~ .alert,
+.just-ligar .alert {
+  margin: 0;
+}
+
+.just-sem-dado {
+  color: var(--text-muted);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.just-aviso-texto {
+  flex: 1;
+}
+
+.just-podio {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 14px;
+}
+
+.just-podio li {
+  gap: 0;
+  min-width: 0;
+}
+
+.just-podio li:first-child {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.just-podio h3 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.just-podio-valor {
+  margin: auto 0 12px;
+  padding-top: 10px;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-podio dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.just-podio dt {
+  color: var(--text-secondary);
+}
+
+.just-podio dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table.just-mais {
+  min-width: 0;
+}
+
+.data-table.just-mais td.just-mais-pos {
+  width: 72px;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.just-mais-nome {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.just-mais-producao {
+  width: 32%;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-mais-barra {
+  display: block;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: var(--s-auto);
+}
+
+.just-ver-todas {
+  align-self: flex-start;
+}
+
+.just-podio a:hover,
+.just-mais a:hover,
+.just-nomes a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.just-ligar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.just-secao-titulo {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.just-botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.just-botoes button {
+  display: flex;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  text-align: left;
+}
+
+.just-botoes button:hover {
+  background: var(--bg-surface-hover);
+}
+
+.just-botoes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.just-botoes strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-botoes em {
+  white-space: nowrap;
+}
+
+.just-nomes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.just-nomes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr);
+  gap: 4px 16px;
+  padding: 11px 0;
+}
+
+.just-nomes li + li {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.just-nomes a {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.just-lista-vazia {
+  margin: 0;
+}
+
+.just-abrir {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 18px;
+  position: relative;
+  border-radius: var(--radius-lg);
+}
+
+.just-abrir:hover {
+  background: var(--bg-hover);
+}
+
+.just-abrir[aria-expanded='true'] .just-seta {
+  transform: rotate(180deg);
+}
+
 @media (max-width: 640px) {
+  .just-podio,
+  .just-nomes li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .just-botoes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .just-botoes button:has(em) {
+    flex-wrap: wrap;
+  }
+
+  .just-topo .filter-toolbar {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  .just-mais,
+  .just-mais tbody {
+    display: block;
+  }
+
+  .just-mais thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .just-mais tbody tr {
+    display: grid;
+    grid-template-columns: 40px repeat(3, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 12px 14px;
+  }
+
+  .data-table.just-mais tbody td {
+    width: auto;
+    padding: 0;
+    text-align: left;
+  }
+
+  .data-table.just-mais td.just-mais-pos {
+    grid-row: span 3;
+  }
+
+  .just-mais td.just-mais-nome,
+  .just-mais td.just-mais-producao {
+    grid-column: 2 / -1;
+  }
+
+  .just-mais td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
   .data-table.just-ranking td.just-nome {
     flex-basis: calc(100% - 50px);
   }

@@ -18,7 +18,7 @@ export const mesAno = (iso: string): string =>
 export const producaoDe = (v: { premium_cents: number; adjustment_cents: number }): number =>
   v.premium_cents + v.adjustment_cents;
 
-const dinheiro = (centavos: number) => formatarMoeda(centavos / 100);
+export const dinheiro = (centavos: number) => formatarMoeda(centavos / 100);
 const somar = <T,>(itens: T[], valor: (item: T) => number) =>
   itens.reduce((s, item) => s + valor(item), 0);
 
