@@ -143,6 +143,11 @@ def test_detalhe_vazio_recusa() -> None:
     assert falha(apolices={NUM: apolice(detalhe=vazio)}) == "formato_novo"
 
 
+def test_sem_endosso_recusa_em_vez_de_valer_zero() -> None:
+    vazio = Resposta(200, '{"codigoHttp": 200, "objetoRetorno": {"Endossos": []}}')
+    assert falha(apolices={NUM: apolice(endossos=vazio)}) == "formato_novo"
+
+
 def lideres(*pares: tuple[object, int]) -> Any:
     itens = [
         {"NumeroApolice": NUM, "CorretorLider": lider, "CodigoCorretor": c, "PeComissao": 10}

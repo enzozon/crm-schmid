@@ -248,6 +248,8 @@ def _apolice(
     apolice = {"NumeroApolice": numero, **_detalhe(respostas.detalhe, numero)}
 
     itens, _ = _itens(respostas.endossos, "Endossos")
+    if not itens:  # o valor é a soma deles: sem endosso, sairia um zero falso
+        raise Falha("formato_novo")
     apolice["endossos"] = _sem_repetir(
         [_endosso(i, numero, respostas.parcelas) for i in itens], "NumeroEndosso"
     )
