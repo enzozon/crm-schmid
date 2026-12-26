@@ -72,12 +72,19 @@ Corpo = dict[str, Any]
 _Numero = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,40}$")]
 
 
+class Conhecida(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    emissao: date
+    listada_em: Annotated[str, StringConstraints(min_length=1)]  # código do vínculo
+
+
 class Conhecidas(BaseModel):
-    """O que o gravador já tem (número e emissão) e o que refazer hoje (regra 6)."""
+    """O que o gravador já tem e o que refazer hoje (regra 6)."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    apolices: dict[_Numero, date] = {}
+    apolices: dict[_Numero, Conhecida] = {}
     refazer: list[_Numero] = []
 
 
@@ -405,7 +412,8 @@ class Rodada:
     codigos: dict[str, str] = field(default_factory=dict)
     listas: dict[str, list[Resposta]] = field(default_factory=dict)  # na ordem das opções da tela
     onde: dict[str, tuple[str, Periodo]] = field(default_factory=dict)  # apólice → onde aparece
-    procuradas: int = 0  # corretoras em que as antigas a refazer já foram procuradas
+    # (corretora, apólice) das antigas a refazer que já foram procuradas
+    procuradas: set[tuple[str, str]] = field(default_factory=set)
     apolices: dict[str, RespostasApolice] = field(default_factory=dict)
     chamadas: int = 0
     blocos: int = 0
@@ -427,6 +435,24 @@ class Rodada:
         """A refazer e fora da lista do período."""
         return [n for n in self.conhecidas.refazer if n not in self.onde]
 
+    def _a_procurar(self) -> tuple[str, list[str]] | None:
+        """Corretora e antigas a procurar nela: primeiro na que listou cada uma, depois em todas."""
+        antigas = self._antigas()
+        for so_na_que_listou in (True, False):
+            for pessoa in self.listas:
+                alvo = [
+                    n
+                    for n in antigas
+                    if (pessoa, n) not in self.procuradas
+                    and not (
+                        so_na_que_listou
+                        and self.conhecidas.apolices[n].listada_em != self.codigos[pessoa]
+                    )
+                ]
+                if alvo:
+                    return pessoa, alvo
+        return None
+
     def _a_abrir(self) -> str | None:
         """Primeiro as novas, depois as que são para refazer."""
         refazer = dict.fromkeys(self.conhecidas.refazer)
@@ -438,8 +464,7 @@ class Rodada:
         """Ainda há passo a dar? O teto só corta aqui, entre apólices, com as listas inteiras."""
         if self.corretoras is None or len(self.listas) < len(self.codigos):
             return True
-        a_procurar = self.procuradas < len(self.codigos) and self._antigas()
-        if self._a_abrir() is None and not a_procurar:
+        if self._a_abrir() is None and self._a_procurar() is None:
             return False
         self.incompleta = chamadas >= self.teto
         return not self.incompleta
@@ -477,16 +502,16 @@ class Rodada:
             self.apolices[numero] = respostas
             return
 
-        # shortcut: o arquivo não diz a corretora, então procura em todas; guardar a corretora nele
-        # quando estas consultas pesarem no teto
-        antigas = self._antigas()
-        dias = [self.conhecidas.apolices[n] for n in antigas]
+        procura = self._a_procurar()
+        if procura is None:
+            return
+        pessoa, alvo = procura
+        dias = [self.conhecidas.apolices[n].emissao for n in alvo]
         periodo = (min(dias), max(dias))
-        pessoa = pessoas[self.procuradas]
-        _, paginas = tela.consultar(self.procuradas, opcoes, periodo, lambda p: p == pessoa)
-        for achada in _lista(paginas).keys() & set(antigas):
+        _, paginas = tela.consultar(pessoas.index(pessoa), opcoes, periodo, lambda p: p == pessoa)
+        for achada in _lista(paginas).keys() & set(self._antigas()):
             self.onde[achada] = (pessoa, periodo)
-        self.procuradas += 1
+        self.procuradas.update((pessoa, n) for n in alvo)
 
     def bloco(self, pagina: Page, inicio: float) -> bool:
         """Trabalha até o fim do bloco; True quando a rodada acabou."""
@@ -530,7 +555,9 @@ class Rodada:
                 self.listas,
                 self.apolices,
                 conhecidas=self.conhecidas.apolices.keys(),
-                crm_tem_apolice=any(ini <= d <= fim for d in self.conhecidas.apolices.values()),
+                crm_tem_apolice=any(
+                    ini <= c.emissao <= fim for c in self.conhecidas.apolices.values()
+                ),
                 incompleta=self.incompleta,
             ),
             # com o teto, quem não foi achada pode só não ter sido procurada

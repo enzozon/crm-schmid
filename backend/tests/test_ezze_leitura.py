@@ -1,5 +1,6 @@
 """Leitor da Ezze no Chrome com portal falso (spec 060, parte 3)."""
 
+import hashlib
 import json
 import os
 import re
@@ -130,9 +131,12 @@ def rodar(
 Rodar = Callable[..., tuple[dict[str, Any], dict[str, Any]]]
 
 
-def conhecidas(tmp_path: Path, apolices: dict[str, str], refazer: list[str]) -> str:
+def conhecidas(
+    tmp_path: Path, apolices: dict[str, str], refazer: list[str], listada_em: str = "9001"
+) -> str:
     arquivo = tmp_path / "conhecidas.json"
-    arquivo.write_text(json.dumps({"apolices": apolices, "refazer": refazer}))
+    feitas = {n: {"emissao": dia, "listada_em": listada_em} for n, dia in apolices.items()}
+    arquivo.write_text(json.dumps({"apolices": feitas, "refazer": refazer}))
     arquivo.chmod(0o600)
     return str(arquivo)
 
@@ -512,12 +516,40 @@ def test_conhecida_so_abre_quando_e_para_refazer(
 
 
 @pytest.mark.navegador
+@pytest.mark.parametrize(
+    ("listada_em", "consultadas"),
+    [
+        ("pf-" + hashlib.sha256(CPF.encode()).hexdigest()[:12], [9002]),
+        ("9001", [9001, 9003, 9002]),  # não está mais nela: procura nas outras, sem repetir
+        ("77", [9003, 9001, 9002]),  # saiu da assessoria
+    ],
+)
+def test_antiga_e_procurada_primeiro_na_corretora_que_a_listou(
+    rodar: Rodar, portal: Portal, tmp_path: Path, listada_em: str, consultadas: list[int]
+) -> None:
+    portal.apolices = {9002: [(numero(5), "2026-03-10")]}
+    arquivo = conhecidas(tmp_path, {numero(5): "2026-03-10"}, [numero(5)], listada_em)
+    resumo, pacote = rodar("--conhecidas", arquivo)
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 0)
+    assert list(pacote["apolices"]) == [numero(5)]
+    antigas = [
+        c["CodigoPessoaCorretor"]
+        for r, c in portal.pedidos
+        if r == LISTA and c["DataInicio"].startswith("2026-03-10")
+    ]
+    assert antigas == [*consultadas, 9002]  # a última abre a apólice
+
+
+@pytest.mark.navegador
 def test_portal_vazio_com_apolice_conhecida_no_periodo(
     rodar: Rodar, portal: Portal, tmp_path: Path
 ) -> None:
     portal.apolices = {}
     arquivo = conhecidas(tmp_path, {numero(1): "2026-12-01"}, [])
     assert rodar("--conhecidas", arquivo)[0]["codigo"] == "portal_vazio"
+
+
+_UMA = '{"apolices": {"1": {"emissao": "2026-12-01", "listada_em": "9001"}}, "refazer": []}'
 
 
 def test_arquivo_de_conhecidas_ausente_e_primeira_carga(tmp_path: Path) -> None:
@@ -529,8 +561,10 @@ def test_arquivo_de_conhecidas_ausente_e_primeira_carga(tmp_path: Path) -> None:
     [
         ('{"apolices": {}, "refazer": []}', 0o644, "arquivo_inseguro"),
         ("{", 0o600, "arquivo_formato"),
-        ('{"apolices": {"x": "2026-12-01"}, "refazer": []}', 0o600, "arquivo_formato"),
-        ('{"apolices": {"1": "ontem"}, "refazer": []}', 0o600, "arquivo_formato"),
+        (_UMA.replace('"1"', '"x"'), 0o600, "arquivo_formato"),
+        (_UMA.replace("2026-12-01", "ontem"), 0o600, "arquivo_formato"),
+        (_UMA.replace('"9001"', '""'), 0o600, "arquivo_formato"),
+        ('{"apolices": {"1": "2026-12-01"}, "refazer": []}', 0o600, "arquivo_formato"),
         ('{"apolices": {}, "refazer": ["1"]}', 0o600, "arquivo_formato"),
         ('{"apolices": {}, "refazer": [], "nome": 1}', 0o600, "arquivo_formato"),
     ],

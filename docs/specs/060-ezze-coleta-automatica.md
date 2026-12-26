@@ -53,8 +53,8 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 19. Os números da Ezze **não entram em Metas** nem em comissão sem o sim do Enzo.
 
 ## Processos, papel do banco e reserva
-- **Leitor** (`app.ezze.leitura`): fala com o Chrome e não recebe credencial de banco (spec 057, regra 1). Grava um pacote JSON (pasta 0700, apagado em 30 dias), também quando falha, com o código do motivo.
-- **Gravador** (`app.ezze.gravar`): não abre navegador; confere o pacote de novo, grava numa transação, avisa e escreve o arquivo de apólices conhecidas que o leitor usa na rodada seguinte (números e datas, 0600). Roda como `crm_owner`; a troca para papel estreito segue a spec 057.
+- **Leitor** (`app.ezze.leitura`): fala com o Chrome e não recebe credencial de banco (spec 057, regra 1). Grava um pacote JSON (pasta 0700, apagado em 30 dias), também quando falha, com o código do motivo. Só passa leitura para os hosts da Ezze (`GET`, `obter-*`, `listar-*`), em qualquer aba do Chrome enquanto o bloco dura; janela aberta pela aba ou service worker encerra com `formato_novo`. SIGTERM e SIGINT devolvem a aba e geram o pacote com `interrompida`.
+- **Gravador** (`app.ezze.gravar`): não abre navegador; confere o pacote de novo, grava numa transação, avisa e escreve o arquivo de apólices conhecidas que o leitor usa na rodada seguinte (0600): `{"apolices": {"<número>": {"emissao": "AAAA-MM-DD", "listada_em": "<código>"}}, "refazer": ["<número>"]}`. `listada_em` é o código (o do vínculo, regra 2) de uma corretora que listou a apólice, não o da líder, que pode ser nulo. A apólice a refazer e fora do período é procurada primeiro nessa corretora e, só se faltar, em todas. Roda como `crm_owner`; a troca para papel estreito segue a spec 057.
 - Reserva: não há hoje importação manual da Ezze. O gravador aceita um pacote antigo por comando.
 
 ## Modelo de dados
