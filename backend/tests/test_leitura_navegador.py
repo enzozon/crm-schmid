@@ -196,6 +196,20 @@ def test_mesmo_resultado_do_caminho_no_mesmo_processo(cenario: Cenario) -> None:
     assert sql(cenario.engine, base, t=cenario.tenant) == sql(cenario.engine, base, t=outro) != []
 
 
+def test_comando_passa_o_prazo_da_rodada_as_consultas(cenario: Cenario) -> None:
+    prazos: list[float] = []
+
+    def consultas(_http: Any, *, prazo: float = 0) -> Falsas:
+        prazos.append(prazo)
+        return Falsas()
+
+    cenario.mp.setattr(lt, "Consultas", consultas)
+    cenario.navegador()
+    antes = time.monotonic()
+    assert cenario.rodar("ezze") == 0
+    assert antes + lt._PRAZO_RODADA_S <= prazos[0] <= time.monotonic() + lt._PRAZO_RODADA_S
+
+
 def test_sessao_caida_reserva_e_entra_uma_vez(cenario: Cenario) -> None:
     cenario.navegador(SESSAO_CAIDA)
     assert cenario.rodar("ezze") == 0
