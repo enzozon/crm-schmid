@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -920,6 +920,74 @@ def test_pendencias_da_publicacao_avisam_so_quando_muda(
     assert ultima == 2
     mensagens = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
     assert all("2 pendência(s)" in m and m.endswith("/producao/nao-vinculados") for m in mensagens)
+
+
+@pytest.mark.parametrize(
+    ("cortes", "ultimo"),
+    [
+        (["2026-11-24", "2026-12-02"], "24/11/2026"),
+        (["2026-10-30", "2026-12-02"], "30/10/2026"),  # novembro inteiro sem corte
+        (["2026-11-30", "2026-12-02"], None),  # segunda-feira, último dia útil
+        (["2026-11-24"], None),  # ainda sem corte no mês novo
+        (["2026-12-02"], None),  # primeiro mês de uso
+        (["2026-09-10", "2026-11-30", "2026-12-02"], None),  # mês mais antigo não gera aviso
+        (["2026-09-10", "2026-10-02"], None),
+    ],
+)
+def test_avisa_uma_vez_o_mes_sem_posicao_final(
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    cortes: list[str],
+    ultimo: str | None,
+) -> None:
+    gestor = equipe["gestor"]
+    cliente = _telegram_configurado(monkeypatch)
+    # prévia no fim do mês não é posição publicada; Prêmio Aceito não é corte
+    lotes = [("bi_xlsx", "ativo", c) for c in cortes]
+    lotes += [("bi_xlsx", "previa", "2026-11-30"), ("premio_aceito_xls", "ativo", "2026-12-01")]
+    with owner_engine.begin() as conn:
+        for fonte, situacao, ref in lotes:
+            conn.execute(
+                text("""
+                INSERT INTO importacoes_producao
+                    (tenant_id, fonte, referencia, situacao, importado_por, confirmado_em)
+                VALUES (:t, CAST(:f AS fonte_producao), CAST(:r AS date),
+                        CAST(:s AS situacao_importacao), :u,
+                        CASE WHEN :s = 'ativo' THEN now() END)
+            """),
+                {"t": gestor.tenant, "f": fonte, "r": ref, "s": situacao, "u": gestor.id},
+            )
+    esperado = int(ultimo is not None)
+    hoje = date(2026, 12, 3)
+    assert avisos._avisar_mes_sem_final(owner_engine, cliente, hoje) == esperado
+    _avisos_antigos(owner_engine, 3 * 24 * 60)
+    assert avisos._avisar_mes_sem_final(owner_engine, cliente, date(2026, 12, 7)) == 0
+    textos = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert len(textos) == esperado
+    if ultimo:
+        assert textos[0].startswith("Robô Bradesco: 11/2026 ficou sem a posição final.")
+        assert f"é de {ultimo}, e o mês" in textos[0]
+
+
+def test_verificar_avisa_o_mes_sem_posicao_final(
+    equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gestor = equipe["gestor"]
+    cliente = _telegram_configurado(monkeypatch)
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO importacoes_producao
+                (tenant_id, fonte, referencia, situacao, importado_por, confirmado_em)
+            SELECT :t, 'mapa_pdf', r, 'ativo', :u, now()
+              FROM (SELECT date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo')::date AS d) m
+             CROSS JOIN LATERAL (VALUES (d), (d - 20)) v(r)
+        """),
+            {"t": gestor.tenant, "u": gestor.id},
+        )
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
 
 
 def test_atraso_de_coleta_conta_dia_util() -> None:

@@ -28755,6 +28755,7 @@
                   "diferente",
                   "guardado_diferente",
                   "dentro_da_tolerancia_da_importacao",
+                  "arredondamento_possivel",
                   "resumo_nao_cobre",
                   "resumo_ausente",
                   "metas_em_conferencia",

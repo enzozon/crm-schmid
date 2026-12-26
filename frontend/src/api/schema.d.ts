@@ -8555,7 +8555,7 @@ export interface components {
              */
             situacao: "confere" | "diverge" | "parcial" | "sem_prova";
             /** Motivo */
-            motivo?: ("diferente" | "guardado_diferente" | "dentro_da_tolerancia_da_importacao" | "resumo_nao_cobre" | "resumo_ausente" | "metas_em_conferencia" | "sem_dado" | "sem_acesso_metas" | "leitura_ausente" | "leitura_pendente" | "acumulado_ausente" | "fora_do_arquivo" | "sem_vinculo" | "referencia_futura" | "competencia_fechada" | "vinculo_desabilitado" | "segmentos_incompletos" | "total_divergente" | "vendas_individuais" | "manual_existente" | "revisao_antiga" | "falha") | null;
+            motivo?: ("diferente" | "guardado_diferente" | "dentro_da_tolerancia_da_importacao" | "arredondamento_possivel" | "resumo_nao_cobre" | "resumo_ausente" | "metas_em_conferencia" | "sem_dado" | "sem_acesso_metas" | "leitura_ausente" | "leitura_pendente" | "acumulado_ausente" | "fora_do_arquivo" | "sem_vinculo" | "referencia_futura" | "competencia_fechada" | "vinculo_desabilitado" | "segmentos_incompletos" | "total_divergente" | "vendas_individuais" | "manual_existente" | "revisao_antiga" | "falha") | null;
             /** Publicado */
             publicado?: string | null;
             /** Refeito */
