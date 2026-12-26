@@ -1,9 +1,9 @@
 import { MotionConfig, motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { AppShell } from '../../components/AppShell';
 import { IconChevronDown } from '../../components/Icons';
-import { Acao } from '../../components/producao/conferencia/Acao';
+import { Acao, type Andamento } from '../../components/producao/conferencia/Acao';
 import { BarraValor } from '../../components/producao/conferencia/BarraValor';
 import '../../components/producao/conferencia/conferencia.css';
 import { ConfirmarMetas } from '../../components/producao/conferencia/ConfirmarMetas';
@@ -14,6 +14,7 @@ import { Numero } from '../../components/producao/conferencia/Numero';
 import { Sanfona, type ItemSanfona } from '../../components/producao/conferencia/Sanfona';
 import {
   centavos,
+  comPonto,
   mesesDaLista,
   nomeDoMes,
   notaDaLinha,
@@ -40,6 +41,23 @@ function useLarga(): boolean {
     return () => mq.removeEventListener('change', mudou);
   }, []);
   return larga;
+}
+
+/** Duas travas que não dependem de a tela redesenhar: resposta de antes de recomeçar e segundo clique. */
+function useGuardas() {
+  const vez = useRef(0);
+  const ocupado = useRef(false);
+  const recomecou = useCallback(() => { vez.current += 1; }, []);
+  const seguir = useCallback(() => {
+    const minha = vez.current;
+    return () => vez.current === minha;
+  }, []);
+  const umPorVez = useCallback(async (tarefa: () => Promise<void>) => {
+    if (ocupado.current) return;
+    ocupado.current = true;
+    try { await tarefa(); } finally { ocupado.current = false; }
+  }, []);
+  return { recomecou, seguir, umPorVez };
 }
 
 const ler = (mes: string, signal?: AbortSignal) =>
@@ -82,10 +100,10 @@ export function ConferenciaPage() {
   const [ver, setVer] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<Seguradora | null>(null);
-  const [feitos, setFeitos] = useState<Record<string, string>>({});
+  const [andamentos, setAndamentos] = useState<Record<string, Andamento>>({});
   const [aviso, setAviso] = useState('');
   const larga = useLarga();
-  const vez = useRef(0); // muda quando a tela recomeça: resposta de antes não entra
+  const { recomecou, seguir, umPorVez } = useGuardas();
   const resultado = useRef<HTMLDivElement>(null);
   const lateral = useRef<HTMLElement>(null);
 
@@ -99,18 +117,32 @@ export function ConferenciaPage() {
     setDados(null);
     setErro('');
     setVer(null);
-    setFeitos({});
+    setAndamentos({});
     setAviso('');
-    vez.current += 1;
+    recomecou();
     setMes(novo);
     setLeitura((n) => n + 1);
   };
 
+  const andar = (s: Seguradora, a: Andamento) => setAndamentos((antes) => ({ ...antes, [s.seguradora]: a }));
+  const lerPortal = (s: Seguradora) => umPorVez(async () => {
+    const vale = seguir();
+    andar(s, { pedindo: true });
+    let fim: Andamento;
+    try {
+      await apiFetch(`/producao/conferencia/${encodeURIComponent(s.seguradora)}/leitura`, { method: 'POST' });
+      // A diferença continua na lista: só some quando a leitura terminar e o valor bater.
+      fim = { feito: 'Leitura pedida. Confira de novo quando ela terminar.' };
+    } catch (e) {
+      fim = { erro: `A leitura não foi confirmada. ${comPonto(textoErro(e))}` };
+    }
+    if (vale()) andar(s, fim);
+  });
   const metasEnviadas = async (s: Seguradora) => {
-    const minha = vez.current;
+    const vale = seguir();
     setConfirmar(null);
     setAviso('');
-    setFeitos((f) => ({ ...f, [s.seguradora]: 'Metas atualizadas' }));
+    andar(s, { feito: 'Metas atualizadas' });
     // O botão que abriu a confirmação some: o foco vai para a folha, se aberta, ou para o resultado.
     requestAnimationFrame(() => {
       const naFolha = document.querySelector<HTMLElement>('.conf-folha[open] .conf-fechar');
@@ -118,15 +150,16 @@ export function ConferenciaPage() {
     });
     try {
       const [novos] = await Promise.all([ler(mes), new Promise((ok) => setTimeout(ok, TEMPO_DO_FEITO))]);
-      if (vez.current !== minha) return;
+      if (!vale()) return;
       setDados(novos);
-      setFeitos((f) => Object.fromEntries(Object.entries(f).filter(([codigo]) => codigo !== s.seguradora)));
+      andar(s, {});
     } catch (e) {
-      if (vez.current === minha) setAviso(`As Metas foram atualizadas, mas a tela não leu os valores novos. ${textoErro(e)}`);
+      if (vale()) setAviso(`As Metas foram atualizadas, mas a tela não leu os valores novos. ${textoErro(e)}`);
     }
   };
   const acao = (s: Seguradora, botaoLargo = false) => (
-    <Acao s={s} feito={feitos[s.seguradora]} larga={botaoLargo} onAtualizar={() => setConfirmar(s)} />
+    <Acao s={s} andamento={andamentos[s.seguradora]} larga={botaoLargo}
+      onAgir={() => (s.acao === 'ler_portal' ? void lerPortal(s) : setConfirmar(s))} />
   );
 
   const de = (...estados: Seguradora['estado'][]) => (dados?.seguradoras ?? []).filter((s) => estados.includes(s.estado));
@@ -134,7 +167,7 @@ export function ConferenciaPage() {
   const linhas = (lista: Seguradora[]) => lista.map((s) => {
     const valor = centavos(s.valor);
     return <Linha key={s.seguradora} nome={s.nome} valor={valor === null ? 'sem dado' : reais(valor)} nota={notaDaLinha(s)}>
-      {s.acao || feitos[s.seguradora] ? <span className="conf-acoes">{acao(s)}</span> : null}
+      {s.acao || andamentos[s.seguradora]?.feito ? <span className="conf-acoes">{acao(s)}</span> : null}
     </Linha>;
   });
   const itens: ItemSanfona[] = [

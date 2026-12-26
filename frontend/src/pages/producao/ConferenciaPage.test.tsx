@@ -268,4 +268,35 @@ describe('Conferência de valores', () => {
       expect(within(painel).getByRole('button', { name: 'Atualizar as Metas com Justos' })).toBeInTheDocument();
     });
   });
+
+  describe('Ler o portal de novo', () => {
+    const BRAD: Seguradora = { ...BRADESCO, acao: 'ler_portal' };
+    const NOME = { name: 'Ler o portal de novo com Bradesco' };
+
+    it('clique duplo pede uma vez, e a diferença continua na lista', async () => {
+      const chamadas = abrir({ 'GET ': () => json(lista([BRAD])), 'POST /bradesco/leitura': () => json({ id: 'x' }, 201) });
+      const botao = await screen.findByRole('button', NOME);
+      botao.click();
+      botao.click();
+      expect(await screen.findByText('Leitura pedida. Confira de novo quando ela terminar.')).toBeInTheDocument();
+      expect(chamadas.filter((c) => c.rota.startsWith('POST'))).toHaveLength(1);
+      expect(screen.getByRole('heading', { name: '1 precisa de você' })).toBeInTheDocument();
+    });
+
+    it('recusa mostra o motivo e deixa tentar de novo', async () => {
+      abrir({
+        'GET ': () => json(lista([BRAD])),
+        'POST /bradesco/leitura': () => json({ detail: 'Já há uma leitura do portal em andamento' }, 409),
+      });
+      fireEvent.click(await screen.findByRole('button', NOME));
+      expect(await screen.findByRole('alert')).toHaveTextContent('A leitura não foi confirmada. Já há uma leitura do portal em andamento.');
+      expect(screen.getByRole('button', NOME)).toBeEnabled();
+    });
+
+    it('sem dado no mês corrente, o botão fica na linha da sanfona; sem ação, não existe', async () => {
+      abrir({ 'GET ': () => json(lista([{ ...ZURICH }, { ...BRAD, estado: 'fora', valor: null, motivo: 'sem_dado' }])) });
+      fireEvent.click(await screen.findByRole('button', { name: '2 fora da conta' }));
+      expect(screen.getAllByRole('button', { name: /Ler o portal de novo/ })).toHaveLength(1);
+    });
+  });
 });

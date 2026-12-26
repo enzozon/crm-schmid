@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../../../api/client';
 import { ModalDialog } from '../../ModalDialog';
 import { Linha } from './Detalhe';
-import { centavos, maiuscula, motivo, nomeDoMes, reais, rotuloDoMes, textoErro, type PreviaMetas, type Seguradora } from './textos';
-
-const comPonto = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
+import { centavos, comPonto, maiuscula, motivo, nomeDoMes, reais, rotuloDoMes, textoErro, type PreviaMetas, type Seguradora } from './textos';
 
 /** O que dizer de um envio que falhou: só afirma "nada foi enviado" quando o servidor recusou. */
 function textoFalha(e: unknown): string {

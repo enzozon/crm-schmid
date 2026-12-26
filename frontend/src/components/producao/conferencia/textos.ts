@@ -75,3 +75,5 @@ export function notaDaLinha(s: Seguradora): string | undefined {
   if (s.motivo === 'mes_incompleto' && s.dados_ate) return `Incompleto, dados até ${diaMes(s.dados_ate)}`;
   return motivo(s.motivo);
 }
+
+export const comPonto = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
