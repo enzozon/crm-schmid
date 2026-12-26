@@ -4,12 +4,14 @@ Metas. Só dados fictícios, PostgreSQL com RLS."""
 
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as Esgotado
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
@@ -330,3 +332,192 @@ def test_isolamento_entre_inquilinos(
         corpo = ler(time_b.cliente("editor"), mes)
         assert {estado(s) for s in corpo["seguradoras"]} == {SEM_DADO}
         assert corpo["valor_total"] is None
+
+
+# --- botão das Metas ---
+
+
+def justos_aberto(engine: Engine, time: Time, valor: int = 10000) -> str:
+    """Posição da lia no mês corrente, conferida e ainda fora das Metas."""
+    r = importar(time.cliente("editor"), time, montar({ABERTA: valor}))
+    assert r.status_code == 200, r.text
+    ident: str = r.json()["id"]
+    conferir_aberta(engine, time, ident, valor)
+    return ident
+
+
+def conferir_aberta(engine: Engine, time: Time, ident: str, valor: int) -> None:
+    conferir(engine, time, ident, ABERTA)
+    [m] = sql(
+        engine,
+        "SELECT m FROM justos_renda_importacoes, jsonb_array_elements(payload->'months') m"
+        " WHERE id=:i AND m->>'month'=:m",
+        i=ident,
+        m=str(ABERTA),
+    )
+    valores = {"movimento": m.m["movement_cents"], "linhas": m.m["movement_rows"]}
+    for nome, v in (valores | {"emitida": valor, "liquida": valor}).items():
+        sql(
+            engine,
+            "UPDATE conferencias SET portal=:v,arquivo=:v,banco=:v WHERE importacao_id=:i"
+            " AND medida=:n",
+            v=v,
+            i=ident,
+            n=nome,
+        )
+
+
+def prever(cliente: Any, mes: date = ABERTA, seguradora: str = "justos") -> Any:
+    return cliente.get(f"{ROTA}/{seguradora}/metas", params={"mes": str(mes)})
+
+
+def enviar(cliente: Any, versao: str, mes: date = ABERTA, seguradora: str = "justos") -> Any:
+    corpo = {"mes": str(mes), "versao": versao}
+    return cliente.post(f"{ROTA}/{seguradora}/metas", json=corpo)
+
+
+def nas_metas(engine: Engine) -> list[tuple[date, str]]:
+    return [
+        (r.competencia, str(r.importacao_id))
+        for r in sql(engine, "SELECT * FROM justos_renda_competencias ORDER BY competencia")
+    ]
+
+
+def auditorias(engine: Engine) -> int:
+    return int(sql(engine, "SELECT count(*) AS n FROM auditoria_metas")[0].n)
+
+
+def test_previa_nao_grava_e_o_envio_usa_a_publicacao(time_a: Time, owner_engine: Engine) -> None:
+    ident = justos_aberto(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    s = da(ler(editor, ABERTA), "justos")
+    assert (*estado(s), s["nao_enviado_metas"], s["acao"]) == (
+        "bate",
+        None,
+        True,
+        "atualizar_metas",
+    )
+    antes = auditorias(owner_engine)
+    r = prever(editor)
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert (p["antes"], p["depois"]) == (None, "100.00")
+    assert {"mes": str(ABERTA), "antes": None, "depois": "100.00", "fecha": False} in p["meses"]
+    assert (p["corretoras"], p["motivo_sem_corretoras"]) == (None, "origem_sem_corretora")
+    assert prever(editor).json() == p
+    assert nas_metas(owner_engine) == [] and auditorias(owner_engine) == antes
+
+    r = enviar(editor, p["versao"])
+    assert r.status_code == 200, r.text
+    assert estado(r.json()) == ("bate", None)
+    assert (r.json()["metas"], r.json()["acao"], r.json()["nao_enviado_metas"]) == (
+        "100.00",
+        None,
+        False,
+    )
+    assert (ABERTA, ident) in nas_metas(owner_engine)
+    [aud] = sql(
+        owner_engine,
+        "SELECT operador FROM auditoria_metas WHERE operador LIKE 'editor:%'"
+        " AND depois::text LIKE :i",
+        i=f"%{ident}%",
+    )
+    assert aud.operador == f"editor:{time_a.ids['editor']}"
+    # já enviado: não há o que fazer, e repetir não grava
+    assert prever(editor).status_code == 409
+    assert enviar(editor, p["versao"]).status_code == 409
+
+
+def test_valor_muda_entre_a_previa_e_o_envio(time_a: Time, owner_engine: Engine) -> None:
+    ident = justos_aberto(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    assert enviar(editor, prever(editor).json()["versao"]).status_code == 200
+    r = importar(editor, time_a, montar({ABERTA: 13000}, idade=30))
+    novo = r.json()["id"]
+    # posição nova ainda sem conferência: diferença à vista, sem botão
+    s = da(ler(editor, ABERTA), "justos")
+    assert (s["estado"], s["acao"], s["falta"]) == ("nao_bate", None, "30.00")
+    assert prever(editor).status_code == 409
+    conferir_aberta(owner_engine, time_a, novo, 13000)
+    s = da(ler(editor, ABERTA), "justos")
+    assert (s["onde"], s["acao"]) == ("metas", "atualizar_metas")
+    p = prever(editor).json()
+    assert (p["antes"], p["depois"]) == ("100.00", "130.00")
+
+    ultimo = importar(editor, time_a, montar({ABERTA: 15000}, idade=1)).json()["id"]
+    conferir_aberta(owner_engine, time_a, ultimo, 15000)
+    r = enviar(editor, p["versao"])
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "O valor mudou desde a prévia. Confira de novo",
+    )
+    assert (ABERTA, ident) in nas_metas(owner_engine)
+    assert enviar(editor, prever(editor).json()["versao"]).json()["metas"] == "150.00"
+
+
+def test_dois_envios_ao_mesmo_tempo(time_a: Time, owner_engine: Engine) -> None:
+    justos_aberto(owner_engine, time_a)
+    clientes = [time_a.cliente("editor"), time_a.cliente("editor")]
+    versao = prever(clientes[0]).json()["versao"]
+    antes = auditorias(owner_engine)
+    with ThreadPoolExecutor(2) as pool:
+        # os dois chegam com a trava ocupada: nenhum decide antes do outro começar
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))"),
+                {"k": f"justos:{time_a.tenant}"},
+            )
+            envios = [pool.submit(enviar, c, versao) for c in clientes]
+            with pytest.raises(Esgotado):
+                envios[0].result(timeout=1)
+            assert not envios[1].done()
+        respostas = [e.result(timeout=20) for e in envios]
+    assert sorted(r.status_code for r in respostas) == [200, 409]
+    assert auditorias(owner_engine) > antes
+
+
+def test_mes_fechado_nao_tem_botao(time_a: Time, owner_engine: Engine) -> None:
+    com_justos(owner_engine, time_a)
+    sql(owner_engine, "DELETE FROM justos_renda_competencias")
+    editor = time_a.cliente("editor")
+    s = da(ler(editor, FECHADA), "justos")
+    assert (s["nao_enviado_metas"], s["acao"]) == (True, None)
+    r = prever(editor, FECHADA)
+    assert (r.status_code, r.json()["detail"]) == (409, "Mês fechado")
+    assert enviar(editor, "0" * 64, FECHADA).status_code == 409
+    assert nas_metas(owner_engine) == []
+
+
+def test_diferente_do_portal_nao_vai_as_metas(time_a: Time, owner_engine: Engine) -> None:
+    justos_aberto(owner_engine, time_a)
+    sql(
+        owner_engine,
+        "UPDATE conferencias SET situacao='diverge',motivo='calculo' WHERE medida='liquida'",
+    )
+    editor = time_a.cliente("editor")
+    assert da(ler(editor, ABERTA), "justos")["acao"] is None
+    assert prever(editor).status_code == 409
+    assert enviar(editor, "0" * 64).status_code == 409
+    assert nas_metas(owner_engine) == []
+
+
+def test_envio_so_do_editor_e_do_inquilino(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    justos_aberto(owner_engine, time_a)
+    versao = prever(time_a.cliente("editor")).json()["versao"]
+    for quem in ("lia", "davi", "gestor"):
+        cliente = time_a.cliente(quem)
+        assert prever(cliente).status_code == 403, quem
+        assert enviar(cliente, versao).status_code == 403, quem
+    assert da(ler(time_a.cliente("lia"), ABERTA), "justos")["acao"] is None
+    assert enviar(time_b.cliente("editor"), versao).status_code == 409
+    assert nas_metas(owner_engine) == []
+
+
+def test_bradesco_nao_tem_envio(time_a: Time, owner_engine: Engine, bradesco: uuid.UUID) -> None:
+    bi_do_dia_seguinte(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    assert da(ler(editor, COMPETENCIA), "bradesco")["acao"] is None
+    assert prever(editor, COMPETENCIA, "bradesco").status_code == 409
+    assert enviar(editor, "0" * 64, COMPETENCIA, "bradesco").status_code == 409

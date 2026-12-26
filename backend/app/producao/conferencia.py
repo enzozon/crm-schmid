@@ -5,6 +5,8 @@ Não faz conta nova: resume as linhas que o fechamento mensal já monta, com a m
 O que não se sabe sai nulo, com motivo.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
@@ -12,13 +14,14 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth.deps import DbDep, UsuarioAtual
 from app.base_corretores.dias_uteis import proxima_visita
-from app.justos.rotas import hoje_sp
+from app.justos.rotas import abertura_justos, hoje_sp, publicar
+from app.metas.contexto import Contexto, Ctx, contexto
 from app.producao import bradesco_conferencia
 from app.producao.consultas import SEM_VINCULO
 from app.producao.fechamento import (
@@ -82,6 +85,30 @@ class DetalheConferencia(SeguradoraConferencia):
     corretoras: list[CorretoraConferencia] | None
     corretoras_batem: int | None = None
     motivo_sem_corretoras: str | None = None
+
+
+class MesMetas(BaseModel):
+    mes: date
+    antes: Decimal | None  # nulo: o mês ainda não estava nas Metas
+    depois: Decimal | None
+    fecha: bool  # a publicação passa ao mês seguinte e este não muda mais
+
+
+class PreviaMetas(BaseModel):
+    seguradora: str
+    mes: date
+    antes: Decimal | None
+    depois: Decimal | None
+    # A publicação leva a posição inteira: todos os meses abertos que ela muda, com o pedido.
+    meses: list[MesMetas]
+    corretoras: list[CorretoraConferencia] | None = None
+    motivo_sem_corretoras: str | None = None
+    versao: str
+
+
+class EnvioMetas(BaseModel):
+    mes: Mes
+    versao: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 @dataclass
@@ -224,6 +251,65 @@ def _resumir(codigo: str, nome: str, mes: date, lido: _Leitura) -> SeguradoraCon
     return item
 
 
+def _justos_da_tela(db: Session, tenant: UUID, mes: date, editor: bool) -> SeguradoraConferencia:
+    return _resumir("justos", "Justos", mes, _ler_justos(db, tenant, mes, editor))
+
+
+PUBLICADO_JUSTOS = """
+SELECT c.competencia, m.mes
+  FROM justos_renda_competencias c
+  JOIN justos_renda_importacoes i ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
+ CROSS JOIN LATERAL jsonb_array_elements(i.payload->'months') AS m(mes)
+ WHERE c.tenant_id = :t AND c.competencia >= :a
+   AND CAST(m.mes->>'month' AS date) = c.competencia
+"""
+
+
+def _previa(ctx: Contexto, mes: date, item: SeguradoraConferencia) -> PreviaMetas:
+    """O que a publicação que já existe faria agora. Quem decide é ela: roda de verdade dentro de um
+    savepoint, que é desfeito. As recusas dela chegam como 409."""
+    abertura = abertura_justos(ctx.db, ctx.tenant)
+    if mes < abertura:
+        raise HTTPException(409, "Mês fechado")
+    if item.estado == "fora" or item.onde == "crm" or item.portal is None:
+        raise HTTPException(409, "O valor do CRM ainda não foi confirmado com o portal")
+    posicao = ctx.sql(POSICAO_JUSTOS, t=ctx.tenant, m=mes).one()
+
+    def publicado() -> dict[date, dict[str, int]]:
+        linhas = ctx.sql(PUBLICADO_JUSTOS, t=ctx.tenant, a=abertura)
+        return {r.competencia: _medidas_justos(r.mes) for r in linhas}
+
+    antes = publicado()
+    ensaio = ctx.db.begin_nested()
+    try:
+        publicar(posicao.id, ctx)
+        depois, nova_abertura = publicado(), abertura_justos(ctx.db, ctx.tenant)
+    finally:
+        ensaio.rollback()
+    mudam = [m for m in sorted(antes | depois) if antes.get(m) != depois.get(m)]
+    if mes not in mudam:
+        raise HTTPException(409, "As Metas já têm o valor deste mês, ou ele não pode ser enviado")
+
+    def liquida(lado: dict[date, dict[str, int]], m: date) -> Decimal | None:
+        return _valor(lado[m]["liquida"], "liquida") if m in lado else None
+
+    meses = [
+        MesMetas(mes=m, antes=liquida(antes, m), depois=liquida(depois, m), fecha=m < nova_abertura)
+        for m in mudam
+    ]
+    visto = [str(posicao.id), str(mes), str(abertura), str(nova_abertura)]
+    visto += [json.dumps([str(m), antes.get(m), depois.get(m)], sort_keys=True) for m in mudam]
+    return PreviaMetas(
+        seguradora="justos",
+        mes=mes,
+        antes=liquida(antes, mes),
+        depois=liquida(depois, mes),
+        meses=meses,
+        motivo_sem_corretoras="origem_sem_corretora",  # a posição publicada só tem o mês inteiro
+        versao=hashlib.sha256(json.dumps(visto).encode()).hexdigest(),
+    )
+
+
 # Quem tem meta ou produção e nenhuma conferência: aparece, sem valor.
 OUTRAS = """
 SELECT s.codigo, s.nome FROM seguradoras s
@@ -263,8 +349,14 @@ def _montar(
     editor, gestor = _editor(db), usuario.papel == "gestor"
     saida = []
     if so in (None, "justos") and (editor or _titular(db, usuario)):
-        lido = _ler_justos(db, usuario.tenant_id, mes, editor)
-        saida.append(_resumir("justos", "Justos", mes, lido))
+        item = _justos_da_tela(db, usuario.tenant_id, mes, editor)
+        if editor and (item.nao_enviado_metas or item.onde == "metas"):
+            try:
+                _previa(contexto(db), mes, item)
+                item.acao = "atualizar_metas"
+            except HTTPException:
+                pass  # a publicação recusaria: sem botão
+        saida.append(item)
     if so in (None, "bradesco") and gestor:
         lido = _ler_bradesco(db, usuario, mes, editor)
         saida.append(_resumir("bradesco", "Bradesco", mes, lido))
@@ -383,3 +475,31 @@ def detalhar(seguradora: str, db: DbDep, usuario: InternoDep, mes: Mes) -> Detal
         corretoras_batem=batem,
         motivo_sem_corretoras=motivo,
     )
+
+
+def _previa_de(ctx: Contexto, seguradora: str, mes: date) -> PreviaMetas:
+    ctx.exige_editor()
+    if seguradora != "justos":
+        # O acumulado do Bradesco entra nas Metas sozinho, pela importação do BI, e as outras não
+        # têm publicação: não há caminho existente que a tela possa chamar.
+        raise HTTPException(409, "Esta seguradora não tem envio às Metas por aqui")
+    return _previa(ctx, mes, _justos_da_tela(ctx.db, ctx.tenant, mes, ctx.editor))
+
+
+@router.get("/{seguradora}/metas", responses={409: {}})
+def prever_metas(seguradora: str, ctx: Ctx, mes: Mes) -> PreviaMetas:
+    return _previa_de(ctx, seguradora, mes)
+
+
+@router.post("/{seguradora}/metas", responses={409: {}})
+def atualizar_metas(
+    seguradora: str, entrada: EnvioMetas, ctx: Ctx, usuario: InternoDep
+) -> SeguradoraConferencia:
+    """Publica pela rota da Justos, só se o resultado for o que a prévia mostrou."""
+    ctx.exige_editor()
+    # A mesma trava da publicação e da importação: ninguém muda a posição entre conferir e gravar.
+    ctx.sql("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))", k=f"justos:{ctx.tenant}")
+    if _previa_de(ctx, seguradora, entrada.mes).versao != entrada.versao:
+        raise HTTPException(409, "O valor mudou desde a prévia. Confira de novo")
+    publicar(ctx.sql(POSICAO_JUSTOS, t=ctx.tenant, m=entrada.mes).one().id, ctx)
+    return _uma(ctx.db, usuario, seguradora, entrada.mes)
