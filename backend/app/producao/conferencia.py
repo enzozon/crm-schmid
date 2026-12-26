@@ -161,6 +161,11 @@ def _ler_justos(db: Session, tenant: UUID, mes: date, editor: bool) -> _Leitura:
     posicao = db.execute(text(POSICAO_JUSTOS), {"t": tenant, "m": mes}).first()
     valores = _medidas_justos(posicao.mes) if posicao else {}
     for li in linhas:
+        if posicao is None and li.posicao is not None:
+            # Sem posição visível, a conferência é de outro titular ou de uma posição que já saiu.
+            li.situacao, li.motivo = "sem_prova", "sem_dado"
+            li.crm = li.portal = li.segundo_calculo = None
+            li.metas_divergem = False
         # Também a de outro titular, que `antiga` não vê.
         outra = li.antiga or (posicao is not None and li.posicao not in (None, posicao.id))
         if li.medida in valores and (outra or li.crm is None):

@@ -655,6 +655,26 @@ def test_posicao_de_outro_titular_nao_e_a_conferida(time_a: Time, owner_engine: 
     assert nas_metas(owner_engine) == []
 
 
+def test_sem_posicao_visivel_a_conferencia_antiga_nao_vale(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    """A única posição ativa é de outro titular, que a lia não vê; ou já não há nenhuma."""
+    editor = time_a.cliente("editor")
+    r = importar(editor, time_a, montar({ANTERIOR: 100}, fim=ANTERIOR))
+    assert r.status_code == 200, r.text
+    r = importar(editor, time_a, montar({ABERTA: 77700}, idade=1), "davi")
+    assert r.status_code == 200, r.text
+    abrir(owner_engine, time_a, ABERTA)
+    conferir_mes(owner_engine, time_a, r.json()["id"], 77700)
+    assert estado(da(ler(editor, ABERTA), "justos")) == ("bate", None)
+    item = da(ler(time_a.cliente("lia"), ABERTA), "justos")
+    assert (estado(item), lados(item)) == (("fora", "sem_dado"), [None] * 4)
+
+    sql(owner_engine, "UPDATE justos_renda_importacoes SET ativa=false")
+    item = da(ler(editor, ABERTA), "justos")
+    assert (estado(item), lados(item)) == (("fora", "sem_dado"), [None] * 4)
+
+
 def test_valor_da_posicao_diferente_do_conferido(time_a: Time, owner_engine: Engine) -> None:
     """A mesma posição, mas o valor que iria não é o que a tela mostra."""
     justos_aberto(owner_engine, time_a)

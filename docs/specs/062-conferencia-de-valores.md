@@ -34,6 +34,8 @@
 - `reativa_automatica`: verdadeiro quando o envio religa a publicação automática da coleta.
 - `versao` cobre a posição, os valores e o fechamento de cada mês, a abertura e `reativa_automatica`.
 - Cada mês de `meses[]` precisa de prova: a líquida em `confere`, na conferência da posição que vai ser publicada, e `depois` igual ao `crm` da tela. `falta_conferir` não vai às Metas, por nenhum motivo.
+- A prévia cobre a produção, que é o que vai às Metas. Se a mesma publicação mudar só a comissão de outro mês, ele não aparece em `meses[]`.
+- Sem posição visível no mês, a conferência gravada não vale: `fora`, `sem_dado`.
 - Um mês sem prova trava o envio inteiro: 409 com o mês e o que falta, na prévia e no envio, e `acao` nula. A lista usa a mesma função da prévia.
 
 `POST /producao/conferencia/{seguradora}/metas` com `mes` e `versao`: grava.
