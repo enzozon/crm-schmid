@@ -24,12 +24,12 @@ def test_horarios_encerramento_e_prazos() -> None:
         "Mon..Fri *-*-* 11:45:00",
         "Mon..Fri *-*-* 15:45:00",
     ]
-    assert "Persistent=true" in timer
+    assert "Persistent=false" in timer  # recuperar horário gastaria uma das 2 tentativas
     assert "KillMode=mixed" in service
     assert not re.search(r"^(Restart|StartLimit\w+)=", service, re.MULTILINE)
     assert _segundos(service, "TimeoutStopSec") > youse_coleta.ENCERRAR_S
     pior = 30 + youse_coleta.ESPERA_CHROME_S  # 30 s do pg_isready
-    pior += 2 * youse_coleta.PRAZO_COLETOR_S + youse_coleta.ENCERRAR_S
+    pior += 2 * (youse_coleta.PRAZO_COLETOR_S + youse_coleta.ENCERRAR_S)
     assert _segundos(service, "TimeoutStartSec") > pior
 
 

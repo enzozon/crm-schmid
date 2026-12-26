@@ -7,7 +7,8 @@ Description=CRM Schmid coleta da Youse (dias úteis)
 [Timer]
 OnCalendar=Mon..Fri *-*-* 11:45:00
 OnCalendar=Mon..Fri *-*-* 15:45:00
-Persistent=true
+# sem recuperar horário perdido: rodar ao ligar o notebook gastaria uma das 2 tentativas do dia
+Persistent=false
 
 [Install]
 WantedBy=timers.target
