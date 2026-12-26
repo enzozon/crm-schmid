@@ -13,7 +13,7 @@ import re
 import stat
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -172,6 +172,7 @@ class _Tela:
     erro: str | None = None  # visto por um ouvinte; vira falha na próxima conferência
     pedidos: list[_Pedido] = field(default_factory=list)  # só os feitos depois do último gesto
     no_ar: set[Request] = field(default_factory=set)
+    janelas: list[Page] = field(default_factory=list)  # abertas por esta aba
     ultima: float = 0
     periodo: Periodo | None = None  # o que está preenchido na tela de consulta
 
@@ -181,6 +182,10 @@ class _Tela:
         else:
             self.erro = "formato_novo"
             route.abort()
+
+    def _na_janela(self, janela: Page) -> None:
+        self.erro = "formato_novo"
+        self.janelas.append(janela)  # quem fecha é o fim do bloco, ainda com a guarda
 
     def _no_pedido(self, pedido: Request) -> None:
         partes = urlsplit(pedido.url)
@@ -213,15 +218,17 @@ class _Tela:
     def ligada(self) -> Iterator[None]:
         """Guarda e ouvintes só durante o bloco; no fim a aba volta à tela em que estava."""
         listas._sessao(self.pagina)
-        volta = self.pagina.url
+        volta, contexto = self.pagina.url, self.pagina.context
         ouvintes: list[tuple[Any, Callable[[Any], None]]] = [
             ("request", self._no_pedido),
             ("response", self._na_resposta),
             ("requestfinished", self._no_fim),
             ("requestfailed", self._na_queda),
+            ("popup", self._na_janela),
         ]
         try:
-            self.pagina.route(_EZZE, self._guardar)
+            # no contexto: a rota da aba não cobre a janela que ela abre
+            contexto.route(_EZZE, self._guardar)
             for evento, ouvinte in ouvintes:
                 self.pagina.on(evento, ouvinte)
             yield
@@ -236,9 +243,12 @@ class _Tela:
             except PlaywrightError:
                 pass  # a falha que interessa é a do bloco
             finally:
+                for janela in self.janelas:
+                    with suppress(PlaywrightError):
+                        janela.close()
                 for evento, ouvinte in ouvintes:
                     self.pagina.remove_listener(evento, ouvinte)
-                self.pagina.unroute(_EZZE, self._guardar)
+                contexto.unroute(_EZZE, self._guardar)
 
     def conferir(self) -> None:
         if self.erro:

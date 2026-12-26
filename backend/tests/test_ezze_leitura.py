@@ -257,6 +257,74 @@ def test_guarda_barra_escrita_e_sai_no_fim_mesmo_com_erro(
     assert all(not pagina._impl_obj.listeners(e) for e in ("request", "response"))
 
 
+def na_primeira_lista(portal: Portal, pagina: Page, js: str) -> None:
+    """Roda `js` na página uma vez, durante a primeira consulta de lista."""
+    feito: list[int] = []
+
+    def rodar_js(corpo: dict[str, Any]) -> None:
+        if not feito:
+            feito.append(1)
+            pagina.evaluate(f"() => {{ {js} }}")
+
+    portal.ganchos[LISTA] = rodar_js
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("opcoes", ["", ", '_blank', 'noopener'"])
+def test_janela_aberta_pela_aba_e_barrada_e_fechada(
+    rodar: Rodar, portal: Portal, pagina: Page, opcoes: str
+) -> None:
+    na_primeira_lista(
+        portal,
+        pagina,
+        f"const j = window.open('{BASE}?janela'{opcoes}); if (j) j.{_GRAVAR}",
+    )
+    pagina.context.add_init_script(f"if (location.search === '?janela') {_GRAVAR}")
+    assert rodar()[0]["codigo"] == "formato_novo"
+    pagina.wait_for_timeout(300)
+    assert portal.outros == []
+    assert pagina.context.pages == [pagina]
+
+
+@pytest.mark.navegador
+def test_janela_que_nao_grava_tambem_encerra(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    na_primeira_lista(portal, pagina, "window.open('https://outro.exemplo.test/')")
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert pagina.context.pages == [pagina]
+
+
+@pytest.mark.navegador
+def test_iframe_e_barrado(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    na_primeira_lista(
+        portal,
+        pagina,
+        "const f = document.createElement('iframe'); document.body.append(f);"
+        f"f.contentWindow.{_GRAVAR}",
+    )
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.outros == []
+
+
+@pytest.mark.navegador
+def test_aba_de_outro_portal_nao_muda(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    outra = pagina.context.new_page()
+    outra.goto("https://outro.exemplo.test/tela")
+    portal.outros.clear()
+
+    def usar(corpo: dict[str, Any]) -> None:
+        if not portal.outros:
+            outra.evaluate(
+                "() => { window.open('/janela');"
+                " return fetch('/gravar', {method: 'POST', body: '{}'}).then(r => r.text()) }"
+            )
+
+    portal.ganchos[LISTA] = usar
+    assert rodar()[0]["codigo"] == "ok"
+    assert sorted(portal.outros) == [("GET", "janela"), ("POST", "gravar")]
+    assert outra.url == "https://outro.exemplo.test/tela"
+    assert len(pagina.context.pages) == 3
+
+
 @pytest.mark.parametrize(
     ("metodo", "url", "passa"),
     [
