@@ -40,7 +40,11 @@ function abrir(rotas: Record<string, Rota>) {
     const rota = `${init?.method ?? 'GET'} ${url.pathname.slice(i + '/producao/conferencia'.length)}`;
     const corpo: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
     chamadas.push({ rota, corpo });
-    return rotas[rota]?.(url, corpo) ?? json({ detail: `sem rota ${rota}` }, 500);
+    const resposta = rotas[rota]?.(url, corpo) ?? json({ detail: `sem rota ${rota}` }, 500);
+    // como o fetch de verdade: pedido cancelado rejeita, mesmo que a resposta chegue depois
+    return Promise.race([resposta, new Promise<never>((_ok, falhar) => {
+      init?.signal?.addEventListener('abort', () => { falhar(new DOMException('cancelado', 'AbortError')); });
+    })]);
   }));
   window.history.replaceState(null, '', '/producao/conferencia');
   render(<App />);
@@ -83,6 +87,20 @@ describe('Conferência de valores', () => {
     expect(await screen.findByRole('heading', { name: 'Sem acesso aos valores' })).toBeInTheDocument();
     expect(screen.getByText(/não tem acesso às Metas/)).toBeInTheDocument();
     expect(screen.queryByText('Nada esperando você')).not.toBeInTheDocument();
+  });
+
+  it('trocar o mês descarta a resposta atrasada do anterior e guarda os centavos', async () => {
+    const meses = mesesDaLista();
+    let atrasada = (r: Response) => { void r; };
+    abrir({ 'GET ': (url) => (url.searchParams.get('mes') === meses[1]
+      ? new Promise<Response>((ok) => { atrasada = ok; })
+      : json(lista([{ ...JUSTOS, falta: '1234.56' }], { percentual: '12.3' }))) });
+    fireEvent.change(await screen.findByLabelText('Mês', {}, { timeout: 25000 }), { target: { value: meses[2] } });
+    expect(await screen.findByText('12,3%')).toBeInTheDocument();
+    atrasada(json(lista([YOUSE], { percentual: '99.9' })));
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(screen.queryByText('99,9%')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /faltam R\$\s1\.234,56/ })).toBeInTheDocument();
   });
 
   it('falha mostra o erro e deixa tentar de novo', async () => {
@@ -250,6 +268,57 @@ describe('Conferência de valores', () => {
       fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
       expect(await within(janela).findByRole('alert')).toHaveTextContent('Não deu para saber se o envio chegou');
       expect(janela).not.toHaveTextContent('Nada foi enviado');
+    });
+
+    it('envio com 503 não afirma nada, e fechar relê a lista', async () => {
+      let gravou = false;
+      abrir({
+        'GET ': () => json(lista([gravou ? BATENDO : COM_ACAO], { percentual: gravou ? '100.0' : '0.0' })),
+        'GET /justos/metas': () => json(previa()),
+        'POST /justos/metas': () => { gravou = true; return json({ detail: 'Serviço fora do ar' }, 503); },
+      });
+      const janela = await abrirPrevia();
+      await within(janela).findByRole('table');
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      expect(await within(janela).findByRole('alert')).toHaveTextContent('Não deu para saber se o envio chegou');
+      expect(janela).not.toHaveTextContent('Nada foi enviado');
+      expect(janela.contains(document.activeElement)).toBe(true);
+      fireEvent.click(within(janela).getByRole('button', { name: 'Cancelar' }));
+      expect(await screen.findByText('100,0%')).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('button', { name: /Atualizar as Metas/ })).not.toBeInTheDocument());
+    });
+
+    it('o "Entendi" não vale para a prévia seguinte', async () => {
+      abrir({
+        'GET ': () => json(lista([COM_ACAO])),
+        'GET /justos/metas': () => json(previa({ meses: [{ mes: '2026-11-01', antes: '900.00', depois: '1000.00', fecha: true }] })),
+        'POST /justos/metas': () => json({ detail: 'O valor mudou desde a prévia. Confira de novo' }, 409),
+      });
+      const janela = await abrirPrevia();
+      const caixa = { name: 'Entendi que esse mês vai fechar' };
+      fireEvent.click(await within(janela).findByRole('checkbox', caixa));
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      fireEvent.click(await within(janela).findByRole('button', { name: 'Ver nova prévia' }));
+      expect(await within(janela).findByRole('checkbox', caixa)).not.toBeChecked();
+      expect(within(janela).getByRole('button', { name: 'Confirmar envio' })).toBeDisabled();
+    });
+
+    it('fechamento forçado pelo navegador durante o envio não esconde a falha', async () => {
+      let recusar = (r: Response) => { void r; };
+      abrir({
+        'GET ': () => json(lista([COM_ACAO])),
+        'GET /justos/metas': () => json(previa()),
+        'POST /justos/metas': () => new Promise<Response>((ok) => { recusar = ok; }),
+      });
+      const janela = await abrirPrevia();
+      await within(janela).findByRole('table');
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      await within(janela).findByRole('button', { name: 'Enviando às Metas…' });
+      janela.removeAttribute('open');
+      fireEvent(janela, new Event('close'));
+      expect(janela).toHaveAttribute('open');
+      recusar(json({ detail: 'Sem permissão' }, 403));
+      expect(await within(janela).findByRole('alert')).toHaveTextContent('Sem permissão. Nada foi enviado às Metas.');
     });
 
     it('prévia recusada mostra o motivo e não oferece envio', async () => {

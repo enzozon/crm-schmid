@@ -15,7 +15,7 @@
 :root[data-theme='light'] .conf {
   --conf-ok: #2f8a52;
   --conf-ruim: #c0392f;
-  --conf-espera: #a3a8ae;
+  --conf-espera: #7f868e;
   --conf-no: #8d949d;
   --conf-suave: var(--text-muted);
 }
@@ -176,6 +176,7 @@
 .conf-feito { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--conf-ok) 14%, transparent); font-weight: 600; color: var(--success-text); }
 .conf-acao-erro { flex-basis: 100%; order: 1; font-size: 15px; color: var(--error-text); }
 .conf-sanfona-dentro .conf-acoes { margin: 8px 0 6px; }
+.conf-previa:focus { outline: none; }
 .conf-previa { display: grid; gap: 18px; }
 .conf-previa .alert { font-size: 15px; }
 .conf-previa h3 { font-size: 16px; font-weight: 600; }

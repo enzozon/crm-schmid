@@ -138,6 +138,18 @@ export function ConferenciaPage() {
     }
     if (vale()) andar(s, fim);
   });
+  const fecharConfirmacao = async (reler: boolean) => {
+    setConfirmar(null);
+    if (!reler) return;
+    const vale = seguir();
+    setAviso('');
+    try {
+      const novos = await ler(mes);
+      if (vale()) setDados(novos);
+    } catch (e) {
+      if (vale()) setAviso(`Os valores abaixo podem estar velhos: a tela não conseguiu ler de novo. ${textoErro(e)}`);
+    }
+  };
   const metasEnviadas = async (s: Seguradora) => {
     const vale = seguir();
     setConfirmar(null);
@@ -236,7 +248,7 @@ export function ConferenciaPage() {
             <Folha aberta={!!vista} rotulo="Detalhe da seguradora" onFechar={() => setVer(null)}>{detalhe}</Folha>
           ) : null}
           {confirmar ? (
-            <ConfirmarMetas s={confirmar} mes={mes} onFechar={() => setConfirmar(null)}
+            <ConfirmarMetas s={confirmar} mes={mes} onFechar={(reler) => void fecharConfirmacao(reler)}
               onEnviado={() => void metasEnviadas(confirmar)} />
           ) : null}
         </div>

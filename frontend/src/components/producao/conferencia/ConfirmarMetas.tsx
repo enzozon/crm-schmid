@@ -7,7 +7,7 @@ import { centavos, comPonto, maiuscula, motivo, nomeDoMes, reais, rotuloDoMes, t
 /** O que dizer de um envio que falhou: só afirma "nada foi enviado" quando o servidor recusou. */
 function textoFalha(e: unknown): string {
   if (!(e instanceof ApiError) || e.status >= 500) {
-    return 'Não deu para saber se o envio chegou às Metas. Veja a nova prévia: ela mostra o valor que está nas Metas agora.';
+    return 'Não deu para saber se o envio chegou às Metas. Ao fechar esta janela, a lista mostra os valores de agora.';
   }
   const texto = comPonto(e.detail ?? (e.status === 409 ? 'O valor mudou desde a prévia' : e.message));
   return texto.includes('Nada foi enviado') ? texto : `${texto} Nada foi enviado às Metas.`;
@@ -51,7 +51,7 @@ function Previa({ p }: { p: PreviaMetas }) {
 }
 
 export function ConfirmarMetas({ s, mes, onFechar, onEnviado }: {
-  s: Seguradora; mes: string; onFechar: () => void; onEnviado: () => void;
+  s: Seguradora; mes: string; onFechar: (reler: boolean) => void; onEnviado: () => void;
 }) {
   const [previa, setPrevia] = useState<PreviaMetas | null>(null);
   const [falha, setFalha] = useState('');
@@ -59,6 +59,8 @@ export function ConfirmarMetas({ s, mes, onFechar, onEnviado }: {
   const [enviando, setEnviando] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const travado = useRef(false); // o segundo clique chega antes de a tela redesenhar
+  const reler = useRef(false); // depois de um envio que falhou, a lista atrás pode estar velha
+  const corpo = useRef<HTMLDivElement>(null);
   const rota = `/producao/conferencia/${encodeURIComponent(s.seguradora)}/metas`;
 
   useEffect(() => {
@@ -75,6 +77,7 @@ export function ConfirmarMetas({ s, mes, onFechar, onEnviado }: {
     setFalha('');
     setCiente(false);
     setTentativa((n) => n + 1);
+    corpo.current?.focus(); // o botão clicado some
   };
   const enviar = async () => {
     if (!previa || travado.current) return;
@@ -86,19 +89,22 @@ export function ConfirmarMetas({ s, mes, onFechar, onEnviado }: {
     } catch (e) {
       setPrevia(null); // a prévia vista já não vale como autorização
       setFalha(textoFalha(e));
+      reler.current = true;
+      corpo.current?.focus();
     } finally {
       travado.current = false;
       setEnviando(false);
     }
   };
 
+  const fechar = () => { if (!enviando) onFechar(reler.current); };
   const fecham = (previa?.meses ?? []).filter((m) => m.fecha).map((m) => nomeDoMes(m.mes, true));
   const plural = fecham.length > 1;
   return (
-    <ModalDialog open title={`Atualizar as Metas: ${s.nome}`} onClose={() => { if (!enviando) onFechar(); }}
+    <ModalDialog open title={`Atualizar as Metas: ${s.nome}`} onClose={fechar}
       footer={
         <>
-          <button type="button" className="conf-botao" disabled={enviando} onClick={onFechar}>Cancelar</button>
+          <button type="button" className="conf-botao" disabled={enviando} onClick={fechar}>Cancelar</button>
           {falha
             ? <button type="button" className="conf-botao conf-botao-principal" onClick={novaPrevia}>Ver nova prévia</button>
             : (
@@ -109,7 +115,7 @@ export function ConfirmarMetas({ s, mes, onFechar, onEnviado }: {
             )}
         </>
       }>
-      <div className="conf-previa">
+      <div ref={corpo} tabIndex={-1} className="conf-previa">
         {falha ? <p className="alert alert-error" role="alert">{falha}</p> : null}
         {!previa && !falha ? <p className="conf-suave" role="status">Lendo a prévia…</p> : null}
         {previa ? <Previa p={previa} /> : null}

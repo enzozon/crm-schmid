@@ -64,11 +64,20 @@ export function ModalDialog({
       onClose();
     };
 
+    // O Chrome fecha sozinho no Esc repetido, sem deixar barrar: quem decide fechar é `open`.
+    const handleClose = () => {
+      if (!open || dialog.open) return;
+      dialog.showModal();
+      onClose();
+    };
+
     dialog.addEventListener('cancel', handleCancel);
+    dialog.addEventListener('close', handleClose);
     return () => {
       dialog.removeEventListener('cancel', handleCancel);
+      dialog.removeEventListener('close', handleClose);
     };
-  }, [onClose]);
+  }, [open, onClose]);
 
   const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
     // detail > 1: 2º clique de um duplo; a janela encolheu e ele caiu no fundo
