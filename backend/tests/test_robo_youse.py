@@ -1585,11 +1585,11 @@ def test_envio_falho_so_tenta_de_novo_depois_de_15_minutos(
 ) -> None:
     tentativas: list[str] = []
 
-    def falhar_na_primeira(texto: str, _cliente: Any = None) -> bool:
+    def falhar(texto: str, _cliente: Any = None) -> bool:
         tentativas.append(texto)
-        return len(tentativas) > 1
+        return False
 
-    monkeypatch.setattr(avisos, "enviar", falhar_na_primeira)
+    monkeypatch.setattr(avisos, "enviar", falhar)
     _rodar_voltas(monkeypatch, [(0, True), (91, True), (92, True), (100, True), (106, True)])
     assert len(tentativas) == 2
 
@@ -1598,6 +1598,14 @@ def test_chrome_preso_so_avisa_tenant_com_youse(
     laco: Laco, avisados: list[str], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sem_youse = criar_inquilino(owner_engine, "Sem Youse")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO seguradora_config (tenant_id, seguradora) VALUES (:t, 'excelsior')"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"t": sem_youse},
+        )
     destinos: list[Any] = []
     original = avisos.avisar
 
