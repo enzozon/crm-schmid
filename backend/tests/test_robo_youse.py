@@ -991,7 +991,7 @@ def _cair_depois_de_criar(owner_engine: Engine, gestor: Pessoa, par_id: str) -> 
         c=CRIADA,
         id=final.id,
     )
-    assert fin.recuperar(owner_engine) == 1
+    assert fin.reivindicar(owner_engine, uuid.uuid4(), seguradora="youse") is None
 
 
 def test_queda_depois_de_criar_vira_faltam_documentos(

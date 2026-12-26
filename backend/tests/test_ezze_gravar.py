@@ -126,15 +126,15 @@ def test_migracao_sobe_desce_e_recusa_com_dados(
 
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     try:
-        assert _alembic("downgrade", "0117").returncode == 0  # vazia: desce sem confirmar
+        assert _alembic("downgrade", "0118").returncode == 0  # vazia: desce sem confirmar
         assert not any(existem())
         assert _alembic("upgrade", "head").returncode == 0
         semear(owner_engine, tenant)
-        recusa = _alembic("downgrade", "0117")
+        recusa = _alembic("downgrade", "0118")
         assert recusa.returncode != 0 and "0120 recusado" in recusa.stderr
         assert totais(owner_engine) == [1, 1, 1, 1]
         monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
-        assert _alembic("downgrade", "0117").returncode == 0
+        assert _alembic("downgrade", "0118").returncode == 0
         assert not any(existem())
     finally:
         sobe = _alembic("upgrade", "head")

@@ -7,7 +7,7 @@ import { formatarInteiro, formatarPctPontos, STATUS_COMPARATIVO_LABEL } from '..
 import { NomeCorretora } from '../NomeCorretora';
 import { ProducaoVazio } from '../ProducaoStates';
 import { mesAno } from './contas';
-import { CAMINHO_CORRETORAS_JUSTOS } from './referencia';
+import { linkFicha, normalizar } from './referencia';
 import { listaMeses } from './textos';
 
 const SELO = {
@@ -32,8 +32,6 @@ const INSIGHT: Record<string, { titulo: string; icone: typeof IconBarChart; aler
 /** Negrito em valores e percentuais, sem mudar o texto. */
 const realcar = (texto: string) => texto.split(/(R\$\s?[\d.]+,\d{2}|\d+(?:,\d+)?%)/)
   .map((parte, i) => (i % 2 ? <strong key={i}>{parte}</strong> : parte));
-
-const normalizar = (texto: string) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export const NOTA_APOLICES = 'Emitida, cancelada e líquida vêm das apólices. Em mês fechado o prêmio emitido não muda mais e pode diferir da emitida. O cancelamento entra no mês em que aparece. Apólice a conferir ainda não conta como cancelada.';
 
@@ -71,7 +69,6 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
   comercial: boolean;
 }) {
   const faltantes = dados.competencias_sem_detalhe;
-  const faltantesSerie = dados.sem_producao_meses_faltantes ?? [];
   const incompleto = filtros.periodo === 'ano' && faltantes.length > 0;
   const mesFaltando = filtros.periodo === 'mes' && faltantes.length > 0;
   const comparar = !incompleto && !mesFaltando && (filtros.periodo === 'ano' || dados.fechado !== false);
@@ -93,16 +90,9 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
     (insight) => !comercial || insight.regra === 'a' || insight.regra === 'e',
   );
   const extras = [participacao, situacao, comissao].filter(Boolean).length;
-  const query = new URLSearchParams(filtros);
-  const ficha = (id: string) => `${CAMINHO_CORRETORAS_JUSTOS}/${encodeURIComponent(id)}?${query}`;
 
   return (
     <>
-      {faltantes.length > 0 && (
-        <p className="alert alert-warn" role="status">
-          {incompleto ? `ano incompleto: faltam ${listaMeses(faltantes)}` : `${listaMeses(faltantes)} faltando`}
-        </p>
-      )}
       {!comercial && !mesFaltando && (dados.total_centavos != null || dados.total_quantidade != null) && (
         <p className="just-total">
           <strong>Total do período</strong>
@@ -145,7 +135,7 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
         <div className="table-wrap">
           <div className="table-scroll">
             <table role="table" className="data-table just-ranking">
-              <caption className="sr-only">Ranking de corretoras da Justos</caption>
+              <caption className="sr-only">Detalhe do ranking da Justos</caption>
               <thead role="rowgroup">
                 <tr role="row">
                   <th scope="col">Posição</th>
@@ -165,7 +155,7 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
                       {item.posicao}º{comercial && ' na sua carteira'}
                     </td>
                     <td role="cell" className="just-nome">
-                      <Link to={ficha(item.corretor_id)} style={{ overflowWrap: 'anywhere' }}>
+                      <Link to={linkFicha(item.corretor_id, filtros)} style={{ overflowWrap: 'anywhere' }}>
                         <NomeCorretora nome={item.nome} />
                       </Link>
                     </td>
@@ -218,27 +208,6 @@ export function JustosRanking({ dados, filtros, busca, comercial }: {
             </table>
           </div>
         </div>
-      )}
-      {dados.sem_producao != null && (
-        <section className="surface-card" aria-labelledby="justos-sem-producao">
-          <h3 id="justos-sem-producao" className="surface-card-title">Corretoras sem produção desde janeiro de 2026</h3>
-          {dados.sem_producao.length > 0 ? (
-            <>
-              {faltantesSerie.length > 0 && <p className="chart-note">Nos meses com detalhe (faltam {listaMeses(faltantesSerie)}).</p>}
-              <ul className="just-chips">
-                {dados.sem_producao.map((item) => (
-                  <li key={item.corretor_id}>
-                    <Link to={ficha(item.corretor_id)} style={{ overflowWrap: 'anywhere' }}>
-                      <NomeCorretora nome={item.nome} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="chart-note">Nenhuma corretora identificada nos meses com detalhe.</p>
-          )}
-        </section>
       )}
     </>
   );

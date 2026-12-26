@@ -1,7 +1,7 @@
 """Ezze: coletas, apólices, endossos e parcelas lidos do portal (spec 060, parte 4, #589)
 
 Revision ID: 0120
-Revises: 0117
+Revises: 0118
 Create Date: 2026-12-26
 
 - ezze_coletas: uma linha por pacote gravado. `verificadas` guarda as apólices conferidas no portal
@@ -24,7 +24,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0120"
-down_revision = "0117"
+down_revision = "0118"
 branch_labels = None
 depends_on = None
 
