@@ -1576,6 +1576,7 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> bool:
 
 PAUSA_ENTRE_VOLTAS = 6.0
 CHROME_PRESO_S = 90 * 60
+AVISO_CHROME_PRESO_S = 15 * 60  # envio falho: nova tentativa só depois disso
 
 
 def _avisar_chrome_preso(engine: Engine) -> None:
@@ -1618,6 +1619,7 @@ def main(argv: list[str] | None = None) -> int:
         ultima_batida = float("-inf")
         canario = AgendaCanario()
         ocupado_desde: float | None = None
+        ultima_tentativa_aviso = float("-inf")
         while True:
             try:
                 if time.monotonic() - ultima_batida >= 60:
@@ -1650,7 +1652,11 @@ def main(argv: list[str] | None = None) -> int:
                 preparado = enviado = None
                 if ocupado_desde is None:
                     ocupado_desde = time.monotonic()
-                elif time.monotonic() - ocupado_desde > CHROME_PRESO_S:
+                elif (
+                    time.monotonic() - ocupado_desde > CHROME_PRESO_S
+                    and time.monotonic() - ultima_tentativa_aviso >= AVISO_CHROME_PRESO_S
+                ):
+                    ultima_tentativa_aviso = time.monotonic()
                     _avisar_chrome_preso(engine)
             if preparado is not None or enviado is not None:
                 # Brecha com a trava solta: a leitura dos portais a tenta a cada 5 s.

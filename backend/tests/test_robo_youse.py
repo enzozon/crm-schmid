@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -1561,6 +1562,52 @@ def test_chrome_preso_ha_mais_de_90_minutos_avisa_uma_vez_no_dia(
     _rodar_voltas(monkeypatch, [(0, True), (91, True), (200, True)])
     [texto] = avisados
     assert "Robô Youse" in texto and "há mais de 90 minutos" in texto
+
+
+def test_chrome_preso_conta_o_dia_desde_a_meia_noite(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desdes: list[datetime] = []
+    original = avisos.avisar
+
+    def espiar(*args: Any, **kwargs: Any) -> bool:
+        desdes.append(kwargs["desde"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(avisos, "avisar", espiar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (200, True)])
+    meia_noite = datetime.now(avisos.FUSO).replace(hour=0, minute=0, second=0, microsecond=0)
+    assert desdes and all(d == meia_noite for d in desdes)
+
+
+def test_envio_falho_so_tenta_de_novo_depois_de_15_minutos(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tentativas: list[str] = []
+
+    def falhar_na_primeira(texto: str, _cliente: Any = None) -> bool:
+        tentativas.append(texto)
+        return len(tentativas) > 1
+
+    monkeypatch.setattr(avisos, "enviar", falhar_na_primeira)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (92, True), (100, True), (106, True)])
+    assert len(tentativas) == 2
+
+
+def test_chrome_preso_so_avisa_tenant_com_youse(
+    laco: Laco, avisados: list[str], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sem_youse = criar_inquilino(owner_engine, "Sem Youse")
+    destinos: list[Any] = []
+    original = avisos.avisar
+
+    def espiar(engine: Engine, tenant: Any, *args: Any, **kwargs: Any) -> bool:
+        destinos.append(tenant)
+        return original(engine, tenant, *args, **kwargs)
+
+    monkeypatch.setattr(avisos, "avisar", espiar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True)])
+    assert destinos and sem_youse not in destinos
 
 
 def test_conseguir_a_trava_zera_a_contagem(
