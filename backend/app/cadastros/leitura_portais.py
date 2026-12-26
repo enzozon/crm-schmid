@@ -15,6 +15,7 @@ ligada e aplica as regras de base_corretores.leitura_portal.
 
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -65,6 +66,7 @@ _PRAZO_TRAVA_S = 600.0
 _PRAZO_NAVEGADOR_S = 600.0  # por passada
 _PRAZO_ENCERRAR_S = 10.0
 SEM_TEMPO = "sem_tempo"
+_COM_CLASSE = re.compile(r"(erro_inesperado|navegador_caiu) [A-Za-z0-9_]{1,60}")
 # WSL*: abrir o Chrome do Windows passa pelo powershell.exe
 _AMBIENTE = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR"}
 _AMBIENTE_PREFIXOS = ("LC_", "XDG_", "WSL", "PYTHON", "PLAYWRIGHT_")
@@ -152,7 +154,8 @@ def _passada(
                 stderr=subprocess.DEVNULL,  # um erro solto pode citar dado do portal
                 start_new_session=True,
             )
-        except OSError:
+        except OSError as erro:
+            print(f"{seguradora}: navegador_caiu {type(erro).__name__}", file=sys.stderr)
             return "navegador_caiu"
         try:
             codigo = filho.wait(min(_PRAZO_NAVEGADOR_S, _resta(prazo)))
@@ -160,10 +163,14 @@ def _passada(
             return "navegador_travado"
         finally:
             _encerrar(filho)
-        if codigo != 0:
-            return "navegador_caiu"
         saida.seek(0)
         resposta = saida.read(200).decode("ascii", "replace").removesuffix("\n")
+    esperado = "erro_inesperado" if codigo == 0 else "navegador_caiu"
+    if (achou := _COM_CLASSE.fullmatch(resposta)) and achou[1] == esperado:
+        print(f"{seguradora}: {resposta}", file=sys.stderr)
+        return esperado
+    if codigo != 0:
+        return "navegador_caiu"
     return resposta if resposta == OK or resposta in MOTIVOS_NAVEGADOR else RESPOSTA_INVALIDA
 
 

@@ -2,7 +2,8 @@
 
 Processo filho de leitura_portais: lê o portal no Chrome já aberto e entrega a lista por
 leitura_arquivo.escrever. Não recebe credencial nem abre conexão com o banco, e não pede a trava
-do Chrome, que é do processo pai. A saída é uma linha: `ok` ou um motivo da lista fechada.
+do Chrome, que é do processo pai. A saída é uma linha: `ok` ou um motivo da lista fechada, e no erro
+não previsto também o nome da classe dele.
 """
 
 import argparse
@@ -16,10 +17,18 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from uuid import UUID
 
-from playwright.sync_api import Error as PlaywrightError
 
-from app.cadastros import leitura_arquivo, listas
-from app.cadastros.leitura_arquivo import (
+def _so_a_classe(tipo: type[BaseException], *_: object) -> None:
+    print("navegador_caiu", tipo.__name__)
+
+
+if __name__ == "__main__":  # antes dos imports abaixo: a queda pode ser em um deles
+    sys.excepthook = _so_a_classe
+
+from playwright.sync_api import Error as PlaywrightError  # noqa: E402
+
+from app.cadastros import leitura_arquivo, listas  # noqa: E402
+from app.cadastros.leitura_arquivo import (  # noqa: E402
     LOGIN_NECESSARIO,
     MOTIVOS_NAVEGADOR,
     OK,
@@ -27,7 +36,7 @@ from app.cadastros.leitura_arquivo import (
     Coleta,
     FalhaLista,
 )
-from app.cadastros.vistoria import FalhaVistoria, cliente_youse
+from app.cadastros.vistoria import FalhaVistoria, cliente_youse  # noqa: E402
 
 _PR_SET_PDEATHSIG = 1
 
@@ -72,8 +81,8 @@ def entregar(tenant: UUID, seguradora: str, leitura: int, pasta: Path, reservado
         return motivo if motivo in MOTIVOS_NAVEGADOR else RESPOSTA_INVALIDA
     except (PlaywrightError, OSError, ValueError, KeyError, TypeError, csv.Error):
         return "falha_na_coleta_ou_no_arquivo"
-    except Exception:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só o código
-        return "erro_inesperado"
+    except Exception as erro:  # noqa: BLE001 — a mensagem pode trazer dado do portal: só a classe
+        return f"erro_inesperado {type(erro).__name__}"
     return OK
 
 

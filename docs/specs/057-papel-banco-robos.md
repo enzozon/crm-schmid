@@ -252,7 +252,9 @@ horários, freios, avisos e unit não mudaram.
    como Telegram e o segredo da Justos. Variável nova de que o navegador precise tem de entrar em `_AMBIENTE`.
 3. **Resposta do filho:** uma linha, `ok` ou um motivo de `leitura_arquivo.MOTIVOS_NAVEGADOR`. O filho filtra e o
    gravador confere de novo; qualquer outra coisa vira `navegador_resposta_invalida`. A saída de erro é descartada,
-   porque pode citar dado do portal.
+   porque pode citar dado do portal. Em `erro_inesperado` e na queda ao subir (`navegador_caiu`), a linha traz
+   também o nome da classe do erro: só letras, números e sublinhado, até 60 caracteres. O gravador registra esse
+   nome no log, nunca a mensagem nem o traceback.
 4. **Queda e demora:** cada passada tem até 10 minutos. Depois disso o filho recebe SIGTERM, para fechar a aba que
    abriu, e em 10 segundos o grupo de processos dele é morto. A leitura termina em `falha`, com
    `navegador_travado` ou `navegador_caiu`, e a próxima seguradora segue. O Chrome dos robôs continua aberto, como

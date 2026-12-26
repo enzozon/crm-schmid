@@ -308,6 +308,65 @@ def coletar(seguradora, *, reservar_login):
     assert "dado do portal" not in captura.out + captura.err
 
 
+def test_erro_inesperado_registra_so_a_classe(
+    cenario: Cenario, capfd: pytest.CaptureFixture[str]
+) -> None:
+    cenario.navegador("""
+def coletar(seguradora, *, reservar_login):
+    raise RuntimeError("Pessoa Inventada")
+""")
+    assert cenario.rodar("ezze") == 1
+    assert cenario.leituras() == [("ezze", "falha", "erro_inesperado", 0)]
+    erro = capfd.readouterr().err
+    assert "ezze: erro_inesperado RuntimeError\n" in erro
+    assert "Inventada" not in erro and "Traceback" not in erro
+
+
+def test_queda_ao_subir_registra_so_a_classe(
+    cenario: Cenario, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # o módulo de verdade, com um Playwright que não importa: nunca chega ao Chrome
+    falso = cenario.tmp / "falso" / "playwright"
+    falso.mkdir(parents=True)
+    (falso / "__init__.py").write_text(
+        "class ModuloQuebrado(Exception): pass\nraise ModuloQuebrado('Pessoa Inventada')\n"
+    )
+    cenario.mp.setenv("PYTHONPATH", str(falso.parent))
+    assert cenario.rodar("ezze") == 1
+    assert cenario.leituras() == [("ezze", "falha", "navegador_caiu", 0)]
+    erro = capfd.readouterr().err
+    assert "ezze: navegador_caiu ModuloQuebrado\n" in erro
+    assert "Inventada" not in erro and "Traceback" not in erro
+
+
+@pytest.mark.parametrize(
+    ("codigo", "resposta", "motivo"),
+    [
+        (0, "erro_inesperado Pessoa Inventada", "navegador_resposta_invalida"),
+        (0, "erro_inesperado " + "A" * 61, "navegador_resposta_invalida"),
+        (0, "erro_inesperado Inventação", "navegador_resposta_invalida"),
+        (0, "erro_inesperado A\nB", "navegador_resposta_invalida"),
+        (0, "erro_inesperado ", "navegador_resposta_invalida"),
+        (0, "timeout Inventada", "navegador_resposta_invalida"),
+        (0, "ok Inventada", "navegador_resposta_invalida"),
+        (3, "navegador_caiu Pessoa Inventada", "navegador_caiu"),
+        (3, "erro_inesperado Inventada", "navegador_caiu"),
+        (3, "Inventada", "navegador_caiu"),
+    ],
+)
+def test_nome_de_classe_fora_da_regra_nao_chega_ao_log(
+    cenario: Cenario, capfd: pytest.CaptureFixture[str], codigo: int, resposta: str, motivo: str
+) -> None:
+    cru = (resposta + "\n").encode()
+    cenario.mp.setattr(
+        lt,
+        "_COMANDO",
+        (sys.executable, "-c", f"import os; os.write(1, {cru!r}); os._exit({codigo})"),
+    )
+    assert lt._passada(cenario.tenant, "ezze", 1, cenario.tmp, False) == motivo
+    assert capfd.readouterr().err == ""
+
+
 def _vivo(pid: int) -> bool:
     try:
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
