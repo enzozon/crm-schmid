@@ -2934,6 +2934,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/justos/cotacoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cotacoes
+         * @description Cotações, apólices emitidas e conversão no mês, na carteira de quem consulta. Traz as
+         *     corretoras ativas e as que cotaram ou emitiram no mês. Cada corretora é julgada por si: a falha
+         *     de uma não tira as outras das listas.
+         */
+        get: operations["cotacoes_justos_cotacoes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/justos/cancelamentos": {
         parameters: {
             query?: never;
@@ -5872,6 +5894,54 @@ export interface components {
              * @enum {string}
              */
             origem: "manual" | "mapa";
+        };
+        /** CotacoesCorretoraJustos */
+        CotacoesCorretoraJustos: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Cotacoes */
+            cotacoes: number | null;
+            /** Emitidas */
+            emitidas: number | null;
+            /** Conversao Bp */
+            conversao_bp: number | null;
+            /** Lida Em */
+            lida_em: string | null;
+        };
+        /** CotacoesJustos */
+        CotacoesJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Completo */
+            completo: boolean;
+            /** Producao Parcial */
+            producao_parcial: boolean | null;
+            /** Regra */
+            regra: string;
+            /** Itens */
+            itens: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Cotam E Nao Vendem */
+            cotam_e_nao_vendem: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Sem Cotacao */
+            sem_cotacao: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Sem Dado */
+            sem_dado: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Sem Ligacao */
+            sem_ligacao: number | null;
+            /** Tem Sem Ligacao */
+            tem_sem_ligacao: boolean | null;
+            /** Sem Cadastro */
+            sem_cadastro: number | null;
+            /** Pessoas Fisicas */
+            pessoas_fisicas: number | null;
         };
         /** CriarPedidoEquipe */
         CriarPedidoEquipe: {
@@ -19901,6 +19971,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MesCorretoraJustos"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cotacoes_justos_cotacoes_get: {
+        parameters: {
+            query: {
+                competencia: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CotacoesJustos"];
                 };
             };
             /** @description Validation Error */

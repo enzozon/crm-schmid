@@ -382,7 +382,7 @@ TABELAS_AUTH = (
     "metlife_acoes, metlife_dados, metlife_auditoria, "
     "conferencia_marcas, conferencia_faltas, conferencias, "
     "justos_provas, justos_apolices_movimentos, justos_fechamentos, justos_apolices, "
-    "justos_corretoras, justos_corretoras_meses, "
+    "justos_corretoras, justos_corretoras_meses, justos_cotacoes, justos_cotacoes_meses, "
     "justos_coleta_config, justos_renda_competencias, justos_renda_importacoes, "
     "producao_youse_mensal, producao_youse_relatorios, producao_youse_coletas, "
     "ponto_eventos, ponto_fechamentos, ponto_saldo_ancora, ponto_jornadas_referencia, "

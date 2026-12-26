@@ -10387,6 +10387,50 @@
         }
       }
     },
+    "/justos/cotacoes": {
+      "get": {
+        "tags": [
+          "renda-justos"
+        ],
+        "summary": "Cotacoes",
+        "description": "Cota\u00e7\u00f5es, ap\u00f3lices emitidas e convers\u00e3o no m\u00eas, na carteira de quem consulta. Traz as\ncorretoras ativas e as que cotaram ou emitiram no m\u00eas. Cada corretora \u00e9 julgada por si: a falha\nde uma n\u00e3o tira as outras das listas.",
+        "operationId": "cotacoes_justos_cotacoes_get",
+        "parameters": [
+          {
+            "name": "competencia",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Competencia"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CotacoesJustos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/justos/cancelamentos": {
       "get": {
         "tags": [
@@ -20253,6 +20297,190 @@
           "produtos"
         ],
         "title": "Corte"
+      },
+      "CotacoesCorretoraJustos": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "cotacoes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cotacoes"
+          },
+          "emitidas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emitidas"
+          },
+          "conversao_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversao Bp"
+          },
+          "lida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lida Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "cotacoes",
+          "emitidas",
+          "conversao_bp",
+          "lida_em"
+        ],
+        "title": "CotacoesCorretoraJustos"
+      },
+      "CotacoesJustos": {
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "title": "Competencia"
+          },
+          "completo": {
+            "type": "boolean",
+            "title": "Completo"
+          },
+          "producao_parcial": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producao Parcial"
+          },
+          "regra": {
+            "type": "string",
+            "title": "Regra"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Itens"
+          },
+          "cotam_e_nao_vendem": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Cotam E Nao Vendem"
+          },
+          "sem_cotacao": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Sem Cotacao"
+          },
+          "sem_dado": {
+            "items": {
+              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+            },
+            "type": "array",
+            "title": "Sem Dado"
+          },
+          "sem_ligacao": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sem Ligacao"
+          },
+          "tem_sem_ligacao": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tem Sem Ligacao"
+          },
+          "sem_cadastro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sem Cadastro"
+          },
+          "pessoas_fisicas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pessoas Fisicas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "competencia",
+          "completo",
+          "producao_parcial",
+          "regra",
+          "itens",
+          "cotam_e_nao_vendem",
+          "sem_cotacao",
+          "sem_dado",
+          "sem_ligacao",
+          "tem_sem_ligacao",
+          "sem_cadastro",
+          "pessoas_fisicas"
+        ],
+        "title": "CotacoesJustos"
       },
       "CriarPedidoEquipe": {
         "properties": {

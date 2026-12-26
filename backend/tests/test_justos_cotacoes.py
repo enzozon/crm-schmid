@@ -1,0 +1,207 @@
+"""Cotações da Justos por corretora e mês (#564): página falsa, só dados fictícios."""
+
+from datetime import date
+from typing import Any
+
+import pytest
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+from app.justos import cotacoes
+from app.justos.cotacoes import REGRA_CONVERSAO, Leitura, conversao, ler_cotacoes
+
+MES, HOJE = date(2026, 2, 1), date(2026, 3, 10)
+
+
+def ok(total: Any = 5, mensais: Any = 3, anuais: Any = 2) -> dict[str, Any]:
+    return {"status": 200, "total": total, "mensais": mensais, "anuais": anuais}
+
+
+class Pagina:
+    """Responde por corretora e anota pedidos e pausas, na ordem."""
+
+    def __init__(self, **respostas: Any) -> None:
+        self.respostas = respostas
+        self.passos: list[Any] = []
+
+    def evaluate(self, script: str, consulta: dict[str, str]) -> Any:
+        self.passos.append(consulta)
+        resposta = self.respostas.get(consulta["partner"], ok())
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta
+
+    def wait_for_timeout(self, ms: float) -> None:
+        self.passos.append(ms)
+
+    @property
+    def lidas(self) -> list[str]:
+        return [p["partner"] for p in self.passos if isinstance(p, dict)]
+
+
+def ler(pagina: Any, *slugs: str, **opcoes: Any) -> list[Leitura]:
+    mes = opcoes.pop("mes", MES)
+    return ler_cotacoes(pagina, slugs, [mes], HOJE, **opcoes)[mes]
+
+
+def test_um_pedido_por_corretora_em_serie_com_pausa() -> None:
+    pagina = Pagina(beta=ok(1, 1, 0))
+    assert ler(pagina, "alfa", "beta", "alfa") == [
+        Leitura("alfa", 5, 3, 2),
+        Leitura("beta", 1, 1, 0),
+    ]
+    comum = {
+        "created_from": "2026-02-01",
+        "created_to": "2026-02-28",
+        "per_page": "1",
+        "with_total": "true",
+    }
+    assert pagina.passos == [
+        {"partner": "alfa", **comum},
+        cotacoes.PAUSA_MS,
+        {"partner": "beta", **comum},
+    ]
+    assert cotacoes.PAUSA_MS >= 500
+
+
+def test_mes_corrente_vai_ate_hoje() -> None:
+    pagina = Pagina()
+    ler(pagina, "alfa", mes=date(2026, 3, 1))
+    assert (pagina.passos[0]["created_from"], pagina.passos[0]["created_to"]) == (
+        "2026-03-01",
+        "2026-03-10",
+    )
+
+
+def test_teto_por_rodada_deixa_o_resto_como_nao_lido() -> None:
+    pagina = Pagina()
+    leituras = ler(pagina, "alfa", "beta", "gama", teto=2)
+    assert pagina.lidas == ["alfa", "beta"]
+    assert leituras[2] == Leitura("gama", falha="teto_da_rodada")
+
+
+def test_a_pagina_so_consulta_e_nao_devolve_as_linhas() -> None:
+    script = cotacoes._LER_TOTAL
+    assert "https://api.justos.com.br/consulting/cotacoes?" in script
+    assert "method" not in script and ".data" not in script
+
+
+@pytest.mark.parametrize("divisao", [(None, None), (3, None), ("ilegivel", 2), (3, 3), (-1, 6)])
+def test_divisao_que_nao_soma_o_total_fica_vazia(divisao: tuple[Any, Any]) -> None:
+    assert ler(Pagina(alfa=ok(5, *divisao)), "alfa") == [Leitura("alfa", 5)]
+
+
+@pytest.mark.parametrize(
+    ("resposta", "falha"),
+    [
+        (ok(None), "total_ausente"),
+        (ok("ilegivel"), "total_ilegivel"),
+        (ok(-1), "total_ilegivel"),
+        (ok(1.5), "total_ilegivel"),
+        (ok(True), "total_ilegivel"),
+        (ok(2**31), "total_ilegivel"),
+        ({"status": 200, "erro": "formato_novo"}, "formato_novo"),
+        ({"status": 500}, "erro_portal"),
+        ({"status": 503}, "erro_portal"),
+        ({"status": 404}, "erro_portal"),
+        ({"erro": "tempo_esgotado"}, "tempo_esgotado"),
+        ({"erro": "erro_portal"}, "erro_portal"),
+        (None, "formato_novo"),
+        (PlaywrightTimeout("alfa"), "tempo_esgotado"),
+        (PlaywrightError("alfa"), "erro_portal"),
+    ],
+)
+def test_falha_tem_codigo_nunca_zero_e_as_outras_seguem(resposta: Any, falha: str) -> None:
+    pagina = Pagina(alfa=resposta)
+    assert ler(pagina, "alfa", "beta") == [
+        Leitura("alfa", falha=falha),
+        Leitura("beta", 5, 3, 2),
+    ]
+
+
+def test_zero_so_quando_o_portal_responde_zero() -> None:
+    assert ler(Pagina(alfa=ok(0, 0, 0)), "alfa") == [Leitura("alfa", 0, 0, 0)]
+
+
+@pytest.mark.parametrize(
+    ("status", "falha"),
+    [(401, "navegador_sem_login"), (403, "navegador_sem_login"), (429, "excesso_de_consultas")],
+)
+def test_sessao_ou_limite_do_portal_encerra_a_rodada(status: int, falha: str) -> None:
+    pagina = Pagina(beta={"status": status})
+    leituras = ler(pagina, "alfa", "beta", "gama")
+    assert pagina.lidas == ["alfa", "beta"]
+    assert leituras == [
+        Leitura("alfa", 5, 3, 2),
+        Leitura("beta", falha=falha),
+        Leitura("gama", falha=falha),
+    ]
+
+
+def test_tres_falhas_seguidas_encerram_a_rodada() -> None:
+    fora = {"status": 500}
+    pagina = Pagina(a=fora, b=fora, d=fora, e=fora, f=fora)
+    leituras = ler(pagina, *"abcdefgh")
+    assert pagina.lidas == list("abcdef")  # o acerto em "c" recomeça a conta
+    assert [x.falha for x in leituras[6:]] == ["erro_portal", "erro_portal"]
+
+
+JAN = date(2026, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("status", "pedidos", "falha"),
+    [
+        (401, 1, "navegador_sem_login"),
+        (403, 1, "navegador_sem_login"),
+        (429, 1, "excesso_de_consultas"),
+        (500, 3, "erro_portal"),  # duas falhas em janeiro e a terceira em fevereiro
+    ],
+)
+def test_encerramento_vale_para_os_meses_seguintes(status: int, pedidos: int, falha: str) -> None:
+    fora = {"status": status}
+    pagina: Any = Pagina(alfa=fora, beta=fora)
+    lidos = ler_cotacoes(pagina, iter(["alfa", "beta"]), [JAN, MES], HOJE)
+    assert len(pagina.lidas) == pedidos
+    assert lidos == {m: [Leitura(s, falha=falha) for s in ("alfa", "beta")] for m in (JAN, MES)}
+
+
+def test_teto_vale_para_a_carga_inteira() -> None:
+    pagina: Any = Pagina()
+    lidos = ler_cotacoes(pagina, ["alfa", "beta"], [JAN, MES], HOJE, teto=3)
+    assert [(p["partner"], p["created_from"]) for p in pagina.passos if isinstance(p, dict)] == [
+        ("alfa", "2026-01-01"),
+        ("beta", "2026-01-01"),
+        ("alfa", "2026-02-01"),
+    ]
+    assert pagina.passos.count(cotacoes.PAUSA_MS) == 2  # a pausa vale também entre os meses
+    assert lidos[MES] == [Leitura("alfa", 5, 3, 2), Leitura("beta", falha="teto_da_rodada")]
+
+
+def test_a_corretora_nao_aparece_no_repr() -> None:
+    assert "alfa" not in repr(ler(Pagina(alfa=PlaywrightError("alfa")), "alfa"))
+
+
+@pytest.mark.parametrize(
+    ("emitidas", "cotadas", "incompleto", "pontos_base"),
+    [
+        (1, 8, False, 1250),
+        (2, 3, False, 6667),
+        (0, 8, False, 0),  # cotou e não emitiu: aqui o 0% é verdadeiro
+        (3, 2, False, 15000),  # a apólice pode vir de cotação de outro mês
+        (0, 0, False, None),
+        (4, 0, False, None),
+        (4, None, False, None),
+        (1, 8, True, None),
+        (0, 8, True, None),
+    ],
+)
+def test_conversao(
+    emitidas: int, cotadas: int | None, incompleto: bool, pontos_base: int | None
+) -> None:
+    assert conversao(emitidas, cotadas, incompleto=incompleto) == pontos_base
+
+
+def test_regra_diz_que_e_sobre_cotacoes_e_nao_liga_a_apolice() -> None:
+    for trecho in ("sobre cotações", "repetição", "não liga"):
+        assert trecho in REGRA_CONVERSAO

@@ -55,6 +55,26 @@ Corretoras da nossa base, por prêmio: `{posicao, corretor_id, nome, premio_cent
 
 Gestor e administrativo; comercial recebe 403. CNPJs com produção e sem cadastro: `{documento, premio_centavos, quantidade, comissao_centavos}`. `documento` nulo é a soma das corretoras pessoa física, cujo CPF não é gravado.
 
+## Cotações e conversão por corretora
+
+### GET /justos/cotacoes
+
+[Issue #564](https://github.com/enzozon/crm-schmid/issues/564). Só leitura, um mês por consulta: `competencia` é qualquer dia do mês. Mesma permissão de `GET /justos/corretoras`; o comercial recebe só a própria carteira. A coleta diária ainda não grava cotações: até lá, todas as corretoras saem em `sem_dado`.
+
+Devolve `{competencia, completo, producao_parcial, regra, itens, cotam_e_nao_vendem, sem_cotacao, sem_dado, sem_ligacao, tem_sem_ligacao, sem_cadastro, pessoas_fisicas}`. `itens` e as três listas trazem `{corretor_id, nome, cotacoes, emitidas, conversao_bp, lida_em}`, com as corretoras ativas com CNPJ e as encerradas que cotaram ou emitiram no mês.
+
+- **Corretora:** os cadastros da Justos com o mesmo CNPJ são somados antes da taxa. `cotacoes` é nulo se algum deles nunca foi lido; `lida_em` é a leitura mais antiga entre os somados. `emitidas` é nulo se a produção do mês não foi lida.
+- **Conversão:** `conversao_bp` é apólices emitidas ÷ cotações do mês, em pontos-base (1250 = 12,5%). A conta é sobre cotações, com repetição, e não liga cotação a apólice; `regra` traz esse texto para a tela. Nulo é "sem taxa", nunca 0%: falta a leitura da corretora ou a produção do mês fechado, ou não houve cotação.
+- **`sem_dado`:** a corretora sem leitura boa feita depois de o mês acabar (horário de São Paulo), em qualquer um dos seus cadastros. Cada corretora é julgada por si: as outras seguem nas listas e com taxa. Se a última leitura falhou, `cotacoes` e `lida_em` são da última boa; quando ela foi feita depois de o mês acabar, a corretora segue nas listas e com taxa.
+- **`cotam_e_nao_vendem`:** cotaram e não emitiram. Vazia se a produção do mês não foi lida ou foi lida antes de o mês acabar.
+- **`sem_cotacao`:** o portal respondeu zero. Não depende da produção.
+- **`completo`:** todas as cotações e a produção foram lidas sem falha, depois de o mês acabar. No mês corrente é sempre falso, sem taxa e com todas em `sem_dado`. Uma releitura com falha também o deixa falso, mesmo com `sem_dado` vazia. Também é falso com qualquer corretora em `sem_dado`, com `tem_sem_ligacao` verdadeiro ou com `sem_cadastro` acima de zero. Para o comercial, `sem_dado` é só da própria carteira e `sem_cadastro` não conta, porque nada disso falta nas listas dele.
+- **`producao_parcial`:** verdadeiro se a produção foi lida antes de o mês acabar: `emitidas` ainda pode crescer e não deve aparecer como final. Falso se foi lida depois. Nulo se não foi lida (`emitidas` também é nulo).
+- **`sem_ligacao`:** quantidade de cadastros da Justos no mês sem ligação segura a um CNPJ, sem nome nem identificador. Não conta os de pessoa física. Acima de zero, as listas podem estar incompletas. Nulo para o comercial e no mês sem leitura.
+- **`tem_sem_ligacao`:** o mesmo aviso em sim ou não, sem quantidade, também para o comercial: um cadastro sem ligação pode ser de uma corretora da carteira dele. Vale o que havia na última gravação do mês. Nulo no mês sem leitura.
+- **`sem_cadastro`:** quantidade de cadastros da Justos ligados a um CNPJ que não está na nossa base, sem nome nem identificador. Não aparecem em `itens` nem nas listas. Nulo nos mesmos casos de `sem_ligacao`.
+- **`pessoas_fisicas`:** quantidade de cadastros de pessoa física no mês, que nunca se ligam a CNPJ. Nulo nos mesmos casos de `sem_ligacao`.
+
 ## Contrato v1
 
 ### GET /justos/renda/lembrete
