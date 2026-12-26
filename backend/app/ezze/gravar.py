@@ -12,7 +12,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Mapping
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -29,8 +29,10 @@ from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.db import sqlalchemy_url
 from app.ezze.coletor import STATUS_CONHECIDOS, TIPOS_ENDOSSO_CONHECIDOS, Falha
 from app.ezze.leitura import FUSO, PASTA, Conhecida, Conhecidas, _hoje
+from app.robos import avisos
 
 CONHECIDAS = PASTA / "conhecidas.json"
+MARCA = "rodada"  # tocada pela unit do leitor antes de ele começar
 MAX_PACOTE = 64 * 1024 * 1024
 FOLGA_RELOGIO = timedelta(minutes=5)
 DIAS_APOS_VENCER = 60  # regra 6
@@ -440,7 +442,9 @@ def _contar(
     }
 
 
-def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict[str, Any]:
+def _gravar(
+    conn: Connection, tenant: UUID, dados: bytes, dry_run: bool, automatica: bool
+) -> dict[str, Any]:
     if dry_run:
         conn.execute(text("SET TRANSACTION READ ONLY"))
     pacote = _abrir(dados)
@@ -477,7 +481,8 @@ def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict
                 "ini": pacote.periodo_ini,
                 "fim": pacote.periodo_fim,
                 "situacao": situacao,
-                "contagens": json.dumps(contagens),
+                # a marca diz a /robos que a agenda já rodou: só então há atraso a medir
+                "contagens": json.dumps(contagens | ({"automatica": 1} if automatica else {})),
                 # a não encontrada também foi procurada: não pode prender a vez das outras
                 "verificadas": sorted({*pacote.apolices, *pacote.refazer_nao_encontradas}),
             },
@@ -544,6 +549,86 @@ def _escrever_conhecidas(engine: Engine, tenant: UUID, destino: Path) -> None:
                 rascunho.unlink(missing_ok=True)
 
 
+# --- rodada agendada (parte 5) ---
+
+
+def _pacote_da_rodada(consumir: bool) -> Path:
+    """O pacote mais novo que a marca do leitor; a marca vale uma vez: o anterior não volta."""
+    marca = PASTA / MARCA
+    try:
+        desde = marca.stat().st_mtime_ns
+        novos = [p for p in PASTA.glob("ezze_*.json") if p.stat().st_mtime_ns >= desde]
+        if novos and consumir:
+            marca.unlink()
+    except FileNotFoundError:
+        novos = []
+    except OSError:
+        raise Falha("pacote_ilegivel") from None
+    if not novos:
+        raise FalhaDoLeitor("sem_pacote")  # o leitor morreu antes de guardar
+    return max(novos, key=lambda p: p.name)
+
+
+def _registrar_falha(engine: Engine, tenant: UUID, codigo: str) -> None:
+    """Linha de situação 'falha', sem apólice: é o que /robos mostra."""
+    hoje = _hoje()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO ezze_coletas (tenant_id, sha256, coletada_em, periodo_ini,"
+                " periodo_fim, situacao, falha, contagens) VALUES (:t, :sha, now(), :ini, :fim,"
+                " 'falha', :falha, CAST(:contagens AS jsonb))"
+            ),
+            {
+                "t": tenant,
+                "sha": os.urandom(32).hex(),  # não é o do pacote: ele ainda pode ser gravado
+                "ini": (hoje.replace(day=1) - timedelta(days=1)).replace(day=1),
+                "fim": hoje,
+                "falha": codigo,
+                "contagens": json.dumps({"automatica": 1}),
+            },
+        )
+
+
+def _motivo_aviso(codigo: str) -> str:
+    if codigo in ("navegador_sem_login", "captcha_no_portal"):
+        return "ezze_coleta_login"
+    if codigo == "formato_novo":
+        return "ezze_coleta_portal_mudou"
+    return "ezze_coleta_falha"
+
+
+def _avisar(engine: Engine, tenant: UUID, falha: str | None) -> None:
+    """Falha: um por dia por situação. Sucesso: "voltou" uma vez depois de falha. Só códigos."""
+    if falha:
+        hoje = datetime.combine(datetime.now(FUSO).date(), time.min, FUSO)
+        avisos.avisar(engine, tenant, "ezze", _motivo_aviso(falha), falha, desde=hoje)
+        return
+    with engine.begin() as conn:
+        queda = conn.execute(
+            text(
+                "SELECT max(enviado_em) FROM robo_avisos WHERE tenant_id = :t AND robo = 'ezze'"
+                " AND starts_with(motivo, 'ezze_coleta_')"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+    if queda:
+        avisos.avisar(engine, tenant, "ezze", "voltou", "", desde=queda)
+
+
+def _fechar_rodada(engine: Engine, tenant: UUID, falha: str | None) -> None:
+    """Estado e aviso, um sem depender do outro; nenhum muda o resultado da gravação."""
+    if falha:
+        try:
+            _registrar_falha(engine, tenant, falha)
+        except SQLAlchemyError:
+            print("estado_nao_gravado", file=sys.stderr)
+    try:
+        _avisar(engine, tenant, falha)
+    except Exception as erro:  # noqa: BLE001 — a mensagem pode levar a URL com token: só o tipo
+        print(f"aviso_nao_enviado {type(erro).__name__}", file=sys.stderr)
+
+
 # --- comando ---
 
 
@@ -559,9 +644,11 @@ def _ler(arquivo: Path) -> bytes:
 
 
 def ezze_gravar_cli(
-    url: str | None, arquivo: Path, tenant: str, conhecidas: Path, dry_run: bool
+    url: str | None, arquivo: Path | None, tenant: str, conhecidas: Path, dry_run: bool
 ) -> int:
-    """Sai 0 gravada, repetida ou ensaio; 1 recusada ou em falha; 2 sem configuração."""
+    """Sem arquivo é a rodada agendada: o pacote dela, com estado e aviso.
+
+    Sai 0 gravada, repetida ou ensaio; 1 recusada ou em falha; 2 sem configuração."""
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
@@ -576,12 +663,20 @@ def ezze_gravar_cli(
         except SQLAlchemyError:
             print("falha_banco", file=sys.stderr)
             return 1
+        rodada = arquivo is None
         try:
-            dados = _ler(arquivo)
+            dados = _ler(arquivo or _pacote_da_rodada(consumir=not dry_run))
             with engine.begin() as conn:
-                saida = _gravar(conn, tenant_id, dados, dry_run)
-        except (Falha, SQLAlchemyError) as erro:
-            motivo = erro.codigo if isinstance(erro, Falha) else "falha_banco"
+                saida = _gravar(conn, tenant_id, dados, dry_run, automatica=rodada)
+        except Exception as erro:
+            if isinstance(erro, Falha):
+                motivo = erro.codigo
+            elif isinstance(erro, SQLAlchemyError):
+                motivo = "falha_banco"
+            elif rodada:  # agendada não pode morrer calada
+                motivo = "falha_na_gravacao"
+            else:
+                raise
             saida = {"resultado": "recusada", "motivo": motivo}
             # a rodada perdida também gasta o prazo: o rodízio é refeito para a próxima
             refazer_arquivo = isinstance(erro, FalhaDoLeitor)
@@ -593,6 +688,8 @@ def ezze_gravar_cli(
             except (OSError, SQLAlchemyError):
                 print("conhecidas_nao_gravadas", file=sys.stderr)
                 saida.setdefault("motivo", "conhecidas_nao_gravadas")
+        if rodada and not dry_run:
+            _fechar_rodada(engine, tenant_id, saida.get("motivo"))
         print(json.dumps(saida))
         return 1 if "motivo" in saida else 0
     finally:

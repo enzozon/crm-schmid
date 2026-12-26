@@ -3,9 +3,11 @@
 Só dado fictício. Os pacotes saem da própria `Rodada` do leitor.
 """
 
+import itertools
 import json
 import os
 import stat
+import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -15,7 +17,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
@@ -25,6 +27,7 @@ from app.ezze import gravar as gravador
 from app.ezze import leitura as leitor
 from app.ezze.coletor import Resposta, RespostasApolice, _corretoras
 from app.ezze.leitura import Conhecida, Conhecidas, Rodada, ler_conhecidas
+from app.robos import avisos
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
 from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, inserir_corretor
@@ -1079,3 +1082,139 @@ def test_comando_sem_banco_tenant_ou_arquivo(
     assert cli.main(["ezze-gravar", falta, "--tenant", str(tenant)]) == 1
     assert json.loads(capsys.readouterr().out)["motivo"] == "pacote_ilegivel"
     assert gravador.ezze_gravar_cli(None, Path(falta), str(tenant), Path(falta), False) == 2
+
+
+# --- rodada agendada (parte 5) ---
+
+
+@pytest.fixture
+def enviados(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    textos: list[str] = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+
+    def enviar(texto: str, cliente: object = None) -> bool:
+        textos.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    return textos
+
+
+@pytest.fixture
+def rodada(
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    arquivo: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Saida]:
+    """Toca a marca como a unit do leitor, deixa o pacote (ou nenhum) e roda o gravador."""
+    monkeypatch.setattr(gravador, "_hoje", lambda: DIA)
+    pasta = tmp_path / "pacotes"
+    pasta.mkdir()
+    monkeypatch.setattr(gravador, "PASTA", pasta)
+    vez = itertools.count()
+
+    def rodar(conteudo: dict[str, Any] | None, *opcoes: str, marcar: bool = True) -> Saida:
+        time.sleep(0.02)  # o relógio dos arquivos é grosso
+        if marcar:
+            (pasta / "rodada").touch()
+        if conteudo is not None:
+            (pasta / f"ezze_{next(vez):04}.json").write_text(json.dumps(conteudo))
+        capsys.readouterr()
+        codigo = cli.main(
+            ["ezze-gravar", "--rodada", "--tenant", str(tenant), "--conhecidas", str(arquivo)]
+            + list(opcoes)
+        )
+        return codigo, json.loads(capsys.readouterr().out)
+
+    return rodar
+
+
+def situacoes(engine: Engine) -> list[tuple[str, str | None]]:
+    return [
+        tuple(r)
+        for r in linhas(engine, "SELECT situacao, falha FROM ezze_coletas ORDER BY gravada_em")
+    ]
+
+
+def falhou(codigo: str) -> dict[str, Any]:
+    return {"versao": 1, "falha": codigo}
+
+
+def test_rodada_sem_pacote_novo_nao_regrava_o_anterior(
+    rodada: Any, owner_engine: Engine, arquivo: Path, enviados: list[str]
+) -> None:
+    assert rodada(pacote())[1]["resultado"] == "gravada"
+    arquivo.unlink()
+    recusada(rodada(None), "sem_pacote")
+    recusada(rodada(None, marcar=False), "sem_pacote")  # a marca já foi usada
+    assert situacoes(owner_engine) == [
+        ("ok", None),
+        ("falha", "sem_pacote"),
+        ("falha", "sem_pacote"),
+    ]
+    assert arquivo.exists()  # a rodada perdida também refaz as conhecidas
+    assert len(enviados) == 1 and "sem_pacote" in enviados[0]  # um por dia
+
+
+@pytest.mark.parametrize(
+    ("codigo", "trecho"),
+    [
+        ("navegador_sem_login", "entre no portal"),
+        ("captcha_no_portal", "entre no portal"),
+        ("formato_novo", "o portal mudou"),
+        ("erro_portal", "a coleta de produção falhou"),
+    ],
+)
+def test_aviso_por_situacao_e_voltou_uma_vez(
+    rodada: Any, owner_engine: Engine, enviados: list[str], codigo: str, trecho: str
+) -> None:
+    rodada(falhou(codigo))
+    rodada(falhou(codigo))
+    assert len(enviados) == 1
+    assert enviados[0].startswith("Robô Ezze: ") and trecho in enviados[0]
+    assert f"\n{codigo}\n" in enviados[0]
+    rodada(pacote())
+    rodada(pacote())
+    assert len(enviados) == 2 and "voltou" in enviados[1]
+
+
+def test_ensaio_da_rodada_nao_grava_avisa_nem_usa_a_marca(
+    rodada: Any, owner_engine: Engine, enviados: list[str]
+) -> None:
+    assert rodada(pacote(), "--dry-run")[1]["resultado"] == "ensaio"
+    recusada(rodada(falhou("erro_portal"), "--dry-run"), "erro_portal")
+    assert situacoes(owner_engine) == [] and enviados == []
+    assert rodada(None, marcar=False)[0] == 1  # o pacote da marca é o que falhou
+
+
+def test_erro_inesperado_na_rodada_tambem_avisa(
+    rodada: Any, owner_engine: Engine, enviados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gravador, "_versoes", lambda *_: 1 / 0)
+    recusada(rodada(pacote()), "falha_na_gravacao")
+    assert situacoes(owner_engine) == [("falha", "falha_na_gravacao")] and len(enviados) == 1
+
+
+def test_migracao_0121_aceita_ezze_nos_avisos(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    def inserir() -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_avisos (tenant_id, robo, motivo)"
+                    " VALUES (:t, 'ezze', 'ezze_coleta_falha')"
+                ),
+                {"t": tenant},
+            )
+
+    inserir()
+    try:
+        assert _alembic("downgrade", "0120").returncode == 0  # apaga os avisos e desce
+        with pytest.raises(IntegrityError):
+            inserir()
+    finally:
+        sobe = _alembic("upgrade", "head")
+    assert sobe.returncode == 0, sobe.stderr
+    inserir()
