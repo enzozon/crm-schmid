@@ -8260,7 +8260,7 @@ export interface components {
         };
         /**
          * LinhaSuhai
-         * @description `fechado` e `ajuste` (atual menos fechado) só existem em mês fechado (regra 21).
+         * @description `fechado` e `ajuste` (atual menos fechado) só existem se uma coleta fechou o mês.
          */
         LinhaSuhai: {
             /**
@@ -8680,7 +8680,10 @@ export interface components {
             /** Avisos */
             avisos: string[];
         };
-        /** MesSuhai */
+        /**
+         * MesSuhai
+         * @description Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta viu o mês inteiro.
+         */
         MesSuhai: {
             /**
              * Mes
@@ -8689,6 +8692,11 @@ export interface components {
             mes: string;
             /** Aberto */
             aberto: boolean;
+            /**
+             * Dados Em
+             * Format: date-time
+             */
+            dados_em: string;
             /** Fechado Em */
             fechado_em: string | null;
             /** Fechado Depois Do Prazo */

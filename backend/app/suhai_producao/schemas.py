@@ -13,7 +13,7 @@ class NumeroSuhai(BaseModel):
 
 
 class LinhaSuhai(BaseModel):
-    """`fechado` e `ajuste` (atual menos fechado) só existem em mês fechado (regra 21)."""
+    """`fechado` e `ajuste` (atual menos fechado) só existem se uma coleta fechou o mês."""
 
     documento: DocumentoSuhai
     atual: NumeroSuhai
@@ -31,8 +31,11 @@ class LinhaSemCorretoraSuhai(LinhaSuhai):
 
 
 class MesSuhai(BaseModel):
+    """Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta viu o mês inteiro."""
+
     mes: date
     aberto: bool
+    dados_em: datetime
     fechado_em: datetime | None
     fechado_depois_do_prazo: bool
     totais: list[LinhaSuhai]

@@ -27912,7 +27912,7 @@
           "ajuste"
         ],
         "title": "LinhaSuhai",
-        "description": "`fechado` e `ajuste` (atual menos fechado) s\u00f3 existem em m\u00eas fechado (regra 21)."
+        "description": "`fechado` e `ajuste` (atual menos fechado) s\u00f3 existem se uma coleta fechou o m\u00eas."
       },
       "LinkContinuar": {
         "properties": {
@@ -29103,6 +29103,11 @@
             "type": "boolean",
             "title": "Aberto"
           },
+          "dados_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Dados Em"
+          },
           "fechado_em": {
             "anyOf": [
               {
@@ -29145,13 +29150,15 @@
         "required": [
           "mes",
           "aberto",
+          "dados_em",
           "fechado_em",
           "fechado_depois_do_prazo",
           "totais",
           "corretoras",
           "sem_corretora"
         ],
-        "title": "MesSuhai"
+        "title": "MesSuhai",
+        "description": "Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta viu o m\u00eas inteiro."
       },
       "Meta": {
         "properties": {

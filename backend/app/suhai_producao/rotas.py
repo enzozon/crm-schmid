@@ -87,7 +87,7 @@ def _ligacoes(db: Session, tenant: UUID) -> dict[str, Corretora]:
     }
 
 
-def _numeros(pares: Iterable[Par], aberto: bool) -> dict[str, Any]:
+def _numeros(pares: Iterable[Par], tem_fechado: bool) -> dict[str, Any]:
     pares = list(pares)
     atual, fechado = (
         (sum(p[lado][0] for p in pares), sum(p[lado][1] for p in pares)) for lado in (0, 1)
@@ -98,8 +98,8 @@ def _numeros(pares: Iterable[Par], aberto: bool) -> dict[str, Any]:
 
     return {
         "atual": numero(*atual),
-        "fechado": None if aberto else numero(*fechado),
-        "ajuste": None if aberto else numero(atual[0] - fechado[0], atual[1] - fechado[1]),
+        "fechado": numero(*fechado) if tem_fechado else None,
+        "ajuste": numero(atual[0] - fechado[0], atual[1] - fechado[1]) if tem_fechado else None,
     }
 
 
@@ -107,9 +107,11 @@ def _montar_mes(
     mes: date,
     linhas: dict[tuple[str, str], Par],
     ligacoes: dict[str, Corretora],
+    aberto: bool,
+    dados_em: datetime,
     fechado_em: datetime | None,
 ) -> s.MesSuhai:
-    aberto = fechado_em is None
+    tem_fechado = fechado_em is not None
     por_corretora: dict[tuple[Corretora, str], list[Par]] = defaultdict(list)
     sem_corretora = []
     for (documento, codigo), par in sorted(linhas.items()):
@@ -118,23 +120,25 @@ def _montar_mes(
         else:
             sem_corretora.append(
                 s.LinhaSemCorretoraSuhai.model_validate(
-                    {"codigo": codigo, "documento": documento} | _numeros([par], aberto)
+                    {"codigo": codigo, "documento": documento} | _numeros([par], tem_fechado)
                 )
             )
     return s.MesSuhai(
         mes=mes,
         aberto=aberto,
+        dados_em=dados_em,
         fechado_em=fechado_em,
         fechado_depois_do_prazo=fechado_em is not None and _dia(fechado_em) > _prazo(mes),
         totais=[
             s.LinhaSuhai.model_validate(
-                {"documento": d} | _numeros((p for c, p in linhas.items() if c[0] == d), aberto)
+                {"documento": d}
+                | _numeros((p for c, p in linhas.items() if c[0] == d), tem_fechado)
             )
             for d in get_args(s.DocumentoSuhai)
         ],
         corretoras=[
             s.LinhaCorretoraSuhai.model_validate(
-                {"corretor_id": c.id, "nome": c.nome, "documento": d} | _numeros(pares, aberto)
+                {"corretor_id": c.id, "nome": c.nome, "documento": d} | _numeros(pares, tem_fechado)
             )
             for (c, d), pares in sorted(
                 por_corretora.items(), key=lambda i: (i[0][0].nome, i[0][0].id, i[0][1])
@@ -178,8 +182,11 @@ def consultar(
     for mes, quando in por_mes.items():
         prazo = _prazo(mes)
         if hoje > prazo:
-            no_prazo = [q for q in quando if _dia(q) <= prazo]
-            fechamentos[mes] = no_prazo[-1] if no_prazo else quando[0]
+            # coleta do meio do mês viu só parte dele: não fecha (regra 21)
+            completas = [q for q in quando if _dia(q).replace(day=1) > mes]
+            no_prazo = [q for q in completas if _dia(q) <= prazo]
+            if completas:
+                fechamentos[mes] = no_prazo[-1] if no_prazo else completas[0]
     atuais = _versoes(db, tenant, {mes: quando[-1] for mes, quando in por_mes.items()})
     fechados = _versoes(db, tenant, fechamentos)
     linhas: dict[date, dict[tuple[str, str], Par]] = defaultdict(dict)
@@ -192,5 +199,8 @@ def consultar(
         ultima_coleta=s.UltimaColetaSuhai.model_validate(coletas[-1], from_attributes=True)
         if coletas
         else None,
-        meses=[_montar_mes(m, linhas[m], ligacoes, fechamentos.get(m)) for m in por_mes],
+        meses=[
+            _montar_mes(m, linhas[m], ligacoes, hoje <= _prazo(m), quando[-1], fechamentos.get(m))
+            for m, quando in por_mes.items()
+        ],
     )

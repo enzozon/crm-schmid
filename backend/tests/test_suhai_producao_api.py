@@ -171,6 +171,61 @@ def test_fechado_depois_do_prazo_e_a_primeira_coleta_boa(gravar: Gravar, ler: Le
     assert numeros(mes["totais"][0]) == (n(4, 450), n(3, 300), n(1, 150))
 
 
+def test_coleta_antes_do_fim_do_mes_nao_fecha(gravar: Gravar, ler: Ler) -> None:
+    gravar("2026-11-30T23:59:00-03:00", v(3, 300))
+    [mes] = ler()["meses"]
+    assert (mes["aberto"], mes["fechado_em"], mes["fechado_depois_do_prazo"]) == (
+        False,
+        None,
+        False,
+    )
+    assert numeros(mes["totais"][0]) == (n(3, 300), None, None)
+    assert numeros(mes["sem_corretora"][0]) == (n(3, 300), None, None)
+    gravar("2026-12-10", v(4, 400))
+    [mes] = ler()["meses"]
+    assert mes["fechado_em"].startswith("2026-12-10") and mes["fechado_depois_do_prazo"] is True
+    assert numeros(mes["totais"][0]) == (n(4, 400), n(4, 400), n(0, 0))
+
+
+def test_coleta_do_primeiro_dia_seguinte_fecha_sem_marca(gravar: Gravar, ler: Ler) -> None:
+    gravar("2026-11-10", v(3, 300))
+    gravar("2026-12-01T00:01:00-03:00", v(4, 400))
+    [mes] = ler()["meses"]
+    assert mes["fechado_em"].startswith("2026-12-01") and mes["fechado_depois_do_prazo"] is False
+    assert numeros(mes["totais"][0]) == (n(4, 400), n(4, 400), n(0, 0))
+
+
+def test_data_dos_dados_e_a_da_coleta_que_cobriu_o_mes(gravar: Gravar, ler: Ler) -> None:
+    gravar("2026-12-10", periodo_fim="2026-12-31")
+    gravar("2026-12-18")
+    corpo = ler()
+    assert [m["dados_em"][:10] for m in corpo["meses"]] == ["2026-12-18", "2026-12-10"]
+    assert corpo["dados_em"].startswith("2026-12-18")
+
+
+def test_ligacao_perdida_nao_volta_para_a_corretora_anterior(
+    gravar: Gravar, ler: Ler, corretora: Any
+) -> None:
+    gravar("2026-12-02", v(3, 300, corretor_id=corretora("Corretora Velha")))
+    gravar("2026-12-03", v(3, 300))
+    [mes] = ler()["meses"]
+    assert (mes["corretoras"], mes["sem_corretora"][0]["codigo"]) == ([], A)
+
+
+def test_anonimizada_nao_devolve_a_ligacao_a_corretora_anterior(
+    gravar: Gravar, ler: Ler, corretora: Any, owner_engine: Engine
+) -> None:
+    velha, nova = corretora("Corretora Velha"), corretora("Nome Que Some", "11444777000161")
+    gravar("2026-12-02", v(3, 300, corretor_id=velha))
+    gravar("2026-12-03", v(3, 300, corretor_id=nova))
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now() WHERE id = :id"), {"id": nova}
+        )
+    [mes] = ler()["meses"]
+    assert (mes["corretoras"], mes["sem_corretora"][0]["codigo"]) == ([], A)
+
+
 def test_versao_so_com_pf_ou_vinculo_da_ajuste_zero_e_troca_a_corretora(
     gravar: Gravar, ler: Ler, corretora: Any
 ) -> None:
