@@ -3,8 +3,13 @@
 Só dado fictício. Os pacotes saem do próprio `montar_pacote`, o mesmo que o leitor usa.
 """
 
+import json
 import os
+import stat
 import uuid
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,9 +19,13 @@ from sqlalchemy.exc import DBAPIError
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
+from app import cli
+from app.ezze import gravar as gravador
+from app.ezze.coletor import Resposta, RespostasApolice, montar_pacote
+from app.ezze.leitura import ler_conhecidas
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
 from tests.test_cadastro_db import _alembic
-from tests.test_carteira_db import contexto
+from tests.test_carteira_db import contexto, inserir_corretor
 
 TABELAS = ("ezze_coletas", "ezze_apolices", "ezze_endossos", "ezze_parcelas")
 
@@ -129,3 +138,558 @@ def test_migracao_sobe_desce_e_recusa_com_dados(
         sobe = _alembic("upgrade", "head")
     assert sobe.returncode == 0, sobe.stderr
     assert all(existem())
+
+
+# --- pacotes ---
+
+DIA = date(2026, 12, 10)
+A, B, C = "10000000000000001", "10000000000000002", "10000000000000003"
+CNPJ = "11222333000181"
+VAZIO = "Não existe registro para ser apresentado pelo filtro informado!"
+SEGURADO = "Beltrana Segurada Inventada"
+Saida = tuple[int, dict[str, Any]]
+
+
+def resposta(chave: str, itens: list[dict[str, Any]], **extra: Any) -> Resposta:
+    return Resposta(200, json.dumps({"codigoHttp": 200, "objetoRetorno": {chave: itens, **extra}}))
+
+
+def ap(
+    numero: str = A,
+    endossos: tuple[tuple[Any, ...], ...] = ((0, "Apólice", 300.3, (100.1, 200.2)),),
+    lideres: tuple[tuple[str, int], ...] = (("true", 9001),),
+    em: tuple[int, ...] = (9001,),  # corretoras que listam
+    emissao: str = "2026-12-01",
+    fim: str = "2027-12-01",
+    **detalhe: Any,
+) -> dict[str, Any]:
+    fixo = {
+        "NumeroApolice": numero,
+        "NomeProduto": "Produto Ficticio",
+        "NomeRamo": "Ramo Ficticio",
+        "NomeSegurado": SEGURADO,
+        "DataEmissao": emissao,
+    }
+    linha = {
+        "ValorTotal": 1.5,
+        "DescricaoStatus": "Emitida",
+        "DataInicioVigencia": emissao,
+        "DataFimVigencia": fim,
+        "FormaPagamento": "Boleto",
+    }
+    respostas = RespostasApolice(
+        detalhe=resposta("DetalheApolice", [fixo | linha | detalhe]),
+        endossos=resposta(
+            "Endossos",
+            [
+                fixo
+                | {
+                    "IdEndosso": 7000 + n,
+                    "NumeroEndosso": n,
+                    "NomeTipoEndosso": tipo,
+                    "ValorTotal": valor,
+                    "SituacaoParcela": "Pendente",
+                }
+                for n, tipo, valor, _ in endossos
+            ],
+        ),
+        parcelas={
+            7000 + n: resposta(
+                "Parcelas",
+                [
+                    {
+                        "NumeroEndosso": n,
+                        "NumeroParcela": i,
+                        "DataVencimento": "2027-01-10",
+                        "ValorParcela": parcela,
+                        "NomeStatusParcela": "Pendente",
+                    }
+                    for i, parcela in enumerate(parcelas, 1)
+                ],
+            )
+            for n, _, _, parcelas in endossos
+        },
+        corretoras=resposta(
+            "CorretoresApolice",
+            [
+                {
+                    "NumeroApolice": int(numero),
+                    "CodigoCorretor": codigo,
+                    "PeComissao": 20.5,
+                    "CorretorLider": lider,
+                }
+                for lider, codigo in lideres
+            ],
+        ),
+    )
+    return {"numero": numero, "em": em, "lista": fixo, "respostas": respostas}
+
+
+def pacote(
+    *listadas: dict[str, Any],
+    dia: date = DIA,
+    so_lista: tuple[str, ...] = (),  # conhecidas que o leitor não abriu
+    achadas: tuple[dict[str, Any], ...] = (),  # fora do período, achadas na procura
+    incompleta: bool = False,
+    **mudar: Any,
+) -> dict[str, Any]:
+    corretoras = [
+        {"CodigoPessoa": c, "NomePessoa": f"Corretora {c} Ficticia", "NumeroCpfCnpj": CNPJ}
+        for c in (9001, 9002)
+    ]
+    listas = {}
+    for c in (9001, 9002):
+        itens = [a["lista"] for a in listadas if c in a["em"]]
+        vazia = Resposta(400, json.dumps({"mensagemRetorno": VAZIO}))
+        paginacao = [{"NumeroTotalPaginas": 1}]
+        listas[str(c)] = [resposta("Apolices", itens, Paginacao=paginacao) if itens else vazia]
+    lido = montar_pacote(
+        resposta("ConsultaCorretoresAssessoria", corretoras),
+        listas,
+        {a["numero"]: a["respostas"] for a in (*listadas, *achadas) if a["numero"] not in so_lista},
+        conhecidas=set(so_lista),
+        incompleta=incompleta,
+    )
+    return {
+        "versao": 1,
+        "falha": None,
+        "coletada_em": datetime(dia.year, dia.month, dia.day, 16, tzinfo=UTC).isoformat(),
+        "periodo_ini": (dia.replace(day=1) - timedelta(days=1)).replace(day=1).isoformat(),
+        "periodo_fim": dia.isoformat(),
+        **lido,
+        "refazer_nao_encontradas": [],
+        **mudar,
+    }
+
+
+def depois(dias: int) -> date:
+    return DIA + timedelta(days=dias)
+
+
+@pytest.fixture
+def arquivo(tmp_path: Path) -> Path:
+    return tmp_path / "estado" / "conhecidas.json"
+
+
+@pytest.fixture
+def gravar(
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    arquivo: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[..., Saida]:
+    monkeypatch.setattr(gravador, "_hoje", lambda: DIA)
+
+    def gravar(conteudo: dict[str, Any] | bytes, *opcoes: str) -> Saida:
+        dados = conteudo if isinstance(conteudo, bytes) else json.dumps(conteudo).encode()
+        origem = tmp_path / "pacote.json"
+        origem.write_bytes(dados)
+        capsys.readouterr()
+        codigo = cli.main(
+            ["ezze-gravar", str(origem), "--tenant", str(tenant), "--conhecidas", str(arquivo)]
+            + list(opcoes)
+        )
+        saida = capsys.readouterr()
+        for reservado in (SEGURADO, A, B, C, "9001"):  # só códigos e contagens
+            assert reservado not in saida.out + saida.err
+        return codigo, json.loads(saida.out)
+
+    return gravar
+
+
+def vigente(engine: Engine, numero: str = A) -> Any:
+    return linhas(
+        engine,
+        "SELECT a.* FROM ezze_apolices a JOIN ezze_coletas c ON c.id = a.coleta_id"
+        " WHERE numero = :n ORDER BY c.coletada_em DESC LIMIT 1",
+        n=numero,
+    )[0]
+
+
+def recusada(saida: Saida, motivo: str) -> None:
+    assert saida == (1, {"resultado": "recusada", "motivo": motivo})
+
+
+def vincular(engine: Engine, tenant: uuid.UUID, codigo: str, base: int) -> uuid.UUID:
+    dono = criar_usuario(engine, tenant, f"dono{base}@exemplo.test")
+    with engine.begin() as conn:
+        corretor: uuid.UUID = inserir_corretor(conn, tenant, dono, f"{base:09}")
+        conn.execute(
+            text(
+                "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+                " codigo_na_seguradora, fonte) VALUES (:t, :c, 'ezze', :cod, 'portal')"
+            ),
+            {"t": tenant, "c": corretor, "cod": codigo},
+        )
+    return corretor
+
+
+# --- gravação ---
+
+
+def test_grava_em_centavos_e_sem_dado_do_segurado(gravar: Any, owner_engine: Engine) -> None:
+    endossos = (
+        (0, "Apólice", 300.3, (100.1, 200.2)),
+        (5, "Cobrança", -50.05, (-50.05,)),
+        (9, "Sem Movimento", 0, ()),
+    )
+    codigo, saida = gravar(pacote(ap(endossos=endossos)))
+    assert (codigo, saida["resultado"], saida["situacao"]) == (0, "gravada", "ok")
+    assert totais(owner_engine) == [1, 1, 3, 3]
+    a = vigente(owner_engine)
+    assert (a.valor_total_centavos, a.valor_detalhe_informativo_centavos) == (25025, 150)
+    assert (a.corretor_codigo, str(a.comissao_pct), a.na_lista, a.a_conferir) == (
+        "9001",
+        "20.5",
+        True,
+        [],
+    )
+    valores = linhas(
+        owner_engine,
+        "SELECT endosso, parcela, valor_centavos FROM ezze_parcelas ORDER BY 1, 2",
+    )
+    assert [tuple(v) for v in valores] == [("0", 1, 10010), ("0", 2, 20020), ("5", 1, -5005)]
+    for tabela in TABELAS:
+        assert SEGURADO not in str(linhas(owner_engine, f"SELECT * FROM {tabela}"))
+
+
+def test_mesmo_pacote_duas_vezes_nao_cria_nada(
+    gravar: Any, owner_engine: Engine, arquivo: Path
+) -> None:
+    primeiro = pacote(ap())
+    gravar(primeiro)
+    antes = totais(owner_engine)
+    arquivo.unlink()
+    assert gravar(primeiro) == (0, {"resultado": "repetida"})
+    assert totais(owner_engine) == antes
+    assert ler_conhecidas(arquivo).apolices.keys() == {A}  # refaz o arquivo que faltou
+
+
+def test_coleta_sem_mudanca_so_cria_a_coleta(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap()))
+    _, saida = gravar(pacote(ap(), dia=depois(1)))
+    assert (saida["contagens"]["novas"], saida["contagens"]["alteradas"]) == (0, 0)
+    assert totais(owner_engine) == [2, 1, 1, 2]
+
+
+def test_mudanca_e_versao_nova_e_a_antiga_fica(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap(), ap(B)))
+    antes = linhas(owner_engine, "SELECT * FROM ezze_endossos ORDER BY numero_apolice")
+    dois = ((0, "Apólice", 300.3, (100.1, 200.2)), (3, "Cobrança", 10, (10,)))
+    _, saida = gravar(pacote(ap(endossos=dois), ap(B), dia=depois(1)))
+    assert (saida["contagens"]["novas"], saida["contagens"]["alteradas"]) == (0, 1)
+    assert totais(owner_engine) == [2, 3, 4, 7]  # a versão nova vem inteira; a B não mudou
+    assert vigente(owner_engine).valor_total_centavos == 31030
+    agora = linhas(owner_engine, "SELECT * FROM ezze_endossos")
+    assert set(map(tuple, antes)) <= set(map(tuple, agora))
+
+
+def test_endosso_que_sumiu_nao_soma_na_versao_nova(gravar: Any, owner_engine: Engine) -> None:
+    dois = ((0, "Apólice", 300.3, (300.3,)), (3, "Cobrança", 10, (10,)))
+    gravar(pacote(ap(endossos=dois)))
+    gravar(pacote(ap(), dia=depois(1)))
+    a = vigente(owner_engine)
+    assert a.valor_total_centavos == 30030
+    [(soma,)] = linhas(
+        owner_engine,
+        "SELECT sum(valor_total_centavos) FROM ezze_endossos WHERE coleta_id = :c",
+        c=a.coleta_id,
+    )
+    assert soma == 30030
+
+
+def test_pacote_mais_antigo_nao_vira_o_vigente(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap()))
+    antes = totais(owner_engine)
+    velho = pacote(ap(endossos=((0, "Apólice", 1, (1,)),)), dia=depois(-1))
+    recusada(gravar(velho), "pacote_antigo")
+    mesma_hora = pacote(ap(endossos=((0, "Apólice", 1, (1,)),)))
+    recusada(gravar(mesma_hora), "pacote_antigo")
+    assert totais(owner_engine) == antes
+    assert vigente(owner_engine).valor_total_centavos == 30030
+
+
+def test_soma_das_parcelas_diferente_marca_sem_recusar(gravar: Any, owner_engine: Engine) -> None:
+    codigo, saida = gravar(pacote(ap(endossos=((0, "Apólice", 300.3, (100.1, 200.21)),))))
+    assert (codigo, saida["contagens"]["endossos_divergentes"]) == (0, 1)
+    assert linhas(owner_engine, "SELECT diverge FROM ezze_endossos")[0][0] is True
+    assert vigente(owner_engine).valor_total_centavos == 30030  # vale o endosso
+
+
+def test_status_e_tipo_desconhecidos_ficam_a_conferir(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap(endossos=((0, "Outro", 1, (1,)),), DescricaoStatus="Outro")))
+    assert vigente(owner_engine).a_conferir == ["status_desconhecido", "tipo_endosso_desconhecido"]
+
+
+# --- fora da lista ---
+
+
+def test_apolice_que_sumiu_da_lista_fica_marcada_e_pode_voltar(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    gravar(pacote(ap(), ap(B)))
+    _, saida = gravar(pacote(ap(B), dia=depois(1), so_lista=(B,)))
+    assert saida["contagens"]["sairam_da_lista"] == 1
+    assert saida["contagens"]["fora_da_lista"] == 1
+    a = vigente(owner_engine)
+    assert (a.na_lista, a.valor_total_centavos) == (False, 30030)
+    versao = "SELECT count(*) FROM ezze_parcelas WHERE coleta_id = :c"
+    assert linhas(owner_engine, versao, c=a.coleta_id)[0][0] == 2  # versão inteira
+    assert vigente(owner_engine, B).na_lista is True
+    gravar(pacote(ap(), ap(B), dia=depois(2), so_lista=(A, B)))
+    assert vigente(owner_engine).na_lista is True
+
+
+def test_fora_do_periodo_so_marca_quem_foi_procurada(gravar: Any, owner_engine: Engine) -> None:
+    antigas = [ap(n, emissao="2026-11-05") for n in (A, B, C)]
+    gravar(pacote(*antigas))
+    janeiro = date(2027, 1, 5)  # o período já não inclui novembro
+    monta = pacote(ap("4", emissao="2027-01-02"), achadas=(antigas[1],), dia=janeiro)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(gravador, "FOLGA_RELOGIO", timedelta(days=3650))
+        codigo, _ = gravar(monta | {"refazer_nao_encontradas": [C]})
+    assert codigo == 0
+    assert [vigente(owner_engine, n).na_lista for n in (A, B, C)] == [True, True, False]
+
+
+def test_portal_vazio(gravar: Any, owner_engine: Engine) -> None:
+    codigo, saida = gravar(pacote())  # sem nada no CRM, zero é zero
+    assert (codigo, saida["contagens"]["apolices"]) == (0, 0)
+    gravar(pacote(ap(), dia=depois(1)))
+    antes = totais(owner_engine)
+    recusada(gravar(pacote(dia=depois(2))), "portal_vazio")
+    assert totais(owner_engine) == antes
+
+
+# --- corretora ---
+
+
+def test_lider_ligada_pelo_codigo_e_sem_vinculo_marcada(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    corretor = vincular(owner_engine, tenant, "9001", 1)
+    outro = criar_inquilino(owner_engine, "Outra assessoria")
+    vincular(owner_engine, outro, "9002", 2)  # vínculo de outro tenant não vale
+    codigo, saida = gravar(
+        pacote(
+            ap(A, em=(9001, 9002), lideres=(("true", 9001), ("false", 9002))),
+            ap(B, em=(9002,), lideres=(("true", 9002),)),
+        )
+    )
+    assert codigo == 0
+    a, b = vigente(owner_engine), vigente(owner_engine, B)
+    assert (a.corretor_id, a.sem_corretora) == (corretor, False)
+    assert (b.corretor_id, b.corretor_codigo, b.sem_corretora) == (None, "9002", True)
+    assert (saida["contagens"]["apolices"], saida["contagens"]["sem_corretora"]) == (2, 1)
+    assert linhas(owner_engine, "SELECT count(*) FROM corretores")[0][0] == 2  # não cria
+
+
+def test_vinculo_feito_depois_liga_na_coleta_seguinte(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    gravar(pacote(ap()))
+    corretor = vincular(owner_engine, tenant, "9001", 1)
+    gravar(pacote(ap(), dia=depois(1), so_lista=(A,)))
+    assert vigente(owner_engine).corretor_id == corretor
+    assert totais(owner_engine)[1] == 2
+
+
+def test_codigo_em_dois_corretores_nao_escolhe(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    vincular(owner_engine, tenant, "9001", 1)
+    vincular(owner_engine, tenant, "9001", 2)
+    gravar(pacote(ap()))
+    a = vigente(owner_engine)
+    assert (a.corretor_id, a.sem_corretora) == (None, True)
+
+
+@pytest.mark.parametrize(
+    "lideres",
+    [
+        (),
+        (("false", 9001),),
+        (("true", 9001), ("true", 9002)),
+        (("true", 9001), ("talvez", 9002)),
+        (("true", 8001),),  # fora da lista da assessoria
+    ],
+)
+def test_lider_a_conferir(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID, lideres: Any
+) -> None:
+    vincular(owner_engine, tenant, "9001", 1)
+    codigo, saida = gravar(pacote(ap(lideres=lideres)))
+    assert (codigo, saida["contagens"]["lider_a_conferir"]) == (0, 1)
+    a = vigente(owner_engine)
+    assert (a.corretor_codigo, a.corretor_id, a.comissao_pct) == (None, None, None)
+    assert (a.a_conferir, a.sem_corretora) == (["lider"], False)
+
+
+# --- recusa ---
+
+
+def _na_apolice(**mudar: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda p: p["apolices"][A].update(mudar)
+
+
+def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
+    return lambda p: p["apolices"][A]["endossos"][0].update(mudar)
+
+
+@pytest.mark.parametrize(
+    ("estragar", "motivo"),
+    [
+        (lambda p: p.update(falha="navegador_sem_login"), "navegador_sem_login"),
+        (lambda p: p.update(falha=SEGURADO), "falha_na_coleta"),
+        (lambda p: p.update(versao=2), "pacote_invalido"),
+        (lambda p: p.pop("listadas"), "pacote_invalido"),
+        (lambda p: p.update(corretoras=0), "pacote_invalido"),
+        (lambda p: p.update(coletada_em="2026-12-10T16:00:00"), "pacote_invalido"),
+        (lambda p: p.update(coletada_em="2999-12-10T16:00:00Z"), "pacote_invalido"),
+        (lambda p: p.update(periodo_ini="2026-12-01"), "pacote_invalido"),
+        (lambda p: p.update(periodo_fim="2026-12-11"), "pacote_invalido"),
+        (lambda p: p.update(refazer_nao_encontradas=[A]), "pacote_invalido"),
+        (_na_apolice(NomeSegurado=SEGURADO), "pacote_invalido"),
+        (_na_apolice(NumeroApolice=B), "pacote_invalido"),
+        (_na_apolice(endossos=[]), "pacote_invalido"),
+        (_na_apolice(DataEmissao="01/12/2026"), "pacote_invalido"),
+        (_na_apolice(corretor_codigo=SEGURADO), "pacote_invalido"),
+        (_na_apolice(valor_endossos="300.31"), "conferencia_diferente"),
+        (_na_apolice(corretor_codigo="9002"), "conferencia_diferente"),
+        (_no_endosso(diverge=True), "conferencia_diferente"),
+        (_no_endosso(ValorTotal="NaN"), "pacote_invalido"),
+        (_no_endosso(ValorTotal=300.3), "pacote_invalido"),
+        (_no_endosso(ValorTotal="300.301"), "valor_ilegivel"),
+        (_no_endosso(ValorTotal="1E+999999999"), "valor_ilegivel"),
+        (lambda p: p["apolices"].clear(), "conhecidas_desatualizadas"),
+        (lambda p: p["listadas"].clear(), "conhecidas_desatualizadas"),
+        (lambda p: p.update(refazer_nao_encontradas=[B]), "conhecidas_desatualizadas"),
+    ],
+)
+def test_recusa_sem_gravar_nada(
+    gravar: Any, owner_engine: Engine, arquivo: Path, estragar: Any, motivo: str
+) -> None:
+    ruim = pacote(ap())
+    estragar(ruim)
+    recusada(gravar(ruim), motivo)
+    assert totais(owner_engine) == [0, 0, 0, 0]
+    assert not arquivo.exists()
+
+
+def test_recusa_repetidos(gravar: Any, owner_engine: Engine) -> None:
+    ruim = pacote(ap())
+    endosso = ruim["apolices"][A]["endossos"][0]
+    endosso["parcelas"].append(endosso["parcelas"][0])
+    recusada(gravar(ruim), "conferencia_diferente")
+    ruim = pacote(ap())
+    ruim["apolices"][A]["endossos"] *= 2
+    recusada(gravar(ruim), "conferencia_diferente")
+    # a mesma apólice duas vezes no JSON: a última calaria a primeira
+    texto = json.dumps(pacote(ap(), ap(B))).replace(B, A).encode()
+    recusada(gravar(texto), "pacote_invalido")
+    recusada(gravar(b"\xff{"), "pacote_invalido")
+    assert totais(owner_engine) == [0, 0, 0, 0]
+
+
+def test_erro_no_meio_desfaz_tudo(
+    gravar: Any, owner_engine: Engine, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gravar(pacote(ap()))
+    antes, conhecidas = totais(owner_engine), arquivo.read_bytes()
+    # a última tabela é a que falha: as outras três já tinham linha
+    monkeypatch.setattr(gravador, "_PARCELA", ("vencimento", "valor_centavos"))
+    recusada(gravar(pacote(ap(), ap(B), dia=depois(1))), "falha_banco")
+    assert totais(owner_engine) == antes
+    assert arquivo.read_bytes() == conhecidas
+
+
+def test_incompleta_entra_e_a_que_faltou_vem_na_proxima(
+    gravar: Any, owner_engine: Engine, arquivo: Path
+) -> None:
+    cortado = pacote(ap(), ap(B), so_lista=(B,), incompleta=True)
+    codigo, saida = gravar(cortado)
+    assert (codigo, saida["situacao"], saida["contagens"]["pendentes"]) == (0, "incompleta", 1)
+    assert ler_conhecidas(arquivo).apolices.keys() == {A}  # a B segue nova para o leitor
+
+
+# --- ensaio, conhecidas e comando ---
+
+
+def test_ensaio_conta_e_nao_grava_nada(gravar: Any, owner_engine: Engine, arquivo: Path) -> None:
+    codigo, saida = gravar(pacote(ap(), ap(B)), "--dry-run")
+    assert (codigo, saida["resultado"], saida["contagens"]["novas"]) == (0, "ensaio", 2)
+    assert totais(owner_engine) == [0, 0, 0, 0]
+    assert not arquivo.parent.exists()
+    recusada(gravar(pacote(ap()) | {"versao": 2}, "--dry-run"), "pacote_invalido")
+
+
+def test_conhecidas_no_formato_do_leitor(gravar: Any, arquivo: Path) -> None:
+    gravar(pacote(ap(em=(9002,)), ap(B, emissao="2026-11-05")))
+    assert stat.S_IMODE(arquivo.stat().st_mode) == 0o600
+    assert stat.S_IMODE(arquivo.parent.stat().st_mode) == 0o700
+    assert [p.name for p in arquivo.parent.iterdir()] == [arquivo.name]  # sem rascunho
+    lidas = ler_conhecidas(arquivo)
+    assert {n: (c.emissao, c.listada_em) for n, c in lidas.apolices.items()} == {
+        A: (date(2026, 12, 1), "9002"),  # quem listou, não a líder
+        B: (date(2026, 11, 5), "9001"),
+    }
+
+
+def test_rodizio_passa_por_todas_em_cinco_rodadas(gravar: Any, arquivo: Path) -> None:
+    todas = [ap(str(n)) for n in range(1, 8)]
+    numeros = {a["numero"] for a in todas}
+    gravar(pacote(*todas))
+    vistas: list[str] = []
+    for i in range(1, 6):
+        refazer = ler_conhecidas(arquivo).refazer
+        assert len(refazer) == 2  # um quinto de 7, para cima
+        vistas += refazer
+        gravar(pacote(*todas, dia=depois(i), so_lista=tuple(numeros - set(refazer))))
+    assert set(vistas) == numeros
+    assert set(vistas[:7]) == numeros  # ninguém repete antes de todas passarem
+
+
+def test_rodizio_nao_perde_a_vez_nem_prende_a_fila(gravar: Any, arquivo: Path) -> None:
+    todas = [ap(str(n)) for n in range(1, 6)]
+    numeros = {a["numero"] for a in todas}
+    gravar(pacote(*todas))
+    assert ler_conhecidas(arquivo).refazer == ["1"]
+    # o teto cortou antes dela: continua sendo a primeira
+    gravar(pacote(*todas, dia=depois(1), so_lista=tuple(numeros), incompleta=True))
+    assert ler_conhecidas(arquivo).refazer == ["1"]
+    # procurada e não encontrada: passa a vez
+    resto = pacote(*todas[1:], dia=depois(2), so_lista=tuple(numeros - {"1"}))
+    gravar(resto | {"refazer_nao_encontradas": ["1"]})
+    assert ler_conhecidas(arquivo).refazer == ["2"]
+
+
+def test_vencida_ha_60_dias_sai_do_rodizio(gravar: Any, arquivo: Path) -> None:
+    fim_59, fim_60 = (str(DIA - timedelta(days=n)) for n in (59, 60))
+    gravar(pacote(ap(A, fim=fim_60), ap(B, fim=fim_59)))
+    lidas = ler_conhecidas(arquivo)
+    assert (lidas.refazer, set(lidas.apolices)) == ([B], {A, B})
+
+
+def test_sem_conseguir_escrever_conhecidas_avisa_e_mantem_a_gravacao(
+    gravar: Any, owner_engine: Engine, arquivo: Path
+) -> None:
+    arquivo.mkdir(parents=True)  # uma pasta no lugar do arquivo
+    codigo, saida = gravar(pacote(ap()))
+    assert (codigo, saida["resultado"], saida["motivo"]) == (
+        1,
+        "gravada",
+        "conhecidas_nao_gravadas",
+    )
+    assert totais(owner_engine)[0] == 1
+
+
+def test_comando_sem_banco_tenant_ou_arquivo(
+    tenant: uuid.UUID, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    falta = str(tmp_path / "nao-existe.json")
+    assert cli.main(["ezze-gravar", falta, "--tenant", "Inexistente"]) == 2
+    assert "tenant_inexistente" in capsys.readouterr().err
+    assert cli.main(["ezze-gravar", falta, "--tenant", str(tenant)]) == 1
+    assert json.loads(capsys.readouterr().out)["motivo"] == "pacote_ilegivel"
+    assert gravador.ezze_gravar_cli(None, Path(falta), str(tenant), Path(falta), False) == 2
