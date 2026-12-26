@@ -55,6 +55,7 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 ## Processos, papel do banco e reserva
 - **Leitor** (`app.ezze.leitura`): fala com o Chrome e não recebe credencial de banco (spec 057, regra 1). Grava um pacote JSON (pasta 0700, apagado em 30 dias), também quando falha, com o código do motivo. Só passa leitura para os hosts da Ezze (`GET`, `obter-*`, `listar-*` e `consultar-ramo`, a lista de ramos que a página pede ao montar a tela), em qualquer aba do Chrome enquanto o bloco dura; janela aberta pela aba ou service worker encerra com `formato_novo`. A janela aberta pela aba fica sem rede antes de ser fechada, porque o que ela grava ao fechar não passa pela guarda; se não confirmar o bloqueio em 15 s (script travado), fica aberta. SIGTERM e SIGINT devolvem a aba e geram o pacote com `interrompida`. A apólice a refazer que não está em `listadas` e foi achada na procura sai em `refazer_encontradas`: `{"<número>": "<código>"}`, com o código (o do vínculo, regra 2) da corretora onde foi achada, para o gravador atualizar `listada_em`. O código nunca é nulo; sem nenhuma, o campo é `{}`. Ela entra ali mesmo que o teto corte antes de abri-la; o pacote de falha não traz o campo.
 - Limite conhecido do leitor: janela que trava dentro do próprio `pagehide` não é coberta; não resolvido.
+- **Agenda** (parte 5): o fim do leitor, com ou sem erro, dispara o `crm-ezze-gravar` (`ezze-gravar --rodada`). Ele grava só o pacote mais novo que a marca `rodada`, tocada antes do leitor e usada uma vez; sem pacote novo é `sem_pacote`. A falha da rodada vira uma linha `falha` em `ezze_coletas`, sem apólice, que o /robos mostra. Ensaio e gravação à mão não avisam.
 - **Gravador** (`app.ezze.gravar`): não abre navegador; confere o pacote de novo, grava numa transação, avisa e escreve o arquivo de apólices conhecidas que o leitor usa na rodada seguinte (0600): `{"apolices": {"<número>": {"emissao": "AAAA-MM-DD", "listada_em": "<código>"}}, "refazer": ["<número>"]}`. `listada_em` é o código (o do vínculo, regra 2) de uma corretora que listou a apólice, não o da líder, que pode ser nulo. A apólice a refazer e fora do período é procurada primeiro nessa corretora e, só se faltar, em todas. O pacote de falha não grava nada, mas refaz esse arquivo, porque a rodada perdida também gasta o prazo. Roda como `crm_owner`; a troca para papel estreito segue a spec 057.
 - Reserva: não há hoje importação manual da Ezze. O gravador aceita um pacote antigo por comando.
 
@@ -87,13 +88,13 @@ Migração: nova, no próximo número livre na hora de implementar; inclui `ezze
 | Situação | Código | Aviso |
 |---|---|---|
 | Sessão caída ou captcha | `navegador_sem_login`, `captcha_no_portal` | entrar no portal; um por dia |
-| Portal mudou (campo, rota ou formato) | `formato_novo`, `total_indisponivel` | coleta parada até ajuste |
+| Portal mudou (campo, rota ou formato) | `formato_novo` (`total_indisponivel` não existe enquanto não houver total no portal) | coleta parada até ajuste |
 | Outra falha | código do motivo | um por dia |
 | Voltou | `voltou` | uma vez, depois de falha |
 
 - Os avisos usam o canal de `robos/avisos.py`, só com código e contagens.
 - **/robos:** linha "Coleta de produção · Ezze" (`robos/rotinas.py`), dia útil: em dia, atrasada ou com erro.
-- **Canário:** dia útil, antes da coleta. Lê a lista de corretoras e uma lista de apólices, confere os nomes dos campos (e o detalhe de uma apólice conhecida) e registra em `robo_canario_execucoes`. Não grava produção.
+- **Canário:** não implementado (parte 5). A própria coleta diária confere os campos de cada resposta, não grava nada se algum mudou (`formato_novo`) e avisa no mesmo dia.
 
 ## Casos de borda
 - Corretora nova na assessoria → entra na rodada seguinte.
@@ -160,7 +161,7 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 | 2 | Interpretação pura e pacote | `backend/app/ezze/__init__.py`, `coletor.py`, `backend/tests/test_ezze_coletor.py`, `tests/fixtures/ezze/` (fictício) | **Dado** 400 "Não existe registro" **então** zero; outro 400 **então** falha. **Dado** resposta com nome e CPF **então** o pacote não os contém |
 | 3 | Leitor no Chrome | `backend/app/ezze/leitura.py`, `backend/tests/test_ezze_leitura.py` | Com portal falso: pagina tudo; respeita ritmo, teto e blocos de trava; sessão caída gera pacote de falha, sem login |
 | 4 | Migração e gravador | `backend/alembic/versions/<n>_ezze_producao.py`, `backend/app/ezze/gravar.py`, `backend/tests/test_ezze_gravar.py` | **Dado** o mesmo pacote duas vezes **então** nada novo. Mudança cria linha e mantém a antiga. Outro tenant, comercial e administrativo não leem. Migração sobe e desce |
-| 5 | Agenda, avisos, /robos e canário | `deploy/local/crm-ezze-{coleta,gravar,canario}.{service,timer}` (desabilitados), `deploy/local/README-local.md`, `backend/app/cli.py`, `robos/avisos.py`, `robos/catalogo.py`, `robos/rotinas.py`, testes | Unit do leitor sem credencial de banco. Cada falha da tabela gera um aviso, sem repetir no dia; /robos mostra a situação |
+| 5 | Agenda, avisos, /robos e canário | `deploy/local/crm-ezze-coleta.{service,timer}` e `crm-ezze-gravar.service` (desabilitados), `deploy/local/README-local.md`, `backend/app/cli.py`, `robos/avisos.py`, `robos/rotinas.py`, migração 0121, testes | Unit do leitor sem credencial de banco. Cada falha da tabela gera um aviso, sem repetir no dia; /robos mostra a situação |
 | 6 | API e tela | `backend/app/ezze/rotas.py`, `schemas.py`, `frontend/` (página e menu de Produção), testes | Gestor vê mês, ano e corretora; outros papéis recebem 403; fechado não muda com ajuste posterior |
 
 ## Fora do escopo

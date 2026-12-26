@@ -1,0 +1,19 @@
+# Gravador da produção da Ezze (spec 060); disparado pelo fim do crm-ezze-coleta.service.
+# Grava só o pacote desta rodada; sem pacote novo, registra a falha e avisa.
+[Unit]
+Description=CRM Schmid gravação da produção da Ezze
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=APP_ENV=production
+# MIGRATION_DATABASE_URL (crm_owner), CRM_TENANT e TELEGRAM_*: nunca no repo
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=/bin/sh -c 'exec @RAIZ@/current/backend/.venv/bin/python -m app.cli ezze-gravar --rodada --tenant "$CRM_TENANT"'
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+UMask=0077
