@@ -1,0 +1,578 @@
+"""Leitor da produção da Ezze no Chrome dedicado, só pela tela (spec 060, parte 3).
+
+Uso: python -m app.ezze.leitura [--conhecidas ARQUIVO] [--teto N]
+
+Escolhe, clica e guarda a resposta que a própria página recebeu: não copia cabeçalho nem token e
+não monta chamada. Não faz login e não usa banco. Grava um pacote JSON, também quando falha.
+"""
+
+import argparse
+import json
+import os
+import re
+import stat
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from functools import partial
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Annotated, Any
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, Request, Response, Route
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+
+from app.cadastros import listas
+from app.cadastros.listas import FalhaLista
+from app.ezze.coletor import (
+    Falha,
+    Resposta,
+    RespostasApolice,
+    _apolice,
+    _corretoras,
+    _inteiro,
+    _itens,
+    _lista,
+    montar_pacote,
+)
+
+PASTA = Path.home() / ".local/state/crm/ezze-coleta"
+TETO = 1500  # chamadas por rodada (regra 7)
+PAUSA_S: float = 2
+PRAZO_S: float = 30
+# bloco de até 5 min (regra 9): depois de ULTIMO_PASSO_S nada novo começa; em FIM_DO_BLOCO_S o passo
+# é largado e refeito no bloco seguinte
+ULTIMO_PASSO_S: float = 200
+FIM_DO_BLOCO_S: float = 250
+ASSENTAR_S: float = 5  # chamadas da tela de volta, antes de tirar a guarda
+ENTRE_BLOCOS_S: float = 10  # quem espera a trava tenta a cada 5 s
+MAX_PAGINAS = 1000
+DIAS_GUARDADOS = 30
+FUSO = ZoneInfo("America/Sao_Paulo")
+
+_BUS = "bus.ezzeseguros.com.br"
+_EZZE = re.compile(r"^https?://([^/?#]*\.)?ezzeseguros\.com\.br([:/?#]|$)", re.I)
+_CORRETORAS = "obter-corretores-assessoria"
+_LISTA = "obter-apolices-por-corretor-ramo"
+_DETALHE = "obter-detalhe-apolice"
+_ENDOSSOS = "listar-endossos"
+_PARCELAS = "listar-todas-parcelas-endossos"
+_LIDERES = "obter-corretores-apolice"
+_ROTAS = {_CORRETORAS, _LISTA, _DETALHE, _ENDOSSOS, _PARCELAS, _LIDERES}
+
+Periodo = tuple[date, date]
+Corpo = dict[str, Any]
+_Numero = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,40}$")]
+
+
+class Conhecidas(BaseModel):
+    """O que o gravador já tem (número e emissão) e o que refazer hoje (regra 6)."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    apolices: dict[_Numero, date] = {}
+    refazer: list[_Numero] = []
+
+
+def ler_conhecidas(arquivo: Path | None) -> Conhecidas:
+    """Sem arquivo, todas são novas; arquivo aberto a outros usuários é recusado."""
+    if arquivo is None:
+        return Conhecidas()
+    try:
+        # NONBLOCK: um FIFO no lugar do arquivo não pode prender a leitura
+        descritor = os.open(arquivo, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descritor, "rb") as fonte:
+            info = os.fstat(fonte.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) & 0o077
+            ):
+                raise Falha("arquivo_inseguro")
+            dados = fonte.read()
+    except FileNotFoundError:
+        return Conhecidas()
+    except OSError:
+        raise Falha("arquivo_inseguro") from None
+    try:
+        conhecidas = Conhecidas.model_validate_json(dados)
+    except ValidationError:
+        raise Falha("arquivo_formato") from None
+    if not conhecidas.apolices.keys() >= set(conhecidas.refazer):
+        raise Falha("arquivo_formato")
+    return conhecidas
+
+
+def so_leitura(metodo: str, url: str) -> bool:
+    """GET, ou POST cujo último trecho do caminho é `obter-*` ou `listar-*`."""
+    rota = urlsplit(url).path.rsplit("/", 1)[-1]
+    return metodo == "GET" or (metodo == "POST" and rota.startswith(("obter-", "listar-")))
+
+
+def _corpo(pedido: Request) -> Corpo:
+    try:
+        corpo = json.loads(pedido.post_data or "", parse_float=Decimal)
+    except ValueError:
+        return {}
+    return corpo if isinstance(corpo, dict) else {}
+
+
+def _igual(visto: object, numero: str) -> bool:
+    if isinstance(visto, str):
+        return visto == numero
+    return type(visto) in (int, Decimal) and visto == Decimal(numero)
+
+
+def _dia(valor: object) -> date | None:
+    texto = str(valor)
+    for trecho, formato in ((texto[:10], "%Y-%m-%d"), (texto, "%d/%m/%Y")):
+        try:
+            return datetime.strptime(trecho, formato).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _total_paginas(resposta: Resposta) -> int:
+    _, objeto = _itens(resposta, "Apolices")
+    paginacao = objeto.get("Paginacao")
+    if not (isinstance(paginacao, list) and len(paginacao) == 1 and isinstance(paginacao[0], dict)):
+        raise Falha("formato_novo")
+    total = _inteiro(paginacao[0].get("NumeroTotalPaginas"))
+    if not 1 <= total <= MAX_PAGINAS:
+        raise Falha("formato_novo")
+    return total
+
+
+class _FimDoBloco(Exception):
+    pass
+
+
+@dataclass
+class _Pedido:
+    request: Request
+    rota: str
+    corpo: Corpo
+    pronto: bool = False
+
+
+@dataclass
+class _Tela:
+    """A aba durante um bloco: guarda, ouvintes, ritmo e os gestos na tela."""
+
+    pagina: Page
+    fim: float
+    chamadas: int = 0
+    erro: str | None = None  # visto por um ouvinte; vira falha na próxima conferência
+    pedidos: list[_Pedido] = field(default_factory=list)  # só os feitos depois do último gesto
+    no_ar: set[Request] = field(default_factory=set)
+    ultima: float = 0
+    periodo: Periodo | None = None  # o que está preenchido na tela de consulta
+
+    def _guardar(self, route: Route) -> None:
+        if so_leitura(route.request.method, route.request.url):
+            route.fallback()
+        else:
+            self.erro = "formato_novo"
+            route.abort()
+
+    def _no_pedido(self, pedido: Request) -> None:
+        partes = urlsplit(pedido.url)
+        if partes.hostname == _BUS and pedido.method != "OPTIONS":
+            self.chamadas += 1
+            self.no_ar.add(pedido)
+            rota = partes.path.rsplit("/", 1)[-1]
+            self.pedidos.append(_Pedido(pedido, rota, _corpo(pedido)))
+
+    def _na_resposta(self, resposta: Response) -> None:
+        partes = urlsplit(resposta.url)
+        if partes.hostname != _BUS:
+            return
+        if resposta.status == 429 or resposta.status >= 500:
+            self.erro = self.erro or "erro_portal"
+        elif resposta.status in (401, 403) and partes.path.rsplit("/", 1)[-1] in _ROTAS:
+            self.erro = self.erro or "navegador_sem_login"
+
+    def _no_fim(self, pedido: Request) -> None:
+        self.no_ar.discard(pedido)
+        for p in self.pedidos:
+            if p.request == pedido:
+                p.pronto = True
+
+    def _na_queda(self, pedido: Request) -> None:
+        self.no_ar.discard(pedido)
+        self.pedidos = [p for p in self.pedidos if p.request != pedido]
+
+    @contextmanager
+    def ligada(self) -> Iterator[None]:
+        """Guarda e ouvintes só durante o bloco; no fim a aba volta à tela em que estava."""
+        listas._sessao(self.pagina)
+        volta = self.pagina.url
+        ouvintes: list[tuple[Any, Callable[[Any], None]]] = [
+            ("request", self._no_pedido),
+            ("response", self._na_resposta),
+            ("requestfinished", self._no_fim),
+            ("requestfailed", self._na_queda),
+        ]
+        try:
+            self.pagina.route(_EZZE, self._guardar)
+            for evento, ouvinte in ouvintes:
+                self.pagina.on(evento, ouvinte)
+            yield
+        finally:
+            try:
+                self.pagina.goto(volta, wait_until="domcontentloaded")
+                # chamada no ar quando a guarda sai seguiria sem passar por ela
+                limite = time.monotonic() + ASSENTAR_S
+                self.pagina.wait_for_timeout(200)
+                while self.no_ar and time.monotonic() < limite:
+                    self.pagina.wait_for_timeout(100)
+            except PlaywrightError:
+                pass  # a falha que interessa é a do bloco
+            finally:
+                for evento, ouvinte in ouvintes:
+                    self.pagina.remove_listener(evento, ouvinte)
+                self.pagina.unroute(_EZZE, self._guardar)
+
+    def conferir(self) -> None:
+        if self.erro:
+            raise Falha(self.erro)
+        listas._sessao(self.pagina)
+        if time.monotonic() >= self.fim:
+            raise _FimDoBloco
+
+    def _gesto(self) -> None:
+        """Antes de cada gesto que consulta: ritmo, sessão e esquece os pedidos anteriores."""
+        falta = self.ultima + PAUSA_S - time.monotonic()
+        if falta > 0:
+            self.pagina.wait_for_timeout(falta * 1000)
+        self.conferir()
+        self.pedidos.clear()
+
+    def _esperar(self, rota: str, confere: Callable[[Corpo], bool]) -> tuple[Corpo, Resposta]:
+        """A resposta da chamada feita depois do gesto e com o corpo esperado."""
+        limite = time.monotonic() + PRAZO_S
+        while True:
+            self.conferir()
+            iguais = [p for p in self.pedidos if p.rota == rota and confere(p.corpo)]
+            if iguais and all(p.pronto for p in iguais):
+                resposta = iguais[-1].request.response()
+                if resposta is not None:
+                    self.ultima = time.monotonic()
+                    return iguais[-1].corpo, Resposta(resposta.status, resposta.text())
+            if time.monotonic() >= limite:
+                raise Falha("tempo_esgotado")
+            self.pagina.wait_for_timeout(100)
+
+    def abrir_consulta(self, periodo: Periodo) -> Resposta:
+        """Remonta a tela de apólices (como `ler_ezze`) e preenche o período."""
+        pagina = self.pagina
+        self.periodo = None
+        self._gesto()
+        if urlsplit(pagina.url).fragment != "/home":
+            pagina.evaluate("location.hash='#/home'")
+            pagina.wait_for_function("location.hash === '#/home'")
+            pagina.get_by_text("Nome corretor(a)", exact=True).first.wait_for(state="hidden")
+            self.pedidos.clear()
+        pagina.evaluate("location.hash='#/apolices'")
+        _, corretoras = self._esperar(_CORRETORAS, lambda _: True)
+        datas = pagina.locator("input#search-from")
+        for i, dia in enumerate(periodo):
+            datas.nth(i).fill(f"{dia:%d/%m/%Y}")
+            datas.nth(i).dispatch_event("change")
+            datas.nth(i).press("Tab")
+        self.periodo = periodo
+        return corretoras
+
+    def consultar(
+        self,
+        opcao: int,
+        opcoes: int,
+        periodo: Periodo,
+        da_corretora: Callable[[str], bool],
+        ate: str | None = None,
+    ) -> tuple[str, list[Resposta]]:
+        """CodigoPessoa e páginas de uma corretora; com `ate`, para na página dessa apólice."""
+        pagina = self.pagina
+        if self.periodo != periodo:
+            self.abrir_consulta(periodo)
+        pagina.locator(".corretor-autocomplete .vs__dropdown-toggle").click()
+        itens = pagina.locator(".corretor-autocomplete [role=option]")
+        itens.first.wait_for()
+        if itens.count() != opcoes:
+            raise Falha("formato_novo")
+        itens.nth(opcao).click()
+
+        def confere(corpo: Corpo) -> bool:
+            if not da_corretora(str(corpo.get("CodigoPessoaCorretor"))):
+                return False
+            if (_dia(corpo.get("DataInicio")), _dia(corpo.get("DataFim"))) != periodo:
+                raise Falha("formato_novo")
+            return True
+
+        self._gesto()
+        pagina.get_by_role("button", name="Consultar", exact=True).click()
+        corpo, resposta = self._esperar(_LISTA, confere)
+        pessoa = str(corpo["CodigoPessoaCorretor"])
+        paginas = [resposta]
+        if resposta.status == 400:
+            _lista(paginas)  # recusa o 400 que não é "Não existe registro"
+            return pessoa, paginas
+        total = _total_paginas(resposta)
+        while len(paginas) < total and not (ate and _tem(paginas[-1], ate)):
+            botao = pagina.locator('[class*="pagination" i] :is(a, button)').filter(
+                has_text=re.compile(rf"^\s*{len(paginas) + 1}\s*$")
+            )
+            self._gesto()
+            botao.first.click()
+            paginas.append(self._esperar(_LISTA, confere)[1])
+            _total_paginas(paginas[-1])
+        return pessoa, paginas
+
+    def abrir_apolice(self, pessoa: str, numero: str) -> RespostasApolice:
+        """As respostas da apólice, a partir da linha dela na lista já aberta."""
+        pagina = self.pagina
+        celula = pagina.locator("td").filter(
+            has_text=re.compile(rf"^\s*{r'\D*'.join(numero)}\s*$")  # o número pode ter máscara
+        )
+        linha = pagina.locator("tbody tr").filter(has=celula).first
+        linha.wait_for()
+        self._gesto()
+        self.periodo = None
+        alvo = linha.locator("a, button")
+        (alvo.first if alvo.count() else linha).click()
+
+        def da_apolice(corpo: Corpo) -> bool:
+            return _igual(corpo.get("NumeroApolice"), numero)
+
+        _, detalhe = self._esperar(
+            _DETALHE,
+            lambda c: da_apolice(c) and _igual(c.get("CodigoPessoaCorretor"), pessoa),
+        )
+        aba = pagina.get_by_text("ENDOSSO", exact=True).first
+        aba.wait_for()
+        # sem `_gesto`: as chamadas da abertura ainda contam
+        pagina.wait_for_timeout(PAUSA_S * 1000)
+        self.conferir()
+        aba.click()
+        _, endossos = self._esperar(_ENDOSSOS, da_apolice)
+        ids = [_inteiro(e.get("IdEndosso")) for e in _itens(endossos, "Endossos")[0]]
+        parcelas = {i: self._esperar(_PARCELAS, _do_endosso(i))[1] for i in ids}
+        _, corretoras = self._esperar(_LIDERES, da_apolice)
+        return RespostasApolice(detalhe, endossos, parcelas, corretoras)
+
+
+def _tem(resposta: Resposta, numero: str) -> bool:
+    return any(i.get("NumeroApolice") == numero for i in _itens(resposta, "Apolices")[0])
+
+
+def _do_endosso(id_endosso: int) -> Callable[[Corpo], bool]:
+    return lambda corpo: _igual(corpo.get("IdEndosso"), str(id_endosso))
+
+
+@dataclass
+class Rodada:
+    """O que já foi lido. Só muda com um passo inteiro: o bloco seguinte retoma daqui."""
+
+    periodo: Periodo
+    conhecidas: Conhecidas
+    teto: int = TETO
+    corretoras: Resposta | None = None
+    codigos: dict[str, str] = field(default_factory=dict)
+    listas: dict[str, list[Resposta]] = field(default_factory=dict)  # na ordem das opções da tela
+    onde: dict[str, tuple[str, Periodo]] = field(default_factory=dict)  # apólice → onde aparece
+    procuradas: int = 0  # corretoras em que as antigas a refazer já foram procuradas
+    apolices: dict[str, RespostasApolice] = field(default_factory=dict)
+    chamadas: int = 0
+    blocos: int = 0
+    incompleta: bool = False
+
+    def _antigas(self) -> list[str]:
+        """A refazer e fora da lista do período."""
+        return [n for n in self.conhecidas.refazer if n not in self.onde]
+
+    def _a_abrir(self) -> str | None:
+        """Primeiro as novas, depois as que são para refazer."""
+        refazer = dict.fromkeys(self.conhecidas.refazer)
+        novas = (n for n in self.onde if n not in self.conhecidas.apolices)
+        fila = (*novas, *(n for n in refazer if n in self.onde))
+        return next((n for n in fila if n not in self.apolices), None)
+
+    def _falta(self, chamadas: int) -> bool:
+        """Ainda há passo a dar? O teto só corta aqui, entre apólices, com as listas inteiras."""
+        if self.corretoras is None or len(self.listas) < len(self.codigos):
+            return True
+        a_procurar = self.procuradas < len(self.codigos) and self._antigas()
+        if self._a_abrir() is None and not a_procurar:
+            return False
+        self.incompleta = chamadas >= self.teto
+        return not self.incompleta
+
+    def _passo(self, tela: _Tela) -> None:
+        """Uma corretora ou uma apólice."""
+        if self.corretoras is None:
+            corretoras = tela.abrir_consulta(self.periodo)
+            self.codigos, self.corretoras = _corretoras(corretoras), corretoras
+        opcoes = len(self.codigos)
+        if len(self.listas) < opcoes:
+            # qual corretora é cada opção da tela, quem diz é o corpo da chamada
+            pessoa, paginas = tela.consultar(
+                len(self.listas),
+                opcoes,
+                self.periodo,
+                lambda p: p in self.codigos and p not in self.listas,
+            )
+            for listada in _lista(paginas):
+                self.onde.setdefault(listada, (pessoa, self.periodo))
+            self.listas[pessoa] = paginas
+            return
+
+        numero = self._a_abrir()
+        pessoas = list(self.listas)
+        if numero is not None:
+            pessoa, periodo = self.onde[numero]
+            _, paginas = tela.consultar(
+                pessoas.index(pessoa), opcoes, periodo, lambda p: p == pessoa, ate=numero
+            )
+            if paginas[-1].status != 200 or not _tem(paginas[-1], numero):
+                raise Falha("resposta_faltando")
+            respostas = tela.abrir_apolice(pessoa, numero)
+            _apolice(numero, respostas, self.codigos)  # recusa já, não no fim da rodada
+            self.apolices[numero] = respostas
+            return
+
+        # shortcut: o arquivo não diz a corretora, então procura em todas; guardar a corretora nele
+        # quando estas consultas pesarem no teto
+        antigas = self._antigas()
+        dias = [self.conhecidas.apolices[n] for n in antigas]
+        periodo = (min(dias), max(dias))
+        pessoa = pessoas[self.procuradas]
+        _, paginas = tela.consultar(self.procuradas, opcoes, periodo, lambda p: p == pessoa)
+        for achada in _lista(paginas).keys() & set(antigas):
+            self.onde[achada] = (pessoa, periodo)
+        self.procuradas += 1
+
+    def bloco(self, pagina: Page, inicio: float) -> bool:
+        """Trabalha até o fim do bloco; True quando a rodada acabou."""
+        self.blocos += 1
+        tela = _Tela(pagina, inicio + FIM_DO_BLOCO_S)
+        passos, falta = 0, True
+        try:
+            with tela.ligada():
+                while falta and (not passos or time.monotonic() - inicio < ULTIMO_PASSO_S):
+                    self._passo(tela)
+                    passos += 1
+                    falta = self._falta(self.chamadas + tela.chamadas)
+        except _FimDoBloco:
+            if not passos:  # repetir daria no mesmo
+                raise Falha("tempo_esgotado") from None
+        finally:
+            self.chamadas += tela.chamadas
+        if tela.erro:
+            raise Falha(tela.erro)
+        return not falta
+
+    def ler(self) -> None:
+        while True:
+            with listas.trava_chrome():
+                acabou = listas.ler_na_aba("ezze", partial(self.bloco, inicio=time.monotonic()))
+            if acabou:
+                return
+            time.sleep(ENTRE_BLOCOS_S)
+
+    def pacote(self) -> dict[str, Any]:
+        assert self.corretoras is not None
+        ini, fim = self.periodo
+        return {
+            **montar_pacote(
+                self.corretoras,
+                self.listas,
+                self.apolices,
+                conhecidas=self.conhecidas.apolices.keys(),
+                crm_tem_apolice=any(ini <= d <= fim for d in self.conhecidas.apolices.values()),
+                incompleta=self.incompleta,
+            ),
+            # com o teto, quem não foi achada pode só não ter sido procurada
+            "refazer_nao_encontradas": [] if self.incompleta else self._antigas(),
+        }
+
+
+def _hoje() -> date:
+    return datetime.now(FUSO).date()
+
+
+def _guardar(pacote: dict[str, Any], agora: datetime) -> None:
+    """Escrita atômica (0600, pasta 0700); apaga os pacotes de mais de 30 dias."""
+    PASTA.mkdir(parents=True, mode=0o700, exist_ok=True)
+    PASTA.chmod(0o700)
+    corte = (agora - timedelta(days=DIAS_GUARDADOS)).timestamp()
+    for antigo in PASTA.glob("ezze_*.json*"):  # inclui rascunho de processo que caiu
+        if antigo.lstat().st_mtime < corte:
+            antigo.unlink(missing_ok=True)
+    destino = PASTA / f"ezze_{agora:%Y%m%dT%H%M%S%f}.json"
+    with NamedTemporaryFile(dir=PASTA, prefix=f"{destino.name}.", delete=False) as temporario:
+        rascunho = Path(temporario.name)
+        try:
+            temporario.write(json.dumps(pacote, ensure_ascii=False).encode())
+            temporario.flush()
+            os.fsync(temporario.fileno())
+            rascunho.replace(destino)
+        finally:
+            rascunho.unlink(missing_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.ezze.leitura")
+    parser.add_argument("--conhecidas", type=Path, help="apólices que o CRM já tem (JSON, 0600)")
+    parser.add_argument("--teto", type=int, default=TETO, help="chamadas por rodada")
+    args = parser.parse_args(argv)
+    hoje = _hoje()
+    periodo = ((hoje.replace(day=1) - timedelta(days=1)).replace(day=1), hoje)
+    rodada = Rodada(periodo, Conhecidas(), args.teto)
+    dados: dict[str, Any] = {}
+    falha: str | None = None
+    try:
+        rodada.conhecidas = ler_conhecidas(args.conhecidas)
+        rodada.ler()
+        dados = rodada.pacote()
+    except (Falha, FalhaLista) as erro:
+        falha = str(erro)
+    except Exception:  # a mensagem pode ter conteúdo do portal: sai só o código
+        falha = "falha_na_coleta"
+    agora = datetime.now(UTC)
+    cabecalho = {
+        "versao": 1,
+        "falha": falha,
+        "coletada_em": agora.isoformat(),
+        "periodo_ini": periodo[0].isoformat(),
+        "periodo_fim": periodo[1].isoformat(),
+    }
+    codigo = falha or ("incompleta" if rodada.incompleta else "ok")
+    try:
+        _guardar({**cabecalho, **dados}, agora)
+    except OSError:
+        falha = codigo = "falha_no_arquivo"
+    apolices = dados.get("apolices", {}).values()
+    resumo = {
+        "codigo": codigo,
+        "corretoras": len(rodada.listas),
+        "listadas": len(dados.get("listadas", {})),
+        "apolices": len(apolices),
+        "endossos": sum(len(a["endossos"]) for a in apolices),
+        "a_conferir": sum(bool(a["a_conferir"]) for a in apolices),
+        "nao_encontradas": len(dados.get("refazer_nao_encontradas", [])),
+        "chamadas": rodada.chamadas,
+        "blocos": rodada.blocos,
+    }
+    print(json.dumps(resumo))
+    return 1 if falha else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

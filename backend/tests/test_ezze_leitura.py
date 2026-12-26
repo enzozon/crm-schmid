@@ -1,0 +1,504 @@
+"""Leitor da Ezze no Chrome com portal falso (spec 060, parte 3)."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, Page, sync_playwright
+
+from app.cadastros import listas
+from app.cadastros.listas import FalhaLista
+from app.ezze import leitura
+from tests.ezze_ficticio import API, BASE, CNPJ, CPF, CPF_SEGURADO, SEGURADO, Portal, numero
+
+HOJE = date(2026, 12, 26)
+LISTA = "obter-apolices-por-corretor-ramo"
+DETALHE = "obter-detalhe-apolice"
+PARCELAS = "listar-todas-parcelas-endossos"
+_GRAVAR = f"fetch('{API}Apolice/gravar', {{method: 'POST', body: '{{}}'}}).catch(() => 0)"
+
+
+@pytest.fixture(scope="module")
+def navegador() -> Iterator[Browser]:
+    with sync_playwright() as pw:
+        try:
+            # nenhum nome resolve: o que escapar do portal falso não chega à rede
+            nav = pw.chromium.launch(args=["--host-resolver-rules=MAP * ~NOTFOUND"])
+        except Exception:
+            pytest.skip("chromium indisponível")
+        yield nav
+        nav.close()
+
+
+@pytest.fixture
+def portal() -> Portal:
+    return Portal()
+
+
+@pytest.fixture
+def pagina(navegador: Browser, portal: Portal) -> Iterator[Page]:
+    contexto = navegador.new_context()
+    contexto.route("**/*", portal.responder)
+    pg = contexto.new_page()
+    pg.set_default_timeout(5000)
+    pg.goto(f"{BASE}#/recibos")
+    yield pg
+    contexto.close()
+
+
+class Travas:
+    """Trava falsa: conta os blocos e roda `entre` quando ela é solta."""
+
+    def __init__(self) -> None:
+        self.presa = False
+        self.blocos = 0
+        self.entre: Callable[[], None] = lambda: None
+
+    @contextmanager
+    def __call__(self) -> Iterator[None]:
+        self.presa = True
+        self.blocos += 1
+        try:
+            yield
+        finally:
+            self.presa = False
+            self.entre()
+
+
+@pytest.fixture
+def travas(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, request: pytest.FixtureRequest
+) -> Travas:
+    travas = Travas()
+
+    def na_aba(seguradora: str, leitor: Callable[[Page], Any]) -> Any:
+        assert seguradora == "ezze" and travas.presa
+        return leitor(request.getfixturevalue("pagina"))
+
+    monkeypatch.setattr(listas, "trava_chrome", travas)
+    monkeypatch.setattr(listas, "ler_na_aba", na_aba)
+    monkeypatch.setattr(leitura, "PASTA", tmp_path / "ezze-coleta")
+    monkeypatch.setattr(leitura, "PAUSA_S", 0)
+    monkeypatch.setattr(leitura, "ENTRE_BLOCOS_S", 0)
+    monkeypatch.setattr(leitura, "ASSENTAR_S", 1)
+    monkeypatch.setattr(leitura, "_hoje", lambda: HOJE)
+    return travas
+
+
+@pytest.fixture
+def rodar(
+    travas: Travas, capsys: pytest.CaptureFixture[str]
+) -> Callable[..., tuple[dict[str, Any], dict[str, Any]]]:
+    def _rodar(*args: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        codigo = leitura.main(list(args))
+        saida = capsys.readouterr()
+        assert saida.err == ""
+        [linha] = saida.out.splitlines()
+        resumo = json.loads(linha)
+        assert codigo == (0 if resumo["codigo"] in ("ok", "incompleta") else 1)
+        [arquivo] = leitura.PASTA.glob("*.json")
+        texto = arquivo.read_text(encoding="utf-8")
+        for proibido in (SEGURADO, "Corretora", "Fulano", CNPJ, CPF, CPF_SEGURADO):
+            assert proibido not in texto + linha
+        assert not re.search(r"\d{9}|100\.5", linha)  # nem número de apólice, nem valor
+        return resumo, json.loads(texto)
+
+    return _rodar
+
+
+Rodar = Callable[..., tuple[dict[str, Any], dict[str, Any]]]
+
+
+def conhecidas(tmp_path: Path, apolices: dict[str, str], refazer: list[str]) -> str:
+    arquivo = tmp_path / "conhecidas.json"
+    arquivo.write_text(json.dumps({"apolices": apolices, "refazer": refazer}))
+    arquivo.chmod(0o600)
+    return str(arquivo)
+
+
+# 1. pela tela, com todas as páginas
+
+
+@pytest.mark.navegador
+def test_le_corretoras_paginas_apolices_e_endossos(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == "ok"
+    assert (resumo["corretoras"], resumo["listadas"], resumo["apolices"]) == (3, 4, 4)
+    assert resumo["endossos"] == 8
+    assert resumo["chamadas"] == len(portal.pedidos)
+    assert (pacote["periodo_ini"], pacote["periodo_fim"]) == ("2026-11-01", "2026-12-26")
+    assert pacote["falha"] is None and pacote["coletada_em"]
+    assert set(pacote["apolices"]) == {numero(n) for n in (1, 2, 3, 4)}
+    assert pacote["listadas"][numero(4)]["listada_em"] == ["9003"]
+    assert pacote["apolices"][numero(1)]["corretor_codigo"] == "9001"
+    assert pacote["apolices"][numero(1)]["valor_endossos"] == "201.0"
+    assert sorted(portal.abertas()) == [numero(n) for n in (1, 2, 3, 4)]
+    assert pagina.url == f"{BASE}#/recibos"
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("rota", [LISTA, DETALHE, PARCELAS])
+def test_sem_resposta_e_tempo_esgotado(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch, rota: str
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 0.8)
+    portal.ganchos[rota] = lambda corpo: "sem_resposta"
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "tempo_esgotado"
+
+
+def test_prazo_da_resposta_e_30_segundos() -> None:
+    assert (leitura.PRAZO_S, leitura.PAUSA_S, leitura.TETO) == (30, 2, 1500)
+
+
+# 2. a resposta é a do que foi pedido
+
+
+@pytest.mark.navegador
+def test_resposta_de_outra_apolice_nao_entra(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Junto com cada chamada da apólice, a página refaz a mesma para outra, que chega antes."""
+    monkeypatch.setattr(leitura, "PRAZO_S", 3)
+    pagina.evaluate(
+        """n => { const original = window.fetch; window.fetch = async (url, o) => {
+            const corpo = JSON.parse(o.body);
+            if (corpo.NumeroApolice && corpo.NumeroApolice !== n)
+                await original(url, {...o, body: JSON.stringify({...corpo, NumeroApolice: n})});
+            if (corpo.IdEndosso)
+                await original(url, {...o, body: JSON.stringify({IdEndosso: 99990})});
+            return original(url, o); } }""",
+        numero(4),
+    )
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == "ok"
+    assert len([n for n in portal.abertas() if n == numero(4)]) == 4  # as três trocadas e a dela
+    assert pacote["apolices"][numero(1)]["DataEmissao"] == "2026-12-01"
+    assert pacote["apolices"][numero(4)]["DataEmissao"] == "2026-11-20"
+
+
+@pytest.mark.navegador
+def test_so_a_resposta_de_outra_corretora_e_tempo_esgotado(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 0.8)
+    pagina.evaluate(
+        """() => { const original = window.fetch; window.fetch = (url, o) =>
+            original(url, {...o, body: o.body.replace(/("CodigoPessoaCorretor":)\\d+/, '$19001')})
+        }"""
+    )
+    resumo, _ = rodar()
+    assert resumo["codigo"] == "tempo_esgotado"
+    assert portal.abertas() == []
+
+
+@pytest.mark.navegador
+def test_periodo_diferente_do_pedido_e_formato_novo(rodar: Rodar, pagina: Page) -> None:
+    pagina.evaluate(
+        """() => { const original = window.fetch; window.fetch = (url, o) =>
+            original(url, {...o, body: o.body.replace('2026-11-01', '2026-10-01')}) }"""
+    )
+    assert rodar()[0]["codigo"] == "formato_novo"
+
+
+# 3. guarda de leitura
+
+
+@pytest.mark.navegador
+def test_guarda_barra_escrita_e_sai_no_fim_mesmo_com_erro(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    feito: list[int] = []
+
+    def gravar(corpo: dict[str, Any]) -> None:
+        if not feito:
+            feito.append(1)
+            pagina.evaluate(f"() => {{ {_GRAVAR} }}")
+
+    portal.ganchos[LISTA] = gravar
+    resumo, _ = rodar()
+    assert resumo["codigo"] == "formato_novo"
+    assert portal.outros == []  # não chegou ao portal
+    assert pagina.url == f"{BASE}#/recibos"
+    pagina.evaluate(f"() => {_GRAVAR}")
+    assert portal.outros == [("POST", "gravar")]  # sem a guarda, passa
+    assert all(not pagina._impl_obj.listeners(e) for e in ("request", "response"))
+
+
+@pytest.mark.parametrize(
+    ("metodo", "url", "passa"),
+    [
+        ("GET", f"{BASE}app.js", True),
+        ("POST", f"{API}Apolice/obter-detalhe-apolice", True),
+        ("POST", f"{API}Endosso/listar-endossos?x=1", True),
+        ("POST", f"{API}Apolice/gravar", False),
+        ("POST", f"{API}obter-x/gravar", False),
+        ("POST", f"{API}Apolice/gravar?x=/obter-x", False),
+        ("PUT", f"{API}Apolice/obter-detalhe-apolice", False),
+        ("DELETE", f"{API}Apolice/listar-x", False),
+        ("POST", f"{BASE}obter-token", True),
+    ],
+)
+def test_o_que_a_guarda_deixa_passar(metodo: str, url: str, passa: bool) -> None:
+    assert leitura.so_leitura(metodo, url) is passa
+
+
+# 4. ritmo
+
+
+@pytest.mark.navegador
+def test_uma_consulta_por_vez_com_pausa(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PAUSA_S", 0.3)
+    portal.apolices = {9001: [(numero(1), "2026-12-01")]}
+    horas: list[float] = []
+    portal.ganchos[LISTA] = lambda corpo: horas.append(time.monotonic())
+    assert rodar()[0]["codigo"] == "ok"
+    assert len(horas) == 4
+    assert all(b - a >= 0.3 for a, b in zip(horas, horas[1:], strict=False))
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_429_e_5xx_param_na_hora(rodar: Rodar, portal: Portal, status: int) -> None:
+    portal.ganchos[LISTA] = lambda corpo: (status, {})
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == "erro_portal"
+    assert portal.contar()[LISTA] == 1
+    assert set(pacote) == {"versao", "falha", "coletada_em", "periodo_ini", "periodo_fim"}
+
+
+@pytest.mark.navegador
+def test_teto_corta_so_entre_apolices(rodar: Rodar, portal: Portal) -> None:
+    resumo, pacote = rodar("--teto", "8")
+    assert resumo["codigo"] == "incompleta" and pacote["incompleta"] is True
+    assert (resumo["listadas"], resumo["apolices"]) == (4, 1)  # as listas vêm inteiras
+    [apolice] = pacote["apolices"].values()
+    assert len(apolice["endossos"]) == 2  # a apólice começada terminou
+    assert len(portal.abertas()) == 1
+
+
+# 5. blocos
+
+
+@pytest.mark.navegador
+def test_blocos_retomam_sem_repetir_nem_pular(
+    rodar: Rodar, portal: Portal, pagina: Page, travas: Travas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "ULTIMO_PASSO_S", 0)  # um passo por bloco
+    telas = []
+
+    def outra_leitura() -> None:
+        telas.append(pagina.url)
+        pagina.goto(f"{BASE}#/{'apolices' if len(telas) % 2 else 'home'}")
+
+    travas.entre = outra_leitura
+    resumo, _ = rodar()
+    assert resumo["codigo"] == "ok"
+    assert resumo["blocos"] == travas.blocos == 3 + 4  # três listas e quatro apólices
+    assert telas[:3] == [f"{BASE}#/{t}" for t in ("recibos", "apolices", "home")]
+    assert sorted(portal.abertas()) == [numero(n) for n in (1, 2, 3, 4)]
+
+
+@pytest.mark.navegador
+def test_passo_que_estoura_o_bloco_e_refeito_no_seguinte(
+    rodar: Rodar, portal: Portal, travas: Travas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "FIM_DO_BLOCO_S", 3)
+    monkeypatch.setattr(leitura, "ULTIMO_PASSO_S", 3)
+    portal.apolices = {9001: [(numero(1), "2026-12-01")]}
+    vezes: list[int] = []
+
+    def so_na_segunda(corpo: dict[str, Any]) -> str | None:
+        vezes.append(1)
+        return "sem_resposta" if len(vezes) == 1 else None
+
+    portal.ganchos[DETALHE] = so_na_segunda
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["apolices"], travas.blocos) == ("ok", 1, 2)
+
+
+@pytest.mark.navegador
+def test_bloco_sem_avanco_encerra(
+    rodar: Rodar, portal: Portal, travas: Travas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "FIM_DO_BLOCO_S", 0.5)
+    portal.ganchos["obter-corretores-assessoria"] = lambda corpo: "sem_resposta"
+    assert rodar()[0]["codigo"] == "tempo_esgotado"
+    assert travas.blocos == 1
+
+
+def test_bloco_cabe_em_5_minutos_e_da_a_vez() -> None:
+    # sobra para a última ação do Playwright (15 s) e para a volta à tela (15 s e as chamadas)
+    assert leitura.ULTIMO_PASSO_S < leitura.FIM_DO_BLOCO_S <= 300 - 15 - 15 - leitura.ASSENTAR_S
+    assert leitura.ENTRE_BLOCOS_S > 5  # quem espera a trava tenta a cada 5 s
+
+
+@pytest.mark.navegador
+def test_sessao_caida_entre_blocos_encerra(
+    rodar: Rodar, pagina: Page, travas: Travas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "ULTIMO_PASSO_S", 0)
+    travas.entre = lambda: pagina.evaluate("document.body.innerHTML = '<input type=password>'")
+    assert rodar()[0]["codigo"] == "navegador_sem_login"
+    assert travas.blocos == 2
+
+
+def test_trava_ocupada_gera_pacote_de_falha(rodar: Rodar, monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextmanager
+    def ocupada() -> Iterator[None]:
+        raise FalhaLista("chrome_ocupado")
+        yield
+
+    monkeypatch.setattr(listas, "trava_chrome", ocupada)
+    assert rodar()[1]["falha"] == "chrome_ocupado"
+
+
+# 6. apólices conhecidas
+
+
+@pytest.mark.navegador
+def test_conhecida_so_abre_quando_e_para_refazer(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    portal.apolices[9002] = [(numero(5), "2026-03-10"), (numero(6), "2026-03-11")]
+    arquivo = conhecidas(
+        tmp_path,
+        {
+            numero(1): "2026-12-01",
+            numero(2): "2026-12-02",
+            numero(5): "2026-03-10",  # emitida antes do período: procurada pela data
+            numero(6): "2026-03-11",
+            numero(7): "2026-03-12",  # não está mais no portal
+        },
+        [numero(2), numero(5), numero(7)],
+    )
+    resumo, pacote = rodar("--conhecidas", arquivo)
+    assert resumo["codigo"] == "ok"
+    assert set(pacote["apolices"]) == {numero(n) for n in (2, 3, 4, 5)}
+    assert sorted(portal.abertas()) == [numero(n) for n in (2, 3, 4, 5)]
+    assert numero(5) not in pacote["listadas"]
+    assert pacote["refazer_nao_encontradas"] == [numero(7)]
+    assert resumo["nao_encontradas"] == 1
+
+
+@pytest.mark.navegador
+def test_portal_vazio_com_apolice_conhecida_no_periodo(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    portal.apolices = {}
+    arquivo = conhecidas(tmp_path, {numero(1): "2026-12-01"}, [])
+    assert rodar("--conhecidas", arquivo)[0]["codigo"] == "portal_vazio"
+
+
+def test_arquivo_de_conhecidas_ausente_e_primeira_carga(tmp_path: Path) -> None:
+    assert leitura.ler_conhecidas(tmp_path / "nada.json") == leitura.Conhecidas()
+
+
+@pytest.mark.parametrize(
+    ("texto", "modo", "codigo"),
+    [
+        ('{"apolices": {}, "refazer": []}', 0o644, "arquivo_inseguro"),
+        ("{", 0o600, "arquivo_formato"),
+        ('{"apolices": {"x": "2026-12-01"}, "refazer": []}', 0o600, "arquivo_formato"),
+        ('{"apolices": {"1": "ontem"}, "refazer": []}', 0o600, "arquivo_formato"),
+        ('{"apolices": {}, "refazer": ["1"]}', 0o600, "arquivo_formato"),
+        ('{"apolices": {}, "refazer": [], "nome": 1}', 0o600, "arquivo_formato"),
+    ],
+)
+def test_arquivo_de_conhecidas_ruim_gera_falha(
+    rodar: Rodar, tmp_path: Path, texto: str, modo: int, codigo: str
+) -> None:
+    arquivo = tmp_path / "conhecidas.json"
+    arquivo.write_text(texto)
+    arquivo.chmod(modo)
+    assert rodar("--conhecidas", str(arquivo))[0]["codigo"] == codigo
+
+
+# 7. sem login
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize(
+    ("html", "codigo"),
+    [
+        ("<form><input type=text><input type=password></form>", "navegador_sem_login"),
+        ("<input name=captcha>", "captcha_no_portal"),
+    ],
+)
+def test_sessao_caida_no_meio_encerra_sem_login(
+    rodar: Rodar, portal: Portal, pagina: Page, html: str, codigo: str
+) -> None:
+    def cair(corpo: dict[str, Any]) -> str:
+        pagina.evaluate("h => { document.body.innerHTML = h }", html)
+        return "sem_resposta"
+
+    portal.ganchos[DETALHE] = cair
+    assert rodar()[0]["codigo"] == codigo
+    assert portal.outros == []
+
+
+@pytest.mark.navegador
+def test_401_e_sessao_caida(rodar: Rodar, portal: Portal) -> None:
+    portal.ganchos[LISTA] = lambda corpo: (401, {})
+    assert rodar()[0]["codigo"] == "navegador_sem_login"
+
+
+# 8. pacote
+
+
+def test_pacote_atomico_fechado_e_expurgo(rodar: Rodar, monkeypatch: pytest.MonkeyPatch) -> None:
+    leitura.PASTA.mkdir(mode=0o755)
+    velhos = [leitura.PASTA / n for n in ("ezze_20261101T000000000000.json", "ezze_x.json.tmp")]
+    alheio = leitura.PASTA / "outro.txt"
+    for arquivo in (*velhos, alheio):
+        arquivo.write_text("{}")
+        os.utime(arquivo, (time.time() - 31 * 86400,) * 2)
+
+    def cair(*_: object) -> None:
+        raise KeyError(SEGURADO)  # erro de programação também vira só um código
+
+    monkeypatch.setattr(listas, "ler_na_aba", cair)
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "falha_na_coleta"
+    [arquivo] = leitura.PASTA.glob("*.json")
+    assert arquivo.stat().st_mode & 0o777 == 0o600
+    assert leitura.PASTA.stat().st_mode & 0o777 == 0o700
+    assert set(leitura.PASTA.iterdir()) == {arquivo, alheio}
+
+
+def test_sem_disco_avisa_so_o_codigo(
+    travas: Travas, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(listas, "ler_na_aba", lambda *_: 1 / 0)
+    leitura.PASTA.write_text("")  # um arquivo no lugar da pasta
+    assert leitura.main([]) == 1
+    assert json.loads(capsys.readouterr().out)["codigo"] == "falha_no_arquivo"
+
+
+# 9. sem banco
+
+
+def test_roda_sem_credencial_de_banco() -> None:
+    env = {k: v for k, v in os.environ.items() if not k.endswith("DATABASE_URL")}
+    saida = subprocess.run(
+        [sys.executable, "-m", "app.ezze.leitura", "--help"],
+        cwd=Path(__file__).resolve().parent.parent,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert saida.returncode == 0, saida.stderr
+    assert "--conhecidas" in saida.stdout
