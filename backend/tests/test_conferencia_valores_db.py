@@ -521,3 +521,33 @@ def test_bradesco_nao_tem_envio(time_a: Time, owner_engine: Engine, bradesco: uu
     assert da(ler(editor, COMPETENCIA), "bradesco")["acao"] is None
     assert prever(editor, COMPETENCIA, "bradesco").status_code == 409
     assert enviar(editor, "0" * 64, COMPETENCIA, "bradesco").status_code == 409
+
+
+# --- leitura do portal ---
+
+
+def test_leitura_so_onde_ha_coleta_sob_pedido(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    com_justos(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+
+    def acoes(cliente: Any, mes: date) -> dict[str, str | None]:
+        return {s["seguradora"]: s["acao"] for s in ler(cliente, mes)["seguradoras"]}
+
+    assert acoes(editor, ABERTA)["bradesco"] == "ler_portal"  # mês corrente ainda sem dado
+    assert acoes(editor, ABERTA)["youse"] is None
+    assert set(acoes(editor, FECHADA).values()) == {None}
+    for outra in ("justos", "youse", "ezze"):
+        assert editor.post(f"{ROTA}/{outra}/leitura").status_code == 409, outra
+    assert time_a.cliente("davi").post(f"{ROTA}/bradesco/leitura").status_code == 403
+    assert sql(owner_engine, "SELECT count(*) AS n FROM coletas_bradesco")[0].n == 0
+
+    r = editor.post(f"{ROTA}/bradesco/leitura")
+    assert (r.status_code, r.json()["situacao"]) == (201, "pendente")
+    assert editor.post(f"{ROTA}/bradesco/leitura").status_code == 409
+    assert acoes(editor, ABERTA)["bradesco"] is None
+    [pedido] = sql(owner_engine, "SELECT tenant_id,pedido_por FROM coletas_bradesco")
+    assert tuple(pedido) == (time_a.tenant, time_a.ids["editor"])
+    # a fila de um inquilino não trava a do outro
+    assert acoes(time_b.cliente("editor"), ABERTA)["bradesco"] == "ler_portal"

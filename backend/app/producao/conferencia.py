@@ -13,7 +13,7 @@ from decimal import ROUND_DOWN, Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from app.base_corretores.dias_uteis import proxima_visita
 from app.justos.rotas import abertura_justos, hoje_sp, publicar
 from app.metas.contexto import Contexto, Ctx, contexto
 from app.producao import bradesco_conferencia
+from app.producao.coletas import GestorDep, pedir_coleta
 from app.producao.consultas import SEM_VINCULO
 from app.producao.fechamento import (
     ACUMULADO_BRADESCO,
@@ -35,6 +36,7 @@ from app.producao.fechamento import (
     _valor,
     _youse,
 )
+from app.producao.schemas import ColetaBradesco
 
 router = APIRouter(prefix="/conferencia")
 
@@ -310,6 +312,17 @@ def _previa(ctx: Contexto, mes: date, item: SeguradoraConferencia) -> PreviaMeta
     )
 
 
+def _coleta_na_fila(db: Session) -> bool:
+    return bool(
+        db.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM coletas_bradesco"
+                " WHERE situacao IN ('pendente', 'rodando'))"
+            )
+        ).scalar_one()
+    )
+
+
 # Quem tem meta ou produção e nenhuma conferência: aparece, sem valor.
 OUTRAS = """
 SELECT s.codigo, s.nome FROM seguradoras s
@@ -358,8 +371,12 @@ def _montar(
                 pass  # a publicação recusaria: sem botão
         saida.append(item)
     if so in (None, "bradesco") and gestor:
-        lido = _ler_bradesco(db, usuario, mes, editor)
-        saida.append(_resumir("bradesco", "Bradesco", mes, lido))
+        item = _resumir("bradesco", "Bradesco", mes, _ler_bradesco(db, usuario, mes, editor))
+        # A coleta lê a posição de hoje: só ajuda o mês corrente.
+        ajuda = item.onde == "crm" or item.motivo == "sem_dado"
+        if ajuda and mes == hoje_sp().replace(day=1) and not _coleta_na_fila(db):
+            item.acao = "ler_portal"
+        saida.append(item)
     if so in (None, "youse") and gestor:
         saida.append(_resumir("youse", "Youse", mes, _ler_youse(db, usuario, mes)))
     if so not in CONFERIDAS and (editor or gestor):
@@ -503,3 +520,17 @@ def atualizar_metas(
         raise HTTPException(409, "O valor mudou desde a prévia. Confira de novo")
     publicar(ctx.sql(POSICAO_JUSTOS, t=ctx.tenant, m=entrada.mes).one().id, ctx)
     return _uma(ctx.db, usuario, seguradora, entrada.mes)
+
+
+@router.post("/{seguradora}/leitura", status_code=201, responses={409: {}})
+def ler_portal(
+    seguradora: str, db: DbDep, usuario: GestorDep, response: Response
+) -> ColetaBradesco:
+    """Pede a coleta pela fila que já existe. Só o Bradesco tem uma: a da Justos e a da Youse rodam
+    por horário, sem pedido."""
+    if seguradora != "bradesco":
+        raise HTTPException(409, "Esta seguradora não tem leitura do portal sob pedido")
+    pedida = pedir_coleta(db, usuario, response)
+    if response.status_code == 409:
+        raise HTTPException(409, "Já há uma leitura do portal em andamento")
+    return pedida
