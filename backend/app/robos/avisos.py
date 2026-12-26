@@ -81,6 +81,9 @@ MOTIVOS = {
     "youse_coleta_falha": "a coleta de produção falhou",
     "youse_coleta_nao_confere": "um mês não conferiu e ficou em prévia",
     "youse_coleta_mes_mudou": "um mês fechado mudou no portal",
+    "youse_coleta_mes_perdido": "um mês antigo não veio na coleta",
+    "youse_coleta_mes_fora": "um mês saiu da janela do portal sem versão fechada e não dá mais "
+    "para baixar",
 }
 
 RECENTES = text("""

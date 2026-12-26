@@ -13,7 +13,7 @@ import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from typing import Any
@@ -794,6 +794,113 @@ def test_falha_ao_avisar_nao_muda_o_resultado(
     assert (codigo, saida["resultado"]) == (int(esperado == "falha"), esperado)
     falha = "site_fora" if esperado == "falha" else None
     assert estado(owner_engine, time_a.tenant).falha == falha
+
+
+PERDIDO_HOJE = "Robô Youse: um mês antigo não veio na coleta."
+FORA = "Robô Youse: um mês saiu da janela do portal sem versão fechada e não dá mais para baixar."
+
+
+def _janela_hoje() -> tuple[date, date, date]:
+    """(ontem, mês mais antigo da janela de ontem, um dia em que só ele já saiu). Pelo relógio
+    real: a hora da coleta guardada não pode ser alterada."""
+    ontem = datetime.now(gravador.FUSO).date() - timedelta(days=1)
+    antigo = gravador._inicio_janela(ontem)
+    n = antigo.year * 12 + antigo.month - 1 + 6
+    return ontem, antigo, date(n // 12, n % 12 + 1, 1)
+
+
+def test_mes_antigo_perdido_avisa_em_cada_rodada_um_por_dia(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    telegram: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 12, 20))
+    coletor.responde(_sem_julho(60), _sem_julho(50), _sem_julho(40))
+    rodar()
+    rodar()
+    aviso = f"{PERDIDO_HOJE}\n2026-07: tela_lenta"
+    assert telegram == [aviso]
+    outro_dia(owner_engine)
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE robo_avisos SET enviado_em = enviado_em - interval '1 day'"))
+    rodar()
+    assert telegram == [aviso, aviso]
+
+
+def test_mes_perdido_avisa_mesmo_se_a_gravacao_falhar(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    telegram: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 12, 20))
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE usuarios SET ativo = false WHERE papel = 'gestor'"))
+    coletor.responde(_sem_julho(60))
+    assert rodar()[1]["motivo"] == "sem_gestor"
+    assert telegram == [f"{PERDIDO_HOJE}\n2026-07: tela_lenta", f"{FALHOU}\nsem_gestor"]
+
+
+@pytest.mark.parametrize("primeira", ["pacote", "site_fora"])
+@pytest.mark.parametrize("depois", ["pacote", "site_fora"])
+def test_mes_que_saiu_da_janela_sem_fechar_avisa_uma_vez(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    telegram: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    primeira: str,
+    depois: str,
+) -> None:
+    ontem, antigo, saiu = _janela_hoje()
+    respostas: dict[str, Any] = {"pacote": pacote(mes(NOV), idade=30), "site_fora": "site_fora"}
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: ontem)
+    coletor.responde(respostas[primeira], respostas[depois], respostas[depois])
+    rodar()
+    fora = f"{FORA}\n{antigo:%Y-%m}"
+    assert fora not in telegram  # ainda cabe na janela
+    outro_dia(owner_engine)
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: saiu)
+    rodar()
+    with owner_engine.begin() as conn:  # no outro dia não repete
+        conn.execute(text("UPDATE robo_avisos SET enviado_em = enviado_em - interval '1 day'"))
+    rodar()
+    assert [t for t in telegram if t.startswith(FORA)] == [fora]
+
+
+def test_mes_fechado_que_saiu_da_janela_nao_e_perda(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    telegram: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ontem, antigo, saiu = _janela_hoje()
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: ontem)
+    coletor.responde(pacote(mes(antigo), mes(NOV), idade=60), "site_fora")
+    rodar()
+    outro_dia(owner_engine)
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: saiu)
+    rodar()
+    assert telegram == [f"{FALHOU}\nsite_fora"]
+
+
+def test_dry_run_nao_avisa_mes_fora(
+    rodar: Any,
+    coletor: Coletor,
+    telegram: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ontem, _, saiu = _janela_hoje()
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: ontem)
+    coletor.responde(pacote(mes(NOV), idade=60), _sem_julho(30))
+    rodar()
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: saiu)
+    rodar("--dry-run")
+    assert telegram == []
 
 
 # --- permissões e migração ---

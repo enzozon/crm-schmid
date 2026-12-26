@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -73,11 +73,16 @@ def _codigo(valor: object) -> str:
 # --- meses ---
 
 
+def _inicio_janela(ref: date) -> date:
+    """Primeiro mês que o portal ainda devolve inteiro."""
+    total = ref.year * 12 + ref.month - 1 - (MESES_NO_PORTAL - 1)
+    return date(total // 12, total % 12 + 1, 1)
+
+
 def meses_a_pedir(ref: date, fechados: set[date]) -> list[str]:
     """Anterior e corrente sempre; depois os antigos que faltam, do que sai primeiro do portal."""
     principais = [m[0] for m in meses_da_rodada(ref)]
-    total = ref.year * 12 + ref.month - 1 - (MESES_NO_PORTAL - 1)
-    janela = meses_da_rodada(ref, date(total // 12, total % 12 + 1, 1))
+    janela = meses_da_rodada(ref, _inicio_janela(ref))
     antigos = [m[0] for m in janela if m[0] not in principais and m[0] not in fechados]
     return [f"{m:%Y-%m}" for m in principais + antigos]
 
@@ -318,6 +323,11 @@ def _avisar(
     avisos.avisar(engine, tenant, "youse", motivo, codigo, chave=chave, desde=desde)
 
 
+def _avisar_perdidos(engine: Engine, tenant: UUID, perdidos: dict[str, str]) -> None:
+    for mes, motivo in perdidos.items():
+        _avisar(engine, tenant, "youse_coleta_mes_perdido", f"{mes}: {motivo}", mes)
+
+
 def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
     if saida["resultado"] == "pulada":
         return
@@ -349,6 +359,30 @@ def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
         _avisar(engine, tenant, "voltou", "", desde=queda)
 
 
+def _avisar_fora_da_janela(engine: Engine, tenant: UUID) -> None:
+    """Mês sem versão fechada que o portal já não entrega. A conta parte da primeira coleta ou do
+    primeiro aviso da coleta, não do estado, que cada rodada sobrescreve."""
+    with engine.begin() as conn:
+        primeiro = conn.execute(
+            text(
+                "SELECT least("
+                "(SELECT min(coletado_em) FROM producao_youse_coletas WHERE tenant_id = :t),"
+                "(SELECT min(enviado_em) FROM robo_avisos WHERE tenant_id = :t AND robo = 'youse'"
+                " AND starts_with(motivo, 'youse_coleta_')))"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+    if primeiro is None:
+        return
+    mes = _inicio_janela(primeiro.astimezone(FUSO).date() - timedelta(days=1))
+    fechados = _fechados(engine, tenant)
+    while mes < _inicio_janela(ultimo_dia()):
+        if mes not in fechados:
+            nome = f"{mes:%Y-%m}"
+            _avisar(engine, tenant, "youse_coleta_mes_fora", nome, nome, SEMPRE)
+        mes = (mes + timedelta(days=32)).replace(day=1)
+
+
 def _sem_derrubar(avisar: Callable[..., None], *args: Any) -> None:
     """Falha ao avisar nunca muda o resultado nem a saída da coleta."""
     try:
@@ -360,7 +394,10 @@ def _sem_derrubar(avisar: Callable[..., None], *args: Any) -> None:
 # --- rodada ---
 
 
-def _rodada(engine: Engine, tenant: UUID, dry_run: bool) -> dict[str, Any]:
+def _rodada(
+    engine: Engine, tenant: UUID, dry_run: bool, perdidos: dict[str, str]
+) -> dict[str, Any]:
+    """`perdidos` é preenchido já na coleta: o aviso sai mesmo se a gravação falhar."""
     if not dry_run:
         with engine.begin() as conn:
             if motivo := _pular(conn, tenant):  # nem espera o Chrome
@@ -370,7 +407,8 @@ def _rodada(engine: Engine, tenant: UUID, dry_run: bool) -> dict[str, Any]:
         if not dry_run and (motivo := _iniciar(engine, tenant)):
             return {"resultado": "pulada", "motivo": motivo}
         meses = meses_a_pedir(ultimo_dia(), _fechados(engine, tenant))
-        dados, perdidos = _coletar(engine, tenant, meses)
+        dados, faltaram = _coletar(engine, tenant, meses)
+        perdidos.update(faltaram)
         lote = _abrir(dados).lote  # confere os hashes e refaz a conferência
         falha = PERDIDO if perdidos else None  # o coletor só deixa passar perda de mês antigo
         resultado = "ensaio" if dry_run else _gravar(engine, tenant, dados, lote, falha)
@@ -419,8 +457,9 @@ def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
             banco = isinstance(erro, SQLAlchemyError)
             print("falha_banco" if banco else str(erro), file=sys.stderr)
             return 1 if banco else 2
+        perdidos: dict[str, str] = {}
         try:
-            saida = _rodada(engine, tenant_id, dry_run)
+            saida = _rodada(engine, tenant_id, dry_run, perdidos)
         except (FalhaGravador, FalhaLista, HTTPException, SQLAlchemyError, OSError) as erro:
             saida = {"resultado": "falha", "motivo": _motivo(erro)}
             if not dry_run:
@@ -430,7 +469,9 @@ def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
                     print("estado_nao_gravado", file=sys.stderr)
         print(json.dumps(saida), flush=True)
         if not dry_run:
+            _sem_derrubar(_avisar_perdidos, engine, tenant_id, perdidos)
             _sem_derrubar(_avisar_rodada, engine, tenant_id, saida)
+            _sem_derrubar(_avisar_fora_da_janela, engine, tenant_id)
         incompleta = saida.get("perdidos") or saida.get("motivo") == PERDIDO
         return 1 if saida["resultado"] == "falha" or incompleta else 0
     finally:
