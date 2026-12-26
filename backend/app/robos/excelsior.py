@@ -1378,24 +1378,36 @@ def main(argv: list[str] | None = None) -> int:
     limpar_prints()
     try:
         ultima_batida, estado = float("-inf"), "ok"
+        # etapas em que faltou permissão: só um trabalho sem erro as tira, nunca a fila vazia
+        negadas: set[str] = set()
         while True:
+            etapa = "canario"
             try:
                 if time.monotonic() - ultima_batida >= 60:
                     bater(engine, "excelsior", estado)
                     limpar_prints()  # prévia vale 24 h; os prints dela também
                     ultima_batida = time.monotonic()
                 canario_processado = canario.consumir_pedido(engine, verificar)
+                if canario_processado:
+                    negadas.discard("canario")
+                etapa = "preparo"
                 preparado = processar_um(engine, preencher)
+                if preparado is not None:
+                    negadas -= {"canario", "preparo"}
+                etapa = "envio"
                 finalizado = finalizar.processar_um(engine, finalizador)
+                if finalizado is not None:
+                    negadas -= {"canario", "envio"}
             except Exception as erro:  # noqa: BLE001 — recupera na próxima volta
                 log.warning("robô excelsior: volta do laço falhou (%s)", codigo_sql(erro))
                 if sem_acesso(erro):  # não é fila vazia: o painel mostra o robô em erro
+                    negadas.add(etapa)
                     ultima_batida, estado = float("-inf"), "erro"
                 if args.uma_vez:
                     return 1
                 time.sleep(args.intervalo)
                 continue
-            if estado == "erro":
+            if estado == "erro" and not negadas:
                 ultima_batida, estado = float("-inf"), "ok"
             if canario_processado or preparado is not None or finalizado is not None:
                 continue

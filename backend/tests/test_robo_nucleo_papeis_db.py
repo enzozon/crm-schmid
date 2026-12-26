@@ -8,7 +8,8 @@ import json
 import logging
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -264,12 +265,23 @@ def test_papel_errado_e_erro_e_nao_fila_vazia(
     assert exec_final(owner_engine) == antes
 
 
-@pytest.fixture
-def sem_snapshot(owner_engine: Engine) -> Any:
-    funcao = "robo_svc_snapshot(uuid, uuid)"
+@contextmanager
+def sem_execute(owner_engine: Engine, funcao: str) -> Iterator[None]:
+    """O EXECUTE esquecido: o crm_robo perde a função dentro do bloco."""
     _owner(owner_engine, f"REVOKE EXECUTE ON FUNCTION {funcao} FROM crm_robo")
-    yield
-    _owner(owner_engine, f"GRANT EXECUTE ON FUNCTION {funcao} TO crm_robo")
+    try:
+        yield
+    finally:
+        _owner(owner_engine, f"GRANT EXECUTE ON FUNCTION {funcao} TO crm_robo")
+
+
+SNAPSHOT = "robo_svc_snapshot(uuid, uuid)"
+
+
+@pytest.fixture
+def sem_snapshot(owner_engine: Engine) -> Iterator[None]:
+    with sem_execute(owner_engine, SNAPSHOT):
+        yield
 
 
 def test_permissao_negada_no_meio_nao_vira_revisao_manual(
@@ -286,19 +298,71 @@ class Fim(Exception):
     pass
 
 
-def _rodar_laco(monkeypatch: pytest.MonkeyPatch, engine: Engine, voltas: int) -> None:
+def _rodar_laco(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: Engine,
+    voltas: int,
+    *,
+    preencher: Callable[[dict[str, Any]], Any] = falso,
+    site: Any = None,
+    ao_dormir: Callable[[int], None] = lambda _volta: None,
+) -> None:
     """O main do worker, com a página trocada, até a quantidade pedida de esperas."""
-    esperas = iter(range(voltas - 1))
+    feitas = 0
 
     def dormir(_s: float) -> None:
-        if next(esperas, None) is None:
+        nonlocal feitas
+        feitas += 1
+        ao_dormir(feitas)
+        if feitas == voltas:
             raise Fim
 
     monkeypatch.setattr(robo, "abrir_engine", lambda _url: engine)
     monkeypatch.setattr("app.robos.excelsior.time.sleep", dormir)
+    monkeypatch.setattr(robo, "preencher_no_navegador", lambda *_a: preencher)
+    monkeypatch.setattr(finalizar, "finalizar_no_navegador", lambda *_a: site)
     monkeypatch.setenv("EXCELSIOR_URL", "http://127.0.0.1:9/")
     with pytest.raises(Fim):
         robo.main([])
+
+
+def painel(owner_engine: Engine) -> str:
+    sql = "SELECT resultado FROM robo_batimentos WHERE robo = 'excelsior' AND etapa = 'ciclo'"
+    return str(_owner(owner_engine, sql).scalar_one())
+
+
+def test_painel_so_volta_a_ok_depois_de_uma_execucao_sem_erro(
+    disparado: str,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A permissão falta depois de reivindicar: a fila fica vazia, mas o defeito continua."""
+    lidos = []
+
+    def anotar(volta: int) -> None:
+        lidos.append(painel(owner_engine))
+        if volta == 4:  # permissão corrigida; a execução presa ainda não venceu
+            _owner(owner_engine, f"GRANT EXECUTE ON FUNCTION {SNAPSHOT} TO crm_robo")
+        if volta == 5:
+            vencer_lease(owner_engine)
+
+    with sem_execute(owner_engine, SNAPSHOT):
+        _rodar_laco(monkeypatch, robo_engine, voltas=7, ao_dormir=anotar)
+    # a 1ª batida vem antes da falha; o sucesso é batido antes da espera seguinte
+    assert lidos == ["ok", "erro", "erro", "erro", "erro", "ok", "ok"]
+    assert execucao(owner_engine)["situacao"] == "previa_pronta"
+
+
+def test_fila_vazia_sem_erro_e_reinicio_ficam_em_ok(
+    disparado: str, robo_engine: Engine, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _owner(owner_engine, "DELETE FROM robo_execucoes")
+    _rodar_laco(monkeypatch, robo_engine, voltas=2)
+    assert painel(owner_engine) == "ok"
+    batimento.bater(robo_engine, "excelsior", "erro")  # o robô caiu com o painel em erro
+    _rodar_laco(monkeypatch, robo_engine, voltas=1)
+    assert painel(owner_engine) == "ok"
 
 
 def test_painel_mostra_o_robo_sem_permissao_e_a_volta_ao_normal(
@@ -309,17 +373,13 @@ def test_painel_mostra_o_robo_sem_permissao_e_a_volta_ao_normal(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    def resultado() -> Any:
-        sql = "SELECT resultado FROM robo_batimentos WHERE robo = 'excelsior' AND etapa = 'ciclo'"
-        return _owner(owner_engine, sql).scalar_one()
-
     real = robo.processar_um
     monkeypatch.setattr(robo, "processar_um", lambda _e, p: real(app_engine, p))
     _rodar_laco(monkeypatch, banco, voltas=2)
-    assert resultado() == "erro" and "42501" in caplog.text
+    assert painel(owner_engine) == "erro" and "42501" in caplog.text
     monkeypatch.setattr(robo, "processar_um", lambda *_a: None)
     _rodar_laco(monkeypatch, banco, voltas=1)
-    assert resultado() == "ok"
+    assert painel(owner_engine) == "ok"
 
 
 # --- trava perdida ---
