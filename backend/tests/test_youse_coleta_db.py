@@ -763,6 +763,33 @@ def test_mes_fechado_que_mudou_avisa_uma_vez_por_mudanca(
     assert telegram == [mudou, mudou]
 
 
+def test_mes_mudou_com_envio_que_falhou_avisa_na_rodada_seguinte(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    telegram: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coletor.responde(
+        pacote(mes(NOV, 1000), idade=60),
+        pacote(mes(NOV, 1100), idade=50),
+        # outro mês mudou: novembro ganha outra versão, igual à anterior
+        pacote(mes(OUT, 500), mes(NOV, 1100), idade=40),
+        pacote(mes(OUT, 600), mes(NOV, 1100), idade=30),
+    )
+    rodar()
+    outro_dia(owner_engine)
+    with monkeypatch.context() as m:
+        m.setattr(avisos, "enviar", lambda *_: False)
+        rodar()
+    for _ in range(2):
+        outro_dia(owner_engine)
+        rodar()
+    mudou = "Robô Youse: um mês fechado mudou no portal.\n"
+    assert telegram == [f"{mudou}2026-11", f"{mudou}2026-10"]
+    assert situacoes(owner_engine).count(("2026-11", "substituido")) == 3
+
+
 @pytest.mark.parametrize("resposta", [pacote(mes(NOV)), "site_fora"])
 def test_dry_run_nao_avisa(
     rodar: Any, coletor: Coletor, telegram: list[str], resposta: Any

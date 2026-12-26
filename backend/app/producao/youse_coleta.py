@@ -293,23 +293,29 @@ def _motivo_aviso(codigo: str) -> str:
 
 
 def _mudados(engine: Engine, tenant: UUID, meses: list[date]) -> list[tuple[date, UUID]]:
-    """Mês fechado cujo ativo difere da versão fechada anterior. Sai do catálogo, não da rodada:
-    se o envio falhar, a seguinte tenta de novo."""
+    """Mês fechado que mudou, com a primeira coleta que trouxe o valor de agora. Sai do catálogo,
+    não da rodada: se o envio falhar, a seguinte tenta de novo, mesmo já com outra versão igual."""
     colunas = ("periodo_fim", *CARDS)
     with engine.begin() as conn:
         linhas = conn.execute(
             text(f"""
-            SELECT a.competencia, a.coleta_id FROM producao_youse_mensal a
+            SELECT a.competencia, p.coleta_id FROM producao_youse_mensal a
              CROSS JOIN LATERAL (
-                SELECT {", ".join(colunas)} FROM producao_youse_mensal v
+                SELECT coletado_em FROM producao_youse_mensal v
                  WHERE v.tenant_id = a.tenant_id AND v.competencia = a.competencia AND v.fechado
                    AND v.situacao = 'substituido' AND v.regras_falhas = '[]'::jsonb
                    AND v.coletado_em < a.coletado_em
+                   AND ({", ".join(f"a.{c}" for c in colunas)})
+                       IS DISTINCT FROM ({", ".join(f"v.{c}" for c in colunas)})
                  ORDER BY v.coletado_em DESC LIMIT 1) v
+             CROSS JOIN LATERAL (
+                SELECT coleta_id FROM producao_youse_mensal p
+                 WHERE p.tenant_id = a.tenant_id AND p.competencia = a.competencia AND p.fechado
+                   AND p.situacao IN ('ativo', 'substituido') AND p.regras_falhas = '[]'::jsonb
+                   AND p.coletado_em > v.coletado_em
+                 ORDER BY p.coletado_em LIMIT 1) p
              WHERE a.tenant_id = :t AND a.situacao = 'ativo' AND a.fechado
-               AND a.competencia = ANY(:meses)
-               AND ({", ".join(f"a.{c}" for c in colunas)})
-                   IS DISTINCT FROM ({", ".join(f"v.{c}" for c in colunas)})"""),
+               AND a.competencia = ANY(:meses)"""),
             {"t": tenant, "meses": meses},
         )
         return [(linha.competencia, linha.coleta_id) for linha in linhas]
