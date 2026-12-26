@@ -75,6 +75,15 @@ MOTIVOS = {
     # spec 048, regra 9: um por mês
     "ia_gasto": "a IA dos robôs já usou 80% do limite de gasto do mês",
     "ia_excedente": "uma chamada da IA dos robôs passou do custo previsto; confira o gasto",
+    # spec 059, parte 5: o código leva só códigos, meses e contagens
+    "youse_coleta_login": "Entre no portal da Youse no Chrome dos robôs",
+    "youse_coleta_portal_mudou": "o portal mudou e a coleta não leu a tela",
+    "youse_coleta_falha": "a coleta de produção falhou",
+    "youse_coleta_nao_confere": "um mês não conferiu e ficou em prévia",
+    "youse_coleta_mes_mudou": "um mês fechado mudou no portal",
+    "youse_coleta_mes_perdido": "um mês antigo não veio na coleta",
+    "youse_coleta_mes_fora": "um mês saiu da janela do portal sem versão fechada e não dá mais "
+    "para baixar",
 }
 
 RECENTES = text("""
@@ -383,9 +392,11 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
         descricao = "precisa de login"
     seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
     linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {descricao}."]
-    if robo == "leitura_portais":  # código = seguradoras e contagens (leitura_portais._avisar)
+    coleta_youse = motivo.startswith("youse_coleta_")
+    # código = seguradoras e contagens (leitura_portais._avisar) ou código e mês (youse_coleta)
+    if robo == "leitura_portais" or coleta_youse:
         linhas.append(codigo)
-    explicacao = titulo(robo, codigo)
+    explicacao = None if coleta_youse else titulo(robo, codigo)  # o catálogo é do cadastro
     if explicacao:
         linhas.append(explicacao)
     linhas.append(LINK)

@@ -518,6 +518,27 @@ dos portais; captcha, código ou senha vencida param a leitura e geram aviso. Pa
 seguradora, tire-a da linha; para desligar tudo, `systemctl --user disable --now
 crm-leitura-portais.timer`.
 
+## Coleta da produção da Youse (spec 059)
+
+O `instalar.sh` copia `crm-youse-coleta.timer`, mas não habilita. O `crm-robo.env` precisa de
+`CRM_TENANT` e `MIGRATION_DATABASE_URL`.
+
+- Ensaiar (não grava número nem conta tentativa; se a sessão caiu, gasta o login do dia):
+  ```bash
+  systemd-run --user --wait --pipe -p KillMode=mixed -p TimeoutStopSec=2min \
+    -p EnvironmentFile=$HOME/.config/secrets/crm-robo.env -E APP_ENV=production -E PATH="$PATH" \
+    -p WorkingDirectory=$HOME/.local/state/crm/current/backend \
+    /bin/sh -c 'exec .venv/bin/python -m app.cli youse-coleta --tenant "$CRM_TENANT" --dry-run'
+  ```
+- Ligar, só depois de conferir o ensaio mês a mês com o portal:
+  `systemctl --user enable --now crm-youse-coleta.timer`
+- Desligar: `systemctl --user disable --now crm-youse-coleta.timer`
+- Rodar à mão (grava): `systemctl --user start crm-youse-coleta.service`
+- Última execução: `journalctl --user -u crm-youse-coleta` (só códigos, meses e situações).
+
+Roda em dias úteis às 11:45, com segunda chance às 15:45. Horário perdido com o notebook desligado
+não é recuperado.
+
 ## Conferência semanal na Receita
 
 Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora
