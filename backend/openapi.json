@@ -14993,6 +14993,17 @@
               }
             ]
           },
+          "manutencao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manutencao"
+          },
           "canario_falhas": {
             "items": {
               "type": "string",
@@ -15509,6 +15520,7 @@
               "concluida",
               "parcial",
               "precisa_login",
+              "manutencao",
               "erro"
             ],
             "title": "Situacao"
@@ -15580,6 +15592,10 @@
                         "sem_dados",
                         "erro"
                       ]
+                    },
+                    {
+                      "type": "string",
+                      "format": "date"
                     }
                   ]
                 },
@@ -15590,7 +15606,8 @@
                     "premio_aceito_xls",
                     "api_bradesco",
                     "mapa",
-                    "pa"
+                    "pa",
+                    "manutencao_ate"
                   ]
                 },
                 "type": "object"
@@ -33874,9 +33891,21 @@
               "atrasada",
               "com_erro",
               "sem_registro",
-              "sem_prazo"
+              "sem_prazo",
+              "manutencao"
             ],
             "title": "Situacao"
+          },
+          "aviso": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aviso"
           }
         },
         "type": "object",

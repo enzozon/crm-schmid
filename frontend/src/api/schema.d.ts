@@ -4358,6 +4358,8 @@ export interface components {
             /** Taxa 30D */
             taxa_30d: number | null;
             ultimo_erro: components["schemas"]["UltimoErro"] | null;
+            /** Manutencao */
+            manutencao?: string | null;
             /**
              * Canario Falhas
              * @default []
@@ -4488,7 +4490,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "concluida" | "parcial" | "precisa_login" | "erro";
+            situacao: "pendente" | "rodando" | "concluida" | "parcial" | "precisa_login" | "manutencao" | "erro";
             /** Pedido Por Nome */
             pedido_por_nome: string | null;
             /** Criado Em */
@@ -4499,7 +4501,7 @@ export interface components {
             concluido_em: string | null;
             /** Resumo */
             resumo: {
-                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro");
+                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro") | string;
             } | null;
         };
         /** ColetaJustos */
@@ -10285,7 +10287,9 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "em_dia" | "em_andamento" | "atrasada" | "com_erro" | "sem_registro" | "sem_prazo";
+            situacao: "em_dia" | "em_andamento" | "atrasada" | "com_erro" | "sem_registro" | "sem_prazo" | "manutencao";
+            /** Aviso */
+            aviso?: string | null;
         };
         /** SalvarComplemento */
         SalvarComplemento: {

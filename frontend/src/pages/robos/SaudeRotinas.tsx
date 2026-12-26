@@ -11,6 +11,7 @@ const SITUACOES: Record<
   com_erro: { texto: 'Com erro', tom: 'error', forma: 'erro' },
   atrasada: { texto: 'Atrasada', tom: 'warn', forma: 'aviso' },
   em_andamento: { texto: 'Em andamento', tom: 'neutral', forma: 'neutro' },
+  manutencao: { texto: 'Em manutenção', tom: 'neutral', forma: 'neutro' },
   sem_registro: { texto: 'Sem registro', tom: 'neutral', forma: 'neutro' },
   sem_prazo: { texto: 'Sem prazo definido', tom: 'neutral', forma: 'neutro' },
   em_dia: { texto: 'Em dia', tom: 'success', forma: 'ok' },
@@ -54,7 +55,10 @@ export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
       {rotinas.length > 0 ? (
         <ul className="surface-card saude-lista">
           {rotinas.map((r) => {
-            const { texto, tom, forma } = SITUACOES[r.situacao];
+            const { tom, forma, ...situacao } = SITUACOES[r.situacao];
+            // A Youse entra por pacote à mão (spec 055): sem registro é pacote nunca importado.
+            const semPacote = r.id === 'coleta_youse' && r.situacao === 'sem_registro';
+            const texto = semPacote ? 'Sem pacote' : situacao.texto;
             const boa = r.ultima_boa ? quando(r.ultima_boa) : null;
             const tentativa = r.ultima_tentativa ? quando(r.ultima_tentativa) : null;
             return (
@@ -62,11 +66,11 @@ export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
                 <span className="saude-nome">{r.nome}</span>
                 <span className="saude-chip">
                   <SeloEstado tom={tom} forma={forma}>
-                    {texto}
+                    {r.aviso ?? texto}
                   </SeloEstado>
                 </span>
                 <span className="saude-quando">
-                  Última boa: {boa ?? 'sem registro'}
+                  {semPacote ? 'Nenhum pacote importado ainda' : `Última boa: ${boa ?? 'sem registro'}`}
                   {tentativa && tentativa !== boa ? ` · tentativa: ${tentativa}` : null}
                 </span>
               </li>

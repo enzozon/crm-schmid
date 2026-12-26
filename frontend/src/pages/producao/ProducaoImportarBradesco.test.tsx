@@ -198,6 +198,19 @@ describe('Card Bradesco na tela Produção -> Importar (spec 016)', () => {
     expect(q.getByRole('button', { name: 'Atualizar do Bradesco agora' })).toBeEnabled();
   });
 
+  it.each([
+    [{ manutencao_ate: '2026-12-27' }, 'Bradesco em manutenção até 27/12'],
+    [{}, 'Bradesco em manutenção'],
+  ])('mostra a manutenção em tom neutro, sem instrução de login (%j)', async (resumo, texto) => {
+    window.history.replaceState(null, '', '/producao/bradesco/importar');
+    mockImportarFetch({ ultima: { ...COLETA_CONCLUIDA, situacao: 'manutencao', resumo } });
+    render(<App />);
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+    expect(screen.getByText('Em manutenção').closest('.badge')).toHaveClass('badge-neutral');
+    expect(screen.queryByText(/Entre no portal/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/não foi concluída/)).not.toBeInTheDocument();
+  });
+
   it('renderiza estados erro, sem coleta e desabilita o botão quando pendente ou rodando', async () => {
     window.history.replaceState(null, '', '/producao/bradesco/importar');
     mockImportarFetch({
