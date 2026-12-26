@@ -28,7 +28,7 @@ As regras da spec 055 continuam valendo: total da assessoria, número do indicad
 1. **Sessão.** O coletor abre uma aba própria no Chrome 9224, onde a Youse já está logada, e fecha só essa aba. Nunca lê nem digita senha ou código.
 2. **Sessão caída.** Vale o que a spec 043, regra 4, já decidiu: um envio do formulário preenchido pelo próprio Chrome (`entrar_youse`), no máximo um por dia somando leitura, vistoria e coleta (`_reservar_login`). Captcha, código por e-mail, senha recusada ou campo vazio: avisa e para, sem nova tentativa de login no dia.
 3. **Só leitura.** `mutation`, envio de arquivo e outros destinos ficam barrados pela guarda. Passa a renovação de sessão que a guarda do cadastro já libera.
-4. **Downloads.** O Chrome 9224 roda no Windows. A parte 1 prova como o CSV chega ao WSL.
+4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. **A provar no ensaio.**
 
 ### 2. Disputa pela aba e horário
 
@@ -41,7 +41,7 @@ As regras da spec 055 continuam valendo: total da assessoria, número do indicad
 5. A coleta segura a trava da abertura da aba ao fechamento, inclusive no login.
 6. Ela espera até 10 minutos, como os demais. Chrome ocupado não conta como tentativa: registra, avisa uma vez por dia e fica para o horário seguinte.
 7. O robô de cadastro passa a pegar a mesma trava em cada execução e no canário. Sem a trava, a execução continua na fila, sem gastar tentativa. A trava não garante ordem de chegada.
-8. **Horário proposto** (dias úteis, America/Sao_Paulo): canário às 08:45; coleta às 11:45, depois do limite da leitura das 10:30; segunda chance às 15:45, só se a primeira não concluiu. O Bradesco usa outro Chrome.
+8. **Horário** (aprovado pelo Enzo em 25/12/2026; dias úteis, America/Sao_Paulo): canário às 08:45; coleta às 11:45, depois do limite da leitura das 10:30; segunda chance às 15:45, só se a primeira não concluiu. O Bradesco usa outro Chrome.
 9. No máximo 2 tentativas por dia. Concluída, a segunda rodada é pulada.
 
 ### Meses coletados
@@ -84,6 +84,7 @@ Telegram, pelo canal dos robôs (`avisar`, robô `youse`), só com código, mês
 | Card, filtro, botão ou coluna de CSV diferente | `youse_coleta_portal_mudou` | 1 por dia |
 | Outra falha (rede, portal fora, Chrome ocupado, banco, assessoria diferente) | `youse_coleta_falha` | 1 por dia |
 | Mês em prévia | `youse_coleta_nao_confere` | 1 por mês e motivo |
+| Mês fechado mudou no portal | `youse_coleta_mes_mudou` | 1 por mudança |
 | Primeira boa depois de um aviso de falha | `voltou` | 1 por queda |
 
 21. **/robos.** "Coleta de produção · Youse" passa a mostrar última boa, última tentativa, atraso por dia útil e erro, no lugar de `sem_prazo`. Importação manual também conta como boa. Só gestor, como hoje.
@@ -133,6 +134,13 @@ Prova, na sessão do 9224: a conta vê os relatórios; os seletores de `relatori
 - **Aceite:** resultado registrado nesta spec, sem número real, com o caminho de download escolhido. Sem acesso aos relatórios, as partes 2 a 6 param.
 - **Arquivos:** `docs/specs/059-youse-coleta-automatica.md`; script descartável fora do repositório.
 
+**Resultado da sonda (25/12/2026, só leitura: nenhum login, filtro, clique ou download):**
+- A conta do Chrome 9224 vê os relatórios. Cada seletor de `relatorios.py` acha um elemento só, e os 9 indicadores foram lidos.
+- Os campos de data têm `min` e `max`: de cerca de seis meses atrás até ontem. A janela anda um dia por dia. A partir de 02/01/2027, julho de 2026 deixa de caber inteiro.
+- A sessão é renovada por `POST` em `cognito-idp.sa-east-1.amazonaws.com` (`InitiateAuth`, `REFRESH_TOKEN_AUTH`). A guarda de leitura barrava essa chamada e, com o token vencido, a tela caía no login com a sessão ainda boa. Liberando só ela, a página abriu. A correção é em `robos/youse.py`, fora da parte 2, e precisa entrar antes do ensaio.
+- O que a guarda barra além disso (telemetria e afins) não atrapalha a tela.
+- **Não provado:** como o CSV baixado chega ao WSL. Fica para o ensaio.
+
 ### Parte 2 — Coletor sem banco
 Comando que recebe a lista de meses, usa a aba no 9224 e grava o pacote; remove o que sai na tabela 1.
 - **Aceite:** com o portal simulado, gera um pacote que `ler_pacote` aceita; sessão caída devolve `login_necessario` sem clicar; com permissão de login, há um envio só; captcha e código devolvem o motivo; `mutation` é barrada; falha num mês antigo mantém os principais; o processo roda sem `MIGRATION_DATABASE_URL`.
@@ -166,10 +174,10 @@ Migração, comando `youse-coleta [--dry-run]`, trava, meses a pedir, sem novida
 ## Fora do escopo
 - Quebra por corretora, metas e qualquer escrita no portal; botão "Atualizar agora"; issue automática no GitHub; papel `crm_robo` (spec 057); levar de volta a mudança ao repositório de origem do bot.
 
-## Perguntas para o Enzo
-1. **A conta logada no Chrome 9224 vê os relatórios da assessoria?** Sugestão: confirmar abrindo `/relatorios` nela antes da parte 1. Se não vir, pedir à Youse esse acesso para a mesma conta.
-2. **Horários 11:45 e 15:45, canário 08:45, servem?** Sugestão: sim.
-3. **Quando um mês já fechado mudar no portal, avisar?** Hoje a versão nova passa a valer e a antiga fica no catálogo (spec 055). Sugestão: manter e avisar uma vez.
-4. **Entre janeiro e junho de 2026 faltam relatórios (spec 055). Pedir à Youse?** Sugestão: pedir agora; não trava esta entrega.
-5. **Quando o indicador conta menos linhas que o relatório, qual é o oficial?** Pendência da spec 055. Sugestão: continuar publicando o indicador e confirmar com a Youse.
-6. **A cópia do bot no CRM vai se afastar mais da origem. Pode passar a ser mantida só aqui?** Sugestão: sim, encerrando o exportador.
+## Respostas do Enzo (25/12/2026)
+1. **A conta do Chrome 9224 vê os relatórios?** Ele liberou a conferência em `/relatorios`, só olhando. A sonda confirmou que vê.
+2. **Horários.** Coleta às 11:45 e às 15:45; canário às 08:45.
+3. **Mês fechado que mudou no portal.** Avisar uma vez. A versão nova passa a valer e a antiga fica no catálogo.
+4. **Relatórios que faltam de janeiro a junho de 2026.** O Enzo pede à Youse em 28/12/2026. Não trava esta entrega.
+5. **Indicador que conta menos linhas que o relatório.** Continua valendo o total que a Youse mostra.
+6. **Código do bot.** Só no CRM. A cópia em `bots/youse` passa a ser a única mantida, e o exportador do repositório de origem é encerrado.
