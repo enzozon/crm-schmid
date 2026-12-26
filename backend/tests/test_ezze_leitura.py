@@ -700,6 +700,19 @@ def test_antiga_e_procurada_primeiro_na_corretora_que_a_listou(
 
 
 @pytest.mark.navegador
+def test_antigas_da_mesma_corretora_sao_procuradas_de_uma_ponta_a_outra(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    antigas = {numero(5): "2026-04-10", numero(6): "2026-02-11", numero(7): "2026-06-12"}
+    portal.apolices = {9001: list(antigas.items())}
+    resumo, pacote = rodar("--conhecidas", conhecidas(tmp_path, antigas, list(antigas)))
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 0)
+    assert set(pacote["apolices"]) == set(antigas)
+    # três listas do período, uma procura e a reabertura da lista para cada apólice
+    assert portal.contar()[LISTA] == 3 + 1 + 3
+
+
+@pytest.mark.navegador
 def test_portal_vazio_com_apolice_conhecida_no_periodo(
     rodar: Rodar, portal: Portal, tmp_path: Path
 ) -> None:
@@ -786,6 +799,28 @@ def test_tela_que_some_por_causa_da_guarda_diz_formato_novo(
     assert portal.outros == []
 
 
+@pytest.mark.navegador
+def test_sessao_que_cai_por_causa_da_guarda_diz_formato_novo(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A gravação é barrada no meio da própria conferência da sessão."""
+    conferir = listas._sessao
+    vezes: list[int] = []
+
+    def cair(pg: Page) -> None:
+        vezes.append(1)
+        if len(vezes) == 3:
+            pg.evaluate(
+                f"async () => {{ await {_GRAVAR};"
+                " document.body.innerHTML = '<input type=password>' }"
+            )
+        conferir(pg)
+
+    monkeypatch.setattr(listas, "_sessao", cair)
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.outros == []
+
+
 # 7b. sinal
 
 
@@ -837,6 +872,42 @@ def test_sinal_que_mata_o_driver_sai_como_interrompida(
         monkeypatch.setattr(listas, "ler_na_aba", soltar)
     resumo, pacote = rodar()
     assert resumo["codigo"] == pacote["falha"] == "interrompida"
+
+
+@pytest.mark.navegador
+def test_sinal_nao_encobre_gravacao_ja_barrada(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    portal.apolices = {}
+
+    def parar(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return 200, {}
+
+    portal.ganchos["obter-aviso"] = parar
+    pagina.evaluate(
+        "() => addEventListener('hashchange', async () => { if (location.hash === '#/recibos')"
+        f" {{ await {_GRAVAR}; api('Conta/obter-aviso', {{}}) }} }})"
+    )
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.contar()["obter-aviso"] == 1
+
+
+def test_segundo_sinal_na_espera_nao_interrompe_o_pacote() -> None:
+    rodada = leitura.Rodada((HOJE, HOJE), leitura.Conhecidas())
+    with pytest.raises(Falha, match="interrompida"):
+        rodada.interromper()
+    rodada.interromper()  # o pacote da falha ainda está por gravar
+
+
+def test_sinal_ao_gravar_nao_perde_o_pacote(rodar: Rodar, monkeypatch: pytest.MonkeyPatch) -> None:
+    gravar = os.fsync
+
+    def com_sinal(descritor: int) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        gravar(descritor)
+
+    monkeypatch.setattr(listas, "ler_na_aba", lambda *_: 1 / 0)
+    monkeypatch.setattr(os, "fsync", com_sinal)
+    assert rodar()[1]["falha"] == "falha_na_coleta"
 
 
 @pytest.fixture
