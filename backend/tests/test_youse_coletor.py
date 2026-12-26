@@ -369,6 +369,35 @@ def test_nada_abre_aba_nova(rodar: Any, portal: PortalFalso, script: str) -> Non
     assert not [p for p in portal.pedidos if p.startswith("POST")]
 
 
+# Clicado durante a carga da abertura, o portal real troca o período na tela, não consulta e deixa
+# os números do mês corrente (visto em 26/12/2026).
+_ENGOLE = """let abrindo = true;
+document.addEventListener('click', (e) => {
+  if (!abrindo || e.target.id !== 'filtrar') return;
+  e.stopImmediatePropagation();
+  const [ini, fim] = [$('[name="date.from"]').value, $('[name="date.end"]').value];
+  mes = ini.slice(0, 7);
+  $('#filtros').textContent = `Filtros adicionados ${ini} ${fim}`;
+}, true);
+"""
+
+
+def test_espera_a_carga_da_abertura_antes_de_filtrar(rodar: Any, portal: PortalFalso) -> None:
+    portal.script = (
+        _ENGOLE
+        + """$('#filtros').textContent = 'Carregando...';
+        setTimeout(() => { abrindo = false; $('#filtros').textContent = ''; }, 1500);"""
+    )
+    saida = rodar(PRINCIPAIS)
+    assert (saida["codigo"], saida["publicaveis"]) == ("ok", 2)
+
+
+def test_consulta_engolida_nao_vira_mes(rodar: Any, portal: PortalFalso, tmp_path: Path) -> None:
+    portal.script = _ENGOLE
+    assert rodar(PRINCIPAIS)["codigo"] == "consulta_nao_saiu"
+    assert pacotes(tmp_path) == []
+
+
 # link fora do documento: passa pelo init script, e quem segura é o evento `popup`
 _ESCAPA = """const a = document.createElement('a');
 a.href = '/nada'; a.target = '_blank'; a.click();"""

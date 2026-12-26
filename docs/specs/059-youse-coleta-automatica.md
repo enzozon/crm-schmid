@@ -31,6 +31,7 @@ As regras da spec 055 continuam valendo: total da assessoria, número do indicad
 4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. O portal pede o endereço do arquivo (`GET /v1/portal/reports/sales/download`, resposta `data.urlFile`) e o abre com `window.open(url, "_self")`: isso segue na própria aba, sob a guarda de leitura, que só deixa sair `GET` (visto no portal real em 26/12). **O download completo ainda está a provar no ensaio.**
 
 **Proteções do coletor:**
+- Ao abrir, o portal consulta sozinho o mês corrente. Filtro clicado durante o "Carregando..." se perde: a tela mostra o período novo com os números do anterior (visto em 26/12). O coletor espera a carga terminar e, se a consulta do período não saiu, falha com `consulta_nao_saiu` e tenta de novo.
 - Nada abre aba nova (a guarda da aba não vale para popup): `window.open` para outra aba e `target=_blank` são anulados; se um popup escapar, é fechado e a rodada para com `popup_bloqueado`.
 - No login, envio (`POST`) só para `youse.com.br` e para o Cognito `sa-east-1`; `mutation` e arquivo continuam barrados. Service worker na tela para antes do envio.
 - Portal fora no login: `site_fora`; tela lenta: `tela_lenta`.

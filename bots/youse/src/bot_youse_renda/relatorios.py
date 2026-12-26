@@ -141,7 +141,9 @@ def filtrar(page: Page, inicio: date, fim: date) -> None:
             raise ErroPortal(f"periodo_fora_do_limite:{campo}")
     # Espera a consulta que o clique dispara terminar. `networkidle` não serve aqui: ele já foi
     # atingido no carregamento e não espera de novo. Se o portal responder do cache (sem
-    # requisição), segue depois de ESPERA_CONSULTA_MS: os dados são os mesmos.
+    # requisição), segue depois de ESPERA_CONSULTA_MS, mas só se a consulta deste período já saiu
+    # nesta página: clicado durante a carga, o portal engole a consulta, mostra o período novo e
+    # deixa os números do anterior.
     # Exige as datas: ao abrir, o portal faz sozinho uma consulta do mês corrente.
     consulta = f"initial_date={inicio.isoformat()}&end_date={fim.isoformat()}"
     try:
@@ -150,7 +152,12 @@ def filtrar(page: Page, inicio: date, fim: date) -> None:
         ):
             page.locator(SELETORES["filtrar"]).first.click()
     except PlaywrightTimeout:
-        pass
+        if not page.evaluate(
+            """(consulta) => performance.getEntriesByType('resource')
+              .some((r) => r.name.includes('/reports/') && r.name.includes(consulta))""",
+            consulta,
+        ):
+            raise ErroPortal("consulta_nao_saiu") from None
     # O período novo aparece antes do resultado, junto com "Carregando...": exige os dois sinais.
     esperado = f"{inicio.isoformat()}|{fim.isoformat()}"
     page.wait_for_function(
