@@ -564,6 +564,17 @@ def test_achada_na_procura_atualiza_quem_a_lista(
 
 
 @pytest.mark.usefixtures("sem_relogio")
+def test_achada_em_uma_das_corretoras_que_ja_a_listavam_nao_muda(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    antiga = ap(emissao="2026-11-05", em=(9001, 9002))
+    gravar(pacote(antiga))
+    codigo, saida = gravar(pacote(achadas=(antiga,), dia=JANEIRO))
+    assert (codigo, saida["contagens"]["alteradas"]) == (0, 0)
+    assert vigente(owner_engine).listada_em == ["9001", "9002"]
+
+
+@pytest.mark.usefixtures("sem_relogio")
 @pytest.mark.parametrize("aberta", [True, False])
 def test_marcada_que_volta_fora_do_periodo(gravar: Any, owner_engine: Engine, aberta: bool) -> None:
     antiga = ap(emissao="2026-11-05")
@@ -992,6 +1003,15 @@ def test_vencida_ha_60_dias_sai_do_rodizio(gravar: Any, arquivo: Path) -> None:
     assert (lidas.refazer, set(lidas.apolices)) == ([B], {A, B})
 
 
+def test_vencida_nao_volta_ao_rodizio_pelo_prazo(
+    gravar: Any, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gravar(pacote(ap(A, fim=str(depois(-55))), ap(B)))
+    monkeypatch.setattr(gravador, "_hoje", lambda: depois(10))  # as duas com o prazo estourado
+    recusada(gravar({"falha": "navegador_sem_login"}), "navegador_sem_login")
+    assert ler_conhecidas(arquivo).refazer == [B]
+
+
 def test_dois_tenants_nao_se_misturam(
     gravar: Any, owner_engine: Engine, arquivo: Path, tmp_path: Path
 ) -> None:
@@ -1046,6 +1066,8 @@ def test_sem_conseguir_escrever_conhecidas_avisa_e_mantem_a_gravacao(
         "conhecidas_nao_gravadas",
     )
     assert totais(owner_engine)[0] == 1
+    # na falha do leitor, o motivo dele não é encoberto
+    recusada(gravar({"falha": "navegador_sem_login"}), "navegador_sem_login")
 
 
 def test_comando_sem_banco_tenant_ou_arquivo(

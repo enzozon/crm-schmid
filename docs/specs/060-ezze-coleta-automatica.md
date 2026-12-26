@@ -169,4 +169,4 @@ Metas e comissão; comissão por recibo e propostas pendentes como dado gravado;
 - **Dado** uma rodada completa **quando** o gravador roda **então** o gestor vê apólices, endossos e parcelas por corretora, sem nome nem documento de segurado.
 - **Dado** uma corretora sem emissão **então** a rodada segue e ela conta zero.
 - **Dado** falha em uma corretora **então** nada da rodada é gravado, há um aviso e o dado anterior continua.
-- **Dado** um endosso novo em apólice antiga **então** ele aparece em até 7 dias, e o mês fechado não é alterado.
+- **Dado** um endosso novo em apólice antiga **então** ele aparece em até 7 dias (se a rodada do último dia do prazo falhar ou for cortada pelo teto, na rodada seguinte que o alcançar), e o mês fechado não é alterado.

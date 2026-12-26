@@ -297,7 +297,8 @@ def _versoes(
             agora["listada_em"] = sorted(set(listada.listada_em))
             agora["na_lista"] = True
         elif achada_em := pacote.refazer_encontradas.get(numero):  # mesmo sem ter sido aberta
-            agora["listada_em"] = [achada_em]
+            if achada_em not in agora["listada_em"]:  # a procura para na primeira que a lista
+                agora["listada_em"] = [achada_em]
             agora["na_lista"] = True
         elif (
             numero in pacote.refazer_nao_encontradas
