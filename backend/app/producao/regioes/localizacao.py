@@ -154,10 +154,11 @@ def endereco(c: Row) -> tuple[str, str]:
 
 
 def local(c: Row) -> Local:
-    cidade = normalizar_cidade(endereco(c)[0])
+    nome, uf = endereco(c)
+    cidade = normalizar_cidade(nome)
     # o município vem da Receita; a rua e o bairro do cadastro só valem se forem dele
     cadastro = not c["cidade"] or (
-        normalizar_cidade(c["cidade"]) == cidade and c["uf"] in (None, "ES")
+        normalizar_cidade(c["cidade"]) == cidade and (c["uf"] or uf).strip().upper() == uf
     )
     bairros = [c["bairro"] if cadastro else None, c["bairro_receita"]]
     if rua(c["logradouro"]) or c["tipo"] != "pj" or not rua(c["logradouro_receita"]):

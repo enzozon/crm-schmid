@@ -6058,6 +6058,12 @@ export interface components {
             lng: number | null;
             /** Precisao */
             precisao: number | null;
+            /** Endereco */
+            endereco: string | null;
+            /** Bairro */
+            bairro: string | null;
+            /** Falta */
+            falta: ("cidade" | "rua" | "numero" | "rua_nao_achada" | "cpf") | null;
         };
         /** CorretoraSemProducaoJustos */
         CorretoraSemProducaoJustos: {

@@ -37,6 +37,9 @@ const base = {
   lat: -20.31,
   lng: -40.31,
   precisao: 1,
+  endereco: null,
+  bairro: null,
+  falta: null,
 };
 const dados: RegioesProducao = {
   referencia: '2026-11-25',
