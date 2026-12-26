@@ -567,6 +567,26 @@ def test_401_e_sessao_caida(rodar: Rodar, portal: Portal) -> None:
     assert rodar()[0]["codigo"] == "navegador_sem_login"
 
 
+@pytest.mark.navegador
+def test_tela_que_some_por_causa_da_guarda_diz_formato_novo(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    """A guarda barra a renovação e a página vai ao login: a causa é a guarda, não a sessão."""
+    pagina.set_default_timeout(1000)
+
+    def cair(corpo: dict[str, Any]) -> None:
+        pagina.evaluate(
+            "url => addEventListener('click', e => { e.stopPropagation();"
+            " fetch(url, {method: 'POST', body: '{}'}).catch(() => {"
+            " document.body.innerHTML = '<input type=password>' }) }, true)",
+            f"{API}Conta/renovar",
+        )
+
+    portal.ganchos["obter-corretores-assessoria"] = cair
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.outros == []
+
+
 # 8. pacote
 
 

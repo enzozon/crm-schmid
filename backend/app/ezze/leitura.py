@@ -486,6 +486,10 @@ class Rodada:
                     self._passo(tela)
                     passos += 1
                     falta = self._falta(self.chamadas + tela.chamadas)
+        except (PlaywrightError, FalhaLista):
+            if tela.erro:  # a tela pode ter sumido por causa da guarda: a causa vem antes
+                raise Falha(tela.erro) from None
+            raise
         except _FimDoBloco:
             if not passos:  # repetir daria no mesmo
                 raise Falha("tempo_esgotado") from None
