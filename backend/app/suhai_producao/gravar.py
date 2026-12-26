@@ -266,7 +266,9 @@ def _contar(
         "corretores": len(pacote.corretores),
         "novas": len(novas.keys() - atuais.keys()),
         "alteradas": len(novas.keys() & atuais.keys() & lidas),
-        "zeradas": len(novas.keys() - lidas),
+        "zeradas": sum(
+            1 for c in novas.keys() - lidas if atuais[c].quantidade or atuais[c].valor_centavos
+        ),
     }
 
 

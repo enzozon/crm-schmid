@@ -301,6 +301,11 @@ def test_corretor_fora_da_lista_mantem_o_pf_e_nao_vira_mudanca(
     # já o pseudônimo que mudou na lista é versão nova
     gravar(pacote(*BASE, quando=em(30), corretores=[{"codigo": B, "pf": "pf-ba9876543210"}]))
     assert versoes(owner_engine) == [*sorted(BASE), BASE[1]]
+    # sumiu do painel; depois só o pseudônimo muda: versão nova, mas não é outra zerada
+    sem_b = (BASE[0], *BASE[2:])
+    assert gravar(pacote(*sem_b, quando=em(31, 9)))[1]["contagens"]["zeradas"] == 1
+    trocou = pacote(*sem_b, quando=em(31, 10), corretores=[{"codigo": B, "pf": "pf-aaaaaaaaaaaa"}])
+    assert gravar(trocou)[1]["contagens"]["zeradas"] == 0
 
 
 def test_mes_fora_do_pacote_nao_e_zerado(gravar: Any, owner_engine: Engine) -> None:
