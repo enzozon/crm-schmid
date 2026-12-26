@@ -183,6 +183,12 @@ def _lista(paginas: Sequence[Resposta]) -> dict[str, dict[str, Any]]:
         # páginas vazias no fim, nunca no começo nem no meio
         if itens and not anterior or not itens and i == 0:
             raise Falha("formato_novo")
+        # a página vazia do fim repete a mensagem da primeira: outra é erro, e faltaria apólice
+        mensagem = _json(pagina.corpo).get("mensagemRetorno")
+        if i == 0:
+            normal = mensagem
+        elif not itens and mensagem != normal:
+            raise Falha("erro_portal")
         anterior = bool(itens)
         total = paginacao[0].get("NumeroTotalPaginas") if isinstance(paginacao[0], dict) else None
         if _inteiro(total) != len(paginas):

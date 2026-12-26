@@ -209,6 +209,20 @@ def test_le_todas_as_paginas_e_abre_a_que_esta_em_cada_uma(
 
 
 @pytest.mark.navegador
+def test_paginas_vazias_no_fim_nao_perdem_nem_travam(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    portal.vazias = 2
+    portal.apolices = {9001: [(numero(1), "2026-12-01"), (numero(5), "2026-03-10")]}
+    arquivo = conhecidas(tmp_path, {numero(5): "2026-03-10"}, [numero(5)])
+    resumo, pacote = rodar("--conhecidas", arquivo)
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 0)
+    assert sorted(pacote["apolices"]) == [numero(1), numero(5)]
+    paginas = {c.get("NumeroPagina", 1) for r, c in portal.pedidos if r == LISTA}
+    assert paginas == {1, 2, 3}  # todas pedidas, inclusive as vazias
+
+
+@pytest.mark.navegador
 @pytest.mark.parametrize("rota", [LISTA, DETALHE, PARCELAS])
 def test_sem_resposta_e_tempo_esgotado(
     rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch, rota: str

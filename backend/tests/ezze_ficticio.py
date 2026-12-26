@@ -153,6 +153,7 @@ class Portal:
     recebe o corpo e devolve (status, corpo), "sem_resposta" ou None para a resposta normal."""
 
     por_pagina = 15
+    vazias = 0  # páginas sem apólice no fim, como no portal real
 
     def __init__(self) -> None:
         self.apolices: dict[int, list[tuple[str, str]]] = {
@@ -230,7 +231,9 @@ class Portal:
                     }
                     for n, dia in achadas[inicio : inicio + self.por_pagina]
                 ],
-                Paginacao=[{"NumeroTotalPaginas": -(-len(achadas) // self.por_pagina)}],
+                Paginacao=[
+                    {"NumeroTotalPaginas": -(-len(achadas) // self.por_pagina) + self.vazias}
+                ],
             )
         if rota == "listar-todas-parcelas-endossos":
             return ok(
