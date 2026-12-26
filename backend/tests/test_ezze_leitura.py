@@ -148,6 +148,27 @@ def test_le_corretoras_paginas_apolices_e_endossos(
 
 
 @pytest.mark.navegador
+def test_le_todas_as_paginas_e_abre_a_que_esta_em_cada_uma(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path
+) -> None:
+    """Cada clique só vira chamada depois de um tempo: a página anterior não vale pela seguinte."""
+    portal.apolices = {9001: [(numero(n), "2026-12-01") for n in range(1, 32)]}
+    pagina.evaluate(
+        """() => { const original = window.fetch; window.fetch = async (url, o) => {
+            if (url.endsWith('corretor-ramo')) await new Promise(ok => setTimeout(ok, 300));
+            return original(url, o); } }"""
+    )
+    abrir = (1, 16, 31)  # uma em cada página
+    feitas = {numero(n): "2026-12-01" for n in range(1, 32) if n not in abrir}
+    resumo, pacote = rodar("--conhecidas", conhecidas(tmp_path, feitas, []))
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 31)
+    assert sorted(pacote["apolices"]) == [numero(n) for n in abrir]
+    corpos = [c for r, c in portal.pedidos if r == LISTA]
+    assert all(c["NumeroLinhas"] == 15 for c in corpos)
+    assert corpos[0]["DataInicio"] == "2026-11-01T03:00:00.000Z"
+
+
+@pytest.mark.navegador
 @pytest.mark.parametrize("rota", [LISTA, DETALHE, PARCELAS])
 def test_sem_resposta_e_tempo_esgotado(
     rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch, rota: str

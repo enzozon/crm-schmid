@@ -1,8 +1,10 @@
 """Portal falso da Ezze (spec 060, parte 3): só dado inventado, sem rede.
 
 `Portal.responder` atende os dois hosts pelo `route` do contexto. A página imita a tela provada nas
-sondas: rotas por hash, vue-select de corretora, duas datas, Consultar, paginador, linha que abre a
-apólice e aba ENDOSSO, que pede sozinha as parcelas de cada endosso.
+sondas: rotas por hash, vue-select de corretora, duas datas (no corpo, meia-noite daqui em UTC),
+Consultar, 15 por página, linhas em ordem diferente da resposta, botão que abre a apólice na mesma
+aba e aba ENDOSSO, que pede sozinha as parcelas de cada endosso. A tela inicial não chama o host.
+Não visto no portal: lista com mais de uma página (o `NumeroPagina` daqui é inventado).
 """
 
 import json
@@ -32,14 +34,14 @@ const api = async (rota, corpo) => {
     headers: {'content-type': 'application/json', authorization: 'Bearer ficticio'}});
   return [r.status, await r.json()];
 };
-const iso = d => d.split('/').reverse().join('-');
+const iso = d => d.split('/').reverse().join('-') + 'T03:00:00.000Z';
 let escolhida = null;
 async function apolices() {
   main.innerHTML = `<label>Nome corretor(a)</label><div class="corretor-autocomplete">
     <div class="vs__dropdown-toggle" style="width:200px;height:20px">escolha</div>
     <ul hidden></ul></div><input id="search-from"><input id="search-from">
     <button id="ok">Consultar</button><table><tbody></tbody></table>
-    <ul class="pagination"></ul>`;
+    <ul class="pagination b-pagination"></ul>`;
   const [, r] = await api('Corretor/obter-corretores-assessoria', {});
   const lista = main.querySelector('.corretor-autocomplete ul');
   if (!lista) return;
@@ -59,25 +61,34 @@ async function consultar(n) {
   const [de, ate] = [...main.querySelectorAll('input')].map(e => iso(e.value));
   const pessoa = escolhida;
   const [status, r] = await api('Apolice/obter-apolices-por-corretor-ramo',
-    {CodigoPessoaCorretor: pessoa, DataInicio: de, DataFim: ate, NumeroLinhas: n});
+    {CodigoPessoaCorretor: pessoa, DataInicio: de, DataFim: ate, NumeroLinhas: 15,
+      ...(n > 1 && {NumeroPagina: n})});
   const corpo = main.querySelector('tbody'), pag = main.querySelector('.pagination');
   if (!corpo) return;
   corpo.innerHTML = pag.innerHTML = '';
   if (status !== 200) return;
-  for (const a of r.objetoRetorno.Apolices) {
+  for (const a of r.objetoRetorno.Apolices.reverse()) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${a.NumeroApolice}</td><td>${a.NomeProduto}</td><td><a>ver</a></td>`;
-    tr.querySelector('a').onclick = () => {
+    tr.innerHTML = `<td>${a.NumeroApolice}</td><td>${a.NomeProduto}</td>
+      <td>${a.NomeSegurado}</td><td>${a.DataEmissao}</td><td><button>ver</button></td>`;
+    tr.querySelector('button').onclick = () => {
       location.hash = `#/apolice/${pessoa}-${a.NumeroApolice}`;
     };
     corpo.append(tr);
   }
-  for (let i = 1; i <= r.objetoRetorno.Paginacao[0].NumeroTotalPaginas; i++) {
-    const b = document.createElement('button');
-    b.textContent = i;
-    b.onclick = () => consultar(i);
-    pag.append(b);
-  }
+  const total = r.objetoRetorno.Paginacao[0].NumeroTotalPaginas;
+  const botao = (texto, alvo) => {
+    const li = document.createElement('li');
+    const b = document.createElement(alvo < 1 || alvo > total ? 'span' : 'button');
+    b.textContent = texto;
+    if (b.tagName === 'BUTTON') b.onclick = () => consultar(alvo);
+    li.append(b);
+    pag.append(li);
+  };
+  botao('«', n > 1 ? 1 : 0);
+  botao('‹', n - 1);
+  for (let i = 1; i <= total; i++) botao(i, i);
+  botao('›', n + 1);
 }
 async function apolice(id) {
   const [pessoa, numero] = id.split('-');
@@ -103,14 +114,14 @@ rota();
 
 
 def numero(n: int) -> str:
-    return f"1000000000000{n:04d}"
+    return f"100000000{n:04d}"
 
 
 class Portal:
     """`apolices`: CodigoPessoa → [(número, emissão)]. `ganchos` troca a resposta de uma chamada:
     recebe o corpo e devolve (status, corpo), "sem_resposta" ou None para a resposta normal."""
 
-    por_pagina = 2
+    por_pagina = 15
 
     def __init__(self) -> None:
         self.apolices: dict[int, list[tuple[str, str]]] = {
@@ -168,11 +179,11 @@ class Portal:
             achadas = [
                 (n, dia)
                 for n, dia in self.apolices.get(corpo["CodigoPessoaCorretor"], [])
-                if corpo["DataInicio"] <= dia <= corpo["DataFim"]
+                if corpo["DataInicio"][:10] <= dia <= corpo["DataFim"][:10]
             ]
             if not achadas:
                 return 400, {"mensagemRetorno": VAZIO, "codigoHttp": 400}
-            inicio = (corpo["NumeroLinhas"] - 1) * self.por_pagina
+            inicio = (corpo.get("NumeroPagina", 1) - 1) * self.por_pagina
             return ok(
                 Apolices=[
                     {
