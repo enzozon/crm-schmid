@@ -19,7 +19,11 @@ const NOVEMBRO: Mes = {
     { documento: 'apolice', atual: n(11, 1100000), fechado: n(10, 1000000), ajuste: n(1, 100000) },
     { documento: 'endosso', atual: n(2, -5000), fechado: n(2, -5000), ajuste: n(0, 0) },
   ],
-  corretoras: [], sem_corretora: [],
+  corretoras: [
+    { corretor_id: 'alfa', nome: 'Alfa Fictícia', documento: 'apolice', atual: n(8, 900000), fechado: n(4, 400000), ajuste: n(4, 500000) },
+    { corretor_id: 'beta', nome: 'Beta Fictícia', documento: 'apolice', atual: n(3, 200000), fechado: n(6, 600000), ajuste: n(-3, -400000) },
+  ],
+  sem_corretora: [],
 };
 const DEZEMBRO: Mes = {
   mes: '2026-12-01', aberto: true, dados_em: '2026-12-24T11:20:00Z', fechado_em: null,
@@ -91,11 +95,14 @@ describe('Produção Suhai', () => {
     expect(fora).toHaveTextContent('contam no total');
   });
 
-  it('mês fechado mostra atual, fechado e ajuste', async () => {
+  it('em mês fechado vale o número do fechamento, com o ajuste à parte', async () => {
     abrir('gestor', DADOS);
     fireEvent.click(await screen.findByRole('button', { name: 'nov/26' }));
     const apolices = within(await regiao('Produção no painel da Suhai')).getByRole('article', { name: 'Apólices' });
-    expect(apolices).toHaveTextContent(/Atual.*11\.000,00.*Fechado.*10\.000,00.*Ajuste.*\+R\$\s1\.000,00/);
+    expect(apolices).toHaveTextContent(/10\.000,00.*10 apólices no fechamento.*Ajuste depois do fechamento.*\+R\$\s1\.000,00.*Atual.*11\.000,00/);
+    const linhas = within(await regiao('Por corretora')).getAllByRole('row').slice(1);
+    expect(linhas[0]).toHaveTextContent(/1º.*Beta Fictícia.*6.*6\.000,00.*ajuste -R\$\s4\.000,00/);
+    expect(linhas[1]).toHaveTextContent(/2º.*Alfa Fictícia.*4.*4\.000,00.*ajuste \+R\$\s5\.000,00/);
     expect(screen.getByText(/^Fechado em 05\/12\/2026/)).toBeInTheDocument();
   });
 
@@ -105,7 +112,7 @@ describe('Produção Suhai', () => {
   ])('explica a situação do mês encerrado', async (extra, texto) => {
     abrir('gestor', { ...DADOS, meses: [{ ...DEZEMBRO, aberto: false, ...extra }] });
     expect(await screen.findByText(texto)).toBeInTheDocument();
-    if (extra.fechado_em === null) expect(screen.queryByText('Ajuste')).not.toBeInTheDocument();
+    if (extra.fechado_em === null) expect(screen.queryByText(/ajuste/i)).not.toBeInTheDocument();
   });
 
   it.each([

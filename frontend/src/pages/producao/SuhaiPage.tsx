@@ -6,7 +6,7 @@ import { AppShell } from '../../components/AppShell';
 import { ProducaoAcessoRestrito, ProducaoErro, ProducaoSkeleton, ProducaoVazio } from '../../components/producao/ProducaoStates';
 import { ProducaoSubnav } from '../../components/producao/ProducaoSubnav';
 import { RankingSuhai, SemCorretoraSuhai } from '../../components/producao/suhai/Tabelas';
-import { comSinal, motivoFalha } from '../../components/producao/suhai/textos';
+import { comSinal, motivoFalha, queVale } from '../../components/producao/suhai/textos';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { formatarDataHora } from '../../utils/documentos';
 import { formatarCompetencia, formatarInteiro, podeVerSuhai } from '../../utils/producaoFormat';
@@ -35,28 +35,25 @@ function Total({ mes, documento, titulo, um, varios }: {
   const linha = mes.totais.find((t) => t.documento === documento);
   if (!linha) return null;
   const quantos = (q: number) => `${formatarInteiro(q)} ${Math.abs(q) === 1 ? um : varios}`;
-  const { fechado, ajuste } = linha;
+  const { ajuste } = linha;
+  const vale = queVale(linha);
   return (
     <article className="kpi-card suhai-total" aria-label={titulo}>
       <h3>{titulo}</h3>
-      <p className="suhai-total-valor">{reais(linha.atual.valor_centavos)}</p>
-      <p className="kpi-sub">{quantos(linha.atual.quantidade)}</p>
-      {fechado && ajuste ? (
+      <p className="suhai-total-valor">{reais(vale.valor_centavos)}</p>
+      <p className="kpi-sub">{quantos(vale.quantidade)}{ajuste ? ' no fechamento' : ''}</p>
+      {ajuste ? (
         <dl className="suhai-fechamento">
           <div>
-            <dt>Atual</dt>
-            <dd>{reais(linha.atual.valor_centavos)}<small>{quantos(linha.atual.quantidade)}</small></dd>
-          </div>
-          <div>
-            <dt>Fechado</dt>
-            <dd>{reais(fechado.valor_centavos)}<small>{quantos(fechado.quantidade)}</small></dd>
-          </div>
-          <div>
-            <dt>Ajuste</dt>
+            <dt>Ajuste depois do fechamento</dt>
             <dd>
               {comSinal(reais(ajuste.valor_centavos), ajuste.valor_centavos)}
               <small>{comSinal(quantos(ajuste.quantidade), ajuste.quantidade)}</small>
             </dd>
+          </div>
+          <div>
+            <dt>Atual</dt>
+            <dd>{reais(linha.atual.valor_centavos)}<small>{quantos(linha.atual.quantidade)}</small></dd>
           </div>
         </dl>
       ) : null}

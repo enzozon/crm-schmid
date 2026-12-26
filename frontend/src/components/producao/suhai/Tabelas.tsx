@@ -4,7 +4,7 @@ import { reais } from '../../../pages/metas/api';
 import { formatarInteiro } from '../../../utils/producaoFormat';
 import { IconSearch } from '../../Icons';
 import { normalizar } from '../justos/referencia';
-import { comSinal } from './textos';
+import { comSinal, queVale } from './textos';
 
 type Linha = components['schemas']['LinhaSuhai'];
 type LinhaCorretora = components['schemas']['LinhaCorretoraSuhai'];
@@ -23,7 +23,7 @@ function agrupar<T extends Linha>(linhas: T[], chave: (l: T) => string, nome: (l
     grupos.set(g.chave, g);
   }
   // Sem apólice no mês fica depois de quem tem, inclusive de valor negativo.
-  const valor = (g: Grupo) => g.apolice?.atual.valor_centavos ?? -Infinity;
+  const valor = (g: Grupo) => (g.apolice ? queVale(g.apolice).valor_centavos : -Infinity);
   return [...grupos.values()].sort((a, b) => (valor(b) > valor(a) ? 1 : valor(b) < valor(a) ? -1 : a.nome.localeCompare(b.nome)));
 }
 
@@ -32,11 +32,11 @@ function Celulas({ linha, nome, barra }: { linha?: Linha; nome: string; barra?: 
   return (
     <>
       <td role="cell" className="num-col" data-rotulo={nome}>
-        {linha ? formatarInteiro(linha.atual.quantidade) : '—'}
+        {linha ? formatarInteiro(queVale(linha).quantidade) : '—'}
       </td>
       <td role="cell" className="num-col suhai-valor" data-rotulo={`Valor ${nome === 'Apólices' ? 'das apólices' : 'dos endossos'}`}>
         <span>
-          {linha ? <strong>{reais(linha.atual.valor_centavos)}</strong> : '—'}
+          {linha ? <strong>{reais(queVale(linha).valor_centavos)}</strong> : '—'}
           {ajuste && (ajuste.valor_centavos || ajuste.quantidade) ? (
             <small>ajuste {comSinal(reais(ajuste.valor_centavos), ajuste.valor_centavos)}</small>
           ) : null}
@@ -75,7 +75,7 @@ function Tabela({ legenda, coluna, grupos, posicao }: {
               <td role="cell" className="suhai-nome" data-rotulo={coluna}>{g.nome}</td>
               <Celulas linha={g.apolice} nome="Apólices"
                 barra={posicao && (posicao.maior > 0
-                  ? Math.max(0, (g.apolice?.atual.valor_centavos ?? 0) / posicao.maior * 100) : 0)} />
+                  ? Math.max(0, (g.apolice ? queVale(g.apolice).valor_centavos : 0) / posicao.maior * 100) : 0)} />
               <Celulas linha={g.endosso} nome="Endossos" />
             </tr>
           ))}
@@ -128,7 +128,7 @@ export function RankingSuhai({ linhas }: { linhas: LinhaCorretora[] }) {
         <Tabela legenda="Produção Suhai por corretora" coluna="Corretora" grupos={visiveis}
           posicao={{
             de: (chave) => posicoes.get(chave) ?? 0,
-            maior: Math.max(0, ...grupos.map((g) => g.apolice?.atual.valor_centavos ?? 0)),
+            maior: Math.max(0, ...grupos.map((g) => (g.apolice ? queVale(g.apolice).valor_centavos : 0))),
           }} />
       )}
       {!termo && grupos.length > LIMITE ? (

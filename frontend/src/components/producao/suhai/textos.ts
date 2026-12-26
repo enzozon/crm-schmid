@@ -19,4 +19,7 @@ const FALHAS: Record<string, string> = {
 export const motivoFalha = (codigo: string | null) =>
   (codigo && Object.hasOwn(FALHAS, codigo) ? FALHAS[codigo] : 'a coleta não terminou');
 
+/** Em mês fechado vale o número do fechamento; o que mudou depois é ajuste (spec 061, regra 21). */
+export const queVale = <T,>(l: { atual: T; fechado: T | null }): T => l.fechado ?? l.atual;
+
 export const comSinal = (texto: string, n: number) => (n > 0 ? `+${texto}` : texto);
