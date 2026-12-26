@@ -35,6 +35,7 @@ NOMES = {
     "zurich": "Zurich",
     "metlife": "MetLife",
     "youse": "Youse",
+    "ezze": "Ezze",
     "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
     "leitura_portais": "Leitura dos portais",
 }
@@ -84,6 +85,10 @@ MOTIVOS = {
     "youse_coleta_mes_perdido": "um mês antigo não veio na coleta",
     "youse_coleta_mes_fora": "um mês saiu da janela do portal sem versão fechada e não dá mais "
     "para baixar",
+    # spec 060, parte 5: o código leva só o código
+    "ezze_coleta_login": "entre no portal da Ezze no Chrome dos robôs",
+    "ezze_coleta_portal_mudou": "o portal mudou e a coleta está parada até o ajuste",
+    "ezze_coleta_falha": "a coleta de produção falhou",
 }
 
 RECENTES = text("""
@@ -392,11 +397,11 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
         descricao = "precisa de login"
     seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
     linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {descricao}."]
-    coleta_youse = motivo.startswith("youse_coleta_")
-    # código = seguradoras e contagens (leitura_portais._avisar) ou código e mês (youse_coleta)
-    if robo == "leitura_portais" or coleta_youse:
+    coleta = motivo.startswith(("youse_coleta_", "ezze_coleta_"))
+    # código = seguradoras e contagens (leitura_portais._avisar) ou código da coleta (e mês)
+    if robo == "leitura_portais" or coleta:
         linhas.append(codigo)
-    explicacao = None if coleta_youse else titulo(robo, codigo)  # o catálogo é do cadastro
+    explicacao = None if coleta else titulo(robo, codigo)  # o catálogo é do cadastro
     if explicacao:
         linhas.append(explicacao)
     linhas.append(LINK)

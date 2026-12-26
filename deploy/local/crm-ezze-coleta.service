@@ -1,0 +1,27 @@
+# Leitor da produção da Ezze (spec 060); disparado pelo crm-ezze-coleta.timer.
+# DESABILITADO POR PADRÃO: o instalar.sh copia e não habilita. Só liga depois de um ensaio.
+# Sem EnvironmentFile e sem banco (spec 057, regra 1). O gravador roda depois dele sempre, também
+# quando ele falha: o pacote de falha refaz as apólices conhecidas e gera o aviso.
+[Unit]
+Description=CRM Schmid leitura da produção da Ezze
+OnSuccess=crm-ezze-gravar.service
+OnFailure=crm-ezze-gravar.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# marca da rodada: o gravador só aceita pacote mais novo que ela
+ExecStartPre=/usr/bin/install -d -m 700 %h/.local/state/crm/ezze-coleta
+ExecStartPre=/usr/bin/touch %h/.local/state/crm/ezze-coleta/rodada
+# sem o arquivo de conhecidas (primeira carga), todas as apólices são novas
+ExecStart=@RAIZ@/current/backend/.venv/bin/python -m app.ezze.leitura --conhecidas %h/.local/state/crm/ezze-coleta/conhecidas.json
+# Conta: teto de 1500 chamadas x 2 s = 3000 s de ritmo, em 15 blocos de 200 s; antes de cada bloco,
+# espera da trava do Chrome até 600 s e mais 30 s para devolver a aba: 3000 + 15 x 630 = 12450 s
+# (3 h 28 min). Folga até 4 h para a demora do portal.
+TimeoutStartSec=4h
+# SIGTERM só no leitor: ele devolve a aba e guarda o pacote com "interrompida"
+KillMode=mixed
+TimeoutStopSec=2min
+NoNewPrivileges=yes
+UMask=0077

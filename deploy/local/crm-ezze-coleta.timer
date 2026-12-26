@@ -1,0 +1,12 @@
+# Coleta da Ezze em dias úteis às 12:30 (spec 060, regra 8).
+# DESABILITADO POR PADRÃO: ligar só depois do ensaio (README-local.md).
+[Unit]
+Description=CRM Schmid coleta da Ezze (dias úteis)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 12:30:00
+# sem recuperar horário perdido: o rodízio das apólices cobre o dia que faltou
+Persistent=false
+
+[Install]
+WantedBy=timers.target
