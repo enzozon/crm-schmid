@@ -116,6 +116,7 @@ class Pacote(_Modelo):
     listadas: dict[Numero, Listada]
     apolices: dict[Numero, Apolice]
     refazer_nao_encontradas: list[Numero]
+    refazer_encontradas: dict[Numero, Codigo]  # apólice → corretora onde a procura a achou
 
 
 def _sem_repetir(pares: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -134,6 +135,8 @@ def _abrir(dados: bytes) -> Pacote:
         pacote = Pacote.model_validate_json(dados)
     except (ValueError, RecursionError):  # inclui ValidationError e texto que não é UTF-8
         raise Falha("pacote_invalido") from None
+    sem_achar = set(pacote.refazer_nao_encontradas)
+    na_lista = pacote.listadas.keys() | pacote.refazer_encontradas.keys()
     mes_anterior = (pacote.periodo_fim.replace(day=1) - timedelta(days=1)).replace(day=1)
     if (
         pacote.coletada_em > datetime.now(UTC) + FOLGA_RELOGIO
@@ -141,8 +144,10 @@ def _abrir(dados: bytes) -> Pacote:
         or pacote.periodo_fim > pacote.coletada_em.astimezone(FUSO).date()
         or any(n != a.NumeroApolice for n, a in pacote.apolices.items())
         or any(n != a.NumeroApolice for n, a in pacote.listadas.items())
-        or set(pacote.refazer_nao_encontradas) & (pacote.listadas.keys() | pacote.apolices.keys())
-        or (pacote.incompleta and pacote.refazer_nao_encontradas)
+        or pacote.listadas.keys() & pacote.refazer_encontradas.keys()
+        or pacote.apolices.keys() - na_lista  # lida sem dizer onde foi achada
+        or sem_achar & na_lista
+        or (pacote.incompleta and sem_achar)
     ):
         raise Falha("pacote_invalido")
     return pacote
@@ -240,7 +245,7 @@ def _versoes(
         pacote.periodo_ini <= a["emissao_lista"] <= pacote.periodo_fim for a in atuais.values()
     ):
         raise Falha("portal_vazio")
-    sem_base = (lidas.keys() - pacote.listadas.keys()) | set(pacote.refazer_nao_encontradas)
+    sem_base = pacote.refazer_encontradas.keys() | set(pacote.refazer_nao_encontradas)
     if sem_base - atuais.keys() or (
         not pacote.incompleta and pacote.listadas.keys() - lidas.keys() - atuais.keys()
     ):
@@ -255,7 +260,8 @@ def _versoes(
             agora["emissao_lista"] = listada.DataEmissao
             agora["listada_em"] = sorted(set(listada.listada_em))
             agora["na_lista"] = True
-        elif numero in lidas:  # achada fora do período
+        elif achada_em := pacote.refazer_encontradas.get(numero):  # mesmo sem ter sido aberta
+            agora["listada_em"] = [achada_em]
             agora["na_lista"] = True
         elif (
             numero in pacote.refazer_nao_encontradas

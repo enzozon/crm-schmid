@@ -1,6 +1,6 @@
 """Tabelas e gravador da produção da Ezze (spec 060, parte 4): PostgreSQL com RLS, sem navegador.
 
-Só dado fictício. Os pacotes saem do próprio `montar_pacote`, o mesmo que o leitor usa.
+Só dado fictício. Os pacotes saem da própria `Rodada` do leitor.
 """
 
 import json
@@ -21,8 +21,9 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 
 from app import cli
 from app.ezze import gravar as gravador
-from app.ezze.coletor import Resposta, RespostasApolice, montar_pacote
-from app.ezze.leitura import ler_conhecidas
+from app.ezze import leitura as leitor
+from app.ezze.coletor import Resposta, RespostasApolice, _corretoras
+from app.ezze.leitura import Conhecida, Conhecidas, Rodada, ler_conhecidas
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
 from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, inserir_corretor
@@ -225,39 +226,52 @@ def ap(
     return {"numero": numero, "em": em, "lista": fixo, "respostas": respostas}
 
 
+def preencher(
+    rodada: Rodada,
+    listadas: tuple[dict[str, Any], ...],
+    achadas: tuple[dict[str, Any], ...] = (),
+    so_achadas: tuple[str, ...] = (),
+) -> None:
+    """O que o leitor teria lido do portal."""
+    corretoras = [
+        {"CodigoPessoa": c, "NomePessoa": f"Corretora {c} Ficticia", "NumeroCpfCnpj": CNPJ}
+        for c in (9001, 9002)
+    ]
+    rodada.corretoras = resposta("ConsultaCorretoresAssessoria", corretoras)
+    rodada.codigos = _corretoras(rodada.corretoras)
+    for c in (9001, 9002):
+        itens = [a["lista"] for a in listadas if c in a["em"]]
+        vazia = Resposta(400, json.dumps({"mensagemRetorno": VAZIO}))
+        paginacao = [{"NumeroTotalPaginas": 1}]
+        lista = resposta("Apolices", itens, Paginacao=paginacao) if itens else vazia
+        rodada.listas[str(c)] = [lista]
+    fechadas = {*rodada.conhecidas.apolices, *so_achadas}
+    for a in (*listadas, *achadas):
+        rodada.onde[a["numero"]] = (str(a["em"][0]), rodada.periodo)
+        if a["numero"] not in fechadas:
+            rodada.apolices[a["numero"]] = a["respostas"]
+
+
 def pacote(
     *listadas: dict[str, Any],
     dia: date = DIA,
     so_lista: tuple[str, ...] = (),  # conhecidas que o leitor não abriu
     achadas: tuple[dict[str, Any], ...] = (),  # fora do período, achadas na procura
+    so_achadas: tuple[str, ...] = (),  # das achadas, as que o teto não deixou abrir
     incompleta: bool = False,
     **mudar: Any,
 ) -> dict[str, Any]:
-    corretoras = [
-        {"CodigoPessoa": c, "NomePessoa": f"Corretora {c} Ficticia", "NumeroCpfCnpj": CNPJ}
-        for c in (9001, 9002)
-    ]
-    listas = {}
-    for c in (9001, 9002):
-        itens = [a["lista"] for a in listadas if c in a["em"]]
-        vazia = Resposta(400, json.dumps({"mensagemRetorno": VAZIO}))
-        paginacao = [{"NumeroTotalPaginas": 1}]
-        listas[str(c)] = [resposta("Apolices", itens, Paginacao=paginacao) if itens else vazia]
-    lido = montar_pacote(
-        resposta("ConsultaCorretoresAssessoria", corretoras),
-        listas,
-        {a["numero"]: a["respostas"] for a in (*listadas, *achadas) if a["numero"] not in so_lista},
-        conhecidas=set(so_lista),
-        incompleta=incompleta,
-    )
+    periodo = ((dia.replace(day=1) - timedelta(days=1)).replace(day=1), dia)
+    conhecidas = {n: Conhecida(emissao=dia, listada_em="9001") for n in so_lista}
+    rodada = Rodada(periodo, Conhecidas(apolices=conhecidas), incompleta=incompleta)
+    preencher(rodada, listadas, achadas, so_achadas)
     return {
         "versao": 1,
         "falha": None,
         "coletada_em": datetime(dia.year, dia.month, dia.day, 16, tzinfo=UTC).isoformat(),
-        "periodo_ini": (dia.replace(day=1) - timedelta(days=1)).replace(day=1).isoformat(),
-        "periodo_fim": dia.isoformat(),
-        **lido,
-        "refazer_nao_encontradas": [],
+        "periodo_ini": periodo[0].isoformat(),
+        "periodo_fim": periodo[1].isoformat(),
+        **rodada.pacote(),
         **mudar,
     }
 
@@ -453,6 +467,64 @@ def test_fora_do_periodo_so_marca_quem_foi_procurada(gravar: Any, owner_engine: 
     assert [vigente(owner_engine, n).na_lista for n in (A, B, C)] == [True, True, False]
 
 
+@pytest.fixture
+def sem_relogio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aceita pacote com data depois de hoje."""
+    monkeypatch.setattr(gravador, "FOLGA_RELOGIO", timedelta(days=3650))
+
+
+JANEIRO = date(2027, 1, 5)  # o período já não inclui novembro
+
+
+@pytest.mark.usefixtures("sem_relogio")
+@pytest.mark.parametrize("aberta", [True, False])
+def test_achada_na_procura_atualiza_quem_a_lista(
+    gravar: Any, owner_engine: Engine, arquivo: Path, aberta: bool
+) -> None:
+    gravar(pacote(ap(emissao="2026-11-05"), ap(B, emissao="2026-11-05")))
+    achada = ap(emissao="2026-11-05", em=(9002,))
+    fechadas = () if aberta else (A,)
+    lido = pacote(achadas=(achada,), so_achadas=fechadas, incompleta=not aberta, dia=JANEIRO)
+    assert (lido["refazer_encontradas"], set(lido["apolices"])) == (
+        {A: "9002"},
+        {A} if aberta else set(),
+    )
+    codigo, saida = gravar(lido)
+    assert (codigo, saida["contagens"]["alteradas"]) == (0, 1)
+    a = vigente(owner_engine)
+    assert (a.listada_em, a.na_lista, a.valor_total_centavos) == (["9002"], True, 30030)
+    assert vigente(owner_engine, B).listada_em == ["9001"]
+    assert ler_conhecidas(arquivo).apolices[A].listada_em == "9002"
+    # só a aberta foi conferida; a outra continua devendo
+    conferidas = linhas(
+        owner_engine, "SELECT verificadas FROM ezze_coletas ORDER BY coletada_em DESC LIMIT 1"
+    )
+    assert conferidas[0][0] == ([A] if aberta else [])
+
+
+@pytest.mark.usefixtures("sem_relogio")
+def test_achada_conhecida_so_de_outro_tenant_e_recusada(gravar: Any, owner_engine: Engine) -> None:
+    outro = criar_inquilino(owner_engine, "Outra assessoria")
+    gravar(pacote(ap(emissao="2026-11-05")), "--tenant", str(outro))
+    antes = totais(owner_engine)
+    lido = pacote(achadas=(ap(emissao="2026-11-05"),), dia=JANEIRO)
+    recusada(gravar(lido), "conhecidas_desatualizadas")
+    assert totais(owner_engine) == antes
+
+
+def test_pacote_do_leitor_atual_e_aceito(
+    gravar: Any, owner_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Do `main` do leitor ao banco; só a tela é trocada."""
+    hoje = leitor._hoje().isoformat()
+    monkeypatch.setattr(leitor, "PASTA", tmp_path / "pacotes")
+    monkeypatch.setattr(Rodada, "ler", lambda self: preencher(self, (ap(emissao=hoje),)))
+    assert leitor.main([]) == 0
+    [lido] = (tmp_path / "pacotes").iterdir()
+    assert gravar(lido.read_bytes())[1]["resultado"] == "gravada"
+    assert vigente(owner_engine).valor_total_centavos == 30030
+
+
 def test_portal_vazio(gravar: Any, owner_engine: Engine) -> None:
     codigo, saida = gravar(pacote())  # sem nada no CRM, zero é zero
     assert (codigo, saida["contagens"]["apolices"]) == (0, 0)
@@ -550,6 +622,17 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (lambda p: p.update(periodo_ini="2026-12-01"), "pacote_invalido"),
         (lambda p: p.update(periodo_fim="2026-12-11"), "pacote_invalido"),
         (lambda p: p.update(refazer_nao_encontradas=[A]), "pacote_invalido"),
+        (lambda p: p.pop("refazer_encontradas"), "pacote_invalido"),
+        (lambda p: p.update(refazer_encontradas=None), "pacote_invalido"),
+        (lambda p: p.update(refazer_encontradas={B: 9001}), "pacote_invalido"),
+        (lambda p: p.update(refazer_encontradas={B: ["9001"]}), "pacote_invalido"),
+        (lambda p: p.update(refazer_encontradas={B: SEGURADO}), "pacote_invalido"),
+        (lambda p: p.update(refazer_encontradas={A: "9001"}), "pacote_invalido"),  # já listada
+        (
+            lambda p: p.update(refazer_encontradas={B: "9001"}, refazer_nao_encontradas=[B]),
+            "pacote_invalido",
+        ),
+        (lambda p: p.update(refazer_encontradas={B: "9001"}), "conhecidas_desatualizadas"),
         (_na_apolice(NomeSegurado=SEGURADO), "pacote_invalido"),
         (_na_apolice(NumeroApolice=B), "pacote_invalido"),
         (_na_apolice(endossos=[]), "pacote_invalido"),
@@ -563,7 +646,7 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (_no_endosso(ValorTotal="300.301"), "valor_ilegivel"),
         (_no_endosso(ValorTotal="1E+999999999"), "valor_ilegivel"),
         (lambda p: p["apolices"].clear(), "conhecidas_desatualizadas"),
-        (lambda p: p["listadas"].clear(), "conhecidas_desatualizadas"),
+        (lambda p: p["listadas"].clear(), "pacote_invalido"),  # lida sem dizer onde foi achada
         (lambda p: p.update(refazer_nao_encontradas=[B]), "conhecidas_desatualizadas"),
     ],
 )
