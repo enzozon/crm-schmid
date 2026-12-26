@@ -1,14 +1,19 @@
-"""Pacotes fictícios da Youse, montados com o próprio bot (spec 055)."""
+"""Pacotes fictícios da Youse, montados com o próprio bot (spec 055), e o portal falso (059)."""
 
+import json
 import tempfile
+import threading
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from bot_youse_renda.contrato_crm import LoteYouse, MesYouse
+from bot_youse_renda.contrato_crm import CARDS, CARDS_DINHEIRO, LoteYouse, MesYouse
 from bot_youse_renda.csvs import CABECALHO_CANCELAMENTOS, CABECALHO_VENDAS
 from bot_youse_renda.pacote import empacotar, nomes_do_mes
+from bot_youse_renda.relatorios import ROTULOS
 
 AGORA = datetime.now(UTC).replace(microsecond=0)
 OUT, NOV = date(2026, 10, 1), date(2026, 11, 1)
@@ -73,3 +78,147 @@ def pacote(
             meses=[m for m, _ in meses],
         )
         return empacotar(lote, Path(tmp))
+
+
+_LOGIN = """<!doctype html><meta charset="utf-8"><p>{texto}</p>
+<form method="post" action="/sessao">
+  <input name="usuario" data-autofill><input name="senha" type="password" data-autofill>
+  <button>Entrar</button>
+</form>"""
+
+_RELATORIOS = """<!doctype html><meta charset="utf-8">
+<p role="text" color="#FFFFFF">ASSESSORIA FICTICIA</p><h1>Relatórios</h1>
+<input type="date" name="date.from" min="{minimo}" max="{maximo}">
+<input type="date" name="date.end" min="{minimo}" max="{maximo}">
+<button id="filtrar">Filtrar Busca</button><div id="filtros"></div>
+{cards}
+<button id="vendas">Baixar relatório de vendas</button>
+<button id="cancelamentos">Baixar relatório de cancelamentos</button>
+<script>
+const $ = (s) => document.querySelector(s);
+let mes = '';
+{mutation}
+$('#filtrar').onclick = async () => {{
+  const [ini, fim] = [$('[name="date.from"]').value, $('[name="date.end"]').value];
+  $('#filtros').textContent = 'Carregando...';
+  const r = await fetch(`/v1/portal/reports/sales?initial_date=${{ini}}&end_date=${{fim}}`);
+  if (r.status === 401) {{ location.reload(); return; }}
+  for (const [card, valor] of Object.entries(await r.json())) $('#' + card).textContent = valor;
+  mes = ini.slice(0, 7);
+  $('#filtros').textContent = `Filtros adicionados ${{ini}} ${{fim}}`;
+}};
+for (const tipo of ['vendas', 'cancelamentos'])
+  $('#' + tipo).onclick = () => {{ location.href = `/csv/${{tipo}}?mes=${{mes}}`; }};
+</script>"""
+
+
+class PortalFalso:
+    """Portal da Youse em loopback: relatórios, login e o que a guarda não pode deixar passar."""
+
+    def __init__(self, *meses: tuple[MesYouse, bytes], minimo: date, maximo: date) -> None:
+        self.meses = {f"{m.competencia:%Y-%m}": (m, vendas) for m, vendas in meses}
+        self.minimo, self.maximo = minimo, maximo
+        self.logado = True
+        self.texto_login = ""
+        self.texto_recusa = ""  # aparece só depois do envio
+        self.login_aceito = True
+        self.escreve = False  # a tela tenta uma mutation ao abrir
+        self.sem_card: set[str] = set()
+        self.derruba_sessao: set[str] = set()
+        self.csv_vazio: set[str] = set()
+        self.pedidos: list[str] = []  # "MÉTODO /caminho[?mes]"
+        self.consultas: list[str] = []  # mês de cada filtro aplicado
+        portal = self
+
+        class Rotas(BaseHTTPRequestHandler):
+            def log_message(self, *_: object) -> None:
+                pass
+
+            def _responder(
+                self, corpo: str | bytes, tipo: str = "text/html", codigo: int = 200, **extra: str
+            ) -> None:
+                dados = corpo.encode() if isinstance(corpo, str) else corpo
+                self.send_response(codigo)
+                self.send_header("Content-Type", tipo)
+                self.send_header("Content-Length", str(len(dados)))
+                for nome, valor in extra.items():
+                    self.send_header(nome.replace("_", "-"), valor)
+                self.end_headers()
+                self.wfile.write(dados)
+
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                portal.pedidos.append(f"POST {self.path}")
+                if self.path == "/sessao" and portal.login_aceito:
+                    portal.logado = True
+                    self._responder("<p>Bem-vindo</p>")
+                else:
+                    portal.texto_login = portal.texto_recusa
+                    self._responder(portal.tela())
+
+            def do_GET(self) -> None:
+                partes = urlsplit(self.path)
+                portal.pedidos.append(f"GET {partes.path}")
+                busca = {k: v[0] for k, v in parse_qs(partes.query).items()}
+                if partes.path == "/relatorios":
+                    self._responder(portal.tela())
+                elif partes.path == "/v1/portal/reports/sales":
+                    mes = busca["initial_date"][:7]
+                    portal.consultas.append(mes)
+                    if mes in portal.derruba_sessao:
+                        portal.logado = False
+                    if portal.logado:
+                        self._responder(portal.cards(mes), "application/json")
+                    else:
+                        self._responder("{}", "application/json", 401)
+                elif partes.path.startswith("/csv/"):
+                    tipo = partes.path.rsplit("/", 1)[1]
+                    self._responder(
+                        portal.csv(tipo, busca["mes"]),
+                        "text/csv",
+                        Content_Disposition=f'attachment; filename="{tipo}.csv"',
+                    )
+                else:
+                    self._responder("", codigo=404)
+
+        self._servidor = ThreadingHTTPServer(("127.0.0.1", 0), Rotas)
+        self.url = f"http://127.0.0.1:{self._servidor.server_port}"
+        threading.Thread(target=self._servidor.serve_forever, daemon=True).start()
+
+    def fechar(self) -> None:
+        self._servidor.shutdown()
+        self._servidor.server_close()
+
+    @property
+    def envios(self) -> int:
+        return self.pedidos.count("POST /sessao")
+
+    def tela(self) -> str:
+        if not self.logado:
+            return _LOGIN.format(texto=self.texto_login)
+        mutation = """fetch('/graphql', {method: 'POST', headers: {'content-type':
+            'application/json'}, body: JSON.stringify({query: 'mutation { apagar(id: 1) }'})})
+            .catch(() => 0);"""
+        return _RELATORIOS.format(
+            minimo=self.minimo,
+            maximo=self.maximo,
+            cards="".join(
+                f'<div><p>{ROTULOS[nome]}</p><p id="{nome}">0</p></div>' for nome in CARDS
+            ),
+            mutation=mutation if self.escreve else "",
+        )
+
+    def cards(self, mes: str) -> str:
+        valores = self.meses[mes][0].cards()
+        textos = {
+            nome: f"R$ {_br(Decimal(valor))}" if nome in CARDS_DINHEIRO else str(valor)
+            for nome, valor in valores.items()
+        }
+        if mes in self.sem_card:
+            textos["renovacoes"] = "indisponível"
+        return json.dumps(textos)
+
+    def csv(self, tipo: str, mes: str) -> bytes:
+        if mes in self.csv_vazio:
+            return b'"Coluna nova"\n'
+        return self.meses[mes][1] if tipo == "vendas" else _csv(CABECALHO_CANCELAMENTOS)

@@ -1,0 +1,306 @@
+"""python -m app.producao.youse_coletor --meses AAAA-MM[,AAAA-MM...] [--pode-entrar]  (spec 059)
+
+Coleta a produção da Youse numa aba própria do Chrome dos robôs (9224) e grava o pacote que o CRM
+importa em ~/.local/state/crm/youse-coleta. Só lê o portal e fecha só a própria aba.
+
+Sem banco: roda sem MIGRATION_DATABASE_URL e DATABASE_URL. A trava `chrome-9224` fica com quem
+chama (o gravador, parte 3 da spec): este processo NÃO a pega. Fora de APP_ENV=production só abre
+o portal falso local.
+
+Sessão caída devolve `login_necessario`, sem clicar. Com --pode-entrar há no máximo um envio do
+formulário que o próprio Chrome preencheu; quem chama já reservou o login do dia. Nunca lê nem
+digita senha. A saída é uma linha JSON só com código, meses e contagens.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, cast
+
+from bot_youse_renda.contrato_crm import FUSO, LoteYouse, MesYouse
+from bot_youse_renda.relatorios import SELETORES, Baixar, ErroPortal, janela, ler_assessoria
+from bot_youse_renda.rodada import (
+    Mes,
+    com_tentativas,
+    gravar_pacote,
+    meses_da_rodada,
+    meses_explicitos,
+    montar_mes,
+    ultimo_dia,
+)
+from playwright.async_api import BrowserContext, Route
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
+from pydantic import ValidationError
+
+from app.cadastros.drive_legados import FalhaDrive, contexto_chrome
+from app.cadastros.listas import (
+    _CAPTCHA_VISIVEL,
+    CAMPO_SENHA,
+    FalhaLista,
+    entrar_youse,
+    motivo_login,
+)
+from app.cadastros.vistoria import _PORTAL as PORTAL
+from app.robos import youse as robo
+from app.robos.excelsior import Parada
+from app.robos.previa import pode_requisitar, validar_url
+from app.settings import get_settings
+
+PASTA = Path.home() / ".local/state/crm/youse-coleta"
+# A mesma pasta, como o Chrome (Windows) e como o WSL a enxergam
+DL_WIN = os.environ.get("CRM_YOUSE_DL_WIN", r"C:\Users\user\Downloads\crm-youse")
+DL = Path(os.environ.get("CRM_YOUSE_DL", "/mnt/c/Users/user/Downloads/crm-youse"))
+PREFIXO = "coleta-"  # subpasta de cada download: só o que é nosso é apagado
+ESPERAS: tuple[float, ...] = (30, 120)  # segundos entre as tentativas de um mês (3 no total)
+TELA_MS = 60_000
+ABERTURA_MS = 20_000
+DOWNLOAD_MS = 180_000
+PASSO_MS = 500
+TITULO = "h1:has-text('Relatórios')"
+
+
+class FalhaColeta(RuntimeError):
+    """Não adianta tentar de novo. A mensagem é só um código."""
+
+
+@dataclass
+class Resultado:
+    codigo: str
+    meses: list[str] = field(default_factory=list)
+    publicaveis: int = 0
+    nao_conferem: dict[str, list[str]] = field(default_factory=dict)
+    perdidos: dict[str, str] = field(default_factory=dict)  # mês antigo que falhou -> motivo
+
+
+def _motivo(erro: Exception) -> str:
+    """Código sem conteúdo da tela nem dos relatórios."""
+    if isinstance(erro, (FalhaColeta, ErroPortal, FalhaLista, Parada)):
+        return str(erro)
+    if isinstance(erro, FalhaDrive):
+        return "navegador_fora"
+    if isinstance(erro, PlaywrightTimeout):
+        return "tempo_esgotado"
+    if isinstance(erro, PlaywrightError):
+        return "erro_portal"
+    if isinstance(erro, ValidationError):
+        return "leitura_invalida"
+    return f"erro:{type(erro).__name__}"
+
+
+# --- login ---
+
+
+async def _entrar_na_aba(contexto: BrowserContext, app_env: str) -> bool:
+    async def guarda(rota: Route) -> None:
+        # o login é um POST comum: a guarda de leitura o barraria. Escrita continua barrada
+        classe = robo.operacao(cast(Any, rota.request))
+        if pode_requisitar(rota.request.url, app_env) and classe in (None, "consulta", "outro"):
+            await rota.continue_()
+        else:
+            await rota.abort()
+
+    pagina = await contexto.new_page()
+    try:
+        await pagina.route("**/*", guarda)
+        await pagina.goto(f"{PORTAL}/relatorios", wait_until="domcontentloaded", timeout=TELA_MS)
+        titulo = pagina.locator(TITULO).first
+        definida = titulo.or_(pagina.locator(f"{CAMPO_SENHA}, {_CAPTCHA_VISIVEL}")).first
+        with suppress(PlaywrightTimeout):
+            await definida.wait_for(timeout=ABERTURA_MS)
+        if await titulo.is_visible():
+            return False
+        try:
+            await entrar_youse(pagina, PORTAL, lambda: None)
+        except PlaywrightError:
+            raise FalhaColeta("login_recusado") from None
+        return True
+    finally:
+        await pagina.close()
+
+
+def _entrar(app_env: str) -> bool:
+    """True se enviou o formulário. Roda antes da sessão síncrona: `entrar_youse` é async."""
+    with contexto_chrome() as (contexto, runner):
+        return runner.run(_entrar_na_aba(contexto, app_env))
+
+
+# --- download ---
+
+
+def _limpar_downloads() -> None:
+    for sobra in DL.glob(f"{PREFIXO}*"):
+        shutil.rmtree(sobra, ignore_errors=True)
+
+
+def _esperar_arquivo(page: Page, pasta: Path) -> Path:
+    anterior = 0
+    for _ in range(DOWNLOAD_MS // PASSO_MS):
+        page.wait_for_timeout(PASSO_MS)
+        itens = list(pasta.iterdir())
+        # o Chrome reserva o nome final com um arquivo vazio ao lado do .crdownload
+        if len(itens) != 1 or itens[0].suffix in (".crdownload", ".tmp"):
+            continue
+        try:
+            tamanho = itens[0].stat().st_size
+        except FileNotFoundError:
+            continue
+        if tamanho and tamanho == anterior:
+            return itens[0]
+        anterior = tamanho
+    raise ErroPortal("download_nao_terminou")
+
+
+@contextmanager
+def _downloads(page: Page) -> Iterator[Baixar]:
+    """Os arquivos descem numa pasta do Windows, como no coletor do Bradesco. Cada download tem
+    a sua subpasta: um arquivo atrasado nunca é tomado pelo seguinte."""
+    navegador = page.context.browser
+    assert navegador is not None
+    cdp = navegador.new_browser_cdp_session()
+    separador = "\\" if "\\" in DL_WIN else "/"
+
+    def baixar(clicar: Any, destino: Path) -> None:
+        DL.mkdir(parents=True, exist_ok=True)
+        pasta = Path(tempfile.mkdtemp(prefix=PREFIXO, dir=DL))
+        cdp.send(
+            "Browser.setDownloadBehavior",
+            {"behavior": "allow", "downloadPath": f"{DL_WIN}{separador}{pasta.name}"},
+        )
+        clicar()
+        shutil.copyfile(_esperar_arquivo(page, pasta), destino)
+        shutil.rmtree(pasta, ignore_errors=True)
+
+    _limpar_downloads()
+    try:
+        yield baixar
+    finally:
+        with suppress(PlaywrightError):
+            cdp.send("Browser.setDownloadBehavior", {"behavior": "default"})
+        _limpar_downloads()
+
+
+# --- coleta ---
+
+
+def _pede_login(page: Page) -> bool:
+    return (
+        robo._tela_login(page)
+        or page.locator(_CAPTCHA_VISIVEL).count() > 0
+        or motivo_login(page.locator("body").inner_text()) is not None
+    )
+
+
+def _abrir_relatorios(page: Page, sem_sessao: str) -> None:
+    try:
+        robo._ir(page, f"{PORTAL}/relatorios")
+    except Parada as erro:
+        if erro.motivo == "sem_login":
+            raise FalhaColeta(sem_sessao) from None
+        raise ErroPortal(erro.motivo) from None
+    for _ in range(ABERTURA_MS // PASSO_MS):
+        if (
+            page.locator(TITULO).first.is_visible()
+            and page.locator(SELETORES["data_inicial"]).first.is_visible()
+        ):
+            return
+        if _pede_login(page):
+            raise FalhaColeta(sem_sessao)
+        page.wait_for_timeout(PASSO_MS)
+    raise ErroPortal("tela_inesperada")
+
+
+def _coletar_mes(page: Page, mes: Mes, pasta: Path, baixar: Baixar, sem_sessao: str) -> MesYouse:
+    def preparar() -> None:
+        _abrir_relatorios(page, sem_sessao)
+        primeiro, ultimo = janela(page)
+        if mes[0] < primeiro or mes[1] > ultimo:
+            raise FalhaColeta("fora_da_janela")
+
+    pronto = montar_mes(com_tentativas(page, mes, pasta, baixar, preparar, ESPERAS), mes[2])
+    # relatório fora do formato é falha de leitura, não mês que não confere (regra 13)
+    for falha in pronto.regras_falhas:
+        if falha.startswith("csv:"):
+            raise FalhaColeta(falha)
+    return pronto
+
+
+def _nome(mes: date) -> str:
+    return f"{mes:%Y-%m}"
+
+
+def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
+    ref = ultimo_dia()
+    try:
+        pedidos = sorted(set(meses_explicitos(texto_meses, ref)))
+    except ValueError:
+        raise FalhaColeta("mes_invalido") from None
+    principais = meses_da_rodada(ref)
+    pedidos.sort(key=lambda m: m not in principais)  # os principais primeiro (regra 11)
+
+    app_env = get_settings().app_env
+    validar_url(PORTAL, app_env)
+    sem_sessao = "login_recusado" if pode_entrar and _entrar(app_env) else "login_necessario"
+    PASTA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    PASTA.chmod(0o700)
+    carimbo = datetime.now(FUSO)
+    prontos: list[MesYouse] = []
+    perdidos: dict[str, str] = {}
+    with (
+        tempfile.TemporaryDirectory(dir=PASTA) as temporaria,
+        robo.aba_logada() as page,
+        _downloads(page) as baixar,
+    ):
+        relatorios = Path(temporaria)
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.set_default_timeout(TELA_MS)
+        page.route("**/*", robo._guarda_de_leitura(app_env))
+        assessoria = ""
+        for mes in pedidos:
+            try:
+                prontos.append(_coletar_mes(page, mes, relatorios, baixar, sem_sessao))
+                assessoria = assessoria or ler_assessoria(page)
+            except (FalhaColeta, ErroPortal, PlaywrightError, ValidationError) as erro:
+                if mes in principais:
+                    raise
+                perdidos[_nome(mes[0])] = _motivo(erro)
+        if not prontos:
+            return Resultado("nenhum_mes", perdidos=perdidos)
+        if not assessoria:
+            raise ErroPortal("assessoria_ausente")
+        prontos.sort(key=lambda m: m.competencia)
+        lote = LoteYouse(coletado_em=carimbo, assessoria=assessoria, meses=prontos)
+        gravar_pacote(PASTA, lote, relatorios)
+    return Resultado(
+        "ok",
+        meses=[_nome(m.competencia) for m in prontos],
+        publicaveis=sum(m.conferencia == "ok" for m in prontos),
+        nao_conferem={_nome(m.competencia): m.regras_falhas for m in prontos if m.regras_falhas},
+        perdidos=perdidos,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.producao.youse_coletor")
+    parser.add_argument("--meses", required=True, help="AAAA-MM separados por vírgula")
+    parser.add_argument("--pode-entrar", action="store_true", help="permite um envio do login")
+    args = parser.parse_args(argv)
+    try:
+        resultado = coletar(args.meses, args.pode_entrar)
+    except Exception as erro:  # última barreira: nunca sai sem a linha JSON
+        resultado = Resultado(_motivo(erro))
+    print(json.dumps(asdict(resultado), ensure_ascii=False))
+    return 0 if resultado.codigo == "ok" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
