@@ -23,6 +23,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.base_corretores.dias_uteis import proxima_visita
 from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.db import sqlalchemy_url
 from app.ezze.coletor import STATUS_CONHECIDOS, TIPOS_ENDOSSO_CONHECIDOS, Falha
@@ -33,6 +34,7 @@ MAX_PACOTE = 64 * 1024 * 1024
 FOLGA_RELOGIO = timedelta(minutes=5)
 DIAS_APOS_VENCER = 60  # regra 6
 RODIZIO = 5  # um quinto por dia útil (regra 6)
+PRAZO = timedelta(days=7)  # mudança em apólice antiga aparece em até 7 dias corridos (aceite)
 # o que o leitor sabe dizer; outro texto no lugar do código não é repetido na saída
 FALHAS_DO_LEITOR = frozenset(
     {
@@ -45,6 +47,11 @@ FALHAS_DO_LEITOR = frozenset(
 )  # fmt: skip
 
 # --- pacote ---
+
+
+class FalhaDoLeitor(Falha):
+    """O pacote é de uma rodada que falhou: não há o que gravar."""
+
 
 Numero = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,40}$")]
 # código do vínculo: CodigoPessoa ou o resumo do CPF; um nome no lugar é recusado
@@ -131,7 +138,7 @@ def _abrir(dados: bytes) -> Pacote:
         bruto = json.loads(dados, object_pairs_hook=_sem_repetir)
         if isinstance(bruto, dict) and (falha := bruto.get("falha")) is not None:
             conhecida = isinstance(falha, str) and falha in FALHAS_DO_LEITOR
-            raise Falha(falha if conhecida else "falha_na_coleta")
+            raise FalhaDoLeitor(falha if conhecida else "falha_na_coleta")
         pacote = Pacote.model_validate_json(dados)
     except (ValueError, RecursionError):  # inclui ValidationError e texto que não é UTF-8
         raise Falha("pacote_invalido") from None
@@ -452,10 +459,14 @@ def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict
 
 
 def _conhecidas(conn: Connection, tenant: UUID, hoje: date) -> Conhecidas:
-    """Tudo o que o CRM tem e o quinto a refazer: as conferidas há mais tempo primeiro."""
+    """Tudo o que o CRM tem e o que refazer na próxima rodada, a conferida há mais tempo primeiro.
+
+    Refaz um quinto e, além dele, toda a que passaria do prazo se ficasse para a rodada seguinte.
+    """
     linhas = conn.execute(
         text(f"""
-            SELECT v.numero, v.emissao_lista, v.listada_em, v.vigencia_fim FROM ({_VIGENTE}) v
+            SELECT v.numero, v.emissao_lista, v.listada_em, v.vigencia_fim, u.em
+              FROM ({_VIGENTE}) v
               LEFT JOIN (SELECT numero, max(coletada_em) AS em
                            FROM ezze_coletas, unnest(verificadas) AS numero
                           WHERE tenant_id = :t GROUP BY 1) u USING (numero)
@@ -463,12 +474,19 @@ def _conhecidas(conn: Connection, tenant: UUID, hoje: date) -> Conhecidas:
         {"t": tenant},
     ).all()
     corte = hoje - timedelta(days=DIAS_APOS_VENCER)
-    vivas = [r.numero for r in linhas if r.vigencia_fim > corte]
+    vivas = [r for r in linhas if r.vigencia_fim > corte]
+    quinto = -(-len(vivas) // RODIZIO)
+    seguinte = proxima_visita(hoje, 2)  # a próxima rodada é a do 1º dia útil; esta, a do 2º
+    assert seguinte is not None
     return Conhecidas(
         apolices={
             r.numero: Conhecida(emissao=r.emissao_lista, listada_em=r.listada_em[0]) for r in linhas
         },
-        refazer=vivas[: -(-len(vivas) // RODIZIO)],
+        refazer=[
+            r.numero
+            for i, r in enumerate(vivas)
+            if i < quinto or r.em is None or r.em.astimezone(FUSO).date() + PRAZO < seguinte
+        ],
     )
 
 
@@ -530,12 +548,16 @@ def ezze_gravar_cli(
         except (Falha, SQLAlchemyError) as erro:
             motivo = erro.codigo if isinstance(erro, Falha) else "falha_banco"
             saida = {"resultado": "recusada", "motivo": motivo}
+            # a rodada perdida também gasta o prazo: o rodízio é refeito para a próxima
+            refazer_arquivo = isinstance(erro, FalhaDoLeitor)
         else:
-            if not dry_run:  # na repetida também: refaz o arquivo que faltou
-                try:
-                    _escrever_conhecidas(engine, tenant_id, conhecidas)
-                except (OSError, SQLAlchemyError):
-                    saida["motivo"] = "conhecidas_nao_gravadas"
+            refazer_arquivo = True  # na repetida também: refaz o arquivo que faltou
+        if refazer_arquivo and not dry_run:
+            try:
+                _escrever_conhecidas(engine, tenant_id, conhecidas)
+            except (OSError, SQLAlchemyError):
+                print("conhecidas_nao_gravadas", file=sys.stderr)
+                saida.setdefault("motivo", "conhecidas_nao_gravadas")
         print(json.dumps(saida))
         return 1 if "motivo" in saida else 0
     finally:

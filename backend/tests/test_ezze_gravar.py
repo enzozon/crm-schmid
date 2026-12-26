@@ -9,6 +9,7 @@ import stat
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -612,8 +613,6 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
 @pytest.mark.parametrize(
     ("estragar", "motivo"),
     [
-        (lambda p: p.update(falha="navegador_sem_login"), "navegador_sem_login"),
-        (lambda p: p.update(falha=SEGURADO), "falha_na_coleta"),
         (lambda p: p.update(versao=2), "pacote_invalido"),
         (lambda p: p.pop("listadas"), "pacote_invalido"),
         (lambda p: p.update(corretoras=0), "pacote_invalido"),
@@ -745,6 +744,112 @@ def test_rodizio_nao_perde_a_vez_nem_prende_a_fila(gravar: Any, arquivo: Path) -
     resto = pacote(*todas[1:], dia=depois(2), so_lista=tuple(numeros - {"1"}))
     gravar(resto | {"refazer_nao_encontradas": ["1"]})
     assert ler_conhecidas(arquivo).refazer == ["2"]
+
+
+def rodadas(
+    gravar: Any,
+    arquivo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dias: list[date],
+    quantas: int = 10,
+    teto: dict[date, int] | None = None,  # só abre estas primeiras
+    falhas: tuple[date, ...] = (),
+) -> dict[date, list[str]]:
+    """Carga no primeiro dia e uma rodada em cada um dos outros: o que o leitor abriu em cada."""
+    todas = [ap(str(n), emissao=str(dias[0])) for n in range(1, quantas + 1)]
+    abertas: dict[date, list[str]] = {}
+    for dia in dias:
+        monkeypatch.setattr(gravador, "_hoje", lambda dia=dia: dia)
+        if dia == dias[0]:
+            abertas[dia] = [a["numero"] for a in todas]
+        elif dia in falhas:
+            falha = {"versao": 1, "falha": "navegador_sem_login", "coletada_em": f"{dia}T16:00Z"}
+            recusada(gravar(falha), "navegador_sem_login")
+            continue
+        else:
+            refazer = ler_conhecidas(arquivo).refazer
+            abertas[dia] = refazer[: (teto or {}).get(dia)]
+        fechadas = tuple(a["numero"] for a in todas if a["numero"] not in abertas[dia])
+        cortada = dia in (teto or {})
+        assert gravar(pacote(*todas, dia=dia, so_lista=fechadas, incompleta=cortada))[0] == 0
+    return abertas
+
+
+def maior_espera(abertas: dict[date, list[str]]) -> int:
+    """O maior número de dias corridos entre duas leituras da mesma apólice."""
+    vistas: dict[str, list[date]] = {}
+    for dia, numeros in abertas.items():
+        for n in numeros:
+            vistas.setdefault(n, []).append(dia)
+    fim = max(abertas)
+    return max((b - a).days for v in vistas.values() for a, b in pairwise([*v, fim]))
+
+
+def novembro(*dias: int) -> list[date]:
+    return [date(2026, 11, d) for d in dias]
+
+
+def test_rodizio_semana_normal_e_um_quinto_por_dia(
+    gravar: Any, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dias = novembro(3, 4, 5, 6, 9, 10, 11, 12, 13)
+    abertas = rodadas(gravar, arquivo, monkeypatch, dias)
+    assert [len(abertas[d]) for d in dias[1:]] == [2] * 8  # o prazo não pede nada a mais
+    assert maior_espera(abertas) == 7
+
+
+def test_rodizio_recupera_a_rodada_cortada_pelo_teto(
+    gravar: Any, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    [carga, cortada, *resto] = novembro(3, 4, 5, 6, 9, 10, 11, 12, 13, 16, 17)
+    abertas = rodadas(gravar, arquivo, monkeypatch, [carga, cortada, *resto], teto={cortada: 0})
+    # terça, 10: vencem as da carga; o quinto sozinho deixaria duas para quarta, com 8 dias
+    assert [len(abertas[d]) for d in resto[:4]] == [2, 2, 2, 4]
+    assert maior_espera(abertas) == 7
+
+
+def test_rodizio_conta_o_feriado(
+    gravar: Any, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dias = novembro(16, 17, 18, 19, 23, 24, 25)  # 20/11 é feriado
+    abertas = rodadas(gravar, arquivo, monkeypatch, dias)
+    # segunda, 23, é a última chance de quem foi lida na segunda anterior
+    assert [len(abertas[d]) for d in dias[1:5]] == [2, 2, 2, 4]
+    assert maior_espera(abertas) == 7
+
+
+def test_rodizio_recupera_a_rodada_com_falha(
+    gravar: Any, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dias = novembro(3, 4, 5, 6, 9, 10, 11, 12, 13, 16, 17)
+    quinta = dias[2]
+    abertas = rodadas(gravar, arquivo, monkeypatch, dias, falhas=(quinta,))
+    assert [len(abertas[d]) for d in dias[3:6]] == [2, 2, 4]
+    assert maior_espera(abertas) == 7
+
+
+def test_falha_no_ultimo_dia_do_prazo_nao_atrasa_as_outras(
+    gravar: Any, arquivo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dias = novembro(3, 4, 5, 6, 9, 10, 11, 12, 13)
+    quarta = dias[6]  # vencem as lidas no dia 4
+    abertas = rodadas(gravar, arquivo, monkeypatch, dias, falhas=(quarta,))
+    quinta = dias[7]
+    # a falha refaz o arquivo: na quinta vão as atrasadas e também as que vencem nela
+    assert set(abertas[quinta]) == {*abertas[dias[1]], *abertas[dias[2]]}
+
+
+def test_pacote_de_falha_so_refaz_o_arquivo(
+    gravar: Any, owner_engine: Engine, arquivo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gravar(pacote(ap()))
+    antes = totais(owner_engine)
+    arquivo.unlink()
+    recusada(gravar({"falha": "navegador_sem_login"}, "--dry-run"), "navegador_sem_login")
+    assert not arquivo.exists()
+    recusada(gravar({"falha": SEGURADO}), "falha_na_coleta")
+    assert ler_conhecidas(arquivo).apolices.keys() == {A}
+    assert totais(owner_engine) == antes
 
 
 def test_vencida_ha_60_dias_sai_do_rodizio(gravar: Any, arquivo: Path) -> None:
