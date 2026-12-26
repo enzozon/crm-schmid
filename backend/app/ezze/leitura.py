@@ -449,6 +449,7 @@ class Rodada:
     blocos: int = 0
     incompleta: bool = False
     tela: _Tela | None = None  # a do bloco em curso
+    erro: str | None = None  # causa já sabida, se soltar o Chrome também falhar
     encerrada: bool = False  # daqui em diante um sinal não interrompe: falta gravar o pacote
 
     def interromper(self, *_: object) -> None:
@@ -459,7 +460,8 @@ class Rodada:
             self.tela.erro = self.tela.erro or "interrompida"
         else:
             self.encerrada = True
-            raise Falha("interrompida")
+            self.erro = "interrompida"
+            raise Falha(self.erro)
 
     def _antigas(self) -> list[str]:
         """A refazer e fora da lista do período."""
@@ -554,14 +556,16 @@ class Rodada:
                     self._passo(tela)
                     passos += 1
                     falta = self._falta(self.chamadas + tela.chamadas)
-        except (PlaywrightError, FalhaLista):
-            if tela.erro:  # a tela pode ter sumido por causa da guarda: a causa vem antes
+        except Exception as erro:
+            # a tela pode ter sumido por causa da guarda, ou o driver pelo sinal: a causa vem antes
+            if tela.erro:
                 raise Falha(tela.erro) from None
-            raise
-        except _FimDoBloco:
+            if not isinstance(erro, _FimDoBloco):
+                raise
             if not passos:  # repetir daria no mesmo
                 raise Falha("tempo_esgotado") from None
         finally:
+            self.erro = tela.erro
             self.chamadas += tela.chamadas
             self.tela = None
         if tela.erro:
@@ -579,17 +583,16 @@ class Rodada:
     def pacote(self) -> dict[str, Any]:
         assert self.corretoras is not None
         ini, fim = self.periodo
+        pacote = montar_pacote(
+            self.corretoras,
+            self.listas,
+            self.apolices,
+            conhecidas=self.conhecidas.apolices.keys(),
+            crm_tem_apolice=any(ini <= c.emissao <= fim for c in self.conhecidas.apolices.values()),
+            incompleta=self.incompleta,
+        )
         return {
-            **montar_pacote(
-                self.corretoras,
-                self.listas,
-                self.apolices,
-                conhecidas=self.conhecidas.apolices.keys(),
-                crm_tem_apolice=any(
-                    ini <= c.emissao <= fim for c in self.conhecidas.apolices.values()
-                ),
-                incompleta=self.incompleta,
-            ),
+            **pacote,
             # com o teto, quem não foi achada pode só não ter sido procurada
             "refazer_nao_encontradas": [] if self.incompleta else self._antigas(),
         }
@@ -638,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
     except (Falha, FalhaLista) as erro:
         falha = str(erro)
     except Exception:  # a mensagem pode ter conteúdo do portal: sai só o código
-        falha = "falha_na_coleta"
+        falha = rodada.erro or "falha_na_coleta"
     rodada.encerrada = True
     agora = datetime.now(UTC)
     cabecalho = {

@@ -21,6 +21,7 @@ from playwright.sync_api import Error as PlaywrightError
 from app.cadastros import listas
 from app.cadastros.listas import FalhaLista
 from app.ezze import leitura
+from app.ezze.coletor import Falha
 from tests.ezze_ficticio import API, BASE, CNPJ, CPF, CPF_SEGURADO, SEGURADO, Portal, numero
 
 HOJE = date(2026, 12, 26)
@@ -352,8 +353,8 @@ def test_janela_que_nao_grava_tambem_encerra(rodar: Rodar, portal: Portal, pagin
     assert pagina.context.pages == [pagina]
 
 
-def alvos(sessao: CDPSession) -> list[str]:
-    return [t["url"] for t in sessao.send("Target.getTargets")["targetInfos"]]
+def alvos(sessao: CDPSession) -> set[str]:
+    return {t["targetId"] for t in sessao.send("Target.getTargets")["targetInfos"]}
 
 
 @pytest.mark.navegador
@@ -383,7 +384,8 @@ def test_janela_lenta_do_fim_do_bloco_e_fechada_ainda_com_a_guarda(
         f" if (location.hash === '#/recibos') window.open(url{opcoes}) }})",
         f"{BASE}?janela",
     )
-    ao_sair: list[list[str]] = []
+    antes = alvos(sessao)
+    ao_sair: list[set[str]] = []
     tirar = BrowserContext.unroute
 
     def espiar(self: BrowserContext, *args: Any) -> None:
@@ -395,7 +397,7 @@ def test_janela_lenta_do_fim_do_bloco_e_fechada_ainda_com_a_guarda(
     pagina.wait_for_timeout(2500)
     assert portal.outros == []
     assert codigo == "formato_novo"
-    assert len(ao_sair) == 1 and not [u for u in ao_sair[0] if "janela" in u]
+    assert ao_sair == [antes]  # fechada antes de a guarda sair
     assert contexto.pages == [pagina]
     sessao.detach()
 
@@ -808,6 +810,33 @@ def test_sinal_no_bloco_devolve_a_aba_e_gera_pacote(
     pagina.evaluate(f"() => {_GRAVAR}")
     assert portal.outros == [("POST", "gravar")]  # a guarda saiu
     assert signal.getsignal(sinal) == antes
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("onde", ["no_passo", "ao_soltar_a_aba"])
+def test_sinal_que_mata_o_driver_sai_como_interrompida(
+    rodar: Rodar, monkeypatch: pytest.MonkeyPatch, onde: str
+) -> None:
+    """Sinal no grupo inteiro: o driver morre junto e o erro dele é `Exception` comum."""
+
+    def morrer(*_: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise Exception("Connection closed while reading from the driver")
+
+    if onde == "no_passo":
+        monkeypatch.setattr(leitura._Tela, "_esperar", morrer)
+    else:
+        na_aba = listas.ler_na_aba
+
+        def soltar(*args: Any) -> None:
+            with suppress(Falha):
+                na_aba(*args)
+            raise Exception("Connection closed while reading from the driver")
+
+        monkeypatch.setattr(leitura._Tela, "_esperar", morrer)
+        monkeypatch.setattr(listas, "ler_na_aba", soltar)
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "interrompida"
 
 
 @pytest.fixture
