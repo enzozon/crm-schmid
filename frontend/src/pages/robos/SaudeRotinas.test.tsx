@@ -82,6 +82,20 @@ describe('saúde das rotinas', () => {
     expect(within(bloco).getAllByRole('listitem')).toHaveLength(6);
   });
 
+  it('mostra a tentativa que não deu certo, a situação desconhecida e o nome no botão', async () => {
+    const api = new ApiDeTeste();
+    api.rotinas = [
+      { ...rotina('backup', 'Backup', 'sem_registro', null), ultima_tentativa: iso(10) },
+      rotina('b', 'Nova', 'situacao_nova', null),
+      rotina('leitura_suhai', 'Leitura Suhai', 'atrasada', iso(60)),
+    ];
+    api.montar('gestor');
+    const bloco = await screen.findByRole('region', { name: 'Saúde das rotinas' });
+    expect(await within(bloco).findByText(/^Última tentativa: .+ · Última boa: sem registro$/)).toBeInTheDocument();
+    expect(within(bloco).getByText('Situação desconhecida')).toBeInTheDocument();
+    expect(within(bloco).getByRole('link', { name: 'Abrir o robô: Leitura Suhai' })).toBeInTheDocument();
+  });
+
   it('diz numa linha que nada precisa de atenção, e não põe botão onde não há destino', async () => {
     const api = new ApiDeTeste();
     api.rotinas = [rotina('backup', 'Backup', 'em_dia', iso(10))];

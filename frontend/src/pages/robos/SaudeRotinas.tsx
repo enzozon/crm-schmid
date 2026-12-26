@@ -29,6 +29,10 @@ const GRUPOS: Record<Grupo, string> = {
 const semPacote = (r: Rotina) => r.id === 'coleta_youse' && r.situacao === 'sem_registro';
 const peso = (r: Rotina) => (r.situacao === 'com_erro' ? 0 : r.situacao === 'atrasada' ? 1 : 2);
 
+// A API pode ganhar situação nova antes da tela.
+const textoSituacao = (r: Rotina) =>
+  (SITUACOES as Partial<Record<string, string>>)[r.situacao] ?? 'Situação desconhecida';
+
 function grupo(r: Rotina): Grupo {
   if (peso(r) < 2 || semPacote(r)) return 'atencao';
   if (r.situacao === 'manutencao') return 'fora';
@@ -91,7 +95,7 @@ function Cartao({ r }: { r: Rotina }) {
       <div className="saude-corpo">
         <p className="saude-nome">{r.nome}</p>
         <p className="saude-situacao">
-          {semPacote(r) ? 'Sem pacote' : (r.aviso ?? SITUACOES[r.situacao])}
+          {semPacote(r) ? 'Sem pacote' : (r.aviso ?? textoSituacao(r))}
         </p>
         <p className="saude-quando">
           {semPacote(r) ? (
@@ -105,7 +109,11 @@ function Cartao({ r }: { r: Rotina }) {
         </p>
       </div>
       {botao ? (
-        <Link to={botao.para} className="btn btn-secondary btn-sm saude-botao">
+        <Link
+          to={botao.para}
+          className="btn btn-secondary btn-sm saude-botao"
+          aria-label={`${botao.rotulo}: ${r.nome}`}
+        >
           {botao.rotulo}
         </Link>
       ) : null}
@@ -116,14 +124,18 @@ function Cartao({ r }: { r: Rotina }) {
 function Linha({ r }: { r: Rotina }) {
   const emDia = r.situacao === 'em_dia';
   const boa = r.ultima_boa ? quando(r.ultima_boa) : 'sem registro';
+  const tentativa = r.ultima_tentativa ? quando(r.ultima_tentativa) : null;
   return (
     <li className={emDia ? 'saude-linha' : 'saude-linha saude-linha-outra'}>
       <Icone forma={emDia ? 'ok' : r.situacao === 'em_andamento' ? 'fila' : 'neutro'} tamanho={14} />
       <span className="saude-linha-nome">
         {r.nome}
-        {emDia ? null : <span className="saude-situacao">{SITUACOES[r.situacao]}</span>}
+        {emDia ? null : <span className="saude-situacao">{textoSituacao(r)}</span>}
       </span>
-      <span className="saude-quando">{emDia ? boa : `Última boa: ${boa}`}</span>
+      <span className="saude-quando">
+        {!emDia && tentativa && tentativa !== boa ? `Última tentativa: ${tentativa} · ` : null}
+        {emDia ? boa : `Última boa: ${boa}`}
+      </span>
     </li>
   );
 }
