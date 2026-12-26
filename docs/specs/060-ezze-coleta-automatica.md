@@ -16,14 +16,19 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 | Nível | Chamada do portal | Guarda |
 |---|---|---|
 | Lista | `Apolice/obter-apolices-por-corretor-ramo` | número da apólice, produto, ramo, data de emissão |
-| Apólice | `Apolice/obter-detalhe-apolice` | `ValorTotal`, `DescricaoStatus`, vigência (início e fim), emissão, forma de pagamento |
+| Apólice | `Apolice/obter-detalhe-apolice` | `ValorTotal` (só informação), `DescricaoStatus`, vigência (início e fim), emissão, forma de pagamento |
 | Endosso | `Endosso/listar-endossos` | número, tipo, emissão, `ValorTotal`, situação da parcela |
 | Parcela | `Endosso/listar-todas-parcelas-endossos` | endosso, número, vencimento, valor, status |
-| Corretora | `Corretor/obter-corretores-apolice` | código da líder e % de comissão |
+| Corretora | `Corretor/obter-corretores-apolice` | código de cada corretora, marca de líder e % de comissão |
 
 1. **Não se guarda** nome, CPF, CNPJ, endereço ou contato do segurado, nem a proposta: nenhum uso foi demonstrado. O leitor monta o resultado campo a campo (lista fechada); resposta crua do portal não vai para disco, log ou aviso.
 2. A corretora é ligada por `vinculos_seguradora.codigo_na_seguradora`, com o mesmo código que a leitura de corretoras gera (`cadastros/listas.py`, `_linha`, inclusive o `pf-…`). Sem vínculo, a linha entra com o código e fica marcada "sem corretora"; não cria corretora.
-3. Apólice que aparece em mais de uma corretora conta uma vez, na líder.
+3. Apólice que aparece em mais de uma corretora conta uma vez, na líder: a corretora com `CorretorLider` verdadeiro na chamada de corretoras da apólice. Nenhuma ou mais de uma líder, valor diferente de "true"/"false", ou código fora da lista de corretoras da assessoria: líder "a conferir".
+
+### Valor
+- O valor da apólice é a **soma do `ValorTotal` dos endossos** (`valor_endossos`). O `ValorTotal` do detalhe não é o valor da apólice: fica só como informação (`valor_detalhe_informativo`) e não gera divergência.
+- Cada endosso entra no mês da **sua** emissão, não no da emissão da apólice.
+- O detalhe traz uma linha por endosso. As linhas têm de ser iguais nos campos guardados, menos emissão e início da vigência (vale o menor). Outra diferença ou lista vazia: `formato_novo`.
 
 ### Volume, ritmo e horário
 4. Cada rodada faz **uma lista por corretora** (o número vem de `obter-corretores-assessoria`, inativas incluídas), com o período do dia 1º do mês anterior até hoje, sem escolher ramo, com todas as páginas (15 por página).
@@ -126,9 +131,20 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 - Se a consulta pode ser repetida de dentro da página; duração da sessão e da rodada.
 - Os valores de `NomeTipoEndosso`, `NomeStatusParcela` e `CorretorLider`, e se `CodigoCorretor` é o mesmo código de `CodigoPessoa`.
 
+### Respostas da 2ª sonda (25 e 26/12/2026)
+**Provado**
+- `DetalheApolice` traz uma linha por endosso; entre elas mudam a proposta, a emissão e o início da vigência.
+- O `ValorTotal` do detalhe repete o de um endosso de cobrança, não o total da apólice. Isto corrige o "e este ao da apólice" acima, visto só em apólices de um endosso.
+- As parcelas de cada resposta são só as do endosso pedido, sem repetição, e somam o `ValorTotal` dele.
+- `NomeTipoEndosso`: "Apólice", "Cobrança" e "Sem Movimento". Status de parcela: "Pendente" e "Quitado". O número do endosso não é sequencial.
+- `CorretorLider` vem como texto "true"; `CodigoCorretor` é o `CodigoPessoa` da corretora.
+- A página não expõe cliente HTTP próprio: **o leitor usa só a tela**, sem copiar cabeçalho nem token.
+
+**Não provado:** cancelamento, IOF e mais de uma corretora na mesma apólice.
+
 **Efeito na parte 2** (`app.ezze.coletor`)
-- Todo tipo de endosso vai para "a conferir", até haver um tipo conhecido.
-- `CorretorLider` e `TipoComissao` não vão no pacote. Apólice em mais de uma corretora, ou com mais de uma comissão, fica com a líder "a conferir" (regra 3 ainda sem como cumprir).
+- Os três tipos vistos são conhecidos; outro vai para "a conferir".
+- `CorretorLider` vai no pacote como booleano e `CodigoCorretor` como o código do vínculo (regra 3). `TipoComissao` não vai.
 
 **Decisões do Enzo:** coleta às 12:30; sessão caída espera a leitura das 07:30; guardar por 5 anos; fora das Metas por enquanto.
 
