@@ -148,6 +148,9 @@ qualificados; sem SQL dinâmico; `REVOKE ALL ... FROM PUBLIC, crm_app, crm_auth,
 `GRANT EXECUTE` só ao `crm_robo`; colunas de retorno explícitas, nunca `SELECT *`. As que recebem execução
 exigem também o dono da trava e recusam com `lease_perdida` se ela não for dele ou tiver vencido. As
 exceções, que atuam depois do fim da execução, são só as marcadas com † em 2.3; nenhuma devolve dado pessoal.
+Há mais uma, só no prazo: `robo_svc_concluir_envio` aceita a trava vencida se a execução ainda for `rodando`,
+do mesmo dono e com a intenção de clique gravada, para não perder o protocolo já lido. É seguro porque a
+linha fica travada e a recuperação limpa o dono e muda a situação: execução já recuperada é recusada.
 
 ### 2.3 Permissão por tabela e coluna
 
@@ -162,19 +165,21 @@ Direito direto do `crm_robo`: **nenhum** em todas as linhas. A tabela diz o que 
 | `robo_execucoes` | `robo_svc_progresso(execucao, dono, ...)` (Youse, MAPFRE `mapfre.py:357`) | documentos_enviados, provedor_rascunho_id | provedor_rascunho_id, documentos_enviados |
 | `robo_execucoes` | `robo_svc_desfecho(execucao)` † | situacao e motivo, só códigos | — |
 | `robo_execucoes` | `robo_svc_previa_aprovada(execucao, dono)` | prévia ligada à própria execução | — |
+| `robo_execucoes` | `robo_svc_motivo_finalizar(execucao, dono)`, antes de abrir o navegador | o código de `robo_motivo_finalizar`, ou nulo se pode finalizar | — |
 | `robo_execucoes` | `robo_svc_indeterminadas(seguradora)` e `robo_svc_busca_registrar(execucao, achado)` † (MAPFRE, Bradesco, Youse) | id, tenant_id, par_id, datas e o identificador de busca, só `envio_indeterminado` | reconciliacao_busca, só acrescenta |
 | `robo_execucoes` | `robo_svc_rascunhos_vencidos(seguradora)` † (MAPFRE `mapfre.py:520`) | id, provedor_rascunho_id | provedor_rascunho_id, só para limpar |
 | `robo_execucoes`, `coletas_bradesco` | `robo_svc_diagnostico_reservar` e `_gravar` † | contagem do dia, só como sim/não | passo, diagnostico |
+| `robo_execucoes` | `robo_svc_diagnostico_catalogo` †, para o motivo que o catálogo explica sem IA | — | diagnostico, só o que falta |
 | `pedidos_cadastro`, `pedido_dados_bancarios`, `pedido_socios`, `pedido_aceites` | `robo_svc_snapshot(execucao, dono)` | o conteúdo atual de `robo_snapshot` do par reivindicado, hash e status | — |
 | `pedido_documentos` | `robo_svc_documentos(execucao, dono)` | id, tipo, socio_id, storage_chave, mime, tamanho, sha256, só `situacao = 'ok'` do pedido reivindicado | — |
 | `pedido_seguradoras` | `robo_svc_sondagem_pares`, `_reservar`, `_gravar` (só Bradesco) | tenant_id, par, cnpj e o necessário para agendar, só `enviado` | sondagem_em, sondagem_resultado; conclusão via `robo_bradesco_concluir_sondagem` |
-| `pedido_seguradoras`, `pedido_historico` | `robo_svc_intencao`, `_concluir_envio`, `_indeterminado`, `_reconciliar` † | — | o que as funções de 0030 e 0052 já gravam |
+| `pedido_seguradoras`, `pedido_historico` | `robo_svc_intencao`, `_concluir_envio`, `_indeterminado`, `_reconciliar` † | — | o que as funções de 0030 e 0052 já gravam; se o par mudou durante o envio, também o protocolo, só na execução |
 | `seguradora_config` | `robo_svc_config(seguradora)` | tenant_id, versao, valores_fixos | **nenhuma** (`envio_real_ativo` e pausa seguem com o gestor) |
 | `robo_canario_execucoes` | `robo_svc_canario_estado`, `robo_svc_canario_gravar` | último resultado | uma linha, cancelando a fila só no caso atual |
 | `robo_pedidos` | `robo_svc_pedido_canario_*` | id do pedido pendente | situacao, trava, datas |
 | `robo_batimentos` | `robo_svc_bater`, `robo_svc_ultima_batida` | ultimo_em do próprio robô | a linha do robô |
-| `robo_rodadas*` | `robo_registrar_rodada` (já existe) | ids apagados pela retenção | uma rodada |
-| `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto |
+| `robo_rodadas*` | `robo_svc_registrar_rodada` † | ids apagados pela retenção, só do mesmo robô e inquilino | uma rodada, da própria execução ou do canário |
+| `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto; a linha do mês herda o teto da mais recente do mesmo inquilino e uso, ou US$ 20 |
 | `metlife_acoes`, `metlife_dados` | `robo_svc_metlife_*` | ação reivindicada, dados do par, **"solicitante ainda pode?" como sim/não** em vez de `usuarios` | situação e resultado da ação |
 
 Detalhes que a implementação precisa respeitar:
@@ -183,6 +188,21 @@ Detalhes que a implementação precisa respeitar:
   `robo_svc_intencao`, com as conferências de 0030.
 - **Diagnóstico depois do fim:** `[S]` alguns caminhos gravam o diagnóstico quando a trava já foi limpa.
   A função aceita trava viva ou execução encerrada há até 15 minutos, e só preenche o que está vazio.
+- **Histórico das rodadas:** `robo_registrar_rodada` (0058) aceita qualquer robô e inquilino e continua só do
+  dono. O `crm_robo` usa `robo_svc_registrar_rodada` (0115), e `historico.py` escolhe pelo papel da conexão.
+  - Com execução: inquilino, robô e pedido saem do banco, e o que for informado diferente é recusado. A rodada é
+    gravada depois de concluir, ou com a trava perdida, então não se exige trava viva: basta a execução ter
+    começado, a trava ou o fim ter no máximo 1 hora e o dono, se ainda houver, ser quem chama. O prazo não usa
+    `iniciado_em`, que no preparo guarda a hora da primeira tentativa. Se outro robô já tomou a execução, a
+    rodada `lease_perdida` do primeiro não é gravada; fica só o aviso no log.
+  - Sem execução: só `canario`, sem print, global ou do inquilino com pedido de canário concluído há até
+    15 minutos. `backup` e `bradesco` são recusados.
+  - A poda (3 últimas e 30 dias) alcança só o mesmo robô e inquilino; a dos demais é do expurgo diário.
+  - **Limite aceito:** o histórico não é prova contra um robô falho. Quem souber o id de uma execução encerrada
+    há até 1 hora pode gravar 3 rodadas falsas, e a poda apaga as verdadeiras daquele robô e inquilino. No
+    canário global não há janela nem execução que comprove, e todos os inquilinos veem o resultado.
+  - **Texto livre:** a máscara de e-mail e número continua no Python (`_sem_dado_pessoal`). A função só limita
+    o tamanho (resumo em 300 caracteres, detalhe em 64 KiB); não confere se há dado pessoal.
 - **Reconciliação automática:** só sai de `envio_indeterminado` ainda sem conferência humana, como em 0052, e a
   função nova aceita só execuções da MAPFRE. Um robô falho poderia registrar protocolo falso nesse estado; o
   histórico com origem robô permite achar e corrigir.
@@ -320,7 +340,7 @@ tem de ser o SQLSTATE 42501, para "zero linhas" não passar por sucesso.
 | Esquema, papéis, tabelas temporárias | `test_robo_sem_ddl_nem_papeis`: `CREATE`, `ALTER`, `SET ROLE` para cada papel; `pg_has_role` falso para todos; atributos do papel |
 | Qualquer coisa nova | `test_lista_fechada_do_robo`: compara o catálogo (`has_table_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_function_privilege` em `public`) com uma lista fixa; função nova sem `REVOKE` de `PUBLIC` ou `GRANT` novo quebra o CI |
 
-Lista esperada: zero tabelas, visões e sequências. Funções: as `robo_svc_*`, `robo_registrar_rodada`,
+Lista esperada: zero tabelas, visões e sequências. Funções: as `robo_svc_*`,
 `robo_bradesco_concluir_sondagem` (se não for embrulhada) e as auxiliares já abertas a `PUBLIC`, cada uma
 com motivo escrito no teste, no estilo de `tests/test_privilegios_db.py`.
 
@@ -328,6 +348,26 @@ com motivo escrito no teste, no estilo de `tests/test_privilegios_db.py`.
 sistema e guardam anexos em disco. Quem controlar o processo ainda alcança o que esse usuário alcança. O
 ganho completo depende também do isolamento do sistema (pergunta 3). E o `crm_robo` é comum aos robôs:
 um deles pode reivindicar a fila de outro (pergunta 1).
+
+**Mais dois limites do papel único.** Qualquer robô pode gravar um canário bom para qualquer inquilino e
+seguradora. Isso derruba só essa barreira: a aprovação do gestor, o envio real ligado e o hash continuam
+valendo. E, nos 15 minutos depois do fim de uma execução, quem souber o id grava o passo e o diagnóstico
+dela, mesmo de outro inquilino, porque a trava já foi limpa; os ids vêm da fila comum. O mesmo vale para a
+rodada do histórico, até 1 hora depois do fim. O banco confere o
+formato do que é gravado, não a autoria. Só um papel por robô (pergunta 1) reduz os dois.
+
+**Diagnóstico recusado no fim do preparo.** `robo_svc_concluir_preparo` recusa a conclusão inteira se o
+diagnóstico estiver fora do formato (`parametro_invalido`). O robô repete a conclusão com o diagnóstico
+nulo e registra a recusa no log; sem isso, a execução volta à fila e termina em `tentativas`, sem o motivo
+real. O mesmo vale para `robo_svc_abortar`. Regra das partes 8 a 12.
+
+**Falta de permissão com o pedido em mãos.** Com 42501 ou 42883 o pedido não vai à revisão manual, mas a
+tentativa é gasta. No preparo, a execução volta à fila quando a trava vence (40 minutos) e, na terceira vez,
+termina em `erro`/`tentativas`; corrigida a permissão, o preparo precisa ser pedido de novo. No envio há uma
+tentativa só: nada é clicado, a execução termina em `abortada`/`lease_vencida`, o par continua em
+`pronto_para_envio` e o gestor confirma de novo. O painel da Excelsior fica em erro até a mesma etapa
+provar que a permissão voltou, ou até o robô ser reiniciado: no preparo, uma execução concluída com a trava;
+no envio, só um `enviado`. Fila vazia, aborto, pausa e trava perdida não limpam o erro.
 
 ## 4. Migração em fases
 
@@ -393,6 +433,9 @@ N/A. Um robô parado por falta de permissão aparece pelo batimento, que já exi
 - `ROBO_DATABASE_URL` aponta para o dono → não sobe, com o nome do papel e sem a URL.
 - Função nova existe e o `GRANT` foi esquecido → erro 42501, robô em erro no painel; não vira fila vazia.
 - Trava vence durante o preenchimento → a gravação é recusada com `lease_perdida`; nada é sobrescrito.
+- Trava vence antes do clique → `robo_svc_abortar` e `robo_svc_devolver` também são recusadas, nos dois papéis. O
+  motivo real (`ja_cadastrado`, por exemplo) vira `abortada`/`lease_vencida`, e o robô pausado nesse momento
+  perde a confirmação do gestor, que confirma de novo. Nada é enviado.
 - Intenção de clique gravada e o robô é trocado de papel → a recuperação marca `envio_indeterminado`, como hoje.
 - Dois robôs, um em cada papel, na mesma fila → permitido na transição; a trava da linha é a mesma.
 - Release nova com banco antigo → o `atualizar.sh` migra antes de trocar a release.
@@ -431,11 +474,24 @@ N/A. Nenhuma fonte nova.
 4. **Funções do finalizar:** intenção, conclusão, indeterminado, abortar, devolver, prévia aprovada.
 5. **Funções de apoio:** canário, pedido de canário, batimento, diagnóstico; teste de lista fechada e seção 3.
 6. **Núcleo Python** (`excelsior.py`, `finalizar.py`, `diagnostico.py`, `canario.py`, `batimento.py`), testes nos dois papéis.
+   Feita (t414i, t414m). O histórico sai igual nos dois papéis: como `crm_robo`, por `robo_svc_registrar_rodada`
+   (0115), com a execução e o dono que o núcleo passa. Continua em SQL direto, só do dono, e cada item precisa sair antes da troca do robô que o usa:
+   - Avisos do gasto da IA (80% e excedente), que leem `orcamento_ia`: parte 16.
+   - `devolver_a_fila` da Youse com a intenção já gravada: parte 11.
+   - Motivo e campos em `registrar_rodada_envio`, quando o robô não informa o desfecho: partes 8 a 12.
+   - Rodada do preparo: cada robô passa `execucao` e `dono` a `historico.registrar_execucao`, senão o `crm_robo`
+     a recusa. A do envio já passa: partes 8 a 14.
+   - Falta de permissão em Suhai, Bradesco, Youse e MAPFRE: eles ainda não usam `batimento.sem_acesso`. Um 42501
+     iria à revisão manual como `tela`, ou abortaria o envio sem clicar, com o painel em ok: `barreira_falhou`
+     em Suhai e Youse, `tela` no Bradesco e `transporte_fora` na MAPFRE. Cada um
+     precisa subir o erro e mostrá-lo no painel, como a Excelsior, antes de trocar de papel: partes 8 a 12.
+   - Diagnóstico de `coletas_bradesco` e batida dos serviços que não são robôs de cadastro: seguem com o dono.
 7. **Units:** ajuste por robô, guia de troca e de volta. Habilita a fase 2.
 8. **Suhai.**
 9. **Bradesco cadastro:** funções da sondagem.
 10. **Bradesco cadastro:** código e testes.
-11. **Youse.**
+11. **Youse.** Antes de trocar de papel, falta o `fim()` de `youse.py` chamar `_indeterminado` quando ela é
+    pausada com a intenção já gravada: `robo_svc_devolver` recusa, e a execução vai a `faltam_documentos`.
 12. **MAPFRE.**
 13. **Zurich**, com o orçamento de IA.
 14. **MetLife:** funções, com a troca da leitura de `usuarios` por sim/não.
