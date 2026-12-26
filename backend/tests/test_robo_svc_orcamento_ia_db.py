@@ -4,8 +4,11 @@ histórico das rodadas (robo_svc_registrar_rodada).
 Só dados fictícios. A referência é o caminho atual (app.ia.orcamento, como crm_owner).
 """
 
+import json
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -15,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.ia import extracao, orcamento
-from app.robos import gasto_ia
+from app.robos import gasto_ia, historico
 from tests.test_cadastro_db import _alembic
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -312,6 +315,193 @@ def test_reserva_some_com_a_execucao_e_ninguem_mais_le(
     _owner(owner_engine, "DELETE FROM robo_execucoes WHERE id = :x", x=id)  # como o expurgo
     assert _owner(owner_engine, "SELECT count(*) FROM robo_ia_reservas").scalar_one() == 0
     assert gasto(owner_engine) == (1, 0)
+
+
+# --- histórico das rodadas ---
+
+RODADA = (
+    "SELECT robo, id FROM robo_svc_registrar_rodada(:id, :x, :d, :t, :robo, :ini, 'ok', :resumo,"
+    " NULL, CAST(:detalhe AS jsonb), CAST(:prints AS text[]))"
+)
+
+
+@pytest.fixture
+def rodadas(owner_engine: Engine) -> Iterator[None]:
+    def limpar() -> None:
+        for tabela in ("robo_rodadas", "robo_rodadas_resumo"):
+            _owner(owner_engine, f"DELETE FROM {tabela}")
+
+    limpar()
+    yield
+    limpar()
+
+
+def valores(**troca: Any) -> dict[str, Any]:
+    padrao: dict[str, Any] = {
+        "id": uuid.uuid4(), "x": None, "d": None, "t": None, "robo": "excelsior",
+        "ini": datetime.now(UTC), "resumo": "x", "detalhe": "{}", "prints": [],
+    }  # fmt: skip
+    return padrao | troca
+
+
+def do_dono(
+    owner_engine: Engine, robo: str, tenant_id: uuid.UUID | None, dias: int = 0
+) -> uuid.UUID:
+    """Rodada verdadeira, gravada pelo dono do banco e envelhecida em `dias`."""
+    id = uuid.uuid4()
+    _owner(
+        owner_engine,
+        "INSERT INTO robo_rodadas (id, tenant_id, robo, iniciada_em, terminada_em, resultado,"
+        " resumo) VALUES (:id, :t, :r, now() - make_interval(days => :n, hours => 1),"
+        " now() - make_interval(days => :n, hours => 1), 'ok', 'verdadeira')",
+        id=id, t=tenant_id, r=robo, n=dias,
+    )  # fmt: skip
+    return id
+
+
+def ids(owner_engine: Engine) -> set[uuid.UUID]:
+    return set(_owner(owner_engine, "SELECT id FROM robo_rodadas").scalars())
+
+
+def test_rodada_so_apaga_e_devolve_as_do_mesmo_robo_e_inquilino(
+    disparado: str,
+    rodadas: None,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    t1, t2 = equipe["gestor"].tenant, equipe["gestor_t2"].tenant
+    alheias = {
+        do_dono(owner_engine, "excelsior", t2),
+        do_dono(owner_engine, "excelsior", t2, dias=40),
+        do_dono(owner_engine, "suhai", t1, dias=40),
+        do_dono(owner_engine, "backup", None, dias=40),
+    }
+    propria = do_dono(owner_engine, "excelsior", t1)
+    dono = uuid.uuid4()
+    pega = reivindicar(robo_engine, dono)
+    meu = {"x": pega.id, "d": dono}
+    for falso in (
+        {"t": t2},  # rodada falsa de outro inquilino
+        {"t": None},
+        {"t": t1, "robo": "suhai"},  # de outro robô
+        {"t": t1, "robo": "backup"},
+        {"t": t1, "robo": "bradesco"},
+        {"t": t1, "robo": None},
+    ):
+        assert recusa(robo_engine, RODADA, **valores(**meu, **falso)) == "parametro_invalido"
+    assert ids(owner_engine) == alheias | {propria}
+    podadas = [
+        tuple(r) for _ in range(3) for r in chamar(robo_engine, RODADA, **valores(**meu, t=t1))
+    ]
+    assert podadas == [("excelsior", propria)]
+    assert alheias < ids(owner_engine) and len(ids(owner_engine)) == len(alheias) + 3
+
+
+@pytest.mark.parametrize("robo", ["backup", "bradesco", "excelsior", "nenhum", None])
+def test_sem_execucao_so_o_canario(
+    robo: str | None, rodadas: None, robo_engine: Engine, owner_engine: Engine
+) -> None:
+    assert recusa(robo_engine, RODADA, **valores(robo=robo)) == "parametro_invalido"
+    assert ids(owner_engine) == set()
+
+
+def test_canario_global_ou_do_inquilino_com_pedido_recente(
+    rodadas: None, robo_engine: Engine, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    t1, t2 = equipe["gestor"].tenant, equipe["gestor_t2"].tenant
+    extra = {"detalhe": '{"pedido_id": "falso"}', "prints": ["1.png"]}
+    chamar(robo_engine, RODADA, **valores(robo="canario", **extra))
+    gravada = _owner(owner_engine, "SELECT tenant_id, detalhe, prints FROM robo_rodadas").one()
+    assert tuple(gravada) == (None, {}, [])
+    pedido = valores(robo="canario", t=t1)
+    assert recusa(robo_engine, RODADA, **pedido) == "parametro_invalido"
+    _owner(
+        owner_engine,
+        "INSERT INTO robo_pedidos (tenant_id, robo, pedido_por)"
+        " SELECT tenant_id, 'canario', id FROM usuarios WHERE tenant_id = :t LIMIT 1",
+        t=t1,
+    )
+    assert recusa(robo_engine, RODADA, **pedido) == "parametro_invalido"  # ainda não rodou
+    pego = chamar(robo_engine, "SELECT id FROM robo_svc_pedido_canario_pegar()")[0].id
+    chamar(robo_engine, "SELECT robo_svc_pedido_canario_concluir(:p, true)", p=pego)
+    chamar(robo_engine, RODADA, **pedido)
+    assert recusa(robo_engine, RODADA, **valores(robo="canario", t=t2)) == "parametro_invalido"
+    _owner(
+        owner_engine,
+        "UPDATE robo_pedidos SET criado_em = now() - interval '20 minutes',"
+        " iniciado_em = now() - interval '17 minutes',"
+        " concluido_em = now() - interval '16 minutes'",
+    )
+    assert recusa(robo_engine, RODADA, **valores(robo="canario", t=t1)) == "parametro_invalido"
+
+
+def test_rodada_exige_execucao_recente_e_o_dono(
+    disparado: str,
+    rodadas: None,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    t1 = equipe["gestor"].tenant
+    dono = uuid.uuid4()
+    id = execucao(owner_engine)["id"]
+    meu = {"x": id, "d": dono, "t": t1}
+    assert recusa(robo_engine, RODADA, **valores(**meu)) == "lease_perdida"  # ainda na fila
+    reivindicar(robo_engine, dono)
+    for outro in ({"d": uuid.uuid4()}, {"d": None}, {"x": uuid.uuid4()}):
+        assert recusa(robo_engine, RODADA, **valores(**meu | outro)) == "lease_perdida"
+    # na nova tentativa o início é o da primeira: ele não decide
+    _owner(owner_engine, "UPDATE robo_execucoes SET iniciado_em = now() - interval '2 days'")
+    vencer_lease(owner_engine)
+    chamar(robo_engine, RODADA, **valores(**meu))  # trava vencida há pouco
+    _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '61 minutes'")
+    assert recusa(robo_engine, RODADA, **valores(**meu)) == "lease_perdida"
+    _owner(
+        owner_engine,
+        "UPDATE robo_execucoes SET situacao = 'revisao_manual', motivo = 'tela',"
+        " trava_dono = NULL, trava_ate = NULL, concluido_em = now()",
+    )
+    chamar(robo_engine, RODADA, **valores(**meu))  # já concluída, sem dono
+    _owner(owner_engine, "UPDATE robo_execucoes SET concluido_em = now() - interval '61 minutes'")
+    assert recusa(robo_engine, RODADA, **valores(**meu)) == "lease_perdida"
+
+
+def test_rodada_pedido_do_banco_e_tamanhos(
+    disparado: str,
+    rodadas: None,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+) -> None:
+    dono = uuid.uuid4()
+    pega = reivindicar(robo_engine, dono)
+    meu = {"x": pega.id, "d": dono, "t": equipe["gestor"].tenant}
+    detalhe = json.dumps({"pares": 1, "pedido_id": str(uuid.uuid4())})
+    velha = datetime(2020, 1, 1, tzinfo=UTC)
+    chamar(robo_engine, RODADA, **valores(**meu, detalhe=detalhe, resumo="y" * 500, ini=velha))
+    r = _owner(owner_engine, "SELECT * FROM robo_rodadas").one()
+    assert r.detalhe == {"pares": 1, "pedido_id": str(pega.pedido_id)}
+    assert r.resumo == "y" * 300 and r.terminada_em - r.iniciada_em == timedelta(hours=3)
+    for ruim in ('{"a": "%s"}' % ("z" * 65536), "[]", "1"):
+        recusada = recusa(robo_engine, RODADA, **valores(**meu, detalhe=ruim))
+        assert recusada == "parametro_invalido"
+
+
+def test_historico_no_crm_robo_recusa_backup_e_segue_no_dono(
+    rodadas: None,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def gravar(engine: Engine, robo: str) -> uuid.UUID | None:
+        return historico.registrar_rodada(engine, robo, datetime.now(UTC), "ok", "x", tenant=None)
+
+    for robo in ("backup", "bradesco"):
+        assert gravar(robo_engine, robo) is None
+        assert f"histórico {robo}: rodada não registrada (parametro_invalido)" in caplog.text
+        assert gravar(owner_engine, robo) in ids(owner_engine)
+    assert gravar(robo_engine, "canario") in ids(owner_engine)
 
 
 def test_desce_so_o_que_criou_e_sobe_de_novo(
