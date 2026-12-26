@@ -256,7 +256,8 @@ horários, freios, avisos e unit não mudaram.
 4. **Queda e demora:** cada passada tem até 10 minutos. Depois disso o filho recebe SIGTERM, para fechar a aba que
    abriu, e em 10 segundos o grupo de processos dele é morto. A leitura termina em `falha`, com
    `navegador_travado` ou `navegador_caiu`, e a próxima seguradora segue. O Chrome dos robôs continua aberto, como
-   sempre. Se o gravador morrer, o sistema encerra o filho (`PR_SET_PDEATHSIG`).
+   sempre. Se o gravador morrer, o sistema encerra o filho (`PR_SET_PDEATHSIG`). O filho recebe o pid do
+   gravador e sai antes de usar o Chrome se ele já tiver morrido.
 5. **Login:** a primeira passada só responde `login_necessario` se a sessão caiu. O gravador reserva o login do
    dia (`leitura_gravador._reservar_login`, com a trava da Youse entre inquilinos) e abre a segunda passada, com
    uma permissão de uso único: se o portal devolver ao login depois de entrar, termina em `navegador_sem_login`,

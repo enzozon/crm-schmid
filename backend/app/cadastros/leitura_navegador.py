@@ -8,6 +8,7 @@ do Chrome, que é do processo pai. A saída é uma linha: `ok` ou um motivo da l
 import argparse
 import csv
 import ctypes
+import os
 import signal
 import sys
 from collections.abc import Callable
@@ -82,12 +83,15 @@ def main() -> int:
     parser.add_argument("seguradora")
     parser.add_argument("leitura", type=int)
     parser.add_argument("pasta", type=Path)
+    parser.add_argument("--pai", type=int, required=True)  # pid do gravador
     parser.add_argument("--login-reservado", action="store_true")
     args = parser.parse_args()
     # SIGTERM vira saída normal: a aba aberta por esta leitura é fechada antes de terminar
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     # se o pai morrer, a trava do Chrome se solta: este processo não pode seguir usando o Chrome
     ctypes.CDLL(None).prctl(_PR_SET_PDEATHSIG, signal.SIGTERM)
+    if os.getppid() != args.pai:  # morreu antes do prctl: o aviso não vem mais
+        return 1
     with redirect_stdout(sys.stderr):
         resposta = entregar(
             args.tenant, args.seguradora, args.leitura, args.pasta, args.login_reservado

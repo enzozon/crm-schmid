@@ -137,6 +137,7 @@ def _passada(
 ) -> str:
     """Um processo de navegador: OK, com o arquivo entregue, ou o motivo da falha."""
     comando = [*_COMANDO, str(tenant), seguradora, str(leitura), str(entregas)]
+    comando += ["--pai", str(os.getpid())]
     if login_reservado:
         comando.append("--login-reservado")
     # arquivo e não pipe: um neto que segure a saída não prende a espera

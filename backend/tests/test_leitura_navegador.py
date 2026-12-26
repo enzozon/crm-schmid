@@ -391,12 +391,24 @@ def test_passada_usa_no_maximo_o_que_resta(cenario: Cenario) -> None:
     assert resposta == "navegador_travado" and time.monotonic() - inicio < 15
 
 
-def test_gravador_morto_leva_o_navegador(cenario: Cenario) -> None:
-    cenario.navegador("""
+@pytest.mark.parametrize("fase", ["lendo", "subindo"])
+def test_gravador_morto_leva_o_navegador(cenario: Cenario, fase: str) -> None:
+    lendo = """
 def coletar(seguradora, *, reservar_login):
     anotar(str(os.getpid()))
     time.sleep(300)
-""")
+"""
+    # o pai morre depois de abrir o filho e antes do prctl, que já não vale para ele
+    subindo = """
+pai = os.getppid()
+anotar(str(os.getpid()))
+while os.getppid() == pai:
+    time.sleep(0.05)
+def coletar(seguradora, *, reservar_login):
+    anotar("usou o Chrome")
+    return LINHAS, len(LINHAS)
+"""
+    cenario.navegador(lendo if fase == "lendo" else subindo)
     codigo = f"""
 import uuid
 from pathlib import Path
@@ -411,6 +423,7 @@ lt._passada(uuid.uuid4(), "ezze", 1, Path({str(cenario.tmp)!r}), False)
         pai.kill()
         pai.wait()
     assert _espera(lambda: not _vivo(int(cenario.anotado()[0])))
+    assert len(cenario.anotado()) == 1
 
 
 def test_erro_do_gravador_nao_impede_a_proxima(
