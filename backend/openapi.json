@@ -20270,6 +20270,17 @@
             "type": "boolean",
             "title": "Completo"
           },
+          "leitura_incompleta": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leitura Incompleta"
+          },
           "producao_parcial": {
             "anyOf": [
               {
@@ -20308,7 +20319,7 @@
           },
           "sem_dado": {
             "items": {
-              "$ref": "#/components/schemas/CotacoesCorretoraJustos"
+              "$ref": "#/components/schemas/CotacoesSemDadoJustos"
             },
             "type": "array",
             "title": "Sem Dado"
@@ -20362,6 +20373,7 @@
         "required": [
           "competencia",
           "completo",
+          "leitura_incompleta",
           "producao_parcial",
           "regra",
           "itens",
@@ -20374,6 +20386,85 @@
           "pessoas_fisicas"
         ],
         "title": "CotacoesJustos"
+      },
+      "CotacoesSemDadoJustos": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "cotacoes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cotacoes"
+          },
+          "emitidas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emitidas"
+          },
+          "conversao_bp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversao Bp"
+          },
+          "lida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lida Em"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "sem_cadastro_na_justos",
+              "sem_ligacao",
+              "leitura_falhou",
+              "lida_antes_do_fim"
+            ],
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "cotacoes",
+          "emitidas",
+          "conversao_bp",
+          "lida_em",
+          "motivo"
+        ],
+        "title": "CotacoesSemDadoJustos"
       },
       "CriarPedidoEquipe": {
         "properties": {

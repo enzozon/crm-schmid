@@ -89,6 +89,10 @@ def nomes(resposta: Any) -> dict[str, list[str]]:
     return {lista: [i["nome"] for i in resposta[lista]] for lista in LISTAS}
 
 
+def motivos(resposta: Any) -> dict[str, str]:
+    return {i["nome"]: i["motivo"] for i in resposta["sem_dado"]}
+
+
 def test_soma_os_slugs_do_cnpj_antes_da_taxa_e_separa_as_listas(
     time_a: Time, owner_engine: Engine
 ) -> None:
@@ -144,6 +148,8 @@ def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
         "sem_cotacao": [],
         "sem_dado": ["Alfa", "Beta", "Delta", "Eta", "Gama"],
     }
+    assert set(motivos(r).values()) == {"leitura_falhou"}  # nada se sabe do cadastro
+    assert r["leitura_incompleta"] is None
     assert {(i["cotacoes"], i["emitidas"], i["lida_em"]) for i in r["itens"]} == {
         (None, None, None)
     }
@@ -171,6 +177,11 @@ def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
         "sem_cotacao": ["Gama"],
         "sem_dado": ["Alfa", "Delta", "Eta"],
     }
+    assert motivos(r) == {
+        "Alfa": "leitura_falhou",
+        "Delta": "lida_antes_do_fim",
+        "Eta": "lida_antes_do_fim",
+    }
 
 
 def test_releitura_com_falha_nao_tira_a_corretora_com_leitura_boa_do_mes_fechado(
@@ -194,6 +205,20 @@ def test_releitura_com_falha_nao_tira_a_corretora_com_leitura_boa_do_mes_fechado
     ]
     assert {datetime.fromisoformat(i["lida_em"]) for i in r["itens"]} == {DEPOIS}
     assert r["completo"] is False  # a última rodada teve falha
+    assert r["leitura_incompleta"] is True
+
+
+def test_falha_de_encerrada_nunca_lida_aparece_no_aviso(time_a: Time, owner_engine: Engine) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    cadastrar(owner_engine, time_a, "Encerrada", E, quem="lia", etapa="encerrado")
+    cotacoes(
+        owner_engine, time_a, ("alfa", A, 3, DEPOIS), ("encerrada", E, None, None), incompleto=True
+    )
+    producao(owner_engine, time_a, (A, 1))
+    for quem in ("editor", "davi"):
+        r = ler(time_a, quem)
+        assert (r["completo"], r["leitura_incompleta"], r["sem_dado"]) == (False, True, [])
+        assert "Encerrada" not in str(r)
 
 
 @pytest.mark.parametrize("quando", [None, DURANTE])
@@ -296,16 +321,39 @@ def test_cnpj_sem_cadastro_na_base_e_contado_a_parte(time_a: Time, owner_engine:
     assert (r["completo"], r["sem_cadastro"]) == (True, 0)
 
 
-def test_leitura_de_so_parte_das_corretoras_nunca_sai_completa(
+def test_so_quem_nao_tem_cadastro_na_justos_nao_impede_o_mes_completo(
     time_a: Time, owner_engine: Engine
 ) -> None:
     cadastrar(owner_engine, time_a, "Alfa", A)
     cotacoes(owner_engine, time_a, ("alfa", A, 3, DEPOIS))
     producao(owner_engine, time_a, (A, 1))
-    assert ler(time_a, "editor")["completo"] is True
     cadastrar(owner_engine, time_a, "Beta", B)
+    for quem in ("editor", "davi"):
+        r = ler(time_a, quem)
+        assert (r["completo"], r["leitura_incompleta"]) == (True, False)
+        assert motivos(r) == {"Beta": "sem_cadastro_na_justos"}
+    sql(
+        owner_engine,
+        "INSERT INTO justos_cotacoes(tenant_id,competencia,slug,a_conferir,total,lida_em)"
+        " VALUES(:t,:m,'solta','pessoa_fisica',9,:em)",
+        t=time_a.tenant, m=FEV, em=DEPOIS,
+    )  # fmt: skip
+    # Pessoa física não pode ser a Beta, que tem CNPJ.
+    assert motivos(ler(time_a, "editor")) == {"Beta": "sem_cadastro_na_justos"}
+    # Um solto com zero pode ser a Beta: não se afirma que ela não existe na Justos.
+    sql(
+        owner_engine,
+        "UPDATE justos_cotacoes SET a_conferir='sem_ligacao',total=0 WHERE slug='solta'",
+    )
     r = ler(time_a, "editor")
-    assert (r["completo"], nomes(r)["sem_dado"]) == (False, ["Beta"])
+    assert (r["completo"], r["tem_sem_ligacao"]) == (False, False)
+    assert motivos(r) == {"Beta": "sem_ligacao"}
+    # Com cotação, o aviso do mês chega também ao comercial, sem quantidade nem nome.
+    sql(owner_engine, "UPDATE justos_cotacoes SET total=9 WHERE slug='solta'")
+    sql(owner_engine, "UPDATE justos_cotacoes_meses SET tem_sem_ligacao=true")
+    r = ler(time_a, "davi")
+    assert (r["completo"], r["sem_ligacao"], motivos(r)) == (False, None, {"Beta": "sem_ligacao"})
+    assert "solta" not in str(r)
 
 
 def test_comercial_so_recebe_a_propria_carteira(time_a: Time, owner_engine: Engine) -> None:
