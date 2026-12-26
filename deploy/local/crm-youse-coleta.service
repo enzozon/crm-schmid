@@ -1,0 +1,30 @@
+# Coleta da produção da Youse (spec 059); disparado pelo crm-youse-coleta.timer.
+# DESABILITADO POR PADRÃO (regra 23): o instalar.sh copia e não habilita. Só liga depois de um
+# ensaio (--dry-run) conferido com o portal, porque a coleta publica números de produção.
+# Sem Restart: saída 1 (falha ou mês antigo faltando) deixa a unit em "failed", o que não impede o
+# timer de disparar de novo às 15:45. O comando conta as tentativas do dia e pula o que já coletou.
+[Unit]
+Description=CRM Schmid coleta da produção da Youse
+After=crm-postgres.service
+Wants=crm-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@RAIZ@/current/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+# fora de production o coletor só abre o portal falso local
+Environment=APP_ENV=production
+# powershell.exe abre o Chrome dos robôs quando ele está fechado
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+# MIGRATION_DATABASE_URL (crm_owner), CRM_TENANT e TELEGRAM_*: nunca no repo
+EnvironmentFile=%h/.config/secrets/crm-robo.env
+ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
+ExecStart=/bin/sh -c 'exec @RAIZ@/current/backend/.venv/bin/python -m app.cli youse-coleta --tenant "$CRM_TENANT"'
+# Pior caso: pg_isready 30 s + espera pelo Chrome 600 s + duas chamadas do coletor (sem e com
+# login), 2 x 1800 s + encerramento 60 s = 4290 s (71 min 30 s). Folga até 80 min.
+TimeoutStartSec=80min
+# SIGTERM só no comando: ele encerra o coletor (até 60 s) e só então solta a trava do Chrome
+KillMode=mixed
+TimeoutStopSec=2min
+NoNewPrivileges=yes
+UMask=0077

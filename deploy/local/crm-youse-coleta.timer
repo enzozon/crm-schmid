@@ -1,0 +1,13 @@
+# Coleta da Youse em dias úteis (spec 059, regra 8): 11:45, depois do limite da leitura dos portais
+# das 10:30, e uma segunda chance às 15:45 (quem já coletou no dia é pulado).
+# DESABILITADO POR PADRÃO: ligar só depois do ensaio (README-local.md).
+[Unit]
+Description=CRM Schmid coleta da Youse (dias úteis)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 11:45:00
+OnCalendar=Mon..Fri *-*-* 15:45:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
