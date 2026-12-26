@@ -109,7 +109,10 @@ $('#filtrar').onclick = async () => {{
   $('#filtros').textContent = `Filtros adicionados ${{ini}} ${{fim}}`;
 }};
 for (const tipo of ['vendas', 'cancelamentos'])
-  $('#' + tipo).onclick = () => {{ location.href = `/csv/${{tipo}}?mes=${{mes}}`; }};
+  $('#' + tipo).onclick = async () => {{  // como o portal real: a API dá o endereço do arquivo
+    const r = await fetch(`/v1/portal/reports/${{tipo}}/download?mes=${{mes}}`);
+    window.open((await r.json()).data.urlFile, '_self');
+  }};
 </script>"""
 
 
@@ -184,6 +187,10 @@ class PortalFalso:
                         self._responder(portal.cards(mes), "application/json")
                     else:
                         self._responder("{}", "application/json", 401)
+                elif partes.path.endswith("/download"):
+                    tipo = partes.path.split("/")[-2]
+                    arquivo = f"{portal.url}/csv/{tipo}?mes={busca['mes']}"
+                    self._responder(json.dumps({"data": {"urlFile": arquivo}}), "application/json")
                 elif partes.path.startswith("/csv/"):
                     tipo = partes.path.rsplit("/", 1)[1]
                     self._responder(

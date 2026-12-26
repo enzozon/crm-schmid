@@ -72,9 +72,13 @@ PASSO_MS = 500
 PRAZO_S = 25 * 60  # rodada inteira, login incluído
 COGNITO = "cognito-idp.sa-east-1.amazonaws.com"  # a região que o portal usa
 # A rota da aba não vale para popup: nada abre aba nova.
+# `_self` fica na própria aba, sob a guarda: é assim que o portal abre o CSV.
 # shortcut: link fora do documento e form.submit() escapam; o evento "popup" fecha e para a rodada
 SEM_POPUP = """
-window.open = () => null;
+window.open = (url, alvo) => {
+  if (url && alvo === '_self') location.assign(url);
+  return null;
+};
 for (const tipo of ['click', 'auxclick', 'submit'])
   addEventListener(tipo, (e) => {
     const alvo = e.target.closest?.('a, area, form');

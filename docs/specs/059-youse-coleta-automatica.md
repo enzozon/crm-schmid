@@ -28,10 +28,10 @@ As regras da spec 055 continuam valendo: total da assessoria, número do indicad
 1. **Sessão.** O coletor abre uma aba própria no Chrome 9224, onde a Youse já está logada, e fecha só essa aba. Nunca lê nem digita senha ou código.
 2. **Sessão caída.** Vale o que a spec 043, regra 4, já decidiu: um envio do formulário preenchido pelo próprio Chrome (`entrar_youse`), no máximo um por dia somando leitura, vistoria e coleta (`_reservar_login`). Captcha, código por e-mail, senha recusada ou campo vazio: avisa e para, sem nova tentativa de login no dia.
 3. **Só leitura.** `mutation`, envio de arquivo e outros destinos ficam barrados pela guarda. Passa a renovação de sessão que a guarda do cadastro já libera.
-4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. **A provar no ensaio.**
+4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. O portal pede o endereço do arquivo (`GET /v1/portal/reports/sales/download`, resposta `data.urlFile`) e o abre com `window.open(url, "_self")`: isso segue na própria aba, sob a guarda de leitura, que só deixa sair `GET` (visto no portal real em 26/12). **O download completo ainda está a provar no ensaio.**
 
 **Proteções do coletor:**
-- Nada abre aba nova (a guarda da aba não vale para popup): `window.open` e `target=_blank` são anulados; se um popup escapar, é fechado e a rodada para com `popup_bloqueado`.
+- Nada abre aba nova (a guarda da aba não vale para popup): `window.open` para outra aba e `target=_blank` são anulados; se um popup escapar, é fechado e a rodada para com `popup_bloqueado`.
 - No login, envio (`POST`) só para `youse.com.br` e para o Cognito `sa-east-1`; `mutation` e arquivo continuam barrados. Service worker na tela para antes do envio.
 - Portal fora no login: `site_fora`; tela lenta: `tela_lenta`.
 - Prazo da rodada: 25 minutos. Vencido, nada mais é baixado: com os dois principais lidos, publica e os demais contam como perdidos; sem eles, `prazo_esgotado`.
