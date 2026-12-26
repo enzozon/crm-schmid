@@ -104,6 +104,7 @@ class _Linha:
     sem_metas: str | None = "fora_das_metas"
     metas_divergem: bool = False
     antiga: bool = False  # conferência de uma coleta que já não é a atual
+    posicao: UUID | None = None  # a leitura da Justos que foi conferida
     dados_de: datetime | None = None
     periodo: Literal["mes", "ano"] | None = None
     produto: str | None = None
@@ -147,7 +148,7 @@ def _valor(centavos: int | None, medida: str) -> Decimal | None:
 
 CONFERENCIAS = """
 SELECT c.medida, c.situacao, c.motivo, c.portal, c.arquivo, c.banco, c.conferida_em,
-       justos_conferencia_antiga(c.mes, c.medida) AS antiga
+       c.importacao_id, justos_conferencia_antiga(c.mes, c.medida) AS antiga
   FROM conferencias c
  WHERE c.tenant_id = :t AND c.seguradora = 'justos' AND c.mes = :m
 """
@@ -202,6 +203,7 @@ def _justos(db: Session, tenant: UUID, mes: date, editor: bool) -> list[_Linha]:
             linha.portal, linha.crm = _valor(r.portal, medida), _valor(r.banco, medida)
             linha.segundo_calculo = _valor(r.arquivo, medida)
             linha.antiga, linha.dados_de = r.antiga, r.conferida_em
+            linha.posicao = r.importacao_id
         # Sem folga: as Metas guardam uma cópia da posição, então 1 centavo já é outra posição.
         linha.metas_divergem = None not in (linha.crm, linha.metas) and linha.crm != linha.metas
         linhas.append(linha)

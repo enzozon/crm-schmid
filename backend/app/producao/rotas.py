@@ -17,6 +17,7 @@ from app.producao import indicadores as i
 from app.producao import schemas as s
 from app.producao.bradesco_conferencia import router as bradesco_conferencia_router
 from app.producao.coletas import router as coletas_router
+from app.producao.conferencia import router as conferencia_router
 from app.producao.fechamento import router as fechamento_router
 from app.producao.importacoes import erros_producao
 from app.producao.importacoes import router as importacoes_router
@@ -41,6 +42,7 @@ router.include_router(youse_router)
 router.include_router(bradesco_conferencia_router)
 router.include_router(youse_conferencia_router)
 router.include_router(fechamento_router)
+router.include_router(conferencia_router)
 router.include_router(ezze_router)
 
 
