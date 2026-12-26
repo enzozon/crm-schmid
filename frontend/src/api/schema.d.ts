@@ -997,6 +997,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/ezze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar
+         * @description Por mês de emissão do endosso: o que vale hoje, o número fechado e o ajuste.
+         */
+        get: operations["consultar_producao_ezze_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/ezze/apolices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Apolices
+         * @description Apólices com endosso no mês, na versão atual, com todos os endossos e parcelas.
+         */
+        get: operations["listar_apolices_producao_ezze_apolices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -4071,6 +4111,64 @@ export interface components {
             /** Meses */
             meses: number;
         };
+        /**
+         * ApoliceEzze
+         * @description A versão atual da apólice; `no_mes` diz quais endossos são do mês pedido.
+         */
+        ApoliceEzze: {
+            /** Numero */
+            numero: string;
+            /** Produto */
+            produto: string;
+            /** Ramo */
+            ramo: string;
+            /**
+             * Emissao
+             * Format: date
+             */
+            emissao: string;
+            /**
+             * Vigencia Ini
+             * Format: date
+             */
+            vigencia_ini: string;
+            /**
+             * Vigencia Fim
+             * Format: date
+             */
+            vigencia_fim: string;
+            /** Status */
+            status: string;
+            /** Forma Pagamento */
+            forma_pagamento: string;
+            /** Valor Total Centavos */
+            valor_total_centavos: number;
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Corretora */
+            corretora: string | null;
+            /** Codigo */
+            codigo: string | null;
+            /** Codigo Pf */
+            codigo_pf: boolean;
+            /** A Conferir */
+            a_conferir: string[];
+            /** Na Lista */
+            na_lista: boolean;
+            /** Endossos */
+            endossos: components["schemas"]["EndossoEzze"][];
+        };
+        /** ApolicesEzze */
+        ApolicesEzze: {
+            /** Total */
+            total: number;
+            /** Pagina */
+            pagina: number;
+            /** Por Pagina */
+            por_pagina: number;
+            /** Apolices */
+            apolices: components["schemas"]["ApoliceEzze"][];
+        };
         /** AtivacaoRecusada */
         AtivacaoRecusada: {
             /**
@@ -6608,6 +6706,28 @@ export interface components {
             /** Uf */
             uf: string | null;
         };
+        /** EndossoEzze */
+        EndossoEzze: {
+            /** Endosso */
+            endosso: string;
+            /** Tipo */
+            tipo: string;
+            /**
+             * Emissao
+             * Format: date
+             */
+            emissao: string;
+            /** Valor Total Centavos */
+            valor_total_centavos: number;
+            /** Situacao Parcela */
+            situacao_parcela: string | null;
+            /** Diverge */
+            diverge: boolean;
+            /** No Mes */
+            no_mes: boolean;
+            /** Parcelas */
+            parcelas: components["schemas"]["ParcelaEzze"][];
+        };
         /** EnviadaPorFora */
         EnviadaPorFora: {
             /** Seguradora */
@@ -8207,6 +8327,41 @@ export interface components {
                 [key: string]: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
             };
         };
+        /** LinhaCorretoraEzze */
+        LinhaCorretoraEzze: {
+            atual: components["schemas"]["NumeroEzze"];
+            fechado: components["schemas"]["NumeroEzze"] | null;
+            ajuste: components["schemas"]["NumeroEzze"] | null;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+        };
+        /**
+         * LinhaEzze
+         * @description `fechado` e `ajuste` (atual menos fechado) só existem se uma coleta fechou o mês.
+         */
+        LinhaEzze: {
+            atual: components["schemas"]["NumeroEzze"];
+            fechado: components["schemas"]["NumeroEzze"] | null;
+            ajuste: components["schemas"]["NumeroEzze"] | null;
+        };
+        /**
+         * LinhaSemCorretoraEzze
+         * @description Código de pessoa física não sai: `codigo` nulo com `codigo_pf`.
+         */
+        LinhaSemCorretoraEzze: {
+            atual: components["schemas"]["NumeroEzze"];
+            fechado: components["schemas"]["NumeroEzze"] | null;
+            ajuste: components["schemas"]["NumeroEzze"] | null;
+            /** Codigo */
+            codigo: string | null;
+            /** Codigo Pf */
+            codigo_pf: boolean;
+        };
         /**
          * LinkContinuar
          * @description Único momento em que o token aparece: o anterior deixa de valer.
@@ -8546,6 +8701,41 @@ export interface components {
             apolices?: components["schemas"]["ValoresApolicesJustos"] | null;
             apolices_ano?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
+        /**
+         * MesEzze
+         * @description Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o mês.
+         *
+         *     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês.
+         */
+        MesEzze: {
+            atual: components["schemas"]["NumeroEzze"];
+            fechado: components["schemas"]["NumeroEzze"] | null;
+            ajuste: components["schemas"]["NumeroEzze"] | null;
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Aberto */
+            aberto: boolean;
+            /** Dados Em */
+            dados_em: string | null;
+            /** Fechado Em */
+            fechado_em: string | null;
+            /** Fechado Depois Do Prazo */
+            fechado_depois_do_prazo: boolean;
+            /** Corretoras */
+            corretoras: components["schemas"]["LinhaCorretoraEzze"][];
+            /** Sem Corretora */
+            sem_corretora: components["schemas"]["LinhaSemCorretoraEzze"][];
+            lider_a_conferir: components["schemas"]["LinhaEzze"] | null;
+            /** Endossos Divergentes */
+            endossos_divergentes: number;
+            /** Apolices A Conferir */
+            apolices_a_conferir: number;
+            /** Apolices Fora Da Lista */
+            apolices_fora_da_lista: number;
+        };
         /** MesJustos */
         MesJustos: {
             /**
@@ -8762,6 +8952,18 @@ export interface components {
             /** Seguradoras */
             seguradoras: components["schemas"]["SeguradoraNovoPedido"][];
             pedido_aberto: components["schemas"]["PedidoAberto"] | null;
+        };
+        /**
+         * NumeroEzze
+         * @description Endossos, apólices distintas e valor total (não é prêmio líquido).
+         */
+        NumeroEzze: {
+            /** Endossos */
+            endossos: number;
+            /** Apolices */
+            apolices: number;
+            /** Valor Total Centavos */
+            valor_total_centavos: number;
         };
         /** Orientacao */
         Orientacao: {
@@ -9130,6 +9332,20 @@ export interface components {
             segurado_nome: string | null;
             /** Premio */
             premio: number;
+        };
+        /** ParcelaEzze */
+        ParcelaEzze: {
+            /** Parcela */
+            parcela: number;
+            /**
+             * Vencimento
+             * Format: date
+             */
+            vencimento: string;
+            /** Valor Centavos */
+            valor_centavos: number;
+            /** Status */
+            status: string;
         };
         /** ParcelaPortal */
         ParcelaPortal: {
@@ -9738,6 +9954,16 @@ export interface components {
             coletado_em: string;
             /** Regras Falhas */
             regras_falhas: string[];
+        };
+        /** ProducaoEzze */
+        ProducaoEzze: {
+            /** Ano */
+            ano: number;
+            /** Dados Em */
+            dados_em: string | null;
+            ultima_coleta: components["schemas"]["UltimaColetaEzze"] | null;
+            /** Meses */
+            meses: components["schemas"]["MesEzze"][];
         };
         /** ProducaoPortal */
         ProducaoPortal: {
@@ -11170,6 +11396,21 @@ export interface components {
             senha_atual: string;
             /** Senha Nova */
             senha_nova: string;
+        };
+        /** UltimaColetaEzze */
+        UltimaColetaEzze: {
+            /**
+             * Coletada Em
+             * Format: date-time
+             */
+            coletada_em: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "ok" | "incompleta" | "falha";
+            /** Falha */
+            falha: string | null;
         };
         /** UltimaRodada */
         UltimaRodada: {
@@ -14670,6 +14911,99 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consultar_producao_ezze_get: {
+        parameters: {
+            query: {
+                ano: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducaoEzze"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_apolices_producao_ezze_apolices_get: {
+        parameters: {
+            query: {
+                mes: string;
+                pagina?: number;
+                corretor_id?: string | null;
+                grupo?: ("sem_corretora" | "lider_a_conferir") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApolicesEzze"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
