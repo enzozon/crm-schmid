@@ -1010,7 +1010,7 @@ def test_lease_concorrente(disparado: str, owner_engine: Engine) -> None:
     assert robo.processar_um(owner_engine, falso) is None  # travada por A
     _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
     assert robo.processar_um(owner_engine, falso) == "previa_pronta"  # B assume a lease vencida
-    assert not robo.concluir(owner_engine, primeiro, dono_a, "erro", "tela")  # A perdeu
+    assert not robo.concluir(owner_engine, primeiro, dono_a, "revisao_manual", "tela")  # A perdeu
     linha = execucao(owner_engine)
     assert linha["situacao"] == "previa_pronta" and linha["tentativas"] == 2
 
@@ -1407,7 +1407,7 @@ def test_lease_perdida_durante_foto_da_parada(
     assert not pasta_prints(item.id).exists()
 
 
-@pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "erro", "ja_cadastrado"])
+@pytest.mark.parametrize("situacao", ["revisao_manual", "bloqueado", "ja_cadastrado"])
 def test_falha_guarda_os_prints_por_24h_para_os_internos(
     disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], situacao: str
 ) -> None:

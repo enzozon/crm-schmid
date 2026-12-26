@@ -131,11 +131,11 @@ def test_migracao_desce_e_sobe(
 
     semear(owner_engine, time_a, ("alfa", A, 5))
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    alembic("downgrade", "0117", recusa="0118 recusado")
+    alembic("downgrade", "0115", recusa="0118 recusado")
     assert sql(owner_engine, "SELECT total FROM justos_cotacoes")[0].total == 5
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     try:
-        alembic("downgrade", "0117")
+        alembic("downgrade", "0115")
         for tabela in TABELAS:
             assert sql(owner_engine, "SELECT to_regclass(:t)", t=tabela)[0][0] is None
     finally:

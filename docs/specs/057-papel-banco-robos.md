@@ -148,6 +148,9 @@ qualificados; sem SQL dinâmico; `REVOKE ALL ... FROM PUBLIC, crm_app, crm_auth,
 `GRANT EXECUTE` só ao `crm_robo`; colunas de retorno explícitas, nunca `SELECT *`. As que recebem execução
 exigem também o dono da trava e recusam com `lease_perdida` se ela não for dele ou tiver vencido. As
 exceções, que atuam depois do fim da execução, são só as marcadas com † em 2.3; nenhuma devolve dado pessoal.
+Há mais uma, só no prazo: `robo_svc_concluir_envio` aceita a trava vencida se a execução ainda for `rodando`,
+do mesmo dono e com a intenção de clique gravada, para não perder o protocolo já lido. É seguro porque a
+linha fica travada e a recuperação limpa o dono e muda a situação: execução já recuperada é recusada.
 
 ### 2.3 Permissão por tabela e coluna
 
@@ -162,19 +165,21 @@ Direito direto do `crm_robo`: **nenhum** em todas as linhas. A tabela diz o que 
 | `robo_execucoes` | `robo_svc_progresso(execucao, dono, ...)` (Youse, MAPFRE `mapfre.py:357`) | documentos_enviados, provedor_rascunho_id | provedor_rascunho_id, documentos_enviados |
 | `robo_execucoes` | `robo_svc_desfecho(execucao)` † | situacao e motivo, só códigos | — |
 | `robo_execucoes` | `robo_svc_previa_aprovada(execucao, dono)` | prévia ligada à própria execução | — |
+| `robo_execucoes` | `robo_svc_motivo_finalizar(execucao, dono)`, antes de abrir o navegador | o código de `robo_motivo_finalizar`, ou nulo se pode finalizar | — |
 | `robo_execucoes` | `robo_svc_indeterminadas(seguradora)` e `robo_svc_busca_registrar(execucao, achado)` † (MAPFRE, Bradesco, Youse) | id, tenant_id, par_id, datas e o identificador de busca, só `envio_indeterminado` | reconciliacao_busca, só acrescenta |
 | `robo_execucoes` | `robo_svc_rascunhos_vencidos(seguradora)` † (MAPFRE `mapfre.py:520`) | id, provedor_rascunho_id | provedor_rascunho_id, só para limpar |
 | `robo_execucoes`, `coletas_bradesco` | `robo_svc_diagnostico_reservar` e `_gravar` † | contagem do dia, só como sim/não | passo, diagnostico |
+| `robo_execucoes` | `robo_svc_diagnostico_catalogo` †, para o motivo que o catálogo explica sem IA | — | diagnostico, só o que falta |
 | `pedidos_cadastro`, `pedido_dados_bancarios`, `pedido_socios`, `pedido_aceites` | `robo_svc_snapshot(execucao, dono)` | o conteúdo atual de `robo_snapshot` do par reivindicado, hash e status | — |
 | `pedido_documentos` | `robo_svc_documentos(execucao, dono)` | id, tipo, socio_id, storage_chave, mime, tamanho, sha256, só `situacao = 'ok'` do pedido reivindicado | — |
 | `pedido_seguradoras` | `robo_svc_sondagem_pares`, `_reservar`, `_gravar` (só Bradesco) | tenant_id, par, cnpj e o necessário para agendar, só `enviado` | sondagem_em, sondagem_resultado; conclusão via `robo_bradesco_concluir_sondagem` |
-| `pedido_seguradoras`, `pedido_historico` | `robo_svc_intencao`, `_concluir_envio`, `_indeterminado`, `_reconciliar` † | — | o que as funções de 0030 e 0052 já gravam |
+| `pedido_seguradoras`, `pedido_historico` | `robo_svc_intencao`, `_concluir_envio`, `_indeterminado`, `_reconciliar` † | — | o que as funções de 0030 e 0052 já gravam; se o par mudou durante o envio, também o protocolo, só na execução |
 | `seguradora_config` | `robo_svc_config(seguradora)` | tenant_id, versao, valores_fixos | **nenhuma** (`envio_real_ativo` e pausa seguem com o gestor) |
 | `robo_canario_execucoes` | `robo_svc_canario_estado`, `robo_svc_canario_gravar` | último resultado | uma linha, cancelando a fila só no caso atual |
 | `robo_pedidos` | `robo_svc_pedido_canario_*` | id do pedido pendente | situacao, trava, datas |
 | `robo_batimentos` | `robo_svc_bater`, `robo_svc_ultima_batida` | ultimo_em do próprio robô | a linha do robô |
-| `robo_rodadas*` | `robo_registrar_rodada` (já existe) | ids apagados pela retenção | uma rodada |
-| `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto |
+| `robo_rodadas*` | `robo_svc_registrar_rodada` † | ids apagados pela retenção, só do mesmo robô e inquilino | uma rodada, da própria execução ou do canário |
+| `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto; a linha do mês herda o teto da mais recente do mesmo inquilino e uso, ou US$ 20 |
 | `metlife_acoes`, `metlife_dados` | `robo_svc_metlife_*` | ação reivindicada, dados do par, **"solicitante ainda pode?" como sim/não** em vez de `usuarios` | situação e resultado da ação |
 
 Detalhes que a implementação precisa respeitar:
@@ -183,6 +188,21 @@ Detalhes que a implementação precisa respeitar:
   `robo_svc_intencao`, com as conferências de 0030.
 - **Diagnóstico depois do fim:** `[S]` alguns caminhos gravam o diagnóstico quando a trava já foi limpa.
   A função aceita trava viva ou execução encerrada há até 15 minutos, e só preenche o que está vazio.
+- **Histórico das rodadas:** `robo_registrar_rodada` (0058) aceita qualquer robô e inquilino e continua só do
+  dono. O `crm_robo` usa `robo_svc_registrar_rodada` (0115), e `historico.py` escolhe pelo papel da conexão.
+  - Com execução: inquilino, robô e pedido saem do banco, e o que for informado diferente é recusado. A rodada é
+    gravada depois de concluir, ou com a trava perdida, então não se exige trava viva: basta a execução ter
+    começado, a trava ou o fim ter no máximo 1 hora e o dono, se ainda houver, ser quem chama. O prazo não usa
+    `iniciado_em`, que no preparo guarda a hora da primeira tentativa. Se outro robô já tomou a execução, a
+    rodada `lease_perdida` do primeiro não é gravada; fica só o aviso no log.
+  - Sem execução: só `canario`, sem print, global ou do inquilino com pedido de canário concluído há até
+    15 minutos. `backup` e `bradesco` são recusados.
+  - A poda (3 últimas e 30 dias) alcança só o mesmo robô e inquilino; a dos demais é do expurgo diário.
+  - **Limite aceito:** o histórico não é prova contra um robô falho. Quem souber o id de uma execução encerrada
+    há até 1 hora pode gravar 3 rodadas falsas, e a poda apaga as verdadeiras daquele robô e inquilino. No
+    canário global não há janela nem execução que comprove, e todos os inquilinos veem o resultado.
+  - **Texto livre:** a máscara de e-mail e número continua no Python (`_sem_dado_pessoal`). A função só limita
+    o tamanho (resumo em 300 caracteres, detalhe em 64 KiB); não confere se há dado pessoal.
 - **Reconciliação automática:** só sai de `envio_indeterminado` ainda sem conferência humana, como em 0052, e a
   função nova aceita só execuções da MAPFRE. Um robô falho poderia registrar protocolo falso nesse estado; o
   histórico com origem robô permite achar e corrigir.
@@ -206,7 +226,7 @@ Os freios já existentes (queda de volume, fila de revisão, homologação da Ju
 
 #### 2.4.1 Arquivo de uma leitura e gravador (parte 17, pronta)
 Código em `cadastros/leitura_arquivo.py` (arquivo, sem banco) e `cadastros/leitura_gravador.py` (gravador,
-sem Playwright). O comando `leitura-portais` em produção ainda não usa o arquivo: a troca é a parte 18.
+sem Playwright). O comando `leitura-portais` usa os dois desde a parte 18 (2.4.2).
 
 **Arquivo.** JSON em UTF-8, um por leitura, em `~/.local/state/crm/listas-entregas/` (pasta 0700, arquivo
 0600), com o nome `<seguradora>_<tenant>_<leitura>.json`. A pasta é separada de `listas/` porque lá fica o
@@ -240,27 +260,66 @@ recusado, porque ele tem dado pessoal. Sobras de um processo que caiu são apaga
   banco, por inquilino e seguradora, impede dois gravadores ao mesmo tempo.
 - Aviso: o de sempre, por `_avisar`. Falha avisa na segunda do dia, como hoje.
 
-#### 2.4.2 O que a parte 18 precisa chamar
-1. **Trava do Chrome:** um só processo a segura da reserva à gravação, e os filhos não a pedem de novo (ela
-   travaria). Com a trava na mão, o gravador chama `_interromper_abandonadas` e depois `reservar`.
-2. **Navegador**, sem `MIGRATION_DATABASE_URL` no processo: recebe inquilino, seguradora e leitura, coleta com
-   `leitura_portais.coletor` e chama `leitura_arquivo.escrever`. Se a coleta falhar, não escreve arquivo e
-   devolve só o motivo. O gravador aceita apenas motivos de uma lista fechada e encerra com `_concluir`.
-3. **Reserva do login:** hoje `listas._reservar_login` usa o banco no meio da coleta, só quando a sessão caiu.
-   Reservar antes de toda leitura gastaria o único login do dia sem precisar, e a renda da Justos divide a mesma
-   reserva. Proposta: na primeira passada, a função entregue ao coletor só levanta
-   `FalhaLista("login_necessario")`; o gravador então faz a reserva no banco (com a trava da Youse entre
-   inquilinos) e, se conseguir, o navegador roda mais uma vez, com uma função de uso único: a primeira chamada
-   passa e a segunda levanta `FalhaLista("login_bloqueado")`. Motivo: o portal pode devolver ao login depois de
-   entrar, `listas._ler` chama a reserva de novo, e sem isso haveria um segundo login no dia. A parte 18 leva
-   teste disso. Reserva negada encerra em `login_bloqueado`; na Youse mantém o motivo de hoje,
-   `navegador_sem_login`, que não bloqueia o dia. O `login_necessario` da Youse chega como `FalhaVistoria`:
-   o lado do navegador trata `FalhaVistoria` além de `FalhaLista`. São no máximo duas passadas, com a mesma leitura reservada, e
-   `_reservar_login` muda para o gravador. `login_necessario` nunca é gravado como motivo final.
-4. **Gravador:** `gravar` para cada seguradora e, no fim da rodada, um só `_avisar` com todos os resultados,
-   porque o mesmo motivo não avisa duas vezes na mesma hora. Batimento e `_revincular_producao` também ficam aqui.
-5. **Ensaio (`--dry-run`):** hoje não reserva leitura, e o arquivo exige uma. A parte 18 decide como ensaiar.
-6. **Tela dos robôs:** incluir os motivos `arquivo_*` em `robos/fontes.py`; até lá aparece o texto genérico.
+#### 2.4.2 Navegador sem credencial (parte 18, pronta)
+O comando `leitura-portais` (`cadastros/leitura_portais.py`) é o gravador. Para cada lista ele abre um processo
+filho, `python -m app.cadastros.leitura_navegador`, que lê o portal e escreve o arquivo de 2.4.1. Argumentos,
+horários, freios, avisos e unit não mudaram.
+
+1. **Trava do Chrome:** só o gravador a segura, da reserva à gravação. O filho não a pede e não a herda. Com a
+   trava na mão, o gravador chama `_interromper_abandonadas` e, por seguradora, `reservar`, o filho e `gravar`.
+2. **Ambiente do filho:** lista do que passa (`HOME`, `PATH`, idioma, `XDG_*`, `WSL*`, `PYTHON*`, `PLAYWRIGHT_*` e
+   poucos outros), e não do que sai. Nenhuma variável de banco chega a ele, nem os outros segredos do serviço,
+   como Telegram e o segredo da Justos. Variável nova de que o navegador precise tem de entrar em `_AMBIENTE`.
+3. **Resposta do filho:** uma linha, `ok` ou um motivo de `leitura_arquivo.MOTIVOS_NAVEGADOR`. O filho filtra e o
+   gravador confere de novo; qualquer outra coisa vira `navegador_resposta_invalida`. A saída de erro é descartada,
+   porque pode citar dado do portal. Em `erro_inesperado` e na queda ao subir (`navegador_caiu`), a linha traz
+   também o nome da classe do erro: só letras, números e sublinhado, até 60 caracteres. O gravador registra esse
+   nome no log, nunca a mensagem nem o traceback.
+4. **Queda e demora:** cada passada tem até 10 minutos. Depois disso o filho recebe SIGTERM, para fechar a aba que
+   abriu, e em 10 segundos o grupo de processos dele é morto. A leitura termina em `falha`, com
+   `navegador_travado` ou `navegador_caiu`, e a próxima seguradora segue. O Chrome dos robôs continua aberto, como
+   sempre. Se o gravador morrer, o sistema encerra o filho (`PR_SET_PDEATHSIG`). O filho recebe o pid do
+   gravador e sai antes de usar o Chrome se ele já tiver morrido.
+5. **Login:** a primeira passada só responde `login_necessario` se a sessão caiu. O gravador reserva o login do
+   dia (`leitura_gravador._reservar_login`, com a trava da Youse entre inquilinos) e abre a segunda passada, com
+   uma permissão de uso único: se o portal devolver ao login depois de entrar, termina em `navegador_sem_login`,
+   sem segundo login, e o dia não fica bloqueado: a leitura seguinte vale se alguém entrar à mão.
+   Reserva negada termina em `login_bloqueado`; na Youse, em `navegador_sem_login`, que não bloqueia o dia. São
+   no máximo duas passadas na mesma leitura. `login_necessario` nunca é motivo final.
+   Na Youse a reserva também é feita antes de abrir a segunda passada, e não mais logo antes do botão: se essa
+   passada falhar antes do clique (Chrome fora do ar, demora), o login do dia fica gasto para todos os inquilinos
+   e para a vistoria, sem clique nenhum. O erro é para o lado seguro: nunca há dois logins no dia.
+6. **Fim da rodada:** um só `_avisar` com todos os resultados; batimento e `_revincular_producao` no gravador.
+   Erro não previsto em uma seguradora vira `erro_inesperado` nela e não para as outras. Erro de banco ainda para
+   a rodada, como antes.
+7. **Prazo da rodada:** 50 minutos, contados do começo do comando em relógio monotônico; a unit mata em 70. A
+   espera da trava (até 10 minutos) e cada passada usam no máximo o que resta.
+   - Uma passada só começa com o tempo dela inteiro pela frente (10 minutos e 10 segundos). Sem isso, a
+     seguradora sai como `pulada sem_tempo`. A mesma conta é feita antes de reservar o login, que então não é
+     gasto. A reserva da leitura é apagada: não conta entre as 2 do dia nem aparece como falha do portal.
+   - Receita e SUSEP: depois do prazo, a consulta vale como fora do ar e o corretor fica para a próxima leitura.
+     Só o pedido já aberto pode passar do prazo.
+   - Renda da Justos: só começa se couber (`pulada sem_tempo`, sem gastar tentativa). No prazo, ela é cortada no
+     próprio processo, por alarme: a tentativa fica `interrompida`, como em uma queda, e sai o aviso `justos_falha`.
+   - Batimento e avisos saem do mesmo jeito. Rodada em que faltou tempo bate `falha` e o comando sai com 1. Não
+     há aviso próprio no Telegram para seguradora pulada: isso pede um motivo novo em `robos/avisos.py`.
+8. **Ensaio (`--dry-run`):** o mesmo filho sem credencial entrega o arquivo em uma pasta temporária, apagada no
+   fim, com o número de leitura fixo 1, que não existe no banco. `leitura_gravador.ensaiar` faz as conferências
+   do arquivo, menos as que dependem da leitura reservada (hora e repetição), e as regras sem gravar. A única
+   escrita possível é a de antes: com a sessão caída, a reserva do login do dia, porque o login é real.
+
+**O que ainda falta.**
+- A renda da Justos roda no fim do mesmo comando e ainda abre o navegador no processo que tem a credencial: ela
+  usa o banco entre as leituras. Sai nas partes 19 e 20. Até lá, com a coleta da Justos ligada, o serviço não
+  cumpre a regra inteira.
+- O filho roda com o mesmo usuário do sistema. Ele não recebe a senha, mas um invasor com execução de código
+  poderia ler os arquivos desse usuário ou o ambiente do processo pai. Só a pergunta 3 fecha isso.
+
+**Como voltar atrás.** Publicar de novo o código anterior à parte 18 e nada mais: não há migração, variável nem
+mudança na unit. As tabelas, a trava do Chrome e a pasta `listas/` são as mesmas nas duas versões. Se a troca
+acontecer no meio de uma rodada, a leitura aberta é encerrada como `interrompida` na rodada seguinte. O código
+antigo não olha `~/.local/state/crm/listas-entregas/`: se sobrar arquivo lá, apague a pasta, porque ele tem dado
+pessoal. Motivos novos já gravados aparecem na tela com o texto genérico.
 
 ## 3. O que o papel não alcança, e a prova
 
@@ -281,7 +340,7 @@ tem de ser o SQLSTATE 42501, para "zero linhas" não passar por sucesso.
 | Esquema, papéis, tabelas temporárias | `test_robo_sem_ddl_nem_papeis`: `CREATE`, `ALTER`, `SET ROLE` para cada papel; `pg_has_role` falso para todos; atributos do papel |
 | Qualquer coisa nova | `test_lista_fechada_do_robo`: compara o catálogo (`has_table_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_function_privilege` em `public`) com uma lista fixa; função nova sem `REVOKE` de `PUBLIC` ou `GRANT` novo quebra o CI |
 
-Lista esperada: zero tabelas, visões e sequências. Funções: as `robo_svc_*`, `robo_registrar_rodada`,
+Lista esperada: zero tabelas, visões e sequências. Funções: as `robo_svc_*`,
 `robo_bradesco_concluir_sondagem` (se não for embrulhada) e as auxiliares já abertas a `PUBLIC`, cada uma
 com motivo escrito no teste, no estilo de `tests/test_privilegios_db.py`.
 
@@ -289,6 +348,26 @@ com motivo escrito no teste, no estilo de `tests/test_privilegios_db.py`.
 sistema e guardam anexos em disco. Quem controlar o processo ainda alcança o que esse usuário alcança. O
 ganho completo depende também do isolamento do sistema (pergunta 3). E o `crm_robo` é comum aos robôs:
 um deles pode reivindicar a fila de outro (pergunta 1).
+
+**Mais dois limites do papel único.** Qualquer robô pode gravar um canário bom para qualquer inquilino e
+seguradora. Isso derruba só essa barreira: a aprovação do gestor, o envio real ligado e o hash continuam
+valendo. E, nos 15 minutos depois do fim de uma execução, quem souber o id grava o passo e o diagnóstico
+dela, mesmo de outro inquilino, porque a trava já foi limpa; os ids vêm da fila comum. O mesmo vale para a
+rodada do histórico, até 1 hora depois do fim. O banco confere o
+formato do que é gravado, não a autoria. Só um papel por robô (pergunta 1) reduz os dois.
+
+**Diagnóstico recusado no fim do preparo.** `robo_svc_concluir_preparo` recusa a conclusão inteira se o
+diagnóstico estiver fora do formato (`parametro_invalido`). O robô repete a conclusão com o diagnóstico
+nulo e registra a recusa no log; sem isso, a execução volta à fila e termina em `tentativas`, sem o motivo
+real. O mesmo vale para `robo_svc_abortar`. Regra das partes 8 a 12.
+
+**Falta de permissão com o pedido em mãos.** Com 42501 ou 42883 o pedido não vai à revisão manual, mas a
+tentativa é gasta. No preparo, a execução volta à fila quando a trava vence (40 minutos) e, na terceira vez,
+termina em `erro`/`tentativas`; corrigida a permissão, o preparo precisa ser pedido de novo. No envio há uma
+tentativa só: nada é clicado, a execução termina em `abortada`/`lease_vencida`, o par continua em
+`pronto_para_envio` e o gestor confirma de novo. O painel da Excelsior fica em erro até a mesma etapa
+provar que a permissão voltou, ou até o robô ser reiniciado: no preparo, uma execução concluída com a trava;
+no envio, só um `enviado`. Fila vazia, aborto, pausa e trava perdida não limpam o erro.
 
 ## 4. Migração em fases
 
@@ -354,6 +433,9 @@ N/A. Um robô parado por falta de permissão aparece pelo batimento, que já exi
 - `ROBO_DATABASE_URL` aponta para o dono → não sobe, com o nome do papel e sem a URL.
 - Função nova existe e o `GRANT` foi esquecido → erro 42501, robô em erro no painel; não vira fila vazia.
 - Trava vence durante o preenchimento → a gravação é recusada com `lease_perdida`; nada é sobrescrito.
+- Trava vence antes do clique → `robo_svc_abortar` e `robo_svc_devolver` também são recusadas, nos dois papéis. O
+  motivo real (`ja_cadastrado`, por exemplo) vira `abortada`/`lease_vencida`, e o robô pausado nesse momento
+  perde a confirmação do gestor, que confirma de novo. Nada é enviado.
 - Intenção de clique gravada e o robô é trocado de papel → a recuperação marca `envio_indeterminado`, como hoje.
 - Dois robôs, um em cada papel, na mesma fila → permitido na transição; a trava da linha é a mesma.
 - Release nova com banco antigo → o `atualizar.sh` migra antes de trocar a release.
@@ -392,18 +474,31 @@ N/A. Nenhuma fonte nova.
 4. **Funções do finalizar:** intenção, conclusão, indeterminado, abortar, devolver, prévia aprovada.
 5. **Funções de apoio:** canário, pedido de canário, batimento, diagnóstico; teste de lista fechada e seção 3.
 6. **Núcleo Python** (`excelsior.py`, `finalizar.py`, `diagnostico.py`, `canario.py`, `batimento.py`), testes nos dois papéis.
+   Feita (t414i, t414m). O histórico sai igual nos dois papéis: como `crm_robo`, por `robo_svc_registrar_rodada`
+   (0115), com a execução e o dono que o núcleo passa. Continua em SQL direto, só do dono, e cada item precisa sair antes da troca do robô que o usa:
+   - Avisos do gasto da IA (80% e excedente), que leem `orcamento_ia`: parte 16.
+   - `devolver_a_fila` da Youse com a intenção já gravada: parte 11.
+   - Motivo e campos em `registrar_rodada_envio`, quando o robô não informa o desfecho: partes 8 a 12.
+   - Rodada do preparo: cada robô passa `execucao` e `dono` a `historico.registrar_execucao`, senão o `crm_robo`
+     a recusa. A do envio já passa: partes 8 a 14.
+   - Falta de permissão em Suhai, Bradesco, Youse e MAPFRE: eles ainda não usam `batimento.sem_acesso`. Um 42501
+     iria à revisão manual como `tela`, ou abortaria o envio sem clicar, com o painel em ok: `barreira_falhou`
+     em Suhai e Youse, `tela` no Bradesco e `transporte_fora` na MAPFRE. Cada um
+     precisa subir o erro e mostrá-lo no painel, como a Excelsior, antes de trocar de papel: partes 8 a 12.
+   - Diagnóstico de `coletas_bradesco` e batida dos serviços que não são robôs de cadastro: seguem com o dono.
 7. **Units:** ajuste por robô, guia de troca e de volta. Habilita a fase 2.
 8. **Suhai.**
 9. **Bradesco cadastro:** funções da sondagem.
 10. **Bradesco cadastro:** código e testes.
-11. **Youse.**
+11. **Youse.** Antes de trocar de papel, falta o `fim()` de `youse.py` chamar `_indeterminado` quando ela é
+    pausada com a intenção já gravada: `robo_svc_devolver` recusa, e a execução vai a `faltam_documentos`.
 12. **MAPFRE.**
 13. **Zurich**, com o orçamento de IA.
 14. **MetLife:** funções, com a troca da leitura de `usuarios` por sim/não.
 15. **MetLife:** código; o expurgo dela passa para o expurgo diário, que já é do dono.
 16. **Avisos.**
 17. **Leitura de portais:** formato do arquivo e gravador com validação.
-18. **Leitura de portais:** navegador sem credencial.
+18. **Leitura de portais:** navegador sem credencial. **Pronta** (2.4.2); a renda da Justos fica para 19 e 20.
 19. **Justos:** gravador.
 20. **Justos:** navegador sem credencial.
 21. **Vistoria e listas.**

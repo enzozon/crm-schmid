@@ -6,6 +6,8 @@ base_corretores.leitura_portal, com os mesmos freios. Não pode importar Playwri
 """
 
 import csv
+import math
+import time
 from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
@@ -54,20 +56,45 @@ def registros_de(seguradora: str, linhas: list[Linha]) -> list[RegistroFonte]:
         return ler_coletado(arquivo, sem_status=seguradora in _SEM_STATUS)
 
 
-class Consultas:
-    """Receita e SUSEP de verdade, sempre renovadas (ajuste 6)."""
+class _SemTempo(Exception):
+    pass
 
-    def __init__(self, http: httpx.Client, cache: Path = _CACHE) -> None:
+
+class Consultas:
+    """Receita e SUSEP de verdade, sempre renovadas (ajuste 6).
+
+    prazo: instante de time.monotonic. Depois dele a consulta conta como fora do ar, e o corretor
+    fica para a próxima leitura. Só o pedido já aberto pode passar do prazo."""
+
+    def __init__(
+        self, http: httpx.Client, cache: Path = _CACHE, *, prazo: float = math.inf
+    ) -> None:
         self.http = http
+        self.prazo = prazo
         self.receita_dir = cache / "receita"
         for pasta in (cache, self.receita_dir):
             pasta.mkdir(parents=True, mode=0o700, exist_ok=True)
 
+    def _dormir(self, segundos: float) -> None:
+        if time.monotonic() + segundos >= self.prazo:
+            raise _SemTempo
+        time.sleep(segundos)
+
     def receita(self, cnpj: str) -> DadosReceita | None:
-        return consultar_receita(cnpj, self.receita_dir, self.http, renovar=True)
+        try:
+            self._dormir(0)
+            return consultar_receita(
+                cnpj, self.receita_dir, self.http, dormir=self._dormir, renovar=True
+            )
+        except _SemTempo:
+            return None
 
     def susep(self, documento: str) -> RegistroSusep | None | Literal["falha"]:
-        return consultar_susep(documento, None, self.http, renovar=True)
+        try:
+            self._dormir(0)
+            return consultar_susep(documento, None, self.http, dormir=self._dormir, renovar=True)
+        except _SemTempo:
+            return "falha"
 
 
 def pular(historico: list[tuple[str, str | None]]) -> str | None:
@@ -109,6 +136,35 @@ def _interromper_abandonadas(engine: Engine, tenant: UUID) -> None:
         )
 
 
+def _reservar_login(engine: Engine, tenant: UUID, seguradora: str) -> None:
+    with engine.begin() as conn:
+        if seguradora == "youse":
+            # A sessão da Youse é compartilhada pelos serviços e pelos tenants.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('crm.login.youse'))"))
+            if conn.scalar(
+                text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM controle_leitura_portal
+                    WHERE seguradora = 'youse'
+                      AND dia_login = (now() AT TIME ZONE 'America/Sao_Paulo')::date
+                )
+            """)
+            ):
+                raise FalhaLista("login_bloqueado")
+        reservado = conn.execute(
+            text("""
+            INSERT INTO controle_leitura_portal (tenant_id, seguradora, dia_login)
+            VALUES (:t, :s, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
+            ON CONFLICT (tenant_id, seguradora) DO UPDATE SET dia_login = EXCLUDED.dia_login
+            WHERE controle_leitura_portal.dia_login IS DISTINCT FROM EXCLUDED.dia_login
+            RETURNING dia_login
+        """),
+            {"t": tenant, "s": seguradora},
+        ).first()
+        if reservado is None:
+            raise FalhaLista("login_bloqueado")
+
+
 def _iniciar(engine: Engine, tenant: UUID, seguradora: str) -> int | None:
     with engine.begin() as conn:
         id_: int | None = conn.execute(
@@ -119,6 +175,18 @@ def _iniciar(engine: Engine, tenant: UUID, seguradora: str) -> int | None:
             {"t": tenant, "s": seguradora},
         ).scalar_one_or_none()
         return id_
+
+
+def _desistir(engine: Engine, tenant: UUID, leitura: int) -> None:
+    """Reserva desfeita por falta de tempo: não gasta uma das leituras do dia."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "DELETE FROM leituras_portal"
+                " WHERE tenant_id = :t AND id = :id AND situacao = 'rodando'"
+            ),
+            {"t": tenant, "id": leitura},
+        )
 
 
 def _concluir(
@@ -253,6 +321,48 @@ def reservar(
     return leitura, None
 
 
+def _ler_entrega(
+    arquivo: Path, tenant: UUID, seguradora: str, leitura: int
+) -> leitura_arquivo.Entrega:
+    entrega = leitura_arquivo.ler(arquivo)
+    if entrega.tenant != tenant:
+        raise FalhaLista("arquivo_outro_inquilino")
+    if entrega.seguradora != seguradora:
+        raise FalhaLista("arquivo_outra_seguradora")
+    if entrega.leitura != leitura:
+        raise FalhaLista("arquivo_outra_leitura")
+    return entrega
+
+
+def ensaiar(
+    engine: Engine,
+    tenant: UUID,
+    seguradora: str,
+    leitura: int,
+    consultas: lp.Consultas,
+    *,
+    entregas: Path,
+    pasta: Path = leitura_arquivo._PASTA,
+) -> Resultado:
+    """--dry-run: as mesmas conferências e regras sobre o arquivo, sem leitura no banco e sem
+    gravar. `leitura` só dá nome ao arquivo; quem chama apaga `entregas`."""
+    arquivo = leitura_arquivo.caminho(entregas, tenant, seguradora, leitura)
+
+    def coletor(_: str) -> Coleta:
+        entrega = _ler_entrega(arquivo, tenant, seguradora, leitura)
+        return entrega.linhas, entrega.total
+
+    return aplicar_coleta(
+        engine,
+        tenant,
+        seguradora,
+        consultas,
+        True,
+        coletor,
+        processar=partial(leitura_arquivo.processar, pasta=pasta),
+    )
+
+
 def gravar(
     engine: Engine,
     tenant: UUID,
@@ -287,13 +397,7 @@ def gravar(
                 return "falha", "leitura_nao_aberta", None, Counter()
             try:
                 try:
-                    entrega = leitura_arquivo.ler(arquivo)
-                    if entrega.tenant != tenant:
-                        raise FalhaLista("arquivo_outro_inquilino")
-                    if entrega.seguradora != seguradora:
-                        raise FalhaLista("arquivo_outra_seguradora")
-                    if entrega.leitura != leitura:
-                        raise FalhaLista("arquivo_outra_leitura")
+                    entrega = _ler_entrega(arquivo, tenant, seguradora, leitura)
                     if not aberta.iniciada_em <= entrega.coletada_em <= aberta.agora:
                         raise FalhaLista("arquivo_fora_da_hora")
                     # queda entre aplicar e encerrar: a leitura segue aberta, mas a lista já valeu

@@ -406,7 +406,7 @@ def _enviar(
     if motivo is not None:
         return fin._fim_antes(engine, execucao, dono, "abortada", motivo)
     snap, dados_sha256, status = base.snapshot(
-        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id)
+        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id, dono)
     )
     mid = me.message_id(execucao.id)
     rascunho: str | None = None
