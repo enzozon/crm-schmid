@@ -9,18 +9,19 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, CDPSession, Page, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from app.cadastros import listas
 from app.cadastros.listas import FalhaLista
 from app.ezze import leitura
+from app.ezze.coletor import Falha
 from tests.ezze_ficticio import API, BASE, CNPJ, CPF, CPF_SEGURADO, SEGURADO, Portal, numero
 
 HOJE = date(2026, 12, 26)
@@ -352,6 +353,88 @@ def test_janela_que_nao_grava_tambem_encerra(rodar: Rodar, portal: Portal, pagin
     assert pagina.context.pages == [pagina]
 
 
+def alvos(sessao: CDPSession) -> set[str]:
+    return {t["targetId"] for t in sessao.send("Target.getTargets")["targetInfos"]}
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("opcoes", ["", ", '_blank', 'noopener'"])
+def test_janela_lenta_do_fim_do_bloco_e_fechada_ainda_com_a_guarda(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    monkeypatch: pytest.MonkeyPatch,
+    opcoes: str,
+) -> None:
+    """O `popup` só chega com a primeira resposta da janela, quando a guarda já teria saído."""
+    portal.apolices = {}
+    contexto = pagina.context
+    assert contexto.browser
+    sessao = contexto.browser.new_browser_cdp_session()
+
+    def demorar(route: Route) -> None:
+        pagina.wait_for_timeout(2000)
+        with suppress(PlaywrightError):  # a janela já foi fechada
+            route.fallback()
+
+    contexto.route("**/?janela", demorar)
+    contexto.add_init_script(f"if (location.search === '?janela') {_GRAVAR}")
+    pagina.evaluate(
+        "url => addEventListener('hashchange', () => {"
+        f" if (location.hash === '#/recibos') window.open(url{opcoes}) }})",
+        f"{BASE}?janela",
+    )
+    antes = alvos(sessao)
+    ao_sair: list[set[str]] = []
+    tirar = BrowserContext.unroute
+
+    def espiar(self: BrowserContext, *args: Any) -> None:
+        ao_sair.append(alvos(sessao))
+        tirar(self, *args)
+
+    monkeypatch.setattr(BrowserContext, "unroute", espiar)
+    codigo = rodar()[0]["codigo"]
+    pagina.wait_for_timeout(2500)
+    assert portal.outros == []
+    assert codigo == "formato_novo"
+    assert ao_sair == [antes]  # fechada antes de a guarda sair
+    assert contexto.pages == [pagina]
+    sessao.detach()
+
+
+@pytest.mark.navegador
+def test_janela_que_a_aba_ja_tinha_aberto_antes_fica(rodar: Rodar, pagina: Page) -> None:
+    with pagina.expect_popup() as aberta:
+        pagina.evaluate("() => { window.open('https://outro.exemplo.test/antiga') }")
+    assert rodar()[0]["codigo"] == "ok"
+    assert pagina.context.pages == [pagina, aberta.value]
+
+
+@pytest.mark.navegador
+def test_sessoes_cdp_sao_soltas_no_fim(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    abertas: list[CDPSession] = []
+
+    def anotar(classe: Any, nome: str) -> None:
+        original = getattr(classe, nome)
+
+        def abrir(*args: Any) -> CDPSession:
+            abertas.append(original(*args))
+            return abertas[-1]
+
+        monkeypatch.setattr(classe, nome, abrir)
+
+    anotar(Browser, "new_browser_cdp_session")
+    anotar(BrowserContext, "new_cdp_session")
+    portal.ganchos[LISTA] = lambda corpo: (500, {})
+    assert rodar()[0]["codigo"] == "erro_portal"
+    assert abertas
+    for sessao in abertas:
+        with pytest.raises(PlaywrightError):
+            sessao.send("Target.getTargets")
+
+
 @pytest.mark.navegador
 def test_iframe_e_barrado(rodar: Rodar, portal: Portal, pagina: Page) -> None:
     na_primeira_lista(
@@ -617,6 +700,40 @@ def test_antiga_e_procurada_primeiro_na_corretora_que_a_listou(
 
 
 @pytest.mark.navegador
+def test_antigas_da_mesma_corretora_sao_procuradas_de_uma_ponta_a_outra(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    antigas = {numero(5): "2026-04-10", numero(6): "2026-02-11", numero(7): "2026-06-12"}
+    portal.apolices = {9001: list(antigas.items())}
+    resumo, pacote = rodar("--conhecidas", conhecidas(tmp_path, antigas, list(antigas)))
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 0)
+    assert set(pacote["apolices"]) == set(antigas)
+    # três listas do período, uma procura e a reabertura da lista para cada apólice
+    assert portal.contar()[LISTA] == 3 + 1 + 3
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("teto", [1500, 8])
+def test_antiga_achada_leva_a_corretora_onde_foi_achada(
+    rodar: Rodar, portal: Portal, tmp_path: Path, teto: int
+) -> None:
+    """Também quando o teto corta antes de abri-la: a procura já foi feita."""
+    portal.apolices[9002] = [(numero(5), "2026-03-10")]
+    arquivo = conhecidas(
+        tmp_path,
+        {numero(n): "2026-12-01" for n in (1, 2, 3, 4)}
+        | {numero(5): "2026-03-10", numero(7): "2026-03-10"},
+        [numero(5), numero(7)],
+        "77",
+    )
+    resumo, pacote = rodar("--conhecidas", arquivo, "--teto", str(teto))
+    assert resumo["codigo"] == ("ok" if teto == 1500 else "incompleta")
+    assert set(pacote["apolices"]) == ({numero(5)} if teto == 1500 else set())
+    pf = "pf-" + hashlib.sha256(CPF.encode()).hexdigest()[:12]
+    assert pacote["refazer_encontradas"] == {numero(5): pf}  # nem a do período, nem a que sumiu
+
+
+@pytest.mark.navegador
 def test_portal_vazio_com_apolice_conhecida_no_periodo(
     rodar: Rodar, portal: Portal, tmp_path: Path
 ) -> None:
@@ -703,6 +820,28 @@ def test_tela_que_some_por_causa_da_guarda_diz_formato_novo(
     assert portal.outros == []
 
 
+@pytest.mark.navegador
+def test_sessao_que_cai_por_causa_da_guarda_diz_formato_novo(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A gravação é barrada no meio da própria conferência da sessão."""
+    conferir = listas._sessao
+    vezes: list[int] = []
+
+    def cair(pg: Page) -> None:
+        vezes.append(1)
+        if len(vezes) == 3:
+            pg.evaluate(
+                f"async () => {{ await {_GRAVAR};"
+                " document.body.innerHTML = '<input type=password>' }"
+            )
+        conferir(pg)
+
+    monkeypatch.setattr(listas, "_sessao", cair)
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.outros == []
+
+
 # 7b. sinal
 
 
@@ -727,6 +866,69 @@ def test_sinal_no_bloco_devolve_a_aba_e_gera_pacote(
     pagina.evaluate(f"() => {_GRAVAR}")
     assert portal.outros == [("POST", "gravar")]  # a guarda saiu
     assert signal.getsignal(sinal) == antes
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("onde", ["no_passo", "ao_soltar_a_aba"])
+def test_sinal_que_mata_o_driver_sai_como_interrompida(
+    rodar: Rodar, monkeypatch: pytest.MonkeyPatch, onde: str
+) -> None:
+    """Sinal no grupo inteiro: o driver morre junto e o erro dele é `Exception` comum."""
+
+    def morrer(*_: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise Exception("Connection closed while reading from the driver")
+
+    if onde == "no_passo":
+        monkeypatch.setattr(leitura._Tela, "_esperar", morrer)
+    else:
+        na_aba = listas.ler_na_aba
+
+        def soltar(*args: Any) -> None:
+            with suppress(Falha):
+                na_aba(*args)
+            raise Exception("Connection closed while reading from the driver")
+
+        monkeypatch.setattr(leitura._Tela, "_esperar", morrer)
+        monkeypatch.setattr(listas, "ler_na_aba", soltar)
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "interrompida"
+
+
+@pytest.mark.navegador
+def test_sinal_nao_encobre_gravacao_ja_barrada(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    portal.apolices = {}
+
+    def parar(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return 200, {}
+
+    portal.ganchos["obter-aviso"] = parar
+    pagina.evaluate(
+        "() => addEventListener('hashchange', async () => { if (location.hash === '#/recibos')"
+        f" {{ await {_GRAVAR}; api('Conta/obter-aviso', {{}}) }} }})"
+    )
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.contar()["obter-aviso"] == 1
+
+
+def test_segundo_sinal_na_espera_nao_interrompe_o_pacote() -> None:
+    rodada = leitura.Rodada((HOJE, HOJE), leitura.Conhecidas())
+    with pytest.raises(Falha, match="interrompida"):
+        rodada.interromper()
+    rodada.interromper()  # o pacote da falha ainda está por gravar
+
+
+def test_sinal_ao_gravar_nao_perde_o_pacote(rodar: Rodar, monkeypatch: pytest.MonkeyPatch) -> None:
+    gravar = os.fsync
+
+    def com_sinal(descritor: int) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        gravar(descritor)
+
+    monkeypatch.setattr(listas, "ler_na_aba", lambda *_: 1 / 0)
+    monkeypatch.setattr(os, "fsync", com_sinal)
+    assert rodar()[1]["falha"] == "falha_na_coleta"
 
 
 @pytest.fixture

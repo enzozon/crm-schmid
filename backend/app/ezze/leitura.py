@@ -25,8 +25,8 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from playwright.sync_api import CDPSession, Page, Request, Response, Route
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Request, Response, Route
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 from app.cadastros import listas
@@ -52,6 +52,7 @@ PRAZO_S: float = 30
 ULTIMO_PASSO_S: float = 200
 FIM_DO_BLOCO_S: float = 250
 ASSENTAR_S: float = 5  # chamadas da tela de volta, antes de tirar a guarda
+FECHAR_S: float = 5  # para as janelas abertas pela aba sumirem
 ENTRE_BLOCOS_S: float = 10  # quem espera a trava tenta a cada 5 s
 MAX_PAGINAS = 1000
 DIAS_GUARDADOS = 30
@@ -180,7 +181,8 @@ class _Tela:
     erro: str | None = None  # visto por um ouvinte; vira falha na próxima conferência
     pedidos: list[_Pedido] = field(default_factory=list)  # só os feitos depois do último gesto
     no_ar: set[Request] = field(default_factory=set)
-    janelas: list[Page] = field(default_factory=list)  # abertas por esta aba
+    alvos: set[str] = field(default_factory=set)  # esta aba e as janelas que saíram dela
+    janelas: set[str] = field(default_factory=set)  # abertas por esta aba durante o bloco
     ultima: float = 0
     periodo: Periodo | None = None  # o que está preenchido na tela de consulta
 
@@ -191,9 +193,34 @@ class _Tela:
             self.erro = "formato_novo"
             route.abort()
 
-    def _na_janela(self, janela: Page) -> None:
-        self.erro = "formato_novo"
-        self.janelas.append(janela)  # quem fecha é o fim do bloco, ainda com a guarda
+    def _no_alvo(self, evento: Corpo) -> None:
+        """Avisa na criação; o `popup` do Playwright só vem com a primeira resposta da janela."""
+        alvo = evento["targetInfo"]
+        if alvo.get("openerId") in self.alvos:
+            self.erro = "formato_novo"
+            self.alvos.add(alvo["targetId"])
+            self.janelas.add(alvo["targetId"])  # quem fecha é o fim do bloco, ainda com a guarda
+
+    def _vigiar_janelas(self, navegador: CDPSession) -> None:
+        # antes de saber qual é esta aba: os alvos que já existem também são anunciados
+        navegador.on("Target.targetCreated", self._no_alvo)
+        navegador.send("Target.setDiscoverTargets", {"discover": True})
+        aba = self.pagina.context.new_cdp_session(self.pagina)
+        self.alvos.add(aba.send("Target.getTargetInfo")["targetInfo"]["targetId"])
+        aba.detach()
+
+    def _fechar_janelas(self, navegador: CDPSession) -> None:
+        """Só volta com elas fechadas: `closeTarget` responde antes de a janela sumir."""
+        limite = time.monotonic() + FECHAR_S
+        while time.monotonic() < limite:
+            alvos = navegador.send("Target.getTargets")["targetInfos"]
+            abertas = self.janelas & {alvo["targetId"] for alvo in alvos}
+            if not abertas:
+                return
+            for janela in abertas:
+                with suppress(PlaywrightError):  # sumiu entre as duas chamadas
+                    navegador.send("Target.closeTarget", {"targetId": janela})
+            time.sleep(0.05)
 
     def _no_pedido(self, pedido: Request) -> None:
         partes = urlsplit(pedido.url)
@@ -238,13 +265,15 @@ class _Tela:
             ("response", self._na_resposta),
             ("requestfinished", self._no_fim),
             ("requestfailed", self._na_queda),
-            ("popup", self._na_janela),
         ]
+        assert contexto.browser is not None
+        navegador = contexto.browser.new_browser_cdp_session()
         try:
             # no contexto: a rota da aba não cobre a janela que ela abre
             contexto.route(_EZZE, self._guardar)
             for evento, ouvinte in ouvintes:
                 self.pagina.on(evento, ouvinte)
+            self._vigiar_janelas(navegador)
             yield
         finally:
             try:
@@ -257,12 +286,13 @@ class _Tela:
             except PlaywrightError:
                 pass  # a falha que interessa é a do bloco
             finally:
-                for janela in self.janelas:
-                    with suppress(PlaywrightError):
-                        janela.close()
-                for evento, ouvinte in ouvintes:
-                    self.pagina.remove_listener(evento, ouvinte)
-                contexto.unroute(_EZZE, self._guardar)
+                try:
+                    self._fechar_janelas(navegador)
+                finally:
+                    for evento, ouvinte in ouvintes:
+                        self.pagina.remove_listener(evento, ouvinte)
+                    contexto.unroute(_EZZE, self._guardar)
+                    navegador.detach()
 
     def conferir(self) -> None:
         if self.erro:
@@ -419,6 +449,7 @@ class Rodada:
     blocos: int = 0
     incompleta: bool = False
     tela: _Tela | None = None  # a do bloco em curso
+    erro: str | None = None  # causa já sabida, se soltar o Chrome também falhar
     encerrada: bool = False  # daqui em diante um sinal não interrompe: falta gravar o pacote
 
     def interromper(self, *_: object) -> None:
@@ -429,7 +460,8 @@ class Rodada:
             self.tela.erro = self.tela.erro or "interrompida"
         else:
             self.encerrada = True
-            raise Falha("interrompida")
+            self.erro = "interrompida"
+            raise Falha(self.erro)
 
     def _antigas(self) -> list[str]:
         """A refazer e fora da lista do período."""
@@ -524,14 +556,16 @@ class Rodada:
                     self._passo(tela)
                     passos += 1
                     falta = self._falta(self.chamadas + tela.chamadas)
-        except (PlaywrightError, FalhaLista):
-            if tela.erro:  # a tela pode ter sumido por causa da guarda: a causa vem antes
+        except Exception as erro:
+            # a tela pode ter sumido por causa da guarda, ou o driver pelo sinal: a causa vem antes
+            if tela.erro:
                 raise Falha(tela.erro) from None
-            raise
-        except _FimDoBloco:
+            if not isinstance(erro, _FimDoBloco):
+                raise
             if not passos:  # repetir daria no mesmo
                 raise Falha("tempo_esgotado") from None
         finally:
+            self.erro = tela.erro
             self.chamadas += tela.chamadas
             self.tela = None
         if tela.erro:
@@ -549,19 +583,24 @@ class Rodada:
     def pacote(self) -> dict[str, Any]:
         assert self.corretoras is not None
         ini, fim = self.periodo
+        pacote = montar_pacote(
+            self.corretoras,
+            self.listas,
+            self.apolices,
+            conhecidas=self.conhecidas.apolices.keys(),
+            crm_tem_apolice=any(ini <= c.emissao <= fim for c in self.conhecidas.apolices.values()),
+            incompleta=self.incompleta,
+        )
         return {
-            **montar_pacote(
-                self.corretoras,
-                self.listas,
-                self.apolices,
-                conhecidas=self.conhecidas.apolices.keys(),
-                crm_tem_apolice=any(
-                    ini <= c.emissao <= fim for c in self.conhecidas.apolices.values()
-                ),
-                incompleta=self.incompleta,
-            ),
+            **pacote,
             # com o teto, quem não foi achada pode só não ter sido procurada
             "refazer_nao_encontradas": [] if self.incompleta else self._antigas(),
+            # fora do período, `listadas` não diz em qual corretora ela está
+            "refazer_encontradas": {
+                n: self.codigos[pessoa]
+                for n, (pessoa, _) in self.onde.items()
+                if n not in pacote["listadas"]
+            },
         }
 
 
@@ -608,7 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     except (Falha, FalhaLista) as erro:
         falha = str(erro)
     except Exception:  # a mensagem pode ter conteúdo do portal: sai só o código
-        falha = "falha_na_coleta"
+        falha = rodada.erro or "falha_na_coleta"
     rodada.encerrada = True
     agora = datetime.now(UTC)
     cabecalho = {
