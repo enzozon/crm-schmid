@@ -155,3 +155,48 @@ export function rotular<T>(
   }
   return rotulos;
 }
+
+const FALTA: Record<NonNullable<Corretora['falta']>, string> = {
+  cidade: 'Falta a cidade',
+  rua: 'Falta a rua',
+  numero: 'Falta o número',
+  rua_nao_achada: 'Rua não encontrada: confira a escrita',
+  cpf: 'Pessoa física: fica só no bairro',
+};
+
+export function oQueFalta(c: Corretora) {
+  if (c.falta) return FALTA[c.falta];
+  return c.grupo === 'sem_localizacao' ? FALTA.cidade : 'Falta conferir o endereço';
+}
+
+const soma = (lista: Corretora[]) => lista.reduce((s, c) => s + (c.realizado ?? 0), 0);
+const semPino = (c: Corretora) => c.grupo !== 'fora_es' && !exata(c);
+
+export function semEndereco(ranking: Corretora[]) {
+  const cidades = new Map<string, Corretora[]>();
+  const lista = ranking.filter(semPino);
+  for (const c of lista) {
+    const cidade = c.municipio ?? 'Sem cidade';
+    cidades.set(cidade, [...(cidades.get(cidade) ?? []), c]);
+  }
+  return {
+    total: lista.length,
+    cidades: [...cidades]
+      .map(([cidade, itens]) => ({ cidade, itens, realizado: soma(itens) }))
+      .sort((a, b) => b.realizado - a.realizado || a.cidade.localeCompare(b.cidade, 'pt-BR')),
+  };
+}
+
+/** As parcelas que somam o total da Visão Geral. */
+export function conta({ ranking, faixas, kpis, escopo }: RegioesProducao): [string, number | null][] {
+  const naoVinculada = faixas.sem_localizacao.nao_vinculado;
+  const diferenca = escopo === 'grupo' ? faixas.diferenca_nao_discriminada : null;
+  return [
+    ['Nos pinos', soma(ranking.filter(exata))],
+    ['Sem endereço exato', soma(ranking.filter(semPino))],
+    ['Fora do ES', soma(ranking.filter((c) => c.grupo === 'fora_es'))],
+    ...(naoVinculada ? [['Não vinculada', naoVinculada] as [string, number]] : []),
+    ...(diferenca ? [['Diferença não discriminada', diferenca] as [string, number]] : []),
+    ['Total da Visão Geral', kpis.total?.valor ?? null],
+  ];
+}

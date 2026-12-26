@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { RegioesProducao } from '../../../api/producao';
 import {
   agrupar,
+  conta,
   exata,
   pixel,
   rotular,
+  semEndereco,
   separar,
   zoomDeRua,
   type Corretora,
@@ -86,5 +89,38 @@ describe('pinos do mapa', () => {
       ancora: 'start',
       desvio: [15, 0],
     });
+  });
+});
+
+describe('sem endereço exato', () => {
+  const ranking = [
+    um('a', { realizado: 1000 }),
+    um('b', { realizado: 500, precisao: 4, falta: 'cpf' }),
+    um('c', { realizado: 70, precisao: 5, municipio: 'Serra', falta: 'rua' }),
+    um('d', { realizado: 30, grupo: 'sem_localizacao', municipio: null, precisao: null }),
+    um('e', { realizado: null, precisao: 3, falta: 'numero' }),
+    um('f', { realizado: 300, grupo: 'fora_es', municipio: 'São Paulo', precisao: null }),
+  ];
+
+  it('lista por cidade todas as do ES que não têm pino', () => {
+    const { total, cidades } = semEndereco(ranking);
+    expect(total).toBe(4);
+    expect(cidades.map((c) => [c.cidade, c.itens.map((i) => i.id), c.realizado])).toEqual([
+      ['Vitória', ['b', 'e'], 500],
+      ['Serra', ['c'], 70],
+      ['Sem cidade', ['d'], 30],
+    ]);
+  });
+
+  it('pinos, lista, fora do ES e o que não tem corretora somam a Visão Geral', () => {
+    const linhas = conta({
+      ranking,
+      escopo: 'grupo',
+      kpis: { total: { valor: 1949.45, fonte: 'mapa_pdf' } },
+      faixas: { sem_localizacao: { nao_vinculado: 50 }, diferenca_nao_discriminada: -0.55 },
+    } as RegioesProducao);
+    expect(linhas.map(([, valor]) => valor)).toEqual([1000, 600, 300, 50, -0.55, 1949.45]);
+    const parcelas = linhas.slice(0, -1).reduce((s, [, valor]) => s + valor!, 0);
+    expect(parcelas).toBeCloseTo(linhas.at(-1)![1]!, 2);
   });
 });

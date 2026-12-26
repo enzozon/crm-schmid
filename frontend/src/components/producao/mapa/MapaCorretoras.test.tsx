@@ -419,6 +419,18 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(screen.queryByRole('region', { name: /neste endereço/ })).toBeNull();
   });
 
+  it('o ranking leva ao pino com zoom de rua, mesmo saindo do calor', async () => {
+    await abrirGoogle();
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    fireEvent.click(screen.getByRole('button', { name: /Alfa Fictícia/ }));
+    expect(screen.getByRole('button', { name: 'Pinos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(zoom).toBeGreaterThanOrEqual(17);
+    expect(panTo).toHaveBeenLastCalledWith({ lat: -20.31, lng: -40.31 });
+    panTo.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Beta Fictícia/ }));
+    expect(panTo).not.toHaveBeenCalled();
+  });
+
   it('contador que não responde em 15 s vai para o 3D', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await abrir('pendurado');

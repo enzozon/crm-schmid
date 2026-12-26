@@ -187,6 +187,8 @@ export default function GoogleMapa({
     setPredio(null);
     mapa.setZoom(zoomDeRua(id, exatas, zoom));
     mapa.panTo({ lat: c.lat, lng: c.lng });
+    // No celular o mapa fica acima do ranking, fora da vista de quem clicou.
+    caixa.current?.scrollIntoView?.({ block: 'nearest' });
   });
   // Cada clique cria outro objeto: repetir a corretora também leva o mapa até ela.
   useEffect(() => {

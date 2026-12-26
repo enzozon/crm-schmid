@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { Link } from '../../../router';
 import { semRecarga } from '../../../utils/lazyPage';
+import { exata } from './locais';
 import { comPrazo, MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
 import './google.css';
 
@@ -36,6 +37,13 @@ export function MapaCorretoras({
   const [escolhido, setModo] = useState<Modo>('pinos');
   const [motivo, setMotivo] = useState<Motivo | null>(null);
   const [GoogleMapa, setGoogleMapa] = useState(baixar);
+  // O ranking leva ao pino: no calor não há pino para mostrar.
+  const [vista, setVista] = useState(selecionada);
+  if (vista !== selecionada) {
+    setVista(selecionada);
+    if (escolhido === 'calor' && dados.ranking.some((c) => c.id === selecionada?.id && exata(c)))
+      setModo('pinos');
+  }
   const modo = motivo ? '3d' : escolhido;
   return (
     <div className="mapa-coluna">
