@@ -1380,7 +1380,7 @@ def main(argv: list[str] | None = None) -> int:
     limpar_prints()
     try:
         ultima_batida, estado = float("-inf"), "ok"
-        # etapas em que faltou permissão: só um trabalho sem erro as tira, nunca a fila vazia
+        # etapas em que faltou permissão: só um trabalho que passou por ela as tira
         negadas: set[str] = set()
         while True:
             etapa = "canario"
@@ -1394,11 +1394,11 @@ def main(argv: list[str] | None = None) -> int:
                     negadas.discard("canario")
                 etapa = "preparo"
                 preparado = processar_um(engine, preencher)
-                if preparado is not None:
+                if preparado not in (None, "lease_perdida"):
                     negadas -= {"canario", "preparo"}
                 etapa = "envio"
                 finalizado = finalizar.processar_um(engine, finalizador)
-                if finalizado is not None:
+                if finalizado == "enviado":  # só ele passa por todas as funções do envio
                     negadas -= {"canario", "envio"}
             except Exception as erro:  # noqa: BLE001 — recupera na próxima volta
                 log.warning("robô excelsior: volta do laço falhou (%s)", codigo_sql(erro))

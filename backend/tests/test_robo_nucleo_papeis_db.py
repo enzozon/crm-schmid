@@ -372,6 +372,45 @@ def test_preparo_sem_erro_nao_esconde_a_falta_no_envio(
     assert lidos == ["ok", "erro", "erro"]
 
 
+@pytest.mark.parametrize(
+    ("etapa", "inconclusivas", "conclusiva"),
+    [
+        ("preparo", ["lease_perdida"], "revisao_manual"),
+        ("envio", ["abortada", "pendente", "lease_perdida", "envio_indeterminado"], "enviado"),
+    ],
+)
+def test_painel_segue_em_erro_ate_a_etapa_provar_a_permissao(
+    etapa: str,
+    inconclusivas: list[str],
+    conclusiva: str,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O envio que aborta antes da intenção não mostra que a função voltou a ser permitida."""
+    situacoes = iter([*inconclusivas, None, conclusiva])
+    negada = False
+
+    def processar(*_a: Any) -> str | None:
+        nonlocal negada
+        if not negada:
+            negada = True
+            with robo_engine.begin() as conn:
+                conn.execute(text("SELECT * FROM robo_execucoes"))  # 42501 de verdade
+        return next(situacoes, None)
+
+    monkeypatch.setattr(robo if etapa == "preparo" else finalizar, "processar_um", processar)
+    lidos: list[str] = []
+    _rodar_laco(
+        monkeypatch,
+        robo_engine,
+        voltas=4,
+        ao_dormir=lambda _v: lidos.append(painel(owner_engine)),
+    )
+    # dorme na falha, na fila vazia depois das inconclusivas e depois da conclusiva
+    assert lidos == ["ok", "erro", "ok", "ok"]
+
+
 def test_fila_vazia_sem_erro_e_reinicio_ficam_em_ok(
     disparado: str, robo_engine: Engine, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

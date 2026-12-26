@@ -198,6 +198,9 @@ Detalhes que a implementação precisa respeitar:
   - Sem execução: só `canario`, sem print, global ou do inquilino com pedido de canário concluído há até
     15 minutos. `backup` e `bradesco` são recusados.
   - A poda (3 últimas e 30 dias) alcança só o mesmo robô e inquilino; a dos demais é do expurgo diário.
+  - **Limite aceito:** o histórico não é prova contra um robô falho. Quem souber o id de uma execução encerrada
+    há até 1 hora pode gravar 3 rodadas falsas, e a poda apaga as verdadeiras daquele robô e inquilino. No
+    canário global não há janela nem execução que comprove, e todos os inquilinos veem o resultado.
   - **Texto livre:** a máscara de e-mail e número continua no Python (`_sem_dado_pessoal`). A função só limita
     o tamanho (resumo em 300 caracteres, detalhe em 64 KiB); não confere se há dado pessoal.
 - **Reconciliação automática:** só sai de `envio_indeterminado` ainda sem conferência humana, como em 0052, e a
@@ -265,8 +268,9 @@ real. O mesmo vale para `robo_svc_abortar`. Regra das partes 8 a 12.
 tentativa é gasta. No preparo, a execução volta à fila quando a trava vence (40 minutos) e, na terceira vez,
 termina em `erro`/`tentativas`; corrigida a permissão, o preparo precisa ser pedido de novo. No envio há uma
 tentativa só: nada é clicado, a execução termina em `abortada`/`lease_vencida`, o par continua em
-`pronto_para_envio` e o gestor confirma de novo. O painel da Excelsior fica em erro até um trabalho da mesma
-etapa (preparo ou envio) terminar sem erro, ou até o robô ser reiniciado; fila vazia não limpa o erro.
+`pronto_para_envio` e o gestor confirma de novo. O painel da Excelsior fica em erro até a mesma etapa
+provar que a permissão voltou, ou até o robô ser reiniciado: no preparo, uma execução concluída com a trava;
+no envio, só um `enviado`. Fila vazia, aborto, pausa e trava perdida não limpam o erro.
 
 ## 4. Migração em fases
 
@@ -381,7 +385,8 @@ N/A. Nenhuma fonte nova.
    - Rodada do preparo: cada robô passa `execucao` e `dono` a `historico.registrar_execucao`, senão o `crm_robo`
      a recusa. A do envio já passa: partes 8 a 14.
    - Falta de permissão em Suhai, Bradesco, Youse e MAPFRE: eles ainda não usam `batimento.sem_acesso`. Um 42501
-     iria à revisão manual como `tela`, ou abortaria o envio como `barreira_falhou`, com o painel em ok. Cada um
+     iria à revisão manual como `tela`, ou abortaria o envio sem clicar, com o painel em ok: `barreira_falhou`
+     em Suhai e Youse, `tela` no Bradesco e `transporte_fora` na MAPFRE. Cada um
      precisa subir o erro e mostrá-lo no painel, como a Excelsior, antes de trocar de papel: partes 8 a 12.
    - Diagnóstico de `coletas_bradesco` e batida dos serviços que não são robôs de cadastro: seguem com o dono.
 7. **Units:** ajuste por robô, guia de troca e de volta. Habilita a fase 2.
