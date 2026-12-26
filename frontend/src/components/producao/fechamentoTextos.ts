@@ -57,6 +57,7 @@ const MOTIVO: Record<string, string> = {
   produto_fora_do_acumulado: 'O último acumulado das Metas não traz este produto.',
   metas_em_conferencia: 'As Metas leram o arquivo, mas ainda não publicaram.',
   manual_existente: 'O valor das Metas foi lançado à mão.',
+  mais_de_um_comercial: 'As Metas têm Bradesco neste mês em nome de outro comercial, além do que recebe a coleta. Confira no relatório das Metas se o mesmo valor não foi contado duas vezes.',
   sem_vinculo: 'A leitura das Metas não tem comercial vinculado.',
   vinculo_desabilitado: 'O vínculo do comercial nas Metas está desligado.',
   competencia_fechada: 'O mês já estava fechado quando as Metas leram o arquivo.',

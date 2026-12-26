@@ -117,6 +117,8 @@ class _Linha:
                 situacao, motivo = "sem_prova", "conferencia_antiga"
             elif self.sem_metas:
                 situacao, motivo = "sem_prova", self.sem_metas
+        elif self.sem_metas == "mais_de_um_comercial":
+            motivo = self.sem_metas  # o da conferência segue em motivo_conferencia
         return MedidaFechamento(
             medida=self.medida,
             periodo=self.periodo,
@@ -214,7 +216,15 @@ WITH dono AS (
         (SELECT usuario_id FROM metas_coleta_vinculos
           WHERE tenant_id = :t AND seguradora_codigo = 'bradesco')) AS id
 )
-SELECT a.data, a.produtos,
+SELECT a.data, a.produtos, dono.id AS dono,
+       EXISTS (SELECT 1 FROM (
+                SELECT usuario_id, data FROM metas_acumulados
+                 WHERE tenant_id = :t AND seguradora_codigo = 'bradesco'
+                UNION ALL
+                SELECT usuario_id, data FROM metas_vendas
+                 WHERE tenant_id = :t AND seguradora_codigo = 'bradesco') o
+                WHERE o.usuario_id <> dono.id
+                  AND o.data >= :m AND o.data < CAST(:m AS date) + interval '1 month') AS outro,
        EXISTS (SELECT 1 FROM metas_vendas v
                 WHERE v.tenant_id = :t AND v.usuario_id = dono.id
                   AND v.seguradora_codigo = 'bradesco'
@@ -231,7 +241,12 @@ def _por_metas_bradesco(
     linha: _Linha, nome: str, acumulado: Any, referencia: date | None, leitura: Any
 ) -> None:
     """O lado das Metas, no produto `nome`. `leitura`: o que a spec 058 concluiu, se for BI."""
-    if acumulado.vendas:
+    if acumulado.dono is None:
+        linha.sem_metas = "sem_vinculo"
+    elif acumulado.outro:
+        # Só avisa: somar contaria duas vezes a leitura que trocou de comercial.
+        linha.sem_metas = "mais_de_um_comercial"
+    elif acumulado.vendas:
         linha.sem_metas = "vendas_individuais"  # as Metas somam as vendas ao acumulado
     elif acumulado.data is None:
         linha.sem_metas = (leitura and leitura.motivo) or "acumulado_ausente"

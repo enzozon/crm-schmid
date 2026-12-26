@@ -96,6 +96,20 @@ describe('Fechamento mensal', () => {
     expect(linha).toHaveTextContent('O portal ainda mostra a comissão como provisória.');
   });
 
+  it('com mais de um comercial no Bradesco diz o que conferir, sem valor, e deixa marcar', async () => {
+    const producao = medida('producao', {
+      periodo: 'mes', produto: 'auto', portal: null, metas: null, situacao: 'sem_prova',
+      motivo: 'mais_de_um_comercial', motivo_conferencia: 'resumo_nao_cobre',
+    });
+    abrir([{ ...justos([producao]), seguradora: 'bradesco' }]);
+    const linha = await screen.findByRole('row', { name: /Produção do mês, Auto/ });
+    expect(linha).toHaveTextContent('em nome de outro comercial');
+    expect(linha).toHaveTextContent('Confira no relatório das Metas se o mesmo valor não foi contado duas vezes.');
+    expect(linha).toHaveTextContent('O arquivo não traz o total desta medida.');
+    expect(linha).not.toHaveTextContent(/Metas: R\$/);
+    expect(await botao()).toBeEnabled();
+  });
+
   it('na recusa mostra o motivo e lê os números de novo', async () => {
     const detail = 'Os números mudaram. Confira de novo antes de marcar';
     const chamadas = abrir([justos([medida('emitida')])], { envio: { status: 409, corpo: { detail } } });

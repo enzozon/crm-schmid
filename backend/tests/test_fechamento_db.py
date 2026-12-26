@@ -626,10 +626,10 @@ def test_bradesco_usa_o_ultimo_acumulado_do_mes(
     s = da(ler(editor, COMPETENCIA), "bradesco")
     assert estado(medida(s, *AUTO)) == ("parcial", "resumo_nao_cobre")
     assert marcar(editor, COMPETENCIA, s).status_code == 200
-    # mesmo valor em dia posterior, e acumulado de outra pessoa ou de outro mês: nada muda
+    # mesmo valor em dia posterior, e acumulado de outro mês, até de outra pessoa: nada muda
     acumular(owner_engine, time_a, date(2027, 3, 11))
-    acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi", auto=1)
     acumular(owner_engine, time_a, ABRIL, auto=1)
+    acumular(owner_engine, time_a, ABRIL, quem="davi", auto=1)
     s = da(ler(editor, COMPETENCIA), "bradesco")
     assert estado(medida(s, *AUTO)) == ("parcial", "resumo_nao_cobre")
     assert s["marca"]["mudou"] is False
@@ -643,6 +643,121 @@ def test_bradesco_usa_o_ultimo_acumulado_do_mes(
     assert estado(medida(s, "producao", "mes", "residencial")) == ("parcial", "resumo_nao_cobre")
     assert s["marca"]["mudou"] is True
     assert marcar(editor, COMPETENCIA, s).status_code == 409
+
+
+def trocar_vinculo(engine: Engine, time: Time, automatico: bool) -> None:
+    """O Bradesco passa da lia para o davi."""
+    sql(
+        engine,
+        "INSERT INTO metas_vigencias(tenant_id,tipo,usuario_id,seguradora_codigo,active_from,"
+        "criado_por) VALUES (:t,'acumulado',:u,'bradesco','2026-01-01',:e)",
+        t=time.tenant,
+        u=time.ids["davi"],
+        e=time.ids["editor"],
+    )
+    sql(
+        engine,
+        "UPDATE metas_coleta_vinculos SET usuario_id=:u, automatico=:a WHERE tenant_id=:t",
+        t=time.tenant,
+        u=time.ids["davi"],
+        a=automatico,
+    )
+
+
+def vender(engine: Engine, time: Time, quem: str) -> None:
+    sql(
+        engine,
+        "INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)"
+        " VALUES(:t,:u,'bradesco','ficticia','2027-03-05',1000)",
+        t=time.tenant,
+        u=time.ids[quem],
+    )
+
+
+@pytest.mark.parametrize("caso", ["troca", "manual", "conferencia", "venda"])
+def test_bradesco_com_mais_de_um_comercial_so_avisa(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID, caso: str
+) -> None:
+    """O relatório das Metas mostra todos; somar contaria duas vezes a leitura que trocou de mão."""
+    editor = time_a.cliente("editor")
+    assert marcar(editor, COMPETENCIA, da(ler(editor, COMPETENCIA), "bradesco")).status_code == 200
+    if caso == "manual":
+        acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi", auto=55035)
+    elif caso == "venda":
+        vender(owner_engine, time_a, "davi")
+    else:
+        trocar_vinculo(owner_engine, time_a, automatico=caso == "troca")
+        outra = bi(owner_engine, time_a, referencia=date(2027, 3, 11))
+        esperada = "aplicada" if caso == "troca" else "conferencia"
+        assert sinc(owner_engine, time_a, outra, "2027-03-11") == esperada
+    if caso == "conferencia":
+        acumular(owner_engine, time_a, date(2027, 3, 20), quem="davi", auto=99999)
+
+    r = editor.get(ROTA, params={"mes": str(COMPETENCIA)})
+    s = da(r.json(), "bradesco")
+    for produto in ("auto", "residencial", "demais_re"):
+        m = medida(s, "producao", "mes", produto)
+        assert estado(m) == ("sem_prova", "mais_de_um_comercial")
+        assert m["metas"] is None and m["crm"] is not None
+        assert m["motivo_conferencia"] == "resumo_nao_cobre"
+    assert estado(medida(s, "producao", "ano", "total")) == ("sem_prova", "fora_das_metas")
+    assert s["marca"]["mudou"] is True
+    # o aviso não diz quem nem quanto
+    for segredo in (*(str(time_a.ids[q]) for q in ("lia", "davi")), "550.35", "999.99"):
+        assert segredo not in r.text
+    nome = sql(owner_engine, "SELECT nome FROM usuarios WHERE id=:u", u=time_a.ids["davi"])[0].nome
+    assert nome not in r.text
+    assert marcar(editor, COMPETENCIA, s).status_code == 200  # só avisa, não trava
+
+
+def test_mais_de_um_comercial_so_aparece_para_quem_edita(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID, justos: str
+) -> None:
+    acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi", auto=55035)
+    editor = time_a.cliente("editor").get(ROTA, params={"mes": str(COMPETENCIA)})
+    assert "mais_de_um_comercial" in editor.text
+    # lia é a titular do acumulado e da Justos; como comercial, não recebe o Bradesco
+    sql(owner_engine, "UPDATE usuarios SET papel='comercial' WHERE id=:u", u=time_a.ids["lia"])
+    for quem, vistas in (("lia", ["justos"]), ("davi", []), ("gestor", ["bradesco", "youse"])):
+        r = time_a.cliente(quem).get(ROTA, params={"mes": str(COMPETENCIA)})
+        assert nomes(r.json()) == vistas, quem
+        assert "mais_de_um_comercial" not in r.text and "550.35" not in r.text
+
+
+def test_mais_de_um_comercial_nao_esconde_o_que_a_conferencia_apontou(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
+    editor = time_a.cliente("editor")
+    acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi")
+    sql(
+        owner_engine,
+        "UPDATE producao_grupo SET realizado=realizado+1000"
+        " WHERE importacao_id=:i AND periodo='mes' AND produto='auto'",
+        i=bradesco,
+    )
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    auto = medida(s, *AUTO)
+    assert estado(auto) == ("diverge", "mais_de_um_comercial")
+    assert auto["motivo_conferencia"] == "diferente"
+    assert marcar(editor, COMPETENCIA, s).status_code == 409
+    # mês sem arquivo: os dois motivos também
+    for quem in ("lia", "davi"):
+        acumular(owner_engine, time_a, FECHADA + timedelta(days=9), quem=quem)
+    auto = medida(da(ler(editor, FECHADA), "bradesco"), *AUTO)
+    assert estado(auto) == ("sem_prova", "mais_de_um_comercial")
+    assert (auto["metas"], auto["motivo_conferencia"]) == (None, "sem_arquivo")
+
+
+def test_bradesco_sem_dono_e_sem_vinculo(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hoje_e(monkeypatch, ABRIL)
+    bi(owner_engine, time_a, "mapa_pdf")
+    editor = time_a.cliente("editor")
+    for _ in range(2):  # sem acumulado nenhum, e com o manual de alguém
+        auto = medida(da(ler(editor, COMPETENCIA), "bradesco"), *AUTO)
+        assert estado(auto) == ("sem_prova", "sem_vinculo") and auto["metas"] is None
+        acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi")
 
 
 def test_bradesco_mapa_mais_novo_que_o_bi(
@@ -684,13 +799,7 @@ def test_bradesco_sem_como_comparar_tem_motivo_proprio(
     s = da(ler(editor, COMPETENCIA), "bradesco")
     assert estado(medida(s, *AUTO)) == ("sem_prova", "produto_fora_do_acumulado")
     # venda lançada uma a uma entra na soma das Metas: o acumulado sozinho não é o valor delas
-    sql(
-        owner_engine,
-        "INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)"
-        " VALUES(:t,:u,'bradesco','ficticia','2027-03-05',1000)",
-        t=time_a.tenant,
-        u=time_a.ids["lia"],
-    )
+    vender(owner_engine, time_a, "lia")
     s = da(ler(editor, COMPETENCIA), "bradesco")
     assert estado(medida(s, *AUTO)) == ("sem_prova", "vendas_individuais")
     assert medida(s, *AUTO)["metas"] is None
