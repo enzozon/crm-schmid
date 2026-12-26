@@ -691,6 +691,26 @@ def test_estorno_que_voltou_em_janeiro_fica_quando_o_de_dezembro_fechado_some(
     assert descontos(c) == {FIM: 1000, jan(3): 1000}
 
 
+def test_estornos_que_somem_e_voltam_com_o_mes_fechado_ainda_devolvem_o_de_janeiro(
+    vazio: Cenario,
+) -> None:
+    c = vazio
+    vender(c, DUAS)
+    for dia in (FIM, UTIL):
+        cancelar(c, dia, [*DUAS, E1])
+    assert c.aberta == JAN
+    cancelar(c, jan(5), AMBOS)
+    assert descontos(c) == {FIM: 5000, jan(5): 5000}
+    cancelar(c, jan(6), DUAS)
+    assert descontos(c) == {FIM: 5000}
+    cancelar(c, jan(7), AMBOS)
+    assert descontos(c) == {FIM: 5000, jan(7): 5000}
+    cancelar(c, jan(8), [*DUAS, E1])
+    assert descontos(c) == {FIM: 5000}
+    assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (5000, 0)
+    assert "diverge" not in (ver(c, DEZ)[0], ver(c, JAN)[0])
+
+
 def test_dia_do_desconto_sem_arquivo_nao_devolve_no_mes_seguinte(
     vazio: Cenario, monkeypatch: pytest.MonkeyPatch
 ) -> None:

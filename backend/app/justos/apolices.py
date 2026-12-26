@@ -475,7 +475,7 @@ def _por_dia(
     saida: dict[date, int] = {}
     preso = 0  # o que perda anterior deixou em mês fechado
     for i, (dia, antes, _) in reversed([*enumerate(excessos)]):
-        preso = max(preso, antes) if dia in dias else preso
+        preso = max(preso, antes) if dias.get(dia) else preso
         # O que um dia seguinte já devolveu não volta de novo.
         agora = min(x for *_, x in excessos[: i + 1])
         saida[dia] = max(0, min(agora - max(preso, antes), perda) - sum(saida.values()))
