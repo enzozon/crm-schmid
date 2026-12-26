@@ -1,0 +1,410 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AberturaMapa, RegioesProducao } from '../../../api/producao';
+import { GESTOR_ME, REFERENCIAS_ATIVAS } from '../../../test/fixtures/producaoFixtures';
+
+const camada = vi.hoisted(() => ({ props: [] as { layers: { props: { data: unknown[] } }[] }[] }));
+vi.mock('@deck.gl/google-maps', () => ({
+  GoogleMapsOverlay: class {
+    setMap() {}
+    // Como a real: sem o Google na página, desfazer a camada lança erro.
+    finalize() {
+      if (!window.google) throw new Error('google is not defined');
+    }
+    setProps(props: (typeof camada.props)[number]) {
+      camada.props.push(props);
+    }
+  },
+}));
+vi.mock('./Mapa', () => ({ default: () => <p>Mapa 3D simulado</p> }));
+
+const CHAVE = 'chave-ficticia';
+const base = {
+  id: 'c1',
+  nome: 'Alfa Fictícia',
+  responsavel_id: 'r1',
+  responsavel_nome: 'Equipe Azul',
+  municipio: 'Vitória',
+  grupo: 'regiao' as const,
+  regiao: 'Metropolitana',
+  realizado: 1234.56,
+  objetivo: 1250,
+  pct_real_obj: 80,
+  cresc: 12,
+  alerta: null,
+  posicao_geral: 1,
+  posicao_regiao: 1,
+  lat: -20.31,
+  lng: -40.31,
+  precisao: 1,
+};
+const dados: RegioesProducao = {
+  referencia: '2026-11-25',
+  periodo: 'mes',
+  produto: null,
+  divisao: 'micro',
+  escopo: 'grupo',
+  kpis: {
+    total: { valor: 1234.56, fonte: 'mapa_pdf' },
+    variacao_mes_anterior: null,
+    corretores_ativos: 1,
+    regiao_lider: null,
+    cresc_total: null,
+    cobertura_cresc: null,
+  },
+  regioes: [],
+  corretores: [],
+  ranking: [base, { ...base, id: 'c2', nome: 'Beta Fictícia', lat: -19.5, precisao: 4 }],
+  responsaveis: [
+    { id: 'r1', nome: 'Equipe Azul', realizado: 1234.56, n_corretores: 2, cor: '#338ced' },
+  ],
+  faixas: {
+    fora_es: { realizado: 0, n_corretores: 0 },
+    sem_localizacao: {
+      nao_vinculado: 0,
+      sem_municipio: 0,
+      n_corretores: 0,
+      cidades_nao_reconhecidas: [],
+    },
+    diferenca_nao_discriminada: null,
+  },
+};
+
+let aberturas = 0;
+let mapas = 0;
+let placa = true;
+let desenha = true;
+let desenhar: () => void = () => {};
+let verMapa: (visivel: boolean) => void = () => {};
+const panTo = vi.fn();
+const pedidosFora: string[] = [];
+
+function scripts() {
+  return [...document.querySelectorAll<HTMLScriptElement>('script[src*="googleapis"]')];
+}
+
+function responderScript() {
+  class Mapa {
+    constructor() {
+      mapas += 1;
+    }
+    addListener(evento: string, ouvinte: () => void) {
+      // Como o real: o mapa sossega (idle) mesmo sem nenhuma imagem de fundo.
+      if (evento === 'idle') ouvinte();
+      if (evento !== 'tilesloaded') return;
+      desenhar = ouvinte;
+      if (desenha) ouvinte();
+    }
+    setOptions() {}
+    setZoom() {}
+    panTo = panTo;
+  }
+  vi.stubGlobal('google', {
+    maps: { importLibrary: async () => ({ Map: Mapa, RenderingType: { RASTER: 'RASTER' } }) },
+  });
+  (window as unknown as Record<string, () => void>).__crmMapaPronto!();
+}
+
+async function abrir(resposta: AberturaMapa | 'erro' | 'pendurado' | Promise<Response>) {
+  window.history.replaceState(null, '', '/producao/bradesco/regioes');
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input), window.location.origin);
+    if (url.hostname.includes('google')) pedidosFora.push(String(url));
+    if (url.pathname.endsWith('/auth/me')) return Response.json(GESTOR_ME);
+    if (url.pathname.endsWith('/producao/referencias')) return Response.json(REFERENCIAS_ATIVAS);
+    if (url.pathname.endsWith('/producao/regioes/mapa')) {
+      aberturas += 1;
+      if (resposta instanceof Promise) return resposta;
+      if (resposta === 'pendurado') return new Promise<Response>(() => {});
+      return resposta === 'erro' ? new Response(null, { status: 500 }) : Response.json(resposta);
+    }
+    if (url.pathname.endsWith('/producao/regioes')) return Response.json(dados);
+    return new Response(null, { status: 404 });
+  });
+  // Módulos novos a cada teste: a sessão do mapa vive no módulo.
+  vi.resetModules();
+  const { App } = await import('../../../App');
+  const { render } = await import('@testing-library/react');
+  render(<App />);
+  await screen.findByRole('region', { name: 'Ranking de corretoras' }, { timeout: 15000 });
+}
+
+const pode: AberturaMapa = { pode_abrir: true, motivo: null, chave: CHAVE };
+
+describe('Mapa das corretoras com Google Maps', () => {
+  beforeEach(() => {
+    aberturas = 0;
+    mapas = 0;
+    placa = true;
+    desenha = true;
+    camada.props = [];
+    pedidosFora.length = 0;
+    panTo.mockClear();
+    vi.stubGlobal('WebGL2RenderingContext', class {});
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(avisar: (entradas: { isIntersecting: boolean }[]) => void) {
+          verMapa = (isIntersecting) => avisar([{ isIntersecting }]);
+        }
+        observe() {
+          verMapa(true);
+        }
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => (placa ? { getExtension: () => null } : null) as never,
+    );
+  });
+  afterEach(() => {
+    vi.doUnmock('./GoogleMapa');
+    cleanup();
+    scripts().forEach((s) => s.remove());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function abrirGoogle() {
+    await abrir(pode);
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    await act(async () => responderScript());
+    await waitFor(() => expect(camada.props.length).toBeGreaterThan(0));
+  }
+
+  it('vinte trocas de filtro, modo e aba geram uma abertura e uma instância', async () => {
+    await abrirGoogle();
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: i % 2 ? 'Mês' : 'Acumulado do ano' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+      fireEvent.click(screen.getByRole('button', { name: '3D' }));
+      expect(await screen.findByText('Mapa 3D simulado')).toBeVisible();
+      expect(document.querySelector('.google-tela')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Pinos' }));
+      await waitFor(() => expect(document.querySelector('.google-tela')).not.toBeNull());
+      expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    }
+    // Sair da aba Regiões e voltar.
+    fireEvent.click(screen.getByRole('link', { name: 'Histórico' }));
+    await waitFor(() => expect(document.querySelector('.google-tela')).toBeNull());
+    fireEvent.click(screen.getByRole('link', { name: 'Regiões' }));
+    await waitFor(() => expect(document.querySelector('.google-tela')).not.toBeNull(), {
+      timeout: 5000,
+    });
+    expect([aberturas, mapas, scripts().length]).toEqual([1, 1, 1]);
+  });
+
+  it('o pedido ao Google não leva nome, endereço nem valor', async () => {
+    await abrirGoogle();
+    fireEvent.click(screen.getByRole('button', { name: /Alfa Fictícia/ }));
+    expect(panTo).toHaveBeenCalledWith({ lat: -20.31, lng: -40.31 });
+    const url = new URL(scripts()[0]!.src);
+    expect(url.origin).toBe('https://maps.googleapis.com');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      key: CHAVE,
+      v: 'quarterly',
+      loading: 'async',
+      callback: '__crmMapaPronto',
+      language: 'pt-BR',
+      region: 'BR',
+      auth_referrer_policy: 'origin',
+    });
+    expect(pedidosFora).toEqual([]);
+  });
+
+  it.each([
+    ['limite', /limite de aberturas/],
+    ['sem_chave', /chave do Google Maps não está configurada/],
+    ['indisponivel', /contador de aberturas não respondeu/],
+  ] as const)('sem poder abrir (%s), vai para o 3D com o motivo', async (motivo, texto) => {
+    await abrir({ pode_abrir: false, motivo, chave: null });
+    expect(await screen.findByText(texto)).toBeVisible();
+    expect(await screen.findByText('Mapa 3D simulado')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Pinos' })).toBeDisabled();
+    expect(scripts()).toHaveLength(0);
+  });
+
+  it('erro no contador não abre o Google', async () => {
+    await abrir('erro');
+    expect(await screen.findByText(/contador de aberturas não respondeu/)).toBeVisible();
+    expect(scripts()).toHaveLength(0);
+  });
+
+  it('sem rede vai para o 3D e a nova tentativa não conta outra abertura', async () => {
+    await abrir(pode);
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    await act(async () => {
+      scripts()[0]!.dispatchEvent(new Event('error'));
+    });
+    expect(await screen.findByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(await screen.findByText('Mapa 3D simulado')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    await act(async () => responderScript());
+    await waitFor(() => expect(mapas).toBe(1));
+    expect(aberturas).toBe(1);
+  });
+
+  it('sem placa gráfica não gasta abertura', async () => {
+    placa = false;
+    await abrir(pode);
+    expect(await screen.findByText(/não tem placa gráfica compatível/)).toBeVisible();
+    expect([aberturas, scripts().length]).toEqual([0, 0]);
+  });
+
+  it('contexto perdido vai para o 3D e volta sem outra abertura', async () => {
+    await abrirGoogle();
+    const canvas = document.createElement('canvas');
+    document.querySelector('.google-tela')!.append(canvas);
+    act(() => {
+      canvas.dispatchEvent(new Event('webglcontextlost'));
+    });
+    expect(await screen.findByText(/interrompeu o desenho/)).toBeVisible();
+    expect(await screen.findByText('Mapa 3D simulado')).toBeVisible();
+    expect(document.querySelector('.google-tela')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(document.querySelector('.google-tela')).not.toBeNull());
+    expect([aberturas, mapas]).toEqual([1, 1]);
+  });
+
+  it('chave recusada depois de abrir vai para o 3D', async () => {
+    await abrirGoogle();
+    act(() => (window as unknown as { gm_authFailure: () => void }).gm_authFailure());
+    const aviso = await screen.findByText(/Google recusou a chave/);
+    expect(aviso).toBeVisible();
+    expect(aviso).not.toHaveTextContent(CHAVE);
+    expect(within(document.body).queryByText('Tentar o Google Maps')).toBeNull();
+  });
+
+  const avancar = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  async function abrirSemDesenhar() {
+    desenha = false;
+    await abrir(pode);
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    vi.useFakeTimers();
+    await act(async () => responderScript());
+    await avancar(0);
+    expect(mapas).toBe(1);
+  }
+
+  it('mapa parado (idle) sem imagem de fundo vai para o 3D em 15 s, e a nova tentativa recupera', async () => {
+    await abrirSemDesenhar();
+    expect(screen.getByText('Abrindo o Google Maps…')).toBeVisible();
+    await avancar(14_000);
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    await avancar(1_500);
+    expect(screen.getByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    vi.useRealTimers();
+    desenha = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    await act(async () => responderScript());
+    await waitFor(() => expect(camada.props.length).toBeGreaterThan(0));
+    expect(screen.queryByText('Abrindo o Google Maps…')).toBeNull();
+    expect(aberturas).toBe(1);
+  });
+
+  it('o prazo do desenho não corre com o mapa fora da área visível', async () => {
+    await abrirSemDesenhar();
+    await avancar(5_000);
+    act(() => verMapa(false));
+    await avancar(60_000);
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    act(() => verMapa(true));
+    await avancar(5_000);
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    await act(async () => desenhar());
+    await avancar(60_000);
+    expect(screen.queryByText('Abrindo o Google Maps…')).toBeNull();
+    expect(screen.queryByText('Mapa 3D simulado')).toBeNull();
+    expect(camada.props.length).toBeGreaterThan(0);
+  });
+
+  it('falha ao baixar o pedaço do Google abre o 3D e mantém a página', async () => {
+    vi.doMock('./GoogleMapa', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    await abrir(pode);
+    expect(await screen.findByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(await screen.findByText('Mapa 3D simulado')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Indicadores principais' })).toBeVisible();
+    expect([aberturas, scripts().length]).toEqual([0, 0]);
+    vi.doUnmock('./GoogleMapa');
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+  });
+
+  it('pedaço do Google que não responde em 15 s abre o 3D, e a falha tardia não muda a tela', async () => {
+    let cair: (erro: Error) => void = () => {};
+    vi.doMock('./GoogleMapa', () => new Promise((_, rejeitar) => (cair = rejeitar)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir(pode);
+    expect(await screen.findByText('Carregando mapa…')).toBeVisible();
+    await avancar(15_500);
+    expect(screen.getByText(/não foi possível falar com o Google/)).toBeVisible();
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    await act(async () => cair(new TypeError('Failed to fetch dynamically imported module')));
+    await avancar(1_000);
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    vi.useRealTimers();
+    vi.doUnmock('./GoogleMapa');
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    expect(aberturas).toBe(1);
+  });
+
+  it('clicar de novo na corretora já selecionada leva o mapa até ela', async () => {
+    await abrirGoogle();
+    const linha = screen.getByRole('button', { name: /Alfa Fictícia/ });
+    fireEvent.click(linha);
+    expect(panTo).toHaveBeenCalledTimes(1);
+    fireEvent.click(linha);
+    expect(panTo).toHaveBeenCalledTimes(2);
+    expect(linha).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('contador que não responde em 15 s vai para o 3D', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir('pendurado');
+    await waitFor(() => expect(aberturas).toBe(1));
+    await avancar(15_500);
+    expect(screen.getByText(/contador de aberturas não respondeu/)).toBeVisible();
+    expect(screen.getByText('Mapa 3D simulado')).toBeVisible();
+    expect(scripts()).toHaveLength(0);
+  });
+
+  it('a nova tentativa reaproveita o contador em curso, e só conta outra se ele falhar', async () => {
+    let responder: (resposta: Response) => void = () => {};
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir(new Promise<Response>((resolve) => (responder = resolve)));
+    await waitFor(() => expect(aberturas).toBe(1));
+    const tentar = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await avancar(15_500);
+    tentar();
+    expect(await screen.findByText('Abrindo o Google Maps…')).toBeVisible();
+    await avancar(1_000);
+    expect(aberturas).toBe(1);
+    await act(async () => responder(new Response(null, { status: 500 })));
+    await avancar(1_000);
+    expect(screen.getByText(/contador de aberturas não respondeu/)).toBeVisible();
+    tentar();
+    await waitFor(() => expect(aberturas).toBe(2));
+  });
+
+  it('contador que responde depois do prazo vale para a nova tentativa', async () => {
+    let responder: (resposta: Response) => void = () => {};
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await abrir(new Promise<Response>((resolve) => (responder = resolve)));
+    await waitFor(() => expect(aberturas).toBe(1));
+    await avancar(15_500);
+    await act(async () => responder(Response.json(pode)));
+    await avancar(1_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    expect(aberturas).toBe(1);
+  });
+});

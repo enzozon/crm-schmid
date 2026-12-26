@@ -6845,3 +6845,20 @@ dialog.crm-dialog:not([open]) {
     padding-inline: 6px;
   }
 }
+
+/* Termos de uso e privacidade (/termos) */
+.termos {
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 48px 20px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.termos h2 {
+  margin: 32px 0 8px;
+  font-size: 20px;
+}
+.termos a {
+  color: inherit;
+  text-decoration: underline;
+}
