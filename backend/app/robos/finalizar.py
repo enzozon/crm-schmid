@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.robos import batimento, historico
 from app.robos import excelsior as base
-from app.robos.batimento import codigo_sql
+from app.robos.batimento import codigo_sql, sem_acesso
 from app.robos.campos import CampoComErro, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha
 from app.robos.previa import previa_sha256, validar_url
@@ -179,7 +179,8 @@ def _codigo(erro: DBAPIError) -> str:
 def registrar_intencao(
     engine: Engine, execucao: Finalizacao, dono: uuid.UUID, hash_previa: bytes
 ) -> None:
-    """COMMIT próprio antes do clique. Qualquer recusa ou erro de banco = não clica."""
+    """COMMIT próprio antes do clique. Qualquer recusa ou erro de banco = não clica. Falta de
+    permissão sobe como erro: o defeito é do banco, não do pedido."""
     try:
         with Session(engine) as s, s.begin():
             s.execute(
@@ -187,6 +188,8 @@ def registrar_intencao(
                 {"id": execucao.id, "dono": dono, "h": hash_previa},
             )
     except DBAPIError as erro:
+        if sem_acesso(erro):
+            raise
         raise base.Parada("abortada", _codigo(erro)) from None
 
 
@@ -344,6 +347,8 @@ def _processar(
         log.warning("robô %s: falha na finalização (%s)", execucao.id, codigo_sql(erro))
         if clicou:
             return _indeterminado(engine, execucao, "erro_pos_clique"), "erro_pos_clique", []
+        if sem_acesso(erro):
+            raise  # sem intenção gravada: a trava vence e a execução vira 'abortada'
         motivo = base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else "tela"
         return _fim_antes(engine, execucao, dono, "abortada", motivo), motivo, []
     # se a gravação falhar aqui, a lease vence e o recuperador marca envio_indeterminado

@@ -276,6 +276,7 @@ def sem_execute(owner_engine: Engine, funcao: str) -> Iterator[None]:
 
 
 SNAPSHOT = "robo_svc_snapshot(uuid, uuid)"
+INTENCAO = "robo_svc_intencao(uuid, uuid, bytea)"
 
 
 @pytest.fixture
@@ -354,6 +355,23 @@ def test_painel_so_volta_a_ok_depois_de_uma_execucao_sem_erro(
     assert execucao(owner_engine)["situacao"] == "previa_pronta"
 
 
+def test_preparo_sem_erro_nao_esconde_a_falta_no_envio(
+    confirmada: str, robo_engine: Engine, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preparos = iter([None, "previa_pronta"])
+    monkeypatch.setattr(robo, "processar_um", lambda *_a: next(preparos, None))
+    lidos: list[str] = []
+    with sem_execute(owner_engine, INTENCAO):
+        _rodar_laco(
+            monkeypatch,
+            robo_engine,
+            voltas=3,
+            site=Site(owner_engine),
+            ao_dormir=lambda _v: lidos.append(painel(owner_engine)),
+        )
+    assert lidos == ["ok", "erro", "erro"]
+
+
 def test_fila_vazia_sem_erro_e_reinicio_ficam_em_ok(
     disparado: str, robo_engine: Engine, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -363,6 +381,48 @@ def test_fila_vazia_sem_erro_e_reinicio_ficam_em_ok(
     batimento.bater(robo_engine, "excelsior", "erro")  # o robô caiu com o painel em erro
     _rodar_laco(monkeypatch, robo_engine, voltas=1)
     assert painel(owner_engine) == "ok"
+
+
+@pytest.mark.parametrize("estado", ["42501", "42883"])
+def test_intencao_sem_permissao_aborta_sem_clicar_e_sobe(
+    estado: str,
+    confirmada: str,
+    robo_engine: Engine,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    site = Site(owner_engine)
+    lidos: list[str] = []
+
+    def anotar(volta: int) -> None:
+        lidos.append(painel(owner_engine))
+        if volta == 2:
+            assert exec_final(owner_engine)["intencao_clique_em"] is None
+            vencer_lease(owner_engine)
+
+    def rodar() -> None:
+        _rodar_laco(monkeypatch, robo_engine, voltas=4, site=site, ao_dormir=anotar)
+
+    if estado == "42501":
+        with sem_execute(owner_engine, INTENCAO):
+            rodar()
+    else:
+        nome = INTENCAO.split("(")[0]
+        _owner(owner_engine, f"ALTER FUNCTION {INTENCAO} RENAME TO {nome}_x")
+        try:
+            rodar()
+        finally:
+            troca = INTENCAO.replace(nome, f"{nome}_x")
+            _owner(owner_engine, f"ALTER FUNCTION {troca} RENAME TO {nome}")
+    assert estado in caplog.text
+    assert lidos == ["ok", "erro", "erro", "erro"]
+    exe = exec_final(owner_engine)
+    assert (exe["situacao"], exe["motivo"]) == ("abortada", "lease_vencida")
+    assert exe["intencao_clique_em"] is None
+    # com a permissão de volta nada é reenviado sozinho: o gestor confirma de novo
+    assert finalizar.processar_um(robo_engine, site) is None and site.cliques == 0
+    assert status_par(owner_engine, confirmada) == ("pronto_para_envio", None)
 
 
 def test_painel_mostra_o_robo_sem_permissao_e_a_volta_ao_normal(
