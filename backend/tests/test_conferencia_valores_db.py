@@ -90,12 +90,12 @@ def bi_do_dia_seguinte(engine: Engine, time: Time) -> uuid.UUID:
     return ident
 
 
-def corretora(engine: Engine, time: Time) -> uuid.UUID:
+def corretora(engine: Engine, time: Time, raiz: str = "500000050001") -> uuid.UUID:
     [r] = sql(
         engine,
         "INSERT INTO corretores (tenant_id,tipo,documento,nome,responsavel_id)"
         " VALUES (:t,'pj',:d,'Corretora Fictícia',:u) RETURNING id",
-        d=gerar_cnpj("500000050001"),
+        d=gerar_cnpj(raiz),
         t=time.tenant,
         u=time.ids["davi"],
     )
@@ -258,6 +258,38 @@ def test_bradesco_soma_das_corretoras_e_a_diferenca(
     )
     d = detalhe(editor, "bradesco", COMPETENCIA)
     assert (d["corretoras"], d["motivo_sem_corretoras"]) == (None, "soma_nao_fecha")
+
+
+def test_bradesco_origem_repetida_nao_troca_a_corretora(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
+    editor = time_a.cliente("editor")
+    ident = bi_do_dia_seguinte(owner_engine, time_a)
+    # as duas linhas com o mesmo nome na origem, cada uma de uma corretora
+    donas = [corretora(owner_engine, time_a, f"50000005000{n}") for n in (1, 2)]
+    for linha, dona in enumerate(donas):
+        sql(
+            owner_engine,
+            "UPDATE producao_corretor SET nome_origem='REPETIDA', corretor_id=:c"
+            " WHERE importacao_id IN (:i,:j) AND linha_origem=:l",
+            c=dona,
+            i=ident,
+            j=bradesco,
+            l=linha,
+        )
+    d = detalhe(editor, "bradesco", COMPETENCIA)
+    [c] = d["corretoras"]
+    assert (c["corretor_id"], c["crm"], c["metas"]) == (str(donas[1]), "67.55", "60.00")
+    assert d["corretoras_batem"] == 1
+
+    # o vínculo mudou entre as importações: não dá para saber de quem é a diferença
+    sql(
+        owner_engine,
+        "UPDATE producao_corretor SET corretor_id=NULL WHERE importacao_id=:i AND linha_origem=1",
+        i=bradesco,
+    )
+    d = detalhe(editor, "bradesco", COMPETENCIA)
+    assert (d["corretoras"], d["motivo_sem_corretoras"]) == (None, "origem_sem_corretora")
 
 
 def test_bradesco_acumulado_a_mao_nao_tem_corretora(

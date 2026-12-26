@@ -486,6 +486,7 @@ def consultar(db: DbDep, usuario: InternoDep, mes: Mes) -> ConferenciaValores:
 
 # As duas importações do Bradesco: a que o CRM mostra e a que alimentou as Metas. A ligação com o
 # cadastro pode ter mudado entre elas, então casa pela origem e só depois agrupa pela corretora.
+# Origem repetida com corretoras diferentes casa também pela corretora; se elas mudaram, é ambígua.
 CORRETORAS_BRADESCO = """
 WITH nova AS (
     SELECT id FROM importacoes_producao
@@ -496,17 +497,31 @@ WITH nova AS (
     SELECT importacao_producao_id AS id FROM metas_acumulados
      WHERE tenant_id = :t AND usuario_id = :dono AND seguradora_codigo = 'bradesco'
        AND data = :data
-), origem AS (
-    SELECT p.chave_origem, max(CAST(p.corretor_id AS text)) AS corretor,
+), linhas AS (
+    SELECT p.chave_origem, p.corretor_id,
+           bool_or(p.importacao_id = nova.id) AS na_nova,
+           bool_or(p.importacao_id = usada.id) AS na_usada,
            coalesce(sum(p.realizado) FILTER (WHERE p.importacao_id = nova.id), 0) AS crm,
            coalesce(sum(p.realizado) FILTER (WHERE p.importacao_id = usada.id), 0) AS metas
       FROM producao_corretor p, nova, usada
      WHERE p.tenant_id = :t AND p.importacao_id IN (nova.id, usada.id)
        AND p.periodo = 'mes' AND p.produto = 'total'
-     GROUP BY p.chave_origem
+     GROUP BY p.chave_origem, p.corretor_id
+), chaves AS (
+    SELECT chave_origem,
+           count(*) FILTER (WHERE na_nova) > 1 OR count(*) FILTER (WHERE na_usada) > 1 AS repetida,
+           bool_or(na_nova <> na_usada) AS sem_par,
+           coalesce(max(CAST(corretor_id AS text)) FILTER (WHERE na_nova),
+                    max(CAST(corretor_id AS text))) AS corretor
+      FROM linhas GROUP BY chave_origem
+), origem AS (
+    SELECT CASE WHEN k.repetida THEN l.corretor_id ELSE CAST(k.corretor AS uuid) END AS corretor,
+           l.crm, l.metas, k.repetida AND k.sem_par AS ambigua
+      FROM linhas l JOIN chaves k USING (chave_origem)
 )
-SELECT c.id AS corretor_id, c.nome, sum(o.crm) AS crm, sum(o.metas) AS metas
-  FROM origem o LEFT JOIN corretores c ON c.tenant_id = :t AND c.id = CAST(o.corretor AS uuid)
+SELECT c.id AS corretor_id, c.nome, sum(o.crm) AS crm, sum(o.metas) AS metas,
+       bool_or(o.ambigua) AS ambigua
+  FROM origem o LEFT JOIN corretores c ON c.tenant_id = :t AND c.id = o.corretor
  GROUP BY c.id, c.nome
 """
 
@@ -526,6 +541,8 @@ def _corretoras(
         text(CORRETORAS_BRADESCO),
         {"t": tenant, "ate": item.dados_ate, "dono": acumulado.dono, "data": acumulado.data},
     ).all()
+    if any(r.ambigua for r in linhas):
+        return None, None, "origem_sem_corretora"
     com = [
         CorretoraConferencia(
             corretor_id=r.corretor_id,
