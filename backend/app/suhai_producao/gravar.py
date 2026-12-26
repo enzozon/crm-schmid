@@ -259,21 +259,21 @@ def _conferir_somas(pacote: PacoteColeta) -> None:
 
 
 def _mudancas(
-    pacote: PacoteColeta, atuais: dict[Chave, Valor], candidatos: Candidatos
+    pacote: PacoteColeta,
+    atuais: dict[Chave, Valor],
+    candidatos: Candidatos,
+    guardados: dict[str, str | None],
 ) -> dict[Chave, Valor]:
     """Só o que mudou, inclusive só o vínculo (regra 22). `atuais` tem só os meses do pacote."""
-    pfs = {c.codigo: c.pf for c in pacote.corretores}
+    # quem não veio na lista de corretores mantém o pseudônimo que já tinha, também em mês novo
+    pfs = guardados | {c.codigo: c.pf for c in pacote.corretores}
     cnpjs = {c.codigo: c.cnpj for c in pacote.corretores}
-
-    def pf(chave: Chave) -> str | None:
-        # quem não veio na lista de corretores mantém o pseudônimo que já tinha
-        antes = atuais.get(chave)
-        return pfs.get(chave[2], antes.pf_codigo if antes else None)
 
     def valor(chave: Chave) -> Valor:
         # quem sumiu do painel fica com zero
-        ligada = _ligar(candidatos, chave[2], pf(chave), cnpjs.get(chave[2]))
-        return Valor(*lidos.get(chave, (0, 0)), pf(chave), ligada)
+        pf = pfs.get(chave[2])
+        ligada = _ligar(candidatos, chave[2], pf, cnpjs.get(chave[2]))
+        return Valor(*lidos.get(chave, (0, 0)), pf, ligada)
 
     lidos: dict[Chave, tuple[int, int]] = {
         (t.mes, t.documento, t.codigo): (t.quantidade, t.valor_centavos) for t in pacote.totais
@@ -330,6 +330,22 @@ def _atuais(conn: Connection, tenant: UUID, periodo: tuple[date, date]) -> dict[
                 " ORDER BY s.mes, s.documento, s.corretor_codigo, c.coletada_em DESC"
             ),
             {"t": tenant, "ini": periodo[0], "fim": periodo[1]},
+        )
+    }
+
+
+def _pfs_guardados(conn: Connection, tenant: UUID) -> dict[str, str | None]:
+    """O último `pf-…` de cada código, em qualquer mês ou documento."""
+    return {
+        r.corretor_codigo: r.pf_codigo
+        for r in conn.execute(
+            text(
+                "SELECT DISTINCT ON (s.corretor_codigo) s.corretor_codigo, s.pf_codigo"
+                " FROM suhai_totais s"
+                " JOIN suhai_coletas c ON (c.tenant_id, c.id) = (s.tenant_id, s.coleta_id)"
+                " WHERE s.tenant_id = :t ORDER BY s.corretor_codigo, c.coletada_em DESC"
+            ),
+            {"t": tenant},
         )
     }
 
@@ -420,7 +436,9 @@ def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict
                 # sem linha: não é falha da coleta, e como coleta boa mudaria o número fechado
                 return {"resultado": "recusada", "motivo": "pacote_antigo"}
             atuais = _atuais(conn, tenant, periodo)
-            novas = _mudancas(pacote, atuais, _candidatos(conn, tenant))
+            novas = _mudancas(
+                pacote, atuais, _candidatos(conn, tenant), _pfs_guardados(conn, tenant)
+            )
             contagens = _contar(pacote, atuais, novas)
         except Falha as erro:
             falha = erro.codigo

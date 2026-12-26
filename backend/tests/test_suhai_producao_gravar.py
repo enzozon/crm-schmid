@@ -534,6 +534,17 @@ def test_fora_da_lista_liga_pelo_codigo_ou_pelo_pf_guardado(
     assert ligadas(owner_engine) == [por_codigo, por_pf]
 
 
+def test_pf_fora_da_lista_continua_ligada_em_mes_e_documento_novos(
+    gravar: Any, corretor: Any, owner_engine: Engine
+) -> None:
+    dona = corretor(CPF)
+    antes: Total = (NOV, "apolice", A, 1, 100)
+    gravar(pacote(antes, corretores=[{"codigo": A, "pf": PF_CPF}]))
+    novos: tuple[Total, ...] = ((NOV, "endosso", A, 1, 50), (DEZ, "apolice", A, 1, 100))
+    assert sem_corretora(gravar(pacote(antes, *novos, quando=em(29), corretores=[]))) == 0
+    assert ligadas(owner_engine) == [dona] * 3
+
+
 # --- conferência (regras 17 a 19) ---
 
 
@@ -657,6 +668,7 @@ def test_erro_no_meio_desfaz_tudo(
 def test_ensaio_confere_e_nao_grava_nada(gravar: Any, owner_engine: Engine) -> None:
     codigo, saida = gravar(pacote(*BASE), "--dry-run")
     assert (codigo, saida["resultado"], saida["contagens"]["novas"]) == (0, "ensaio", 4)
+    assert saida["contagens"]["sem_corretora"] == 2
     recusada(gravar(falhou(), "--dry-run"), "erro_portal")
     assert coletas(owner_engine) == []
 
