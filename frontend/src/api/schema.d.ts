@@ -997,6 +997,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/conferencia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar */
+        get: operations["consultar_producao_conferencia_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/conferencia/{seguradora}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detalhar */
+        get: operations["detalhar_producao_conferencia__seguradora__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/conferencia/{seguradora}/metas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prever Metas */
+        get: operations["prever_metas_producao_conferencia__seguradora__metas_get"];
+        put?: never;
+        /**
+         * Atualizar Metas
+         * @description Publica pela rota da Justos, só se o resultado for o que a prévia mostrou.
+         */
+        post: operations["atualizar_metas_producao_conferencia__seguradora__metas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/conferencia/{seguradora}/leitura": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ler Portal
+         * @description Pede a coleta pela fila que já existe. Só o Bradesco tem uma: a da Justos e a da Youse rodam
+         *     por horário, sem pedido.
+         */
+        post: operations["ler_portal_producao_conferencia__seguradora__leitura_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/ezze": {
         parameters: {
             query?: never;
@@ -5164,6 +5240,24 @@ export interface components {
             /** Bloqueios */
             bloqueios: string[];
         };
+        /** ConferenciaValores */
+        ConferenciaValores: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Percentual */
+            percentual: string | null;
+            /** Conferido Em */
+            conferido_em: string | null;
+            /** Valor Total */
+            valor_total: string | null;
+            /** Valor Batendo */
+            valor_batendo: string | null;
+            /** Seguradoras */
+            seguradoras: components["schemas"]["SeguradoraConferencia"][];
+        };
         /** Config */
         Config: {
             /** Seguradora */
@@ -5874,6 +5968,21 @@ export interface components {
                 [key: string]: components["schemas"]["Vinculo"];
             };
         };
+        /** CorretoraConferencia */
+        CorretoraConferencia: {
+            /** Corretor Id */
+            corretor_id: string | null;
+            /** Nome */
+            nome: string;
+            /** Portal */
+            portal?: string | null;
+            /** Crm */
+            crm?: string | null;
+            /** Metas */
+            metas?: string | null;
+            /** Falta */
+            falta: string;
+        };
         /** CorretoraJustos */
         CorretoraJustos: {
             /** Participacao Bp */
@@ -6319,6 +6428,51 @@ export interface components {
              */
             detail: "sem_marca_ja_cadastrado" | "execucao_em_andamento";
         };
+        /** DetalheConferencia */
+        DetalheConferencia: {
+            /** Seguradora */
+            seguradora: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "bate" | "nao_bate" | "falta_conferir" | "fora";
+            /** Valor */
+            valor?: string | null;
+            /** Portal */
+            portal?: string | null;
+            /** Crm */
+            crm?: string | null;
+            /** Metas */
+            metas?: string | null;
+            /** Motivo Metas */
+            motivo_metas?: string | null;
+            /** Onde */
+            onde?: ("crm" | "metas") | null;
+            /** Falta */
+            falta?: string | null;
+            /** Motivo */
+            motivo?: string | null;
+            /** Dados De */
+            dados_de?: string | null;
+            /** Dados Ate */
+            dados_ate?: string | null;
+            /**
+             * Nao Enviado Metas
+             * @default false
+             */
+            nao_enviado_metas: boolean;
+            /** Acao */
+            acao?: ("atualizar_metas" | "ler_portal") | null;
+            /** Corretoras */
+            corretoras: components["schemas"]["CorretoraConferencia"][] | null;
+            /** Corretoras Batem */
+            corretoras_batem?: number | null;
+            /** Motivo Sem Corretoras */
+            motivo_sem_corretoras?: string | null;
+        };
         /** DetalheErro */
         DetalheErro: {
             /** Resolvida */
@@ -6747,6 +6901,16 @@ export interface components {
              * Format: uuid
              */
             execucao_id: string;
+        };
+        /** EnvioMetas */
+        EnvioMetas: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Versao */
+            versao: string;
         };
         /** EnvioRecusado */
         EnvioRecusado: {
@@ -8760,6 +8924,20 @@ export interface components {
             /** Commission Provisional */
             commission_provisional: boolean;
         };
+        /** MesMetas */
+        MesMetas: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Antes */
+            antes: string | null;
+            /** Depois */
+            depois: string | null;
+            /** Fecha */
+            fecha: boolean;
+        };
         /** MesProducaoYouse */
         MesProducaoYouse: {
             /** Vendas Novas */
@@ -9930,6 +10108,30 @@ export interface components {
             /** Parcelas */
             parcelas: number;
         };
+        /** PreviaMetas */
+        PreviaMetas: {
+            /** Seguradora */
+            seguradora: string;
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Antes */
+            antes: string | null;
+            /** Depois */
+            depois: string | null;
+            /** Meses */
+            meses: components["schemas"]["MesMetas"][];
+            /** Reativa Automatica */
+            reativa_automatica: boolean;
+            /** Corretoras */
+            corretoras?: components["schemas"]["CorretoraConferencia"][] | null;
+            /** Motivo Sem Corretoras */
+            motivo_sem_corretoras?: string | null;
+            /** Versao */
+            versao: string;
+        };
         /** PreviaYouse */
         PreviaYouse: {
             /**
@@ -10771,6 +10973,45 @@ export interface components {
             nome: string;
             /** Ordem */
             ordem: number | null;
+        };
+        /** SeguradoraConferencia */
+        SeguradoraConferencia: {
+            /** Seguradora */
+            seguradora: string;
+            /** Nome */
+            nome: string;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "bate" | "nao_bate" | "falta_conferir" | "fora";
+            /** Valor */
+            valor?: string | null;
+            /** Portal */
+            portal?: string | null;
+            /** Crm */
+            crm?: string | null;
+            /** Metas */
+            metas?: string | null;
+            /** Motivo Metas */
+            motivo_metas?: string | null;
+            /** Onde */
+            onde?: ("crm" | "metas") | null;
+            /** Falta */
+            falta?: string | null;
+            /** Motivo */
+            motivo?: string | null;
+            /** Dados De */
+            dados_de?: string | null;
+            /** Dados Ate */
+            dados_ate?: string | null;
+            /**
+             * Nao Enviado Metas
+             * @default false
+             */
+            nao_enviado_metas: boolean;
+            /** Acao */
+            acao?: ("atualizar_metas" | "ler_portal") | null;
         };
         /** SeguradoraFechamento */
         SeguradoraFechamento: {
@@ -14893,6 +15134,267 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SeguradoraFechamento"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consultar_producao_conferencia_get: {
+        parameters: {
+            query: {
+                mes: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConferenciaValores"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    detalhar_producao_conferencia__seguradora__get: {
+        parameters: {
+            query: {
+                mes: string;
+            };
+            header?: never;
+            path: {
+                seguradora: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetalheConferencia"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prever_metas_producao_conferencia__seguradora__metas_get: {
+        parameters: {
+            query: {
+                mes: string;
+            };
+            header?: never;
+            path: {
+                seguradora: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviaMetas"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    atualizar_metas_producao_conferencia__seguradora__metas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seguradora: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvioMetas"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeguradoraConferencia"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ler_portal_producao_conferencia__seguradora__leitura_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                seguradora: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColetaBradesco"];
                 };
             };
             /** @description Unauthorized */
