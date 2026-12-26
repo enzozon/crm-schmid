@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -9,9 +10,11 @@ from uuid import UUID
 import pytest
 from sqlalchemy import Engine, text
 
+from app import cli
 from app.cli import main
 from app.producao.regioes import localizacao as loc
 from app.producao.regioes.municipios import Municipio
+from app.settings import get_settings
 from tests.test_carteira_db import gerar_cnpj, inserir_corretor
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -402,6 +405,47 @@ def test_endereco_mudou_durante_a_leitura(
     achadas = gravadas(owner_engine)
     assert achadas[base["cep_exato"]] == (1, -20.302, -40.302)
     assert base["mesma_rua"] not in achadas
+
+
+def test_conferencia_semanal_recalcula_so_se_mudou(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "enriquecer", lambda *a, **k: Counter(consultado=1))
+    tenant = equipe["gestor"].tenant
+
+    def rodar(caminho: str | None) -> tuple[int, str, str]:
+        monkeypatch.setattr(get_settings(), "cnefe_arquivo", caminho)
+        codigo = cli.enriquecer_receita(tenant, tmp_path, renovar=True)
+        saida = capsys.readouterr()
+        return codigo, saida.out.removeprefix("{'consultado': 1}\n"), saida.err
+
+    for desligado in (None, "", " "):
+        assert rodar(desligado) == (0, "", "")
+    codigo, saida, erro = rodar(str(tmp_path / "MARCADOR.csv"))
+    assert (codigo, saida) == (0, "") and erro.count("\n") == 1 and "MARCADOR" not in erro
+    assert gravadas(owner_engine) == {}
+
+    arquivo = str(cnefe(tmp_path))
+    codigo, saida, erro = rodar(arquivo)
+    assert (codigo, erro) == (0, "") and json.loads(saida)["gravado"]
+    assert len(gravadas(owner_engine)) == 10
+    # fora do ES e sem município nunca têm posição e não contam como pendentes
+    assert rodar(arquivo) == (0, "Posições do mapa em dia.\n", "")
+    with owner_engine.begin() as c:
+        c.execute(
+            text("UPDATE corretores SET numero_receita = '10' WHERE id = :c"),
+            {"c": base["da_receita"]},
+        )
+    assert json.loads(rodar(arquivo)[1])["gravado"]
+    assert gravadas(owner_engine)[base["da_receita"]] == (1, -20.3, -40.3)
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE corretor_localizacao SET endereco_hash = repeat('a', 64)"))
+    assert json.loads(rodar(arquivo)[1])["gravado"]
 
 
 def test_erro_de_banco_nao_mostra_dado(

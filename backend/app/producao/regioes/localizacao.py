@@ -398,6 +398,22 @@ def gravar(db: Session, tenant: UUID, posicoes: list[Posicao]) -> int:
     return mudaram
 
 
+def pendentes(dono: Engine, tenant: UUID) -> int:
+    """Corretoras do ES sem posição ou com o endereço mudado depois do cálculo."""
+    with Session(dono) as db:
+        gravadas = {
+            r["corretor_id"]: r["endereco_hash"]
+            for r in linhas(
+                db,
+                "SELECT corretor_id, endereco_hash FROM corretor_localizacao WHERE tenant_id = :t",
+                t=tenant,
+            )
+        }
+        return sum(
+            a.municipio is not None and gravadas.get(a.id) != a.hash for a in carregar(db, tenant)
+        )
+
+
 def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[str, Any]:
     with Session(dono) as db:
         alvos = carregar(db, tenant)
