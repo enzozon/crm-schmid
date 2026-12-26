@@ -10123,6 +10123,8 @@ export interface components {
             depois: string | null;
             /** Meses */
             meses: components["schemas"]["MesMetas"][];
+            /** Reativa Automatica */
+            reativa_automatica: boolean;
             /** Corretoras */
             corretoras?: components["schemas"]["CorretoraConferencia"][] | null;
             /** Motivo Sem Corretoras */

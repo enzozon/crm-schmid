@@ -33713,6 +33713,10 @@
             "type": "array",
             "title": "Meses"
           },
+          "reativa_automatica": {
+            "type": "boolean",
+            "title": "Reativa Automatica"
+          },
           "corretoras": {
             "anyOf": [
               {
@@ -33750,6 +33754,7 @@
           "antes",
           "depois",
           "meses",
+          "reativa_automatica",
           "versao"
         ],
         "title": "PreviaMetas"
