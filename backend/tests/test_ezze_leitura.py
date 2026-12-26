@@ -26,6 +26,7 @@ from tests.ezze_ficticio import API, BASE, CNPJ, CPF, CPF_SEGURADO, SEGURADO, Po
 HOJE = date(2026, 12, 26)
 LISTA = "obter-apolices-por-corretor-ramo"
 DETALHE = "obter-detalhe-apolice"
+ENDOSSOS = "listar-endossos"
 PARCELAS = "listar-todas-parcelas-endossos"
 _GRAVAR = f"fetch('{API}Apolice/gravar', {{method: 'POST', body: '{{}}'}}).catch(() => 0)"
 # a tela em que a aba estava faz uma chamada quando volta, e depois dela outra coisa
@@ -241,6 +242,29 @@ def test_so_a_resposta_de_outra_corretora_e_tempo_esgotado(
 
 
 @pytest.mark.navegador
+def test_detalhe_pedido_para_outra_corretora_nao_vale(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 0.8)
+    pagina.evaluate(
+        """() => { const original = window.fetch; window.fetch = (url, o) =>
+            original(url, url.endsWith('obter-detalhe-apolice')
+                ? {...o, body: o.body.replace(/("CodigoPessoaCorretor":)\\d+/, '$19002')} : o) }"""
+    )
+    assert rodar()[0]["codigo"] == "tempo_esgotado"
+    assert len(portal.abertas()) == 1
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("rota", [LISTA, ENDOSSOS])
+def test_400_sem_mensagem_e_erro_nunca_zero(rodar: Rodar, portal: Portal, rota: str) -> None:
+    portal.ganchos[rota] = lambda corpo: (400, {"mensagemRetorno": "", "codigoHttp": 400})
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "erro_portal"
+    assert "listadas" not in pacote
+
+
+@pytest.mark.navegador
 def test_periodo_diferente_do_pedido_e_formato_novo(rodar: Rodar, pagina: Page) -> None:
     pagina.evaluate(
         """() => { const original = window.fetch; window.fetch = (url, o) =>
@@ -303,6 +327,25 @@ def test_janela_aberta_pela_aba_e_barrada_e_fechada(
 
 
 @pytest.mark.navegador
+def test_guarda_espera_as_chamadas_da_volta(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tela de volta grava depois de uma chamada demorada: a guarda ainda tem de estar lá."""
+    monkeypatch.setattr(leitura, "ASSENTAR_S", 5)
+    portal.apolices = {}
+
+    def demorar(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        pagina.wait_for_timeout(700)
+        return 200, {}
+
+    portal.ganchos["obter-aviso"] = demorar
+    pagina.evaluate(_NA_VOLTA.format(_GRAVAR))
+    assert rodar()[0]["codigo"] == "formato_novo"
+    pagina.wait_for_timeout(1000)
+    assert portal.outros == []
+
+
+@pytest.mark.navegador
 def test_janela_que_nao_grava_tambem_encerra(rodar: Rodar, portal: Portal, pagina: Page) -> None:
     na_primeira_lista(portal, pagina, "window.open('https://outro.exemplo.test/')")
     assert rodar()[0]["codigo"] == "formato_novo"
@@ -350,11 +393,13 @@ def test_service_worker_e_recusado(
     if no_meio:
         na_primeira_lista(portal, pagina, js)
     else:
-        pagina.evaluate(js)
+        pagina.goto(BASE)  # sem `#`, a volta recarregaria a página
+        pagina.evaluate(f"() => {{ window.marca = 1; {js} }}")
     assert rodar()[0]["codigo"] == "formato_novo"
     assert portal.contar()[LISTA] == (1 if no_meio else 0)
     if not no_meio:
         assert portal.pedidos == []
+        assert pagina.evaluate("window.marca") == 1  # nem recarrega: sairia sem a guarda
 
 
 @pytest.mark.parametrize(
@@ -399,6 +444,37 @@ def test_429_e_5xx_param_na_hora(rodar: Rodar, portal: Portal, status: int) -> N
     assert resumo["codigo"] == "erro_portal"
     assert portal.contar()[LISTA] == 1
     assert set(pacote) == {"versao", "falha", "coletada_em", "periodo_ini", "periodo_fim"}
+
+
+@pytest.mark.navegador
+def test_5xx_no_detalhe_para_antes_dos_endossos(rodar: Rodar, portal: Portal) -> None:
+    portal.ganchos[DETALHE] = lambda corpo: (503, {})
+    assert rodar()[0]["codigo"] == "erro_portal"
+    assert portal.contar()[ENDOSSOS] == 0
+
+
+@pytest.mark.navegador
+def test_pausa_antes_da_aba_de_endossos(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PAUSA_S", 0.4)
+    portal.apolices = {9001: [(numero(1), "2026-12-01")]}
+    horas: dict[str, float] = {}
+    portal.ganchos[DETALHE] = lambda corpo: horas.update(detalhe=time.monotonic())
+    portal.ganchos[ENDOSSOS] = lambda corpo: horas.update(endossos=time.monotonic())
+    assert rodar()[0]["codigo"] == "ok"
+    assert horas["endossos"] - horas["detalhe"] >= 0.4
+
+
+@pytest.mark.navegador
+def test_teto_vale_para_a_procura_das_antigas(rodar: Rodar, portal: Portal, tmp_path: Path) -> None:
+    """Cortada pelo teto, a antiga não foi procurada: não sai como não encontrada."""
+    portal.apolices = {}
+    arquivo = conhecidas(tmp_path, {numero(7): "2026-03-12"}, [numero(7)])
+    resumo, pacote = rodar("--conhecidas", arquivo, "--teto", "1")
+    assert resumo["codigo"] == "incompleta"
+    assert portal.contar()[LISTA] == 3  # só as listas do período
+    assert pacote["refazer_nao_encontradas"] == []
 
 
 @pytest.mark.navegador
@@ -653,42 +729,63 @@ def test_sinal_no_bloco_devolve_a_aba_e_gera_pacote(
     assert signal.getsignal(sinal) == antes
 
 
+@pytest.fixture
+def sigterm_daqui_a_pouco() -> Iterator[Callable[[], None]]:
+    """O sinal cai no meio de uma espera, como o do systemd."""
+    antes = signal.signal(signal.SIGALRM, lambda *_: os.kill(os.getpid(), signal.SIGTERM))
+
+    def agendar() -> None:
+        signal.setitimer(signal.ITIMER_REAL, 0.4)
+
+    yield agendar
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.signal(signal.SIGALRM, antes)
+
+
 @pytest.mark.navegador
-def test_sinal_na_volta_da_aba_nao_a_interrompe(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+def test_sinal_na_volta_da_aba_nao_tira_a_guarda_antes(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    monkeypatch: pytest.MonkeyPatch,
+    sigterm_daqui_a_pouco: Callable[[], None],
+) -> None:
+    monkeypatch.setattr(leitura, "ASSENTAR_S", 5)
     portal.apolices = {}
 
-    def parar(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        os.kill(os.getpid(), signal.SIGTERM)
+    def demorar(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        sigterm_daqui_a_pouco()
+        pagina.wait_for_timeout(900)
         return 200, {}
 
-    portal.ganchos["obter-aviso"] = parar
-    pagina.evaluate(_NA_VOLTA.format("0"))
-    assert rodar()[0]["codigo"] == "interrompida"
+    portal.ganchos["obter-aviso"] = demorar
+    pagina.evaluate(_NA_VOLTA.format(_GRAVAR))
+    assert rodar()[0]["codigo"] == "formato_novo"  # a gravação barrada diz mais que o sinal
     assert pagina.url == f"{BASE}#/recibos"
+    pagina.wait_for_timeout(1000)
+    assert portal.outros == []
 
 
 @pytest.mark.parametrize("onde", ["trava", "entre_blocos"])
 def test_sinal_na_espera_para_na_hora(
-    rodar: Rodar, travas: Travas, monkeypatch: pytest.MonkeyPatch, onde: str
+    rodar: Rodar,
+    travas: Travas,
+    monkeypatch: pytest.MonkeyPatch,
+    sigterm_daqui_a_pouco: Callable[[], None],
+    onde: str,
 ) -> None:
-    def esperar(*_: object) -> bool:
-        signal.setitimer(signal.ITIMER_REAL, 0.2)
-        time.sleep(5)
-        return True
+    acabou = iter([False, True])
 
-    # o alarme cai no meio do sleep, como o sinal do systemd
-    antes = signal.signal(signal.SIGALRM, lambda *_: os.kill(os.getpid(), signal.SIGTERM))
-    if onde == "trava":
-        monkeypatch.setattr(listas, "ler_na_aba", esperar)
-    else:
-        monkeypatch.setattr(leitura, "ENTRE_BLOCOS_S", 5)
-        monkeypatch.setattr(listas, "ler_na_aba", lambda *_: False)
-        travas.entre = lambda: signal.setitimer(signal.ITIMER_REAL, 0.2) and None
+    def na_aba(*_: object) -> bool:
+        sigterm_daqui_a_pouco()
+        if onde == "trava":
+            time.sleep(4)
+        return next(acabou)
+
+    monkeypatch.setattr(leitura, "ENTRE_BLOCOS_S", 4)
+    monkeypatch.setattr(listas, "ler_na_aba", na_aba)
     inicio = time.monotonic()
-    try:
-        assert rodar()[0]["codigo"] == "interrompida"
-    finally:
-        signal.signal(signal.SIGALRM, antes)
+    assert rodar()[0]["codigo"] == "interrompida"
     assert time.monotonic() - inicio < 3
 
 
@@ -713,6 +810,20 @@ def test_pacote_atomico_fechado_e_expurgo(rodar: Rodar, monkeypatch: pytest.Monk
     assert arquivo.stat().st_mode & 0o777 == 0o600
     assert leitura.PASTA.stat().st_mode & 0o777 == 0o700
     assert set(leitura.PASTA.iterdir()) == {arquivo, alheio}
+
+
+def test_queda_no_meio_da_escrita_nao_deixa_pacote(
+    travas: Travas, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def sem_disco(_: int) -> None:
+        assert not list(leitura.PASTA.glob("*.json"))  # ainda é rascunho
+        raise OSError
+
+    monkeypatch.setattr(listas, "ler_na_aba", lambda *_: 1 / 0)
+    monkeypatch.setattr(os, "fsync", sem_disco)
+    assert leitura.main([]) == 1
+    assert json.loads(capsys.readouterr().out)["codigo"] == "falha_no_arquivo"
+    assert list(leitura.PASTA.iterdir()) == []
 
 
 def test_sem_disco_avisa_so_o_codigo(
