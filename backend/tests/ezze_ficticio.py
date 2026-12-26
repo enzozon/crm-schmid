@@ -4,7 +4,8 @@
 sondas: rotas por hash, vue-select de corretora, duas datas (no corpo, meia-noite daqui em UTC),
 Consultar, 15 por página, linhas em ordem diferente da resposta, botão que abre a apólice na mesma
 aba e aba ENDOSSO, que pede sozinha as parcelas de cada endosso. A tela inicial não chama o host.
-Não visto no portal: lista com mais de uma página (o `NumeroPagina` daqui é inventado).
+`visiveis` imita o corte visto em 26/12: o paginador termina antes do total que a resposta anuncia.
+Não visto no portal: o corpo do pedido da segunda página (o `NumeroPagina` daqui é inventado).
 """
 
 import json
@@ -38,7 +39,7 @@ const api = async (rota, corpo) => {
   return [r.status, await r.json()];
 };
 const iso = d => d.split('/').reverse().join('-') + 'T03:00:00.000Z';
-let escolhida = null;
+let escolhida = null, visiveis = Infinity;
 async function apolices() {
   main.innerHTML = `<label>Nome corretor(a)</label><div class="corretor-autocomplete">
     <div class="vs__dropdown-toggle" style="width:200px;height:20px">escolha</div>
@@ -80,9 +81,11 @@ async function consultar(n) {
     };
     corpo.append(tr);
   }
-  const total = r.objetoRetorno.Paginacao[0].NumeroTotalPaginas;
+  const total = Math.min(r.objetoRetorno.Paginacao[0].NumeroTotalPaginas, visiveis);
   const botao = (texto, alvo) => {
     const li = document.createElement('li');
+    li.className = 'page-item' + (alvo < 1 || alvo > total ? ' disabled' : '')
+      + (texto === n ? ' active' : '');
     const b = document.createElement(alvo < 1 || alvo > total ? 'span' : 'button');
     b.textContent = texto;
     if (b.tagName === 'BUTTON') b.onclick = () => consultar(alvo);
@@ -154,6 +157,7 @@ class Portal:
 
     por_pagina = 15
     vazias = 0  # páginas sem apólice no fim, como no portal real
+    linhas = 1  # por apólice na conta das páginas: o portal conta uma por endosso
 
     def __init__(self) -> None:
         self.apolices: dict[int, list[tuple[str, str]]] = {
@@ -232,7 +236,10 @@ class Portal:
                     for n, dia in achadas[inicio : inicio + self.por_pagina]
                 ],
                 Paginacao=[
-                    {"NumeroTotalPaginas": -(-len(achadas) // self.por_pagina) + self.vazias}
+                    {
+                        "NumeroTotalPaginas": self.vazias
+                        - (-len(achadas) * self.linhas // self.por_pagina)
+                    }
                 ],
             )
         if rota == "listar-todas-parcelas-endossos":

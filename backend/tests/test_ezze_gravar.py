@@ -251,7 +251,7 @@ def preencher(
         vazia = Resposta(400, json.dumps({"mensagemRetorno": VAZIO}))
         paginacao = [{"NumeroTotalPaginas": 1}]
         lista = resposta("Apolices", itens, Paginacao=paginacao) if itens else vazia
-        rodada.listas[str(c)] = [lista]
+        rodada.listas[str(c)] = {rodada.periodo: [lista]}
     fechadas = {*rodada.conhecidas.apolices, *so_achadas}
     for a in (*listadas, *achadas):
         rodada.onde[a["numero"]] = (str(a["em"][0]), rodada.periodo)
@@ -531,6 +531,31 @@ def test_incompleta_tambem_marca_a_que_sumiu(gravar: Any, owner_engine: Engine) 
     assert vigente(owner_engine).na_lista is False
 
 
+def test_listas_cortadas_nao_tiram_ninguem_da_lista(gravar: Any, owner_engine: Engine) -> None:
+    """O teto parou a divisão de uma lista: quem falta pode só não ter sido lido."""
+    gravar(pacote(ap(em=(9001, 9002)), ap(B)))
+    antes = vigente(owner_engine).listada_em
+    cortado = pacote(
+        ap(em=(9001,)), dia=depois(1), so_lista=(A,), incompleta=True, listas_cortadas=True
+    )
+    codigo, saida = gravar(cortado)
+    assert (codigo, saida["situacao"], saida["contagens"]["sairam_da_lista"]) == (
+        0,
+        "incompleta",
+        0,
+    )
+    assert vigente(owner_engine, B).na_lista is True
+    assert vigente(owner_engine).listada_em == antes and len(antes) == 2
+    codigo, saida = gravar(pacote(dia=depois(2), incompleta=True, listas_cortadas=True))
+    assert (codigo, saida["contagens"]["sairam_da_lista"]) == (0, 0)  # nem é portal vazio
+
+
+def test_pacote_de_antes_das_partes_continua_valido(gravar: Any) -> None:
+    antigo = pacote(ap())
+    del antigo["listas_cortadas"]
+    assert gravar(antigo)[0] == 0
+
+
 @pytest.fixture
 def sem_relogio(monkeypatch: pytest.MonkeyPatch) -> None:
     """Aceita pacote com data depois de hoje."""
@@ -758,6 +783,7 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (lambda p: p.update(periodo_fim="2026-12-11"), "pacote_invalido"),
         (lambda p: p.update(refazer_nao_encontradas=[A]), "pacote_invalido"),
         (lambda p: p.update(incompleta=True, refazer_nao_encontradas=[B]), "pacote_invalido"),
+        (lambda p: p.update(listas_cortadas=True), "pacote_invalido"),  # e não incompleta
         (lambda p: p.pop("refazer_encontradas"), "pacote_invalido"),
         (lambda p: p.update(refazer_encontradas=None), "pacote_invalido"),
         (lambda p: p.update(refazer_encontradas={B: 9001}), "pacote_invalido"),

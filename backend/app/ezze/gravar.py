@@ -123,6 +123,7 @@ class Pacote(_Modelo):
     periodo_fim: date
     corretoras: Annotated[int, Field(ge=1)]
     incompleta: bool
+    listas_cortadas: bool = False  # o teto cortou antes do fim das listas; pacote antigo não traz
     listadas: dict[Numero, Listada]
     apolices: dict[Numero, Apolice]
     refazer_nao_encontradas: list[Numero]
@@ -162,6 +163,7 @@ def _abrir(dados: bytes) -> Pacote:
         or pacote.apolices.keys() - na_lista  # lida sem dizer onde foi achada
         or sem_achar & na_lista
         or (pacote.incompleta and sem_achar)
+        or (pacote.listas_cortadas and not pacote.incompleta)
     ):
         raise Falha("pacote_invalido")
     return pacote
@@ -279,8 +281,12 @@ def _versoes(
 ) -> dict[str, Versao]:
     """As apólices que mudaram, já com o estado novo."""
     lidas = {numero: _lida(a) for numero, a in pacote.apolices.items()}
-    if not pacote.listadas and any(
-        pacote.periodo_ini <= a["emissao_lista"] <= pacote.periodo_fim for a in atuais.values()
+    if (
+        not pacote.listadas
+        and not pacote.listas_cortadas
+        and any(
+            pacote.periodo_ini <= a["emissao_lista"] <= pacote.periodo_fim for a in atuais.values()
+        )
     ):
         raise Falha("portal_vazio")
     sem_base = pacote.refazer_encontradas.keys() | set(pacote.refazer_nao_encontradas)
@@ -296,7 +302,9 @@ def _versoes(
         agora = {**antes, **lidas.get(numero, {})}
         if listada := pacote.listadas.get(numero):
             agora["emissao_lista"] = listada.DataEmissao
-            agora["listada_em"] = sorted(set(listada.listada_em))
+            # sem todas as listas, a corretora que falta pode só não ter sido lida
+            antigas = antes.get("listada_em", ()) if pacote.listas_cortadas else ()
+            agora["listada_em"] = sorted({*listada.listada_em, *antigas})
             agora["na_lista"] = True
         elif achada_em := pacote.refazer_encontradas.get(numero):  # mesmo sem ter sido aberta
             if achada_em not in agora["listada_em"]:  # a procura para na primeira que a lista
@@ -304,7 +312,8 @@ def _versoes(
             agora["na_lista"] = True
         elif (
             numero in pacote.refazer_nao_encontradas
-            or pacote.periodo_ini <= agora["emissao_lista"] <= pacote.periodo_fim
+            or not pacote.listas_cortadas
+            and pacote.periodo_ini <= agora["emissao_lista"] <= pacote.periodo_fim
         ):
             agora["na_lista"] = False  # regra 18: fica, marcada
         agora["corretor_id"] = vinculos.get(agora["corretor_codigo"])
