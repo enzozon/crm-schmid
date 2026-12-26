@@ -173,11 +173,23 @@ def _lista(paginas: Sequence[Resposta]) -> dict[str, dict[str, Any]]:
         if isinstance(mensagem, str) and SEM_REGISTRO in mensagem:
             return {}
     apolices: dict[str, dict[str, Any]] = {}
-    for pagina in paginas:
+    anterior = True  # a página anterior tinha apólice
+    for i, pagina in enumerate(paginas):
         itens, objeto = _itens(pagina, "Apolices")
         paginacao = objeto.get("Paginacao")
-        if not (isinstance(paginacao, list) and len(paginacao) == 1 and itens):
+        if not (isinstance(paginacao, list) and len(paginacao) == 1):
             raise Falha("formato_novo")
+        # o portal conta uma linha por endosso, mas mostra cada apólice uma vez: podem sobrar
+        # páginas vazias no fim, nunca no começo nem no meio
+        if itens and not anterior or not itens and i == 0:
+            raise Falha("formato_novo")
+        # a página vazia do fim repete a mensagem da primeira: outra é erro, e faltaria apólice
+        mensagem = _json(pagina.corpo).get("mensagemRetorno")
+        if i == 0:
+            normal = mensagem
+        elif not itens and mensagem != normal:
+            raise Falha("erro_portal")
+        anterior = bool(itens)
         total = paginacao[0].get("NumeroTotalPaginas") if isinstance(paginacao[0], dict) else None
         if _inteiro(total) != len(paginas):
             raise Falha("paginacao_incompleta")

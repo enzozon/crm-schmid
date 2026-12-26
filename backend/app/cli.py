@@ -3,6 +3,8 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
+uv run python -m app.cli ezze-gravar <pacote.json> --tenant <id> [--conhecidas arquivo] [--dry-run]
+    (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
@@ -89,6 +91,7 @@ from app.cadastros.importador import importar_historico
 from app.cadastros.vincular_corretor import vincular_corretor_cli
 from app.cadastros.vistoria import vistoria_cli
 from app.db import make_app_engine, sqlalchemy_url
+from app.ezze.gravar import CONHECIDAS, ezze_gravar_cli
 from app.logs import configurar_logs
 from app.metas import coleta
 from app.producao.coletas import travar_fila
@@ -1773,6 +1776,11 @@ def main(argv: list[str] | None = None) -> int:
     youse = comandos.add_parser("importar-youse", help="importa um pacote do coletor da Youse")
     youse.add_argument("arquivo", type=Path)
     youse.add_argument("--tenant", required=True, type=UUID)
+    ezze = comandos.add_parser("ezze-gravar", help="grava um pacote da produção da Ezze (spec 060)")
+    ezze.add_argument("arquivo", type=Path)
+    ezze.add_argument("--tenant", required=True)
+    ezze.add_argument("--conhecidas", type=Path, default=CONHECIDAS, help="arquivo para o leitor")
+    ezze.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
     coleta_youse = comandos.add_parser(
         "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
     )
@@ -2120,6 +2128,14 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.comando == "importar-youse":
         return importar_youse(args.arquivo, args.tenant)
+    if args.comando == "ezze-gravar":
+        return ezze_gravar_cli(
+            get_settings().migration_database_url,
+            args.arquivo,
+            args.tenant,
+            args.conhecidas,
+            args.dry_run,
+        )
     if args.comando == "youse-coleta":
         return youse_coleta_cli(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "alertas-gerar":

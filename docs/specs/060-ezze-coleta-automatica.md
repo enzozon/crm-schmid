@@ -33,7 +33,7 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 ### Volume, ritmo e horário
 4. Cada rodada faz **uma lista por corretora** (o número vem de `obter-corretores-assessoria`, inativas incluídas), com o período do dia 1º do mês anterior até hoje, sem escolher ramo, com todas as páginas (15 por página).
 5. **Apólice nova** recebe as quatro chamadas de apólice.
-6. **A lista não mostra alteração** (só apólice, produto, ramo, segurado e data). Por isso cada apólice conhecida e ainda vigente, ou vencida há menos de 60 dias, tem `listar-endossos` refeito **uma vez por semana**, em rodízio de um quinto por dia útil. Mudou o conjunto de endossos ou a situação: refaz detalhe e parcelas.
+6. **A lista não mostra alteração** (só apólice, produto, ramo, segurado e data). Por isso cada apólice conhecida e ainda vigente, ou vencida há menos de 60 dias, tem `listar-endossos` refeito **uma vez por semana**, em rodízio de um quinto por dia útil. Entra também toda apólice cujo prazo de 7 dias corridos, contado da última conferência, venceria antes da rodada seguinte: é o que recupera teto, feriado e falha. O teto da regra 7 não muda. Mudou o conjunto de endossos ou a situação: refaz detalhe e parcelas.
 7. Uma chamada por vez, com 2 s de intervalo. Erro 429 ou 5xx: para a rodada. Teto de 1.500 chamadas por rodada; o que sobrar entra na próxima. A primeira carga segue o mesmo teto.
 8. **Horário:** dias úteis, 12:30, depois das leituras das 07:30 e 10:30 e entre as coletas do Bradesco (09:00 e 14:00).
 9. **Aba:** usa `trava_chrome` em blocos de no máximo 5 minutos (os outros esperam até 10) e solta entre eles. Ao retomar, confere a sessão. Ao terminar cada bloco, devolve a aba à tela em que estava, para a leitura de listas (`ler_ezze`).
@@ -46,24 +46,29 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 
 ### Conferência antes de gravar
 14. **Não foi encontrado total no portal** para conferir a soma. O widget `CorretorWidget/obter-premio` não apareceu no login da prova. Enquanto não houver, a tela diz "sem total do portal para conferir".
-15. A rodada só é gravada se: todas as corretoras responderam (lista ou vazio); cada lista trouxe todas as páginas, sem apólice repetida entre páginas; toda apólice nova tem as quatro respostas; valores e datas são legíveis. Falhou um item: não grava nada da rodada e avisa. O teto da regra 7 é o único corte aceito, e a rodada fica marcada "incompleta".
+15. A rodada só é gravada se: todas as corretoras responderam (lista ou vazio); cada lista trouxe todas as páginas, sem apólice repetida entre páginas (o portal conta linhas por endosso e mostra cada apólice uma vez: página vazia só é aceita no fim, depois de uma com apólice); toda apólice nova tem as quatro respostas; valores e datas são legíveis. Falhou um item: não grava nada da rodada e avisa. O teto da regra 7 é o único corte aceito, e a rodada fica marcada "incompleta".
 16. Soma das parcelas diferente do `ValorTotal` do endosso é registrada como "diverge" e mostrada. Não recusa a rodada até a parte 1 provar a relação entre os dois.
 17. **Mês aberto:** mês corrente e, até o 5º dia útil, o anterior. **Mês fechado:** os demais. Mudança vinda depois do fechamento é gravada, mas o número fechado não muda: a diferença aparece à parte, como ajuste.
 18. **Nada é sobrescrito.** Cada mudança é uma linha nova com a coleta que a viu; vale a mais recente. Apólice que sumiu da lista não é apagada: fica marcada e vai para conferência.
 19. Os números da Ezze **não entram em Metas** nem em comissão sem o sim do Enzo.
 
 ## Processos, papel do banco e reserva
-- **Leitor** (`app.ezze.leitura`): fala com o Chrome e não recebe credencial de banco (spec 057, regra 1). Grava um pacote JSON (pasta 0700, apagado em 30 dias), também quando falha, com o código do motivo.
-- **Gravador** (`app.ezze.gravar`): não abre navegador; confere o pacote de novo, grava numa transação, avisa e escreve o arquivo de apólices conhecidas que o leitor usa na rodada seguinte (números e datas, 0600). Roda como `crm_owner`; a troca para papel estreito segue a spec 057.
+- **Leitor** (`app.ezze.leitura`): fala com o Chrome e não recebe credencial de banco (spec 057, regra 1). Grava um pacote JSON (pasta 0700, apagado em 30 dias), também quando falha, com o código do motivo. Só passa leitura para os hosts da Ezze (`GET`, `obter-*`, `listar-*` e `consultar-ramo`, a lista de ramos que a página pede ao montar a tela), em qualquer aba do Chrome enquanto o bloco dura; janela aberta pela aba ou service worker encerra com `formato_novo`. A janela aberta pela aba fica sem rede antes de ser fechada, porque o que ela grava ao fechar não passa pela guarda; se não confirmar o bloqueio em 15 s (script travado), fica aberta. SIGTERM e SIGINT devolvem a aba e geram o pacote com `interrompida`. A apólice a refazer que não está em `listadas` e foi achada na procura sai em `refazer_encontradas`: `{"<número>": "<código>"}`, com o código (o do vínculo, regra 2) da corretora onde foi achada, para o gravador atualizar `listada_em`. O código nunca é nulo; sem nenhuma, o campo é `{}`. Ela entra ali mesmo que o teto corte antes de abri-la; o pacote de falha não traz o campo.
+- Limite conhecido do leitor: janela que trava dentro do próprio `pagehide` não é coberta; não resolvido.
+- **Gravador** (`app.ezze.gravar`): não abre navegador; confere o pacote de novo, grava numa transação, avisa e escreve o arquivo de apólices conhecidas que o leitor usa na rodada seguinte (0600): `{"apolices": {"<número>": {"emissao": "AAAA-MM-DD", "listada_em": "<código>"}}, "refazer": ["<número>"]}`. `listada_em` é o código (o do vínculo, regra 2) de uma corretora que listou a apólice, não o da líder, que pode ser nulo. A apólice a refazer e fora do período é procurada primeiro nessa corretora e, só se faltar, em todas. O pacote de falha não grava nada, mas refaz esse arquivo, porque a rodada perdida também gasta o prazo. Roda como `crm_owner`; a troca para papel estreito segue a spec 057.
 - Reserva: não há hoje importação manual da Ezze. O gravador aceita um pacote antigo por comando.
 
 ## Modelo de dados
 | Tabela | Campo | Tipo | Nulo? | Observação (FK, índice, RLS) |
 |---|---|---|---|---|
 | `ezze_coletas` | id, sha256, coletada_em, periodo_ini, periodo_fim, situacao, falha, contagens | uuid, text, timestamptz, date, jsonb | falha sim | sha256 único por tenant |
-| `ezze_apolices` | numero, coleta_id, produto, ramo, emissao, vigencia_ini, vigencia_fim, status, forma_pagamento, valor_total_centavos, corretor_codigo, corretor_id, comissao_pct, na_lista | text, date, bigint, numeric | corretor_id sim | PK (tenant, numero, coleta_id); FK corretor |
+| `ezze_apolices` | numero, coleta_id, produto, ramo, emissao, vigencia_ini, vigencia_fim, status, forma_pagamento, valor_total_centavos, valor_detalhe_informativo_centavos, corretor_codigo, corretor_id, comissao_pct, comissoes, na_lista | text, date, bigint, numeric, jsonb | corretor_id sim; corretor_codigo e comissao_pct sem líder; valor_detalhe_informativo_centavos | PK (tenant, numero, coleta_id); FK corretor |
 | `ezze_endossos` | numero_apolice, endosso, coleta_id, tipo, emissao, valor_total_centavos, situacao_parcela | text, date, bigint | situação sim | PK (tenant, apólice, endosso, coleta_id) |
 | `ezze_parcelas` | numero_apolice, endosso, parcela, coleta_id, vencimento, valor_centavos, status | text, int, date, bigint | não | PK (tenant, apólice, endosso, parcela, coleta_id) |
+
+`comissoes` é uma lista com um item por corretora da apólice, só com `codigo` (o do vínculo; nulo se ela não é da assessoria), `lider` (nulo se o portal mandou outro valor) e `pct` (texto decimal). Mudança em qualquer um é versão nova; a ordem não conta. `corretor_codigo` e `comissao_pct` são os da líder.
+
+Fração de centavo em `valor_detalhe_informativo_centavos` não recusa a rodada: fica nulo e é contada no resultado (`detalhe_com_fracao`). Em endosso e parcela, recusa (regra 15).
 
 Todas com `tenant_id`, `ENABLE` e `FORCE` RLS. Valores negativos são aceitos (estorno).
 
@@ -165,4 +170,4 @@ Metas e comissão; comissão por recibo e propostas pendentes como dado gravado;
 - **Dado** uma rodada completa **quando** o gravador roda **então** o gestor vê apólices, endossos e parcelas por corretora, sem nome nem documento de segurado.
 - **Dado** uma corretora sem emissão **então** a rodada segue e ela conta zero.
 - **Dado** falha em uma corretora **então** nada da rodada é gravado, há um aviso e o dado anterior continua.
-- **Dado** um endosso novo em apólice antiga **então** ele aparece em até 7 dias, e o mês fechado não é alterado.
+- **Dado** um endosso novo em apólice antiga **então** ele aparece em até 7 dias (se a rodada do último dia do prazo falhar ou for cortada pelo teto, na rodada seguinte que o alcançar), e o mês fechado não é alterado.
