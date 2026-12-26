@@ -595,6 +595,12 @@ class Rodada:
             **pacote,
             # com o teto, quem não foi achada pode só não ter sido procurada
             "refazer_nao_encontradas": [] if self.incompleta else self._antigas(),
+            # fora do período, `listadas` não diz em qual corretora ela está
+            "refazer_encontradas": {
+                n: self.codigos[pessoa]
+                for n, (pessoa, _) in self.onde.items()
+                if n not in pacote["listadas"]
+            },
         }
 
 

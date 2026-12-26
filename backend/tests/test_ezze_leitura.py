@@ -713,6 +713,27 @@ def test_antigas_da_mesma_corretora_sao_procuradas_de_uma_ponta_a_outra(
 
 
 @pytest.mark.navegador
+@pytest.mark.parametrize("teto", [1500, 8])
+def test_antiga_achada_leva_a_corretora_onde_foi_achada(
+    rodar: Rodar, portal: Portal, tmp_path: Path, teto: int
+) -> None:
+    """Também quando o teto corta antes de abri-la: a procura já foi feita."""
+    portal.apolices[9002] = [(numero(5), "2026-03-10")]
+    arquivo = conhecidas(
+        tmp_path,
+        {numero(n): "2026-12-01" for n in (1, 2, 3, 4)}
+        | {numero(5): "2026-03-10", numero(7): "2026-03-10"},
+        [numero(5), numero(7)],
+        "77",
+    )
+    resumo, pacote = rodar("--conhecidas", arquivo, "--teto", str(teto))
+    assert resumo["codigo"] == ("ok" if teto == 1500 else "incompleta")
+    assert set(pacote["apolices"]) == ({numero(5)} if teto == 1500 else set())
+    pf = "pf-" + hashlib.sha256(CPF.encode()).hexdigest()[:12]
+    assert pacote["refazer_encontradas"] == {numero(5): pf}  # nem a do período, nem a que sumiu
+
+
+@pytest.mark.navegador
 def test_portal_vazio_com_apolice_conhecida_no_periodo(
     rodar: Rodar, portal: Portal, tmp_path: Path
 ) -> None:
