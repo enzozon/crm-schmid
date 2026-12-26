@@ -18,7 +18,7 @@ export const semCifrao = (c: number) =>
 export const textoErro = (e: unknown) =>
   e instanceof ApiError ? e.detail ?? e.message : 'Não foi possível falar com o servidor.';
 
-const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function nomeDoMes(iso: string, sempreAno = false): string {
   const [ano, mes] = iso.split('-').map(Number);

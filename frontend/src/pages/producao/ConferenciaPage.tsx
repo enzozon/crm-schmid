@@ -3,8 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { AppShell } from '../../components/AppShell';
 import { IconChevronDown } from '../../components/Icons';
+import { Acao } from '../../components/producao/conferencia/Acao';
 import { BarraValor } from '../../components/producao/conferencia/BarraValor';
 import '../../components/producao/conferencia/conferencia.css';
+import { ConfirmarMetas } from '../../components/producao/conferencia/ConfirmarMetas';
 import { Decisoes } from '../../components/producao/conferencia/Decisoes';
 import { Detalhe, Linha } from '../../components/producao/conferencia/Detalhe';
 import { Folha } from '../../components/producao/conferencia/Folha';
@@ -25,6 +27,7 @@ import {
 import { ProducaoErro, ProducaoVazio } from '../../components/producao/ProducaoStates';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 
+const TEMPO_DO_FEITO = 1100; // o tempo de ler "Metas atualizadas" antes de a linha sair
 const LARGA = '(min-width: 1180px)'; // a mesma largura do CSS
 
 function useLarga(): boolean {
@@ -78,7 +81,12 @@ export function ConferenciaPage() {
   const [erro, setErro] = useState('');
   const [ver, setVer] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [confirmar, setConfirmar] = useState<Seguradora | null>(null);
+  const [feitos, setFeitos] = useState<Record<string, string>>({});
+  const [aviso, setAviso] = useState('');
   const larga = useLarga();
+  const vez = useRef(0); // muda quando a tela recomeça: resposta de antes não entra
+  const resultado = useRef<HTMLDivElement>(null);
   const lateral = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -91,15 +99,43 @@ export function ConferenciaPage() {
     setDados(null);
     setErro('');
     setVer(null);
+    setFeitos({});
+    setAviso('');
+    vez.current += 1;
     setMes(novo);
     setLeitura((n) => n + 1);
   };
+
+  const metasEnviadas = async (s: Seguradora) => {
+    const minha = vez.current;
+    setConfirmar(null);
+    setAviso('');
+    setFeitos((f) => ({ ...f, [s.seguradora]: 'Metas atualizadas' }));
+    // O botão que abriu a confirmação some: o foco vai para a folha, se aberta, ou para o resultado.
+    requestAnimationFrame(() => {
+      const naFolha = document.querySelector<HTMLElement>('.conf-folha[open] .conf-fechar');
+      (naFolha ?? resultado.current)?.focus({ preventScroll: true });
+    });
+    try {
+      const [novos] = await Promise.all([ler(mes), new Promise((ok) => setTimeout(ok, TEMPO_DO_FEITO))]);
+      if (vez.current !== minha) return;
+      setDados(novos);
+      setFeitos((f) => Object.fromEntries(Object.entries(f).filter(([codigo]) => codigo !== s.seguradora)));
+    } catch (e) {
+      if (vez.current === minha) setAviso(`As Metas foram atualizadas, mas a tela não leu os valores novos. ${textoErro(e)}`);
+    }
+  };
+  const acao = (s: Seguradora, botaoLargo = false) => (
+    <Acao s={s} feito={feitos[s.seguradora]} larga={botaoLargo} onAtualizar={() => setConfirmar(s)} />
+  );
 
   const de = (...estados: Seguradora['estado'][]) => (dados?.seguradoras ?? []).filter((s) => estados.includes(s.estado));
   const [batem, naoBatem, faltam, fora] = [de('bate'), de('nao_bate'), de('falta_conferir'), de('fora')];
   const linhas = (lista: Seguradora[]) => lista.map((s) => {
     const valor = centavos(s.valor);
-    return <Linha key={s.seguradora} nome={s.nome} valor={valor === null ? 'sem dado' : reais(valor)} nota={notaDaLinha(s)} />;
+    return <Linha key={s.seguradora} nome={s.nome} valor={valor === null ? 'sem dado' : reais(valor)} nota={notaDaLinha(s)}>
+      {s.acao || feitos[s.seguradora] ? <span className="conf-acoes">{acao(s)}</span> : null}
+    </Linha>;
   });
   const itens: ItemSanfona[] = [
     { id: 'batem', estado: 'bate', titulo: `${batem.length} ${batem.length === 1 ? 'bate' : 'batem'}`, lista: batem },
@@ -113,7 +149,8 @@ export function ConferenciaPage() {
     if (larga) lateral.current?.focus();
   };
   const detalhe = vista
-    ? <Detalhe key={vista.seguradora} s={vista} mes={mes} onFechar={larga ? undefined : () => setVer(null)} />
+    ? <Detalhe key={vista.seguradora} s={vista} mes={mes} onFechar={larga ? undefined : () => setVer(null)}
+      acao={larga ? undefined : acao(vista, true)} />
     : null;
   const vazia = dados?.seguradoras.length === 0;
   const comLateral = larga && naoBatem.length + (vista ? 1 : 0) > 0;
@@ -143,9 +180,10 @@ export function ConferenciaPage() {
                   <BarraValor seguradoras={dados?.seguradoras ?? null} />
                 </section>
                 {dados ? (
-                  <motion.div key={leitura} className="conf-resultado" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
+                  <motion.div key={leitura} ref={resultado} tabIndex={-1} className="conf-resultado" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
                     transition={{ type: 'spring', duration: 0.6, bounce: 0.15 }}>
-                    <Decisoes itens={naoBatem} resta={faltam.length + fora.length > 0} onVer={abrir} />
+                    {aviso ? <p className="alert alert-error" role="alert">{aviso}</p> : null}
+                    <Decisoes itens={naoBatem} resta={faltam.length + fora.length > 0} onVer={abrir} acao={acao} />
                     <Sanfona itens={itens} aberto={aberto} onAbrir={setAberto} />
                     <div className="conf-rodape">
                       <span>{textoConferido(dados.conferido_em)}</span>
@@ -163,6 +201,10 @@ export function ConferenciaPage() {
           )}
           {!larga ? (
             <Folha aberta={!!vista} rotulo="Detalhe da seguradora" onFechar={() => setVer(null)}>{detalhe}</Folha>
+          ) : null}
+          {confirmar ? (
+            <ConfirmarMetas s={confirmar} mes={mes} onFechar={() => setConfirmar(null)}
+              onEnviado={() => void metasEnviadas(confirmar)} />
           ) : null}
         </div>
       </MotionConfig>

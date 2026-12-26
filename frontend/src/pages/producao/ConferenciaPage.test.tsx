@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { repartir } from '../../components/producao/conferencia/BarraValor';
-import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type Seguradora } from '../../components/producao/conferencia/textos';
+import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type PreviaMetas, type Seguradora } from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
   seguradora, nome, estado, valor, portal: valor, crm: valor, metas: valor, motivo_metas: null, onde: null, falta: null,
@@ -140,5 +140,132 @@ describe('Conferência de valores', () => {
       expect(Math.min(...n)).toBeGreaterThan(0);
     }
     expect(repartir([])).toEqual([]);
+  });
+
+  describe('Atualizar as Metas', () => {
+    const COM_ACAO: Seguradora = { ...JUSTOS, acao: 'atualizar_metas' };
+    const BATENDO: Seguradora = { ...JUSTOS, estado: 'bate', metas: '1000.00', onde: null, falta: null, motivo: null };
+    const previa = (extra: Partial<PreviaMetas> = {}): PreviaMetas => ({
+      seguradora: 'justos', mes: '2026-11-01', antes: '900.00', depois: '1000.00',
+      meses: [{ mes: '2026-11-01', antes: '900.00', depois: '1000.00', fecha: false }],
+      reativa_automatica: false, corretoras: null, motivo_sem_corretoras: 'origem_sem_corretora', versao: 'a'.repeat(64), ...extra,
+    });
+    const abrirPrevia = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Atualizar as Metas com Justos' }));
+      return screen.findByRole('dialog', { name: 'Atualizar as Metas: Justos' });
+    };
+    const envios = (chamadas: { rota: string }[]) => chamadas.filter((c) => c.rota.startsWith('POST'));
+
+    it('sem ação da API não há botão', async () => {
+      abrir({ 'GET ': () => json(lista([JUSTOS])) });
+      await verOnde('Justos');
+      expect(screen.queryByRole('button', { name: /Atualizar as Metas/ })).not.toBeInTheDocument();
+    });
+
+    it('mostra todos os meses, avisa o que fecha e só libera depois do aceite; clique duplo envia uma vez', async () => {
+      let enviado = false;
+      const chamadas = abrir({
+        'GET ': () => json(lista([enviado ? BATENDO : COM_ACAO], { percentual: enviado ? '100.0' : '0.0' })),
+        'GET /justos/metas': () => json(previa({
+          reativa_automatica: true,
+          meses: [{ mes: '2026-10-01', antes: '700.00', depois: '700.00', fecha: true }, ...previa().meses,
+            { mes: '2026-12-01', antes: null, depois: '50.00', fecha: false }],
+        })),
+        'POST /justos/metas': () => { enviado = true; return json(BATENDO); },
+      });
+      const janela = await abrirPrevia();
+      const tabela = await within(janela).findByRole('table', { name: 'O envio mexe em 3 meses' });
+      expect(within(tabela).getByRole('row', { name: /Outubro.*vai fechar.*700,00.*não muda/ })).toBeInTheDocument();
+      expect(within(tabela).getByRole('row', { name: /Dezembro.*não estava.*50,00/ })).toBeInTheDocument();
+      expect(janela).toHaveTextContent('Outubro de 2026 vai fechar.');
+      expect(janela).toHaveTextContent('Este envio liga a publicação automática');
+      expect(janela).toHaveTextContent('A origem dos dados não separa este valor por corretora.');
+      const confirmar = within(janela).getByRole('button', { name: 'Confirmar envio' });
+      expect(confirmar).toBeDisabled();
+      fireEvent.click(within(janela).getByRole('checkbox', { name: 'Entendi que esse mês vai fechar' }));
+      confirmar.click();
+      confirmar.click();
+      expect(await screen.findByText('Metas atualizadas')).toBeInTheDocument();
+      expect(await screen.findByText('100,0%')).toBeInTheDocument();
+      expect(await screen.findByText('Tudo o que foi lido está batendo.')).toBeInTheDocument();
+      expect(envios(chamadas)).toEqual([{ rota: 'POST /justos/metas', corpo: { mes: '2026-11-01', versao: 'a'.repeat(64) } }]);
+    });
+
+    it('mostra a divisão por corretora quando ela existe', async () => {
+      abrir({
+        'GET ': () => json(lista([COM_ACAO])),
+        'GET /justos/metas': () => json(previa({
+          motivo_sem_corretoras: null,
+          corretoras: [{ corretor_id: 'c1', nome: 'Corretora Exemplo Baía', portal: null, crm: '1000.00', metas: '900.00', falta: '100.00' }],
+        })),
+      });
+      const janela = await abrirPrevia();
+      await waitFor(() => expect(janela).toHaveTextContent(/Corretora Exemplo BaíaR\$\s900,00 → R\$\s1\.000,00/));
+      expect(within(janela).getByRole('button', { name: 'Confirmar envio' })).toBeEnabled();
+    });
+
+    it('409 no envio diz que mudou, joga a prévia fora e pede outra', async () => {
+      let n = 0;
+      const chamadas = abrir({
+        'GET ': () => json(lista([COM_ACAO])),
+        'GET /justos/metas': () => json(previa({ versao: (n++ ? 'b' : 'a').repeat(64) })),
+        'POST /justos/metas': () => json({ detail: 'O valor mudou desde a prévia. Confira de novo' }, 409),
+      });
+      const janela = await abrirPrevia();
+      await within(janela).findByRole('table');
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      expect(await within(janela).findByRole('alert')).toHaveTextContent('O valor mudou desde a prévia. Confira de novo. Nada foi enviado às Metas.');
+      expect(within(janela).queryByRole('table')).not.toBeInTheDocument();
+      expect(within(janela).queryByRole('button', { name: 'Confirmar envio' })).not.toBeInTheDocument();
+      fireEvent.click(within(janela).getByRole('button', { name: 'Ver nova prévia' }));
+      await within(janela).findByRole('table');
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      await waitFor(() => expect(envios(chamadas).at(-1)).toMatchObject({ corpo: { versao: 'b'.repeat(64) } }));
+    });
+
+    it('queda no meio do envio não afirma que nada foi gravado', async () => {
+      abrir({
+        'GET ': () => json(lista([COM_ACAO])),
+        'GET /justos/metas': () => json(previa()),
+        'POST /justos/metas': () => Promise.reject(new TypeError('rede')),
+      });
+      const janela = await abrirPrevia();
+      await within(janela).findByRole('table');
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      expect(await within(janela).findByRole('alert')).toHaveTextContent('Não deu para saber se o envio chegou');
+      expect(janela).not.toHaveTextContent('Nada foi enviado');
+    });
+
+    it('prévia recusada mostra o motivo e não oferece envio', async () => {
+      abrir({
+        'GET ': () => json(lista([COM_ACAO])),
+        'GET /justos/metas': () => json({ detail: '10/2026: A leitura não cobre o mês inteiro. Nada foi enviado às Metas' }, 409),
+      });
+      const janela = await abrirPrevia();
+      expect(await within(janela).findByRole('alert')).toHaveTextContent('10/2026: A leitura não cobre o mês inteiro.');
+      expect(within(janela).queryByRole('button', { name: 'Confirmar envio' })).not.toBeInTheDocument();
+    });
+
+    it('envio certo com releitura falha não diz que falhou', async () => {
+      let n = 0;
+      abrir({
+        'GET ': () => (n++ ? json({ detail: 'Serviço fora do ar' }, 503) : json(lista([COM_ACAO]))),
+        'GET /justos/metas': () => json(previa()),
+        'POST /justos/metas': () => json(BATENDO),
+      });
+      const janela = await abrirPrevia();
+      await within(janela).findByRole('table');
+      fireEvent.click(within(janela).getByRole('button', { name: 'Confirmar envio' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('As Metas foram atualizadas, mas a tela não leu os valores novos. Serviço fora do ar');
+      expect(screen.queryByRole('button', { name: /Atualizar as Metas/ })).not.toBeInTheDocument();
+    });
+
+    it('Justos que bate e não foi enviada tem o botão na sanfona', async () => {
+      abrir({ 'GET ': () => json(lista([{ ...BATENDO, metas: null, nao_enviado_metas: true, acao: 'atualizar_metas' }])) });
+      fireEvent.click(await screen.findByRole('button', { name: '1 bate' }));
+      const painel = screen.getByRole('region', { name: '1 bate' });
+      expect(painel).toHaveTextContent('Não enviado às Metas');
+      expect(within(painel).getByRole('button', { name: 'Atualizar as Metas com Justos' })).toBeInTheDocument();
+    });
   });
 });

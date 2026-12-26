@@ -68,6 +68,7 @@
 
 .conf-cartao { overflow: hidden; border: 1px solid var(--conf-linha); border-radius: 20px; background: var(--conf-card); }
 .conf-resultado { display: grid; gap: 16px; }
+.conf-resultado:focus { outline: none; }
 
 /* Adaptado do affectUI (MIT, ver LICENCAS.md) */
 .conf-decisoes-topo { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 18px; font-size: 16px; font-weight: 600; }
@@ -169,3 +170,24 @@
 @media (prefers-reduced-motion: reduce) {
   .conf *, .conf *::before { animation: none !important; transition: none !important; }
 }
+
+/* Ações e confirmação */
+.conf .conf-botao[data-larga] { width: 100%; min-height: 52px; border-radius: 16px; font-weight: 700; }
+.conf-feito { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--conf-ok) 14%, transparent); font-weight: 600; color: var(--success-text); }
+.conf-sanfona-dentro .conf-acoes { margin: 8px 0 6px; }
+.conf-previa { display: grid; gap: 18px; }
+.conf-previa .alert { font-size: 15px; }
+.conf-previa h3 { font-size: 16px; font-weight: 600; }
+.conf-antes-depois { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 12px; margin: 0; }
+.conf-antes-depois dt { font-size: 15px; color: var(--conf-suave); }
+.conf-antes-depois dd { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.conf-antes-depois div:last-child { text-align: right; }
+.conf-meses { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.conf-meses caption { padding-bottom: 6px; text-align: left; font-size: 16px; font-weight: 600; }
+.conf-meses th, .conf-meses td { padding: 8px 0 8px 10px; border-top: 1px solid var(--conf-linha); text-align: right; font-weight: 500; vertical-align: top; }
+.conf-meses thead th { border: 0; padding-block: 2px; color: var(--conf-suave); }
+.conf-meses th:first-child { padding-left: 0; text-align: left; }
+.conf-meses strong { display: block; font-size: 13px; font-weight: 700; color: var(--warn-text); }
+.conf-fecha { display: grid; gap: 6px; }
+.conf-fecha label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.conf-fecha input { width: 20px; height: 20px; accent-color: var(--accent); }
