@@ -6845,3 +6845,165 @@ dialog.crm-dialog:not([open]) {
     padding-inline: 6px;
   }
 }
+
+/* Produção Suhai (spec 061) */
+.suhai-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+}
+
+.suhai-ano {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.suhai-ano .input { width: auto; }
+
+.suhai-meses {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.suhai-situacao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.suhai-situacao .badge { white-space: normal; }
+
+.suhai-falha { margin-bottom: 24px; }
+
+.suhai-topo { margin-bottom: 24px; }
+
+.suhai-topo h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.suhai-totais {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.suhai-total { padding: 20px 22px; }
+
+.suhai-total h3,
+.suhai-total p { margin: 0; }
+
+.suhai-total h3 {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.suhai-total-valor {
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.suhai-fechamento {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  margin: 12px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.suhai-fechamento dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.suhai-fechamento dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+
+.suhai-fechamento small,
+.suhai-valor small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.suhai-cartao {
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.suhai-busca { flex: 0 1 280px; }
+
+.suhai-mais { align-self: center; }
+
+.suhai-tabela td { font-variant-numeric: tabular-nums; }
+
+.suhai-tabela .suhai-pos { color: var(--text-muted); }
+
+.suhai-tabela .suhai-nome {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.suhai-trilho {
+  display: block;
+  width: 100%;
+  min-width: 140px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  overflow: hidden;
+}
+
+.suhai-trilho > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--s-auto);
+}
+
+/* No celular: posição e nome no topo; apólices e endossos em duas colunas. */
+@media (max-width: 640px) {
+  .suhai-busca { flex: 1 1 100%; }
+
+  .data-table.suhai-tabela tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+
+  .data-table.suhai-tabela td {
+    display: block;
+    align-self: start;
+  }
+
+  .data-table.suhai-tabela td::before { display: block; }
+
+  .data-table.suhai-tabela td.suhai-pos,
+  .data-table.suhai-tabela td.suhai-nome { grid-column: 1 / -1; }
+
+  .data-table.suhai-tabela td.suhai-pos { margin-bottom: -10px; }
+
+  .data-table.suhai-tabela td.suhai-pos::before,
+  .data-table.suhai-tabela td.suhai-nome::before { content: none; }
+
+  .data-table.suhai-tabela .suhai-trilho { min-width: 0; }
+}
