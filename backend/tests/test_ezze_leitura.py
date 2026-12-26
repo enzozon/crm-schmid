@@ -9,13 +9,13 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, CDPSession, Page, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from app.cadastros import listas
@@ -350,6 +350,87 @@ def test_janela_que_nao_grava_tambem_encerra(rodar: Rodar, portal: Portal, pagin
     na_primeira_lista(portal, pagina, "window.open('https://outro.exemplo.test/')")
     assert rodar()[0]["codigo"] == "formato_novo"
     assert pagina.context.pages == [pagina]
+
+
+def alvos(sessao: CDPSession) -> list[str]:
+    return [t["url"] for t in sessao.send("Target.getTargets")["targetInfos"]]
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("opcoes", ["", ", '_blank', 'noopener'"])
+def test_janela_lenta_do_fim_do_bloco_e_fechada_ainda_com_a_guarda(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    monkeypatch: pytest.MonkeyPatch,
+    opcoes: str,
+) -> None:
+    """O `popup` só chega com a primeira resposta da janela, quando a guarda já teria saído."""
+    portal.apolices = {}
+    contexto = pagina.context
+    assert contexto.browser
+    sessao = contexto.browser.new_browser_cdp_session()
+
+    def demorar(route: Route) -> None:
+        pagina.wait_for_timeout(2000)
+        with suppress(PlaywrightError):  # a janela já foi fechada
+            route.fallback()
+
+    contexto.route("**/?janela", demorar)
+    contexto.add_init_script(f"if (location.search === '?janela') {_GRAVAR}")
+    pagina.evaluate(
+        "url => addEventListener('hashchange', () => {"
+        f" if (location.hash === '#/recibos') window.open(url{opcoes}) }})",
+        f"{BASE}?janela",
+    )
+    ao_sair: list[list[str]] = []
+    tirar = BrowserContext.unroute
+
+    def espiar(self: BrowserContext, *args: Any) -> None:
+        ao_sair.append(alvos(sessao))
+        tirar(self, *args)
+
+    monkeypatch.setattr(BrowserContext, "unroute", espiar)
+    codigo = rodar()[0]["codigo"]
+    pagina.wait_for_timeout(2500)
+    assert portal.outros == []
+    assert codigo == "formato_novo"
+    assert len(ao_sair) == 1 and not [u for u in ao_sair[0] if "janela" in u]
+    assert contexto.pages == [pagina]
+    sessao.detach()
+
+
+@pytest.mark.navegador
+def test_janela_que_a_aba_ja_tinha_aberto_antes_fica(rodar: Rodar, pagina: Page) -> None:
+    with pagina.expect_popup() as aberta:
+        pagina.evaluate("() => { window.open('https://outro.exemplo.test/antiga') }")
+    assert rodar()[0]["codigo"] == "ok"
+    assert pagina.context.pages == [pagina, aberta.value]
+
+
+@pytest.mark.navegador
+def test_sessoes_cdp_sao_soltas_no_fim(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    abertas: list[CDPSession] = []
+
+    def anotar(classe: Any, nome: str) -> None:
+        original = getattr(classe, nome)
+
+        def abrir(*args: Any) -> CDPSession:
+            abertas.append(original(*args))
+            return abertas[-1]
+
+        monkeypatch.setattr(classe, nome, abrir)
+
+    anotar(Browser, "new_browser_cdp_session")
+    anotar(BrowserContext, "new_cdp_session")
+    portal.ganchos[LISTA] = lambda corpo: (500, {})
+    assert rodar()[0]["codigo"] == "erro_portal"
+    assert abertas
+    for sessao in abertas:
+        with pytest.raises(PlaywrightError):
+            sessao.send("Target.getTargets")
 
 
 @pytest.mark.navegador
