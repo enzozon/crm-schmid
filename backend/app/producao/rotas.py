@@ -25,6 +25,7 @@ from app.producao.regioes.planilha import planilha_regioes
 from app.producao.youse import router as youse_router
 from app.producao.youse_conferencia import router as youse_conferencia_router
 from app.settings import get_settings
+from app.suhai_producao.rotas import router as suhai_router
 
 _interno = exige_papel("gestor", "administrativo", "comercial")
 InternoDep = Annotated[UsuarioAtual, Depends(_interno)]
@@ -40,6 +41,7 @@ router.include_router(youse_router)
 router.include_router(bradesco_conferencia_router)
 router.include_router(youse_conferencia_router)
 router.include_router(fechamento_router)
+router.include_router(suhai_router)
 
 
 class Filtros(BaseModel):

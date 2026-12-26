@@ -50,7 +50,7 @@ Trazer para o CRM a produção da Suhai por corretora, lida do portal sem trabal
 
 ### Mês aberto, mês fechado e rastro
 20. **Aberto:** o mês corrente e, até o 5º dia útil, o anterior. **Fechado:** os demais.
-21. **Coleta boa** é a de `tipo` `coleta` e `situacao` `ok`. **Número fechado:** o da última coleta boa do mês feita até o 5º dia útil do mês seguinte. Se não houve, o da primeira coleta boa posterior, **marcado** como tal (é o caso das cargas com `--mes` feitas depois do prazo). Mudança depois do número fechado é gravada e aparece à parte, como ajuste.
+21. **Coleta boa** é a de `tipo` `coleta` e `situacao` `ok`. **Número fechado:** o da última coleta boa do mês feita depois do último dia dele (dia em São Paulo) e até o 5º dia útil do mês seguinte. Se não houve, o da primeira coleta boa posterior, **marcado** como tal (é o caso das cargas com `--mes` feitas depois do prazo). Coleta feita antes de o mês acabar nunca o fecha: sem nenhuma depois, o mês fica encerrado, sem número fechado nem ajuste, até uma carga com `--mes`. Mudança depois do número fechado é gravada e aparece à parte, como ajuste. Em mês fechado, os números são os da coleta que fechou e a corretora mostrada é a da ligação mais recente do código, a mesma para o fechado e para o ajuste. Mês que a coleta diária já não cobre só refaz a ligação com nova carga `--mes`.
 22. **Nada é sobrescrito.** Cada mudança é uma linha nova ligada à coleta que a viu; vale a mais recente. Corretora que sumiu do painel ganha linha com zero. Pacote repetido (mesmo sha256), ou mais antigo que a última coleta boa que cobre o mesmo mês, não grava total nenhum. Canário e falha não entram nessa comparação.
 23. Os números da Suhai **não entram em Metas** nem em comissão sem o sim do Enzo.
 

@@ -3297,6 +3297,57 @@
         }
       }
     },
+    "/producao/suhai": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Consultar",
+        "description": "Produ\u00e7\u00e3o no painel da Suhai: o que vale hoje, o n\u00famero fechado e o ajuste de cada m\u00eas.",
+        "operationId": "consultar_producao_suhai_get",
+        "parameters": [
+          {
+            "name": "ano",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2100,
+              "minimum": 2000,
+              "title": "Ano"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducaoSuhai"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/producao/referencias": {
       "get": {
         "tags": [
@@ -27717,6 +27768,152 @@
         ],
         "title": "LinhaCorretora"
       },
+      "LinhaCorretoraSuhai": {
+        "properties": {
+          "documento": {
+            "type": "string",
+            "enum": [
+              "apolice",
+              "endosso"
+            ],
+            "title": "Documento"
+          },
+          "atual": {
+            "$ref": "#/components/schemas/NumeroSuhai"
+          },
+          "fechado": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumeroSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ajuste": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumeroSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento",
+          "atual",
+          "fechado",
+          "ajuste",
+          "corretor_id",
+          "nome"
+        ],
+        "title": "LinhaCorretoraSuhai"
+      },
+      "LinhaSemCorretoraSuhai": {
+        "properties": {
+          "documento": {
+            "type": "string",
+            "enum": [
+              "apolice",
+              "endosso"
+            ],
+            "title": "Documento"
+          },
+          "atual": {
+            "$ref": "#/components/schemas/NumeroSuhai"
+          },
+          "fechado": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumeroSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ajuste": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumeroSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento",
+          "atual",
+          "fechado",
+          "ajuste",
+          "codigo"
+        ],
+        "title": "LinhaSemCorretoraSuhai"
+      },
+      "LinhaSuhai": {
+        "properties": {
+          "documento": {
+            "type": "string",
+            "enum": [
+              "apolice",
+              "endosso"
+            ],
+            "title": "Documento"
+          },
+          "atual": {
+            "$ref": "#/components/schemas/NumeroSuhai"
+          },
+          "fechado": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumeroSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ajuste": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumeroSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "documento",
+          "atual",
+          "fechado",
+          "ajuste"
+        ],
+        "title": "LinhaSuhai",
+        "description": "`fechado` e `ajuste` (atual menos fechado) s\u00f3 existem se uma coleta fechou o m\u00eas."
+      },
       "LinkContinuar": {
         "properties": {
           "link": {
@@ -28895,6 +29092,74 @@
         ],
         "title": "MesProducaoYouse"
       },
+      "MesSuhai": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "aberto": {
+            "type": "boolean",
+            "title": "Aberto"
+          },
+          "dados_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Dados Em"
+          },
+          "fechado_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fechado Em"
+          },
+          "fechado_depois_do_prazo": {
+            "type": "boolean",
+            "title": "Fechado Depois Do Prazo"
+          },
+          "totais": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaSuhai"
+            },
+            "type": "array",
+            "title": "Totais"
+          },
+          "corretoras": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaCorretoraSuhai"
+            },
+            "type": "array",
+            "title": "Corretoras"
+          },
+          "sem_corretora": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaSemCorretoraSuhai"
+            },
+            "type": "array",
+            "title": "Sem Corretora"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "aberto",
+          "dados_em",
+          "fechado_em",
+          "fechado_depois_do_prazo",
+          "totais",
+          "corretoras",
+          "sem_corretora"
+        ],
+        "title": "MesSuhai",
+        "description": "Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta viu o m\u00eas inteiro."
+      },
       "Meta": {
         "properties": {
           "usuario_id": {
@@ -29371,6 +29636,24 @@
           "pedido_aberto"
         ],
         "title": "NovoPedido"
+      },
+      "NumeroSuhai": {
+        "properties": {
+          "quantidade": {
+            "type": "integer",
+            "title": "Quantidade"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantidade",
+          "valor_centavos"
+        ],
+        "title": "NumeroSuhai"
       },
       "Orientacao": {
         "properties": {
@@ -32418,6 +32701,51 @@
           "kpis"
         ],
         "title": "ProducaoPortal"
+      },
+      "ProducaoSuhai": {
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "title": "Ano"
+          },
+          "dados_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados Em"
+          },
+          "ultima_coleta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UltimaColetaSuhai"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesSuhai"
+            },
+            "type": "array",
+            "title": "Meses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ano",
+          "dados_em",
+          "ultima_coleta",
+          "meses"
+        ],
+        "title": "ProducaoSuhai"
       },
       "ProducaoYouse": {
         "properties": {
@@ -36397,6 +36725,41 @@
           "senha_nova"
         ],
         "title": "TrocarSenhaIn"
+      },
+      "UltimaColetaSuhai": {
+        "properties": {
+          "coletada_em": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Coletada Em"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "falha"
+            ],
+            "title": "Situacao"
+          },
+          "falha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falha"
+          }
+        },
+        "type": "object",
+        "required": [
+          "coletada_em",
+          "situacao",
+          "falha"
+        ],
+        "title": "UltimaColetaSuhai"
       },
       "UltimaRodada": {
         "properties": {
