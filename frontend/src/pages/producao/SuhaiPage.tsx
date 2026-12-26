@@ -19,7 +19,15 @@ type Mes = components['schemas']['MesSuhai'];
 const PRIMEIRO_ANO = 2026;
 
 function Situacao({ mes }: { mes: Mes }) {
-  if (mes.aberto) return <span className="badge badge-info">Mês em andamento</span>;
+  if (mes.aberto) {
+    // competência em base 1 e Date em base 0: isto já é o primeiro dia do mês seguinte
+    const terminou = new Date() >= new Date(Number(mes.mes.slice(0, 4)), Number(mes.mes.slice(5, 7)), 1);
+    return (
+      <span className="badge badge-info">
+        {terminou ? 'Mês encerrado, ainda aberto: fecha no 5º dia útil' : 'Mês em andamento'}
+      </span>
+    );
+  }
   if (!mes.fechado_em) {
     return <span className="badge badge-warn">Sem coleta depois do fim do mês: número parcial</span>;
   }

@@ -38,7 +38,10 @@ function Celulas({ linha, nome, barra }: { linha?: Linha; nome: string; barra?: 
         <span>
           {linha ? <strong>{reais(queVale(linha).valor_centavos)}</strong> : '—'}
           {ajuste && (ajuste.valor_centavos || ajuste.quantidade) ? (
-            <small>ajuste {comSinal(reais(ajuste.valor_centavos), ajuste.valor_centavos)}</small>
+            <small>
+              ajuste {ajuste.quantidade ? `${comSinal(formatarInteiro(ajuste.quantidade), ajuste.quantidade)} · ` : ''}
+              {comSinal(reais(ajuste.valor_centavos), ajuste.valor_centavos)}
+            </small>
           ) : null}
           {barra !== undefined ? (
             <span className="suhai-trilho" aria-hidden="true"><span style={{ width: `${barra}%` }} /></span>
@@ -60,12 +63,12 @@ function Tabela({ legenda, coluna, grupos, posicao }: {
         <caption className="sr-only">{legenda}</caption>
         <thead role="rowgroup">
           <tr role="row">
-            {posicao ? <th scope="col">Posição</th> : null}
-            <th scope="col">{coluna}</th>
-            <th scope="col" className="num-col">Apólices</th>
-            <th scope="col" className="num-col">Valor das apólices</th>
-            <th scope="col" className="num-col">Endossos</th>
-            <th scope="col" className="num-col">Valor dos endossos</th>
+            {posicao ? <th role="columnheader" scope="col">Posição</th> : null}
+            <th role="columnheader" scope="col">{coluna}</th>
+            <th role="columnheader" scope="col" className="num-col">Apólices</th>
+            <th role="columnheader" scope="col" className="num-col">Valor das apólices</th>
+            <th role="columnheader" scope="col" className="num-col">Endossos</th>
+            <th role="columnheader" scope="col" className="num-col">Valor dos endossos</th>
           </tr>
         </thead>
         <tbody role="rowgroup">

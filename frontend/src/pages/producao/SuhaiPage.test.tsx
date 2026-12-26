@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../../api/schema';
 import { App } from '../../App';
 
@@ -64,7 +64,8 @@ function abrir(papel: string, dados: Producao | number) {
 const regiao = (nome: string | RegExp) => screen.findByRole('region', { name: nome });
 
 describe('Produção Suhai', () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 12) }); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('abre no mês mais recente, com apólices e endossos separados', async () => {
     const chamadas = abrir('gestor', DADOS);
@@ -101,9 +102,18 @@ describe('Produção Suhai', () => {
     const apolices = within(await regiao('Produção no painel da Suhai')).getByRole('article', { name: 'Apólices' });
     expect(apolices).toHaveTextContent(/10\.000,00.*10 apólices no fechamento.*Ajuste depois do fechamento.*\+R\$\s1\.000,00.*Atual.*11\.000,00/);
     const linhas = within(await regiao('Por corretora')).getAllByRole('row').slice(1);
-    expect(linhas[0]).toHaveTextContent(/1º.*Beta Fictícia.*6.*6\.000,00.*ajuste -R\$\s4\.000,00/);
-    expect(linhas[1]).toHaveTextContent(/2º.*Alfa Fictícia.*4.*4\.000,00.*ajuste \+R\$\s5\.000,00/);
+    expect(linhas[0]).toHaveTextContent(/1º.*Beta Fictícia.*6.*6\.000,00.*ajuste -3 · -R\$\s4\.000,00/);
+    expect(linhas[1]).toHaveTextContent(/2º.*Alfa Fictícia.*4.*4\.000,00.*ajuste \+4 · \+R\$\s5\.000,00/);
     expect(screen.getByText(/^Fechado em 05\/12\/2026/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [new Date(2026, 11, 31, 23, 59), 'Mês em andamento'],
+    [new Date(2027, 0, 1), 'Mês encerrado, ainda aberto: fecha no 5º dia útil'],
+  ])('mês aberto diz se já terminou', async (agora, texto) => {
+    vi.setSystemTime(agora);
+    abrir('gestor', DADOS);
+    expect(await screen.findByText(texto)).toBeInTheDocument();
   });
 
   it.each([

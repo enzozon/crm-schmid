@@ -6866,8 +6866,8 @@ dialog.crm-dialog:not([open]) {
 .suhai-ano .input { width: auto; }
 
 .suhai-meses {
+  flex-wrap: wrap;
   max-width: 100%;
-  overflow-x: auto;
 }
 
 .suhai-situacao {
