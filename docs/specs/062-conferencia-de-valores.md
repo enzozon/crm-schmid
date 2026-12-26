@@ -30,6 +30,11 @@
 `GET /producao/conferencia/{seguradora}?mes=`: o detalhe. `corretoras[]` só com as que têm diferença (`corretor_id`, `nome`, `portal`, `crm`, `metas`, `falta`), `corretoras_batem` e `motivo_sem_corretoras`.
 
 `GET /producao/conferencia/{seguradora}/metas?mes=`: a prévia do botão. Antes e depois por corretora, total antes e depois, e `versao`.
+- `meses[]`: todo mês que a publicação muda ou fecha, com `antes`, `depois` e `fecha`. O mês que só fecha aparece, mesmo com o valor igual.
+- `reativa_automatica`: verdadeiro quando o envio religa a publicação automática da coleta.
+- `versao` cobre a posição, os valores e o fechamento de cada mês, a abertura e `reativa_automatica`.
+- Cada mês de `meses[]` precisa de prova: a líquida em `confere`, na conferência da posição que vai ser publicada, e `depois` igual ao `crm` da tela. `falta_conferir` não vai às Metas, por nenhum motivo.
+- Um mês sem prova trava o envio inteiro: 409 com o mês e o que falta, na prévia e no envio, e `acao` nula. A lista usa a mesma função da prévia.
 
 `POST /producao/conferencia/{seguradora}/metas` com `mes` e `versao`: grava.
 - Só quem já pode publicar nas Metas; os outros recebem 403.
@@ -37,7 +42,7 @@
 - 409 se a versão mudou depois da prévia, e nada é gravado.
 - 409 se o mês está fechado. Mês fechado não tem `acao`.
 
-`POST /producao/conferencia/{seguradora}/leitura`: pede a leitura do portal pela coleta que já existe. Sem coleta liberada, 409, e `acao` nunca é `ler_portal`.
+`POST /producao/conferencia/{seguradora}/leitura`: pede a leitura do portal pela coleta que já existe. Sem coleta liberada, 409, e `acao` nunca é `ler_portal`. Com o portal do Bradesco em manutenção, `acao` também não é `ler_portal`.
 
 ## Fora desta etapa
 Mudar mês fechado, valor publicado ou regra de cálculo. Estimativa. Segunda leitura automática de seguradora que ainda não tem.

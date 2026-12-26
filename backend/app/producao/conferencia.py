@@ -37,6 +37,7 @@ from app.producao.fechamento import (
     _youse,
 )
 from app.producao.schemas import ColetaBradesco
+from app.robos.avisos import manutencao_bradesco
 
 router = APIRouter(prefix="/conferencia")
 
@@ -101,8 +102,9 @@ class PreviaMetas(BaseModel):
     mes: date
     antes: Decimal | None
     depois: Decimal | None
-    # A publicação leva a posição inteira: todos os meses abertos que ela muda, com o pedido.
+    # A publicação leva a posição inteira: todos os meses que ela muda ou fecha, com o pedido.
     meses: list[MesMetas]
+    reativa_automatica: bool  # as próximas coletas voltam a publicar sozinhas
     corretoras: list[CorretoraConferencia] | None = None
     motivo_sem_corretoras: str | None = None
     versao: str
@@ -253,8 +255,40 @@ def _resumir(codigo: str, nome: str, mes: date, lido: _Leitura) -> SeguradoraCon
     return item
 
 
-def _justos_da_tela(db: Session, tenant: UUID, mes: date, editor: bool) -> SeguradoraConferencia:
-    return _resumir("justos", "Justos", mes, _ler_justos(db, tenant, mes, editor))
+# O que falta à prova, com as palavras do fechamento mensal.
+FALTA_PROVA = {
+    "sem_dado": "O CRM não tem valor deste mês.",
+    "mes_incompleto": "A leitura não cobre o mês inteiro.",
+    "sem_conferencia": "O mês ainda não foi conferido com o portal.",
+    "conferencia_antiga": "Houve coleta depois da última conferência.",
+    "so_o_crm_prova": "Só o CRM tem parte do valor; o arquivo não a confirma.",
+    "so_o_crm_exclui": "Há cancelamento que só o CRM deixou de fora.",
+    "cancelamentos_sem_conferir": "A coleta não conferiu os cancelamentos.",
+    "historico_incompleto": "Falta ler um mês do histórico.",
+}
+CONFERIDA_JUSTOS = """
+SELECT importacao_id FROM conferencias
+ WHERE tenant_id = :t AND seguradora = 'justos' AND mes = :m AND medida = 'liquida'
+"""
+
+
+def _exigir_prova(ctx: Contexto, mes: date, posicao: UUID, vai: Decimal | None) -> None:
+    """O mês só vai para as Metas, ou fecha, com a líquida desta posição conferida e igual ao que a
+    tela mostra. Senão, 409 com o mês e o que falta."""
+    lido = _ler_justos(ctx.db, ctx.tenant, mes, ctx.editor)
+    item = _resumir("justos", "Justos", mes, lido)
+    falta = None
+    if item.estado == "nao_bate" and item.onde == "crm":
+        falta = "O CRM está diferente do portal."
+    elif item.estado in ("fora", "falta_conferir") or lido.cabeca.situacao != "confere":
+        motivo = item.motivo if item.estado != "nao_bate" else lido.cabeca.motivo
+        falta = FALTA_PROVA.get(motivo or "", "O valor ainda não foi confirmado com o portal.")
+    elif ctx.sql(CONFERIDA_JUSTOS, t=ctx.tenant, m=mes).scalar_one() != posicao:
+        falta = "A leitura que iria para as Metas não é a conferida."
+    elif vai != item.crm:
+        falta = "O valor que ficaria nas Metas não é o que o CRM mostra."
+    if falta:
+        raise HTTPException(409, f"{mes:%m/%Y}: {falta} Nada foi enviado às Metas")
 
 
 PUBLICADO_JUSTOS = """
@@ -267,46 +301,65 @@ SELECT c.competencia, m.mes
 """
 
 
-def _previa(ctx: Contexto, mes: date, item: SeguradoraConferencia) -> PreviaMetas:
+def _previa(ctx: Contexto, mes: date) -> PreviaMetas:
     """O que a publicação que já existe faria agora. Quem decide é ela: roda de verdade dentro de um
     savepoint, que é desfeito. As recusas dela chegam como 409."""
     abertura = abertura_justos(ctx.db, ctx.tenant)
     if mes < abertura:
         raise HTTPException(409, "Mês fechado")
-    if item.estado == "fora" or item.onde == "crm" or item.portal is None:
-        raise HTTPException(409, "O valor do CRM ainda não foi confirmado com o portal")
-    posicao = ctx.sql(POSICAO_JUSTOS, t=ctx.tenant, m=mes).one()
+    posicao = ctx.sql(POSICAO_JUSTOS, t=ctx.tenant, m=mes).first()
+    if posicao is None:
+        raise HTTPException(409, f"{mes:%m/%Y}: {FALTA_PROVA['sem_dado']}")
+    # Antes do ensaio: sem prova, a lista nem espera a trava da publicação.
+    vai = _valor(_medidas_justos(posicao.mes)["liquida"], "liquida")
+    _exigir_prova(ctx, mes, posicao.id, vai)
 
     def publicado() -> dict[date, dict[str, int]]:
         linhas = ctx.sql(PUBLICADO_JUSTOS, t=ctx.tenant, a=abertura)
         return {r.competencia: _medidas_justos(r.mes) for r in linhas}
 
-    antes = publicado()
+    def automatica() -> bool:
+        consulta = "SELECT publicar_automatico FROM justos_coleta_config WHERE tenant_id = :t"
+        return bool(ctx.sql(consulta, t=ctx.tenant).scalar_one_or_none())
+
+    antes, era_automatica = publicado(), automatica()
     ensaio = ctx.db.begin_nested()
     try:
         publicar(posicao.id, ctx)
         depois, nova_abertura = publicado(), abertura_justos(ctx.db, ctx.tenant)
+        reativa = automatica() and not era_automatica
     finally:
         ensaio.rollback()
-    mudam = [m for m in sorted(antes | depois) if antes.get(m) != depois.get(m)]
-    if mes not in mudam:
-        raise HTTPException(409, "As Metas já têm o valor deste mês, ou ele não pode ser enviado")
 
     def liquida(lado: dict[date, dict[str, int]], m: date) -> Decimal | None:
         return _valor(lado[m]["liquida"], "liquida") if m in lado else None
 
-    meses = [
-        MesMetas(mes=m, antes=liquida(antes, m), depois=liquida(depois, m), fecha=m < nova_abertura)
-        for m in mudam
+    afetados = {m for m in antes | depois if antes.get(m) != depois.get(m)}
+    if mes not in afetados:
+        raise HTTPException(409, "As Metas já têm o valor deste mês, ou ele não pode ser enviado")
+    fecha = abertura
+    while fecha < nova_abertura:  # fechar também não tem volta, mesmo sem mudar o valor
+        afetados.add(fecha)
+        fecha = _proximo_mes(fecha)
+    for m in sorted(afetados - {mes}):
+        _exigir_prova(ctx, m, posicao.id, liquida(depois, m))
+
+    visto = [str(posicao.id), str(mes), str(abertura), str(nova_abertura), str(reativa)]
+    visto += [
+        json.dumps([str(m), antes.get(m), depois.get(m)], sort_keys=True) for m in sorted(afetados)
     ]
-    visto = [str(posicao.id), str(mes), str(abertura), str(nova_abertura)]
-    visto += [json.dumps([str(m), antes.get(m), depois.get(m)], sort_keys=True) for m in mudam]
     return PreviaMetas(
         seguradora="justos",
         mes=mes,
         antes=liquida(antes, mes),
         depois=liquida(depois, mes),
-        meses=meses,
+        meses=[
+            MesMetas(
+                mes=m, antes=liquida(antes, m), depois=liquida(depois, m), fecha=m < nova_abertura
+            )
+            for m in sorted(afetados)
+        ],
+        reativa_automatica=reativa,
         motivo_sem_corretoras="origem_sem_corretora",  # a posição publicada só tem o mês inteiro
         versao=hashlib.sha256(json.dumps(visto).encode()).hexdigest(),
     )
@@ -362,10 +415,10 @@ def _montar(
     editor, gestor = _editor(db), usuario.papel == "gestor"
     saida = []
     if so in (None, "justos") and (editor or _titular(db, usuario)):
-        item = _justos_da_tela(db, usuario.tenant_id, mes, editor)
+        item = _resumir("justos", "Justos", mes, _ler_justos(db, usuario.tenant_id, mes, editor))
         if editor and (item.nao_enviado_metas or item.onde == "metas"):
             try:
-                _previa(contexto(db), mes, item)
+                _previa(contexto(db), mes)
                 item.acao = "atualizar_metas"
             except HTTPException:
                 pass  # a publicação recusaria: sem botão
@@ -374,7 +427,12 @@ def _montar(
         item = _resumir("bradesco", "Bradesco", mes, _ler_bradesco(db, usuario, mes, editor))
         # A coleta lê a posição de hoje: só ajuda o mês corrente.
         ajuda = item.onde == "crm" or item.motivo == "sem_dado"
-        if ajuda and mes == hoje_sp().replace(day=1) and not _coleta_na_fila(db):
+        if (
+            ajuda
+            and mes == hoje_sp().replace(day=1)
+            and not _coleta_na_fila(db)
+            and not manutencao_bradesco(db)
+        ):
             item.acao = "ler_portal"
         saida.append(item)
     if so in (None, "youse") and gestor:
@@ -500,7 +558,7 @@ def _previa_de(ctx: Contexto, seguradora: str, mes: date) -> PreviaMetas:
         # O acumulado do Bradesco entra nas Metas sozinho, pela importação do BI, e as outras não
         # têm publicação: não há caminho existente que a tela possa chamar.
         raise HTTPException(409, "Esta seguradora não tem envio às Metas por aqui")
-    return _previa(ctx, mes, _justos_da_tela(ctx.db, ctx.tenant, mes, ctx.editor))
+    return _previa(ctx, mes)
 
 
 @router.get("/{seguradora}/metas", responses={409: {}})

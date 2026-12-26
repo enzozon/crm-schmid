@@ -2,6 +2,7 @@
 """Conferência de valores (spec 062): estado por seguradora, diferença por corretora e o botão das
 Metas. Só dados fictícios, PostgreSQL com RLS."""
 
+import json
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,7 @@ from tests.conftest import criar_usuario, logar, novo_cliente
 from tests.test_bradesco_conferencia_db import COMPETENCIA, MARCA, bi
 from tests.test_carteira_db import gerar_cnpj
 from tests.test_fechamento_db import acumular, com_justos, conferir
-from tests.test_justos_db import ABERTA, FECHADA, importar, montar, sql
+from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, importar, montar, oficializar, sql
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
 from tests.test_metas_c5 import sinc, vigencia
 from tests.test_metas_c5 import vincular as vincular_bradesco
@@ -342,28 +343,40 @@ def justos_aberto(engine: Engine, time: Time, valor: int = 10000) -> str:
     r = importar(time.cliente("editor"), time, montar({ABERTA: valor}))
     assert r.status_code == 200, r.text
     ident: str = r.json()["id"]
-    conferir_aberta(engine, time, ident, valor)
+    abrir(engine, time, ABERTA)
+    conferir_mes(engine, time, ident, valor)
     return ident
 
 
-def conferir_aberta(engine: Engine, time: Time, ident: str, valor: int) -> None:
-    conferir(engine, time, ident, ABERTA)
+def abrir(engine: Engine, time: Time, mes: date) -> None:
+    """Fixa a primeira competência aberta: o teste não depende do dia em que roda."""
+    sql(
+        engine,
+        "UPDATE justos_fechamentos SET aberta_desde=:m,importacao_id=NULL WHERE tenant_id=:t",
+        m=mes,
+        t=time.tenant,
+    )
+
+
+def conferir_mes(engine: Engine, time: Time, ident: str, valor: int, mes: date = ABERTA) -> None:
+    conferir(engine, time, ident, mes)
     [m] = sql(
         engine,
         "SELECT m FROM justos_renda_importacoes, jsonb_array_elements(payload->'months') m"
         " WHERE id=:i AND m->>'month'=:m",
         i=ident,
-        m=str(ABERTA),
+        m=str(mes),
     )
     valores = {"movimento": m.m["movement_cents"], "linhas": m.m["movement_rows"]}
     for nome, v in (valores | {"emitida": valor, "liquida": valor}).items():
         sql(
             engine,
             "UPDATE conferencias SET portal=:v,arquivo=:v,banco=:v WHERE importacao_id=:i"
-            " AND medida=:n",
+            " AND medida=:n AND mes=:m",
             v=v,
             i=ident,
             n=nome,
+            m=mes,
         )
 
 
@@ -438,14 +451,14 @@ def test_valor_muda_entre_a_previa_e_o_envio(time_a: Time, owner_engine: Engine)
     s = da(ler(editor, ABERTA), "justos")
     assert (s["estado"], s["acao"], s["falta"]) == ("nao_bate", None, "30.00")
     assert prever(editor).status_code == 409
-    conferir_aberta(owner_engine, time_a, novo, 13000)
+    conferir_mes(owner_engine, time_a, novo, 13000)
     s = da(ler(editor, ABERTA), "justos")
     assert (s["onde"], s["acao"]) == ("metas", "atualizar_metas")
     p = prever(editor).json()
     assert (p["antes"], p["depois"]) == ("100.00", "130.00")
 
     ultimo = importar(editor, time_a, montar({ABERTA: 15000}, idade=1)).json()["id"]
-    conferir_aberta(owner_engine, time_a, ultimo, 15000)
+    conferir_mes(owner_engine, time_a, ultimo, 15000)
     r = enviar(editor, p["versao"])
     assert (r.status_code, r.json()["detail"]) == (
         409,
@@ -501,6 +514,224 @@ def test_diferente_do_portal_nao_vai_as_metas(time_a: Time, owner_engine: Engine
     assert nas_metas(owner_engine) == []
 
 
+def meses_abertos(engine: Engine, time: Time, *, idade: int = 60, **valores: int) -> str:
+    """Posição da lia com três meses abertos e conferidos: 200, zero e 100. Publicar fecha ao
+    menos o primeiro, em qualquer dia do mês."""
+    por_mes = {FECHADA: 20000, ANTERIOR: 0, ABERTA: valores.get("aberta", 10000)}
+    r = importar(time.cliente("editor"), time, montar(por_mes, idade=idade))
+    assert r.status_code == 200, r.text
+    ident: str = r.json()["id"]
+    abrir(engine, time, FECHADA)
+    for mes, valor in por_mes.items():
+        conferir_mes(engine, time, ident, valor, mes)
+    return ident
+
+
+def aberta_desde(engine: Engine) -> date:
+    dia: date = sql(engine, "SELECT aberta_desde FROM justos_fechamentos")[0].aberta_desde
+    return dia
+
+
+def recusa(cliente: Any, mes: date = ABERTA) -> str:
+    """Lista, prévia e envio recusam juntos. Devolve o motivo, que é o mesmo nos dois últimos."""
+    assert da(ler(cliente, mes), "justos")["acao"] is None
+    r, envio = prever(cliente, mes), enviar(cliente, "0" * 64, mes)
+    assert (r.status_code, envio.status_code) == (409, 409), r.text
+    motivo: str = r.json()["detail"]
+    assert envio.json()["detail"] == motivo
+    return motivo
+
+
+def test_envio_leva_e_fecha_os_outros_meses_provados(time_a: Time, owner_engine: Engine) -> None:
+    ident = meses_abertos(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    assert da(ler(editor, ABERTA), "justos")["acao"] == "atualizar_metas"
+    p = prever(editor).json()
+    assert p["meses"][0] == {
+        "mes": str(FECHADA),
+        "antes": None,
+        "depois": "200.00",
+        "fecha": True,
+    }
+    assert p["meses"][-1] == {
+        "mes": str(ABERTA),
+        "antes": None,
+        "depois": "100.00",
+        "fecha": False,
+    }
+    assert aberta_desde(owner_engine) == FECHADA  # a prévia não fechou
+    assert enviar(editor, p["versao"]).status_code == 200
+    assert nas_metas(owner_engine) == [(m, ident) for m in (FECHADA, ANTERIOR, ABERTA)]
+    assert aberta_desde(owner_engine) > FECHADA
+
+
+@pytest.mark.parametrize(
+    ("situacao", "motivo", "falta"),
+    [
+        ("diverge", "calculo", "diferente do portal"),
+        ("parcial", "historico_incompleto", "Falta ler um mês do histórico"),
+    ],
+)
+def test_outro_mes_sem_prova_trava_o_envio(
+    time_a: Time, owner_engine: Engine, situacao: str, motivo: str, falta: str
+) -> None:
+    meses_abertos(owner_engine, time_a)
+    sql(
+        owner_engine,
+        "UPDATE conferencias SET situacao=:s,motivo=:mo,arquivo=5000"
+        " WHERE medida='liquida' AND mes=:m",
+        s=situacao,
+        mo=motivo,
+        m=FECHADA,
+    )
+    detalhe_409 = recusa(time_a.cliente("editor"))
+    assert f"{FECHADA:%m/%Y}" in detalhe_409 and falta in detalhe_409
+    assert nas_metas(owner_engine) == [] and aberta_desde(owner_engine) == FECHADA
+
+
+def test_mes_que_fecha_sem_mudar_aparece(time_a: Time, owner_engine: Engine) -> None:
+    antiga = meses_abertos(owner_engine, time_a)
+    for mes in (FECHADA, ANTERIOR, ABERTA):
+        oficializar(owner_engine, time_a, antiga, mes)
+    meses_abertos(owner_engine, time_a, idade=5, aberta=13000)
+    editor = time_a.cliente("editor")
+    p = prever(editor).json()
+    assert p["meses"][0] == {
+        "mes": str(FECHADA),
+        "antes": "200.00",
+        "depois": "200.00",
+        "fecha": True,
+    }
+    assert (p["antes"], p["depois"]) == ("100.00", "130.00")
+    # o mês que só fecha também precisa de prova
+    sql(
+        owner_engine,
+        "UPDATE conferencias SET situacao='parcial',motivo='so_o_crm_prova'"
+        " WHERE medida='liquida' AND mes=:m",
+        m=FECHADA,
+    )
+    assert f"{FECHADA:%m/%Y}" in recusa(editor)
+
+
+def test_mes_que_fecha_fora_da_posicao_trava(time_a: Time, owner_engine: Engine) -> None:
+    justos_aberto(owner_engine, time_a)
+    abrir(owner_engine, time_a, FECHADA)
+    assert f"{FECHADA:%m/%Y}" in recusa(time_a.cliente("editor"))
+    assert aberta_desde(owner_engine) == FECHADA
+
+
+def test_parcial_nao_vai_as_metas(time_a: Time, owner_engine: Engine) -> None:
+    justos_aberto(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    parcial = (
+        "UPDATE conferencias SET situacao='parcial',motivo='so_o_crm_prova',portal=NULL,"
+        "arquivo=5000 WHERE medida IN ('emitida','liquida')"
+    )
+    sql(owner_engine, parcial)
+    assert estado(da(ler(editor, ABERTA), "justos")) == ("falta_conferir", "so_o_crm_prova")
+    motivo = recusa(editor)
+    assert f"{ABERTA:%m/%Y}" in motivo and "Só o CRM tem parte do valor" in motivo
+    assert nas_metas(owner_engine) == []
+
+    # com valor antigo nas Metas a tela diz "nao_bate", mas a prova segue faltando
+    sql(owner_engine, "UPDATE conferencias SET situacao='confere',motivo=NULL,arquivo=10000")
+    assert enviar(editor, prever(editor).json()["versao"]).status_code == 200
+    novo = importar(editor, time_a, montar({ABERTA: 13000}, idade=5)).json()["id"]
+    conferir_mes(owner_engine, time_a, novo, 13000)
+    sql(owner_engine, parcial)
+    assert da(ler(editor, ABERTA), "justos")["onde"] == "metas"
+    assert "Só o CRM tem parte do valor" in recusa(editor)
+
+
+def test_posicao_de_outro_titular_nao_e_a_conferida(time_a: Time, owner_engine: Engine) -> None:
+    justos_aberto(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    r = importar(editor, time_a, montar({ABERTA: 77700}, idade=1), "davi")
+    assert r.status_code == 200, r.text
+    assert "não é a conferida" in recusa(editor)
+    assert nas_metas(owner_engine) == []
+
+
+def test_valor_da_posicao_diferente_do_conferido(time_a: Time, owner_engine: Engine) -> None:
+    """A mesma posição, mas o valor que iria não é o que a tela mostra."""
+    justos_aberto(owner_engine, time_a)
+    sql(
+        owner_engine,
+        "UPDATE conferencias SET portal=10001,arquivo=10001,banco=10001 WHERE medida='liquida'",
+    )
+    assert f"{ABERTA:%m/%Y}" in recusa(time_a.cliente("editor"))
+
+
+def mudar_payload(engine: Engine, ident: str, mes: date, valor: int) -> None:
+    """Outro valor na mesma posição. Em `montar`, o dia e o mês têm o mesmo índice."""
+    [r] = sql(engine, "SELECT payload FROM justos_renda_importacoes WHERE id=:i", i=ident)
+    indice = [m["month"] for m in r.payload["months"]].index(str(mes))
+    for lista in ("days", "months"):
+        r.payload[lista][indice]["premium_cents"] = valor
+    sql(
+        engine,
+        "UPDATE justos_renda_importacoes SET payload=CAST(:p AS jsonb) WHERE id=:i",
+        i=ident,
+        p=json.dumps(r.payload),
+    )
+
+
+def automatica(engine: Engine, time: Time, ligada: bool) -> None:
+    """A coleta do portal está ligada; a publicação automática, conforme `ligada`."""
+    sql(engine, "UPDATE justos_renda_importacoes SET origem='portal'")
+    sql(engine, "DELETE FROM justos_coleta_config")
+    sql(
+        engine,
+        "INSERT INTO justos_coleta_config(tenant_id,titular_id,ligada,publicar_automatico,"
+        "suspensa_por,atualizado_por) VALUES (:t,:u,true,:l,:s,:u)",
+        t=time.tenant,
+        u=time.ids["lia"],
+        l=ligada,
+        s=None if ligada else "despublicada",
+    )
+
+
+def test_previa_avisa_que_religa_a_automatica(time_a: Time, owner_engine: Engine) -> None:
+    justos_aberto(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    assert prever(editor).json()["reativa_automatica"] is False  # sem coleta configurada
+    automatica(owner_engine, time_a, True)
+    ligada = prever(editor).json()
+    assert ligada["reativa_automatica"] is False
+    automatica(owner_engine, time_a, False)
+    suspensa = prever(editor).json()
+    assert suspensa["reativa_automatica"] is True
+    assert suspensa["meses"] == ligada["meses"] and suspensa["versao"] != ligada["versao"]
+
+    consulta = "SELECT publicar_automatico,suspensa_por FROM justos_coleta_config"
+    assert [tuple(r) for r in sql(owner_engine, consulta)] == [(False, "despublicada")]
+    assert "mudou desde a prévia" in enviar(editor, ligada["versao"]).json()["detail"]
+    assert enviar(editor, suspensa["versao"]).status_code == 200
+    assert [tuple(r) for r in sql(owner_engine, consulta)] == [(True, None)]
+
+
+def test_versao_muda_com_outro_mes_e_com_a_abertura(time_a: Time, owner_engine: Engine) -> None:
+    ident = meses_abertos(owner_engine, time_a)
+    editor = time_a.cliente("editor")
+    primeira = prever(editor).json()
+    mudar_payload(owner_engine, ident, FECHADA, 21000)
+    conferir_mes(owner_engine, time_a, ident, 21000, FECHADA)
+    outro_mes = prever(editor).json()
+    assert (outro_mes["antes"], outro_mes["depois"]) == (primeira["antes"], primeira["depois"])
+    assert outro_mes["versao"] != primeira["versao"]
+    assert "mudou desde a prévia" in enviar(editor, primeira["versao"]).json()["detail"]
+
+    # FECHADA já nas Metas com o mesmo valor: a abertura só muda o que fecha
+    oficializar(owner_engine, time_a, ident, FECHADA)
+    antes = prever(editor).json()
+    abrir(owner_engine, time_a, ANTERIOR)
+    depois = prever(editor).json()
+    assert [m for m in antes["meses"] if m["mes"] != str(FECHADA)] == depois["meses"]
+    assert antes["versao"] != depois["versao"]
+    assert "mudou desde a prévia" in enviar(editor, antes["versao"]).json()["detail"]
+    assert nas_metas(owner_engine) == [(FECHADA, ident)]
+
+
 def test_envio_so_do_editor_e_do_inquilino(
     time_a: Time, time_b: Time, owner_engine: Engine
 ) -> None:
@@ -551,3 +782,21 @@ def test_leitura_so_onde_ha_coleta_sob_pedido(
     assert tuple(pedido) == (time_a.tenant, time_a.ids["editor"])
     # a fila de um inquilino não trava a do outro
     assert acoes(time_b.cliente("editor"), ABERTA)["bradesco"] == "ler_portal"
+
+
+def test_leitura_nao_aparece_com_o_portal_em_manutencao(time_a: Time, owner_engine: Engine) -> None:
+    sql(
+        owner_engine,
+        "INSERT INTO coletas_bradesco (tenant_id,situacao,iniciado_em,concluido_em)"
+        " VALUES (:t,'manutencao',now(),now())",
+        t=time_a.tenant,
+    )
+    editor = time_a.cliente("editor")
+    assert da(ler(editor, ABERTA), "bradesco")["acao"] is None
+    sql(
+        owner_engine,
+        "INSERT INTO robo_batimentos (robo,etapa,resultado,ultimo_em)"
+        " VALUES ('bradesco','sessao','ok',now()+interval '1 second')"
+        " ON CONFLICT (robo,etapa) DO UPDATE SET resultado='ok',ultimo_em=EXCLUDED.ultimo_em",
+    )
+    assert da(ler(editor, ABERTA), "bradesco")["acao"] == "ler_portal"
