@@ -1190,6 +1190,19 @@ def test_ensaio_da_rodada_nao_grava_avisa_nem_usa_a_marca(
     assert rodada(None, marcar=False)[0] == 1  # o pacote da marca é o que falhou
 
 
+def test_pacote_solto_depois_de_rodada_perdida_nao_passa_por_rodada(rodada: Any) -> None:
+    recusada(rodada(None), "sem_pacote")
+    recusada(rodada(pacote(), marcar=False), "sem_pacote")
+
+
+def test_erro_inesperado_nas_conhecidas_tambem_avisa(
+    rodada: Any, owner_engine: Engine, enviados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gravador, "_escrever_conhecidas", lambda *_: 1 / 0)
+    assert rodada(pacote())[1]["motivo"] == "conhecidas_nao_gravadas"
+    assert ("falha", "conhecidas_nao_gravadas") in situacoes(owner_engine) and len(enviados) == 1
+
+
 def test_erro_inesperado_na_rodada_tambem_avisa(
     rodada: Any, owner_engine: Engine, enviados: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

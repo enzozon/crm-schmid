@@ -555,7 +555,8 @@ sozinho depois do leitor e usa o `crm-robo.env` (`CRM_TENANT`, `MIGRATION_DATABA
 - Ligar, só depois de conferir o ensaio com o portal:
   `systemctl --user enable --now crm-ezze-coleta.timer`
 - Desligar: `systemctl --user disable --now crm-ezze-coleta.timer`
-- Rodar à mão (lê e grava): `systemctl --user start crm-ezze-coleta.service`
+- Rodar à mão (lê e grava): `systemctl --user start crm-ezze-coleta.service`. Conta como rodada
+  agendada: avisa se falhar e, com o timer desligado, o /robos passa a mostrar atraso.
 - Última execução: `journalctl --user -u crm-ezze-coleta -u crm-ezze-gravar` (só códigos e
   contagens).
 

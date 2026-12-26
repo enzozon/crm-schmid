@@ -558,7 +558,7 @@ def _pacote_da_rodada(consumir: bool) -> Path:
     try:
         desde = marca.stat().st_mtime_ns
         novos = [p for p in PASTA.glob("ezze_*.json") if p.stat().st_mtime_ns >= desde]
-        if novos and consumir:
+        if consumir:  # também sem pacote: um ensaio solto depois não passa por rodada
             marca.unlink()
     except FileNotFoundError:
         novos = []
@@ -675,6 +675,7 @@ def ezze_gravar_cli(
                 motivo = "falha_banco"
             elif rodada:  # agendada não pode morrer calada
                 motivo = "falha_na_gravacao"
+                print(f"{motivo} {type(erro).__name__}", file=sys.stderr)
             else:
                 raise
             saida = {"resultado": "recusada", "motivo": motivo}
@@ -685,8 +686,10 @@ def ezze_gravar_cli(
         if refazer_arquivo and not dry_run:
             try:
                 _escrever_conhecidas(engine, tenant_id, conhecidas)
-            except (OSError, SQLAlchemyError):
-                print("conhecidas_nao_gravadas", file=sys.stderr)
+            except Exception as erro:
+                if not rodada and not isinstance(erro, (OSError, SQLAlchemyError)):
+                    raise
+                print(f"conhecidas_nao_gravadas {type(erro).__name__}", file=sys.stderr)
                 saida.setdefault("motivo", "conhecidas_nao_gravadas")
         if rodada and not dry_run:
             _fechar_rodada(engine, tenant_id, saida.get("motivo"))
