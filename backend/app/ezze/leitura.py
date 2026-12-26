@@ -214,10 +214,16 @@ class _Tela:
         self.no_ar.discard(pedido)
         self.pedidos = [p for p in self.pedidos if p.request != pedido]
 
+    def _sem_service_worker(self) -> None:
+        """Pedido de um service worker escaparia da guarda."""
+        if self.pagina.evaluate("() => Boolean(navigator.serviceWorker?.controller)"):
+            raise Falha("formato_novo")
+
     @contextmanager
     def ligada(self) -> Iterator[None]:
         """Guarda e ouvintes só durante o bloco; no fim a aba volta à tela em que estava."""
         listas._sessao(self.pagina)
+        self._sem_service_worker()
         volta, contexto = self.pagina.url, self.pagina.context
         ouvintes: list[tuple[Any, Callable[[Any], None]]] = [
             ("request", self._no_pedido),
@@ -263,6 +269,7 @@ class _Tela:
         if falta > 0:
             self.pagina.wait_for_timeout(falta * 1000)
         self.conferir()
+        self._sem_service_worker()
         self.pedidos.clear()
 
     def _esperar(self, rota: str, confere: Callable[[Corpo], bool]) -> tuple[Corpo, Resposta]:

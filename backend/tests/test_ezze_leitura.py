@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
 from app.cadastros import listas
 from app.cadastros.listas import FalhaLista
@@ -82,7 +83,12 @@ def travas(
 
     def na_aba(seguradora: str, leitor: Callable[[Page], Any]) -> Any:
         assert seguradora == "ezze" and travas.presa
-        return leitor(request.getfixturevalue("pagina"))
+        pagina = request.getfixturevalue("pagina")
+        try:
+            return leitor(pagina)
+        except PlaywrightError:  # como o `ler_na_aba` de verdade
+            listas._sessao(pagina)
+            raise FalhaLista("tela_inesperada_ou_incompleta") from None
 
     monkeypatch.setattr(listas, "trava_chrome", travas)
     monkeypatch.setattr(listas, "ler_na_aba", na_aba)
@@ -323,6 +329,22 @@ def test_aba_de_outro_portal_nao_muda(rodar: Rodar, portal: Portal, pagina: Page
     assert sorted(portal.outros) == [("GET", "janela"), ("POST", "gravar")]
     assert outra.url == "https://outro.exemplo.test/tela"
     assert len(pagina.context.pages) == 3
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("no_meio", [False, True])
+def test_service_worker_e_recusado(
+    rodar: Rodar, portal: Portal, pagina: Page, no_meio: bool
+) -> None:
+    js = "Object.defineProperty(navigator.serviceWorker, 'controller', {value: {}})"
+    if no_meio:
+        na_primeira_lista(portal, pagina, js)
+    else:
+        pagina.evaluate(js)
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert portal.contar()[LISTA] == (1 if no_meio else 0)
+    if not no_meio:
+        assert portal.pedidos == []
 
 
 @pytest.mark.parametrize(
