@@ -398,6 +398,22 @@ def test_consulta_engolida_nao_vira_mes(rodar: Any, portal: PortalFalso, tmp_pat
     assert pacotes(tmp_path) == []
 
 
+def test_consulta_lenta_nao_e_engolida(
+    rodar: Any, portal: PortalFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(relatorios, "ESPERA_CONSULTA_MS", 500)
+    portal.demora = 1
+    assert rodar(PRINCIPAIS)["publicaveis"] == 2
+
+
+def test_releitura_respondida_do_cache(rodar: Any, portal: PortalFalso) -> None:
+    portal.script = """const vistas = {}, buscar = window.fetch;
+    window.fetch = async (url, opcoes) =>
+      (vistas[url] ??= await buscar(url, opcoes)).clone();"""
+    assert rodar(PRINCIPAIS)["publicaveis"] == 2
+    assert len(portal.consultas) == 2  # a releitura de cada mês não saiu
+
+
 # link fora do documento: passa pelo init script, e quem segura é o evento `popup`
 _ESCAPA = """const a = document.createElement('a');
 a.href = '/nada'; a.target = '_blank'; a.click();"""

@@ -3,6 +3,7 @@
 import json
 import tempfile
 import threading
+import time
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -130,6 +131,7 @@ class PortalFalso:
         self.sem_card: set[str] = set()
         self.derruba_sessao: set[str] = set()
         self.csv_vazio: set[str] = set()
+        self.demora = 0.0  # segundos até a resposta do filtro
         self.script = ""  # roda ao abrir os relatórios
         self.extra_login = ""  # HTML a mais na tela de login
         self.status = 200  # o de /relatorios
@@ -181,6 +183,7 @@ class PortalFalso:
                 elif partes.path == "/v1/portal/reports/sales":
                     mes = busca["initial_date"][:7]
                     portal.consultas.append(mes)
+                    time.sleep(portal.demora)
                     if mes in portal.derruba_sessao:
                         portal.logado = False
                     if portal.logado:

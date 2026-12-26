@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from playwright.sync_api import Page
+from playwright.sync_api import Page, Request
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from bot_youse_renda.contrato_crm import CARDS, CARDS_DINHEIRO
@@ -146,18 +146,27 @@ def filtrar(page: Page, inicio: date, fim: date) -> None:
     # deixa os números do anterior.
     # Exige as datas: ao abrir, o portal faz sozinho uma consulta do mês corrente.
     consulta = f"initial_date={inicio.isoformat()}&end_date={fim.isoformat()}"
+    saiu: list[bool] = []  # lenta não é engolida: quem espera a resposta é o "Carregando..."
+
+    def anotar(r: Request) -> None:
+        if "/reports/" in r.url and consulta in r.url:
+            saiu.append(True)
+
+    page.on("request", anotar)
     try:
         with page.expect_request_finished(
             lambda r: "/reports/" in r.url and consulta in r.url, timeout=ESPERA_CONSULTA_MS
         ):
             page.locator(SELETORES["filtrar"]).first.click()
     except PlaywrightTimeout:
-        if not page.evaluate(
+        if not saiu and not page.evaluate(
             """(consulta) => performance.getEntriesByType('resource')
               .some((r) => r.name.includes('/reports/') && r.name.includes(consulta))""",
             consulta,
         ):
             raise ErroPortal("consulta_nao_saiu") from None
+    finally:
+        page.remove_listener("request", anotar)
     # O período novo aparece antes do resultado, junto com "Carregando...": exige os dois sinais.
     esperado = f"{inicio.isoformat()}|{fim.isoformat()}"
     page.wait_for_function(
