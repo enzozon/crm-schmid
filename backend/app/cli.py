@@ -3,6 +3,8 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
+uv run python -m app.cli suhai-gravar <pacote.json> --tenant <id> [--dry-run]
+    (spec 061; grava o pacote do leitor da Suhai; o ensaio confere e mostra só contagens)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
@@ -111,6 +113,7 @@ from app.robos.conexao import abrir_engine
 from app.robos.diagnostico import Falha, diagnosticar_execucao
 from app.robos.saneador import retrato
 from app.settings import get_settings
+from app.suhai_producao.gravar import suhai_gravar_cli
 
 
 def criar_gestor(email: str, nome: str) -> int:
@@ -1773,6 +1776,12 @@ def main(argv: list[str] | None = None) -> int:
     youse = comandos.add_parser("importar-youse", help="importa um pacote do coletor da Youse")
     youse.add_argument("arquivo", type=Path)
     youse.add_argument("--tenant", required=True, type=UUID)
+    suhai = comandos.add_parser(
+        "suhai-gravar", help="grava um pacote da produção da Suhai (spec 061)"
+    )
+    suhai.add_argument("arquivo", type=Path)
+    suhai.add_argument("--tenant", required=True)
+    suhai.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
     coleta_youse = comandos.add_parser(
         "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
     )
@@ -2120,6 +2129,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.comando == "importar-youse":
         return importar_youse(args.arquivo, args.tenant)
+    if args.comando == "suhai-gravar":
+        return suhai_gravar_cli(
+            get_settings().migration_database_url, args.arquivo, args.tenant, args.dry_run
+        )
     if args.comando == "youse-coleta":
         return youse_coleta_cli(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "alertas-gerar":
