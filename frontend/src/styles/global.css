@@ -6451,7 +6451,8 @@ dialog.crm-dialog:not([open]) {
 }
 
 .just-topo ~ .alert,
-.just-ligar .alert {
+.just-ligar .alert,
+.chart-card .just-aviso-cotacoes {
   margin: 0;
 }
 
@@ -6637,6 +6638,49 @@ dialog.crm-dialog:not([open]) {
   margin: 0;
 }
 
+.just-fatos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 36px;
+}
+
+.just-fatos span,
+.just-fatos small {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.just-fatos > div > span,
+.just-fatos small {
+  display: block;
+}
+
+.just-fatos strong,
+.just-fatos strong span {
+  font-size: 24px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.just-fatos strong .just-queda,
+.just-fatos strong .just-queda span {
+  color: var(--error-text);
+}
+
+.just-fatos strong .just-alta,
+.just-fatos strong .just-alta span {
+  color: var(--success-text);
+}
+
+.just-fatos strong .just-sem-dado {
+  font-size: 18px;
+}
+
+.just-ficha-grafico .just-legenda-linha {
+  border-top-width: 3px;
+  border-top-style: solid;
+}
+
 .just-abrir {
   display: flex;
   align-items: center;
@@ -6656,6 +6700,34 @@ dialog.crm-dialog:not([open]) {
 }
 
 @media (max-width: 640px) {
+  .just-meses tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .data-table.just-meses tbody td {
+    display: block;
+    padding: 0;
+  }
+
+  .data-table.just-meses tbody td:empty {
+    display: none;
+  }
+
+  .just-meses tbody td::before {
+    display: block;
+  }
+
+  .data-table.just-meses tbody td:first-child {
+    grid-column: 1 / -1;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .just-meses tbody td:first-child::before {
+    content: none;
+  }
+
   .just-podio,
   .just-nomes li {
     grid-template-columns: minmax(0, 1fr);

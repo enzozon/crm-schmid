@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { EChartsCoreOption } from 'echarts/core';
 import { ApiError } from '../../api/client';
-import { lerMesesCorretoraJustos, type MesCorretoraJustos } from '../../api/justos';
+import {
+  lerCotacoesJustos, lerMesesCorretoraJustos, lerRankingJustosDoMes, type MesCorretoraJustos,
+} from '../../api/justos';
 import {
   getEvolucaoProducao, getFichaCorretoraProducao, type EvolucaoProducao, type FichaCorretoraProducao,
 } from '../../api/producao';
@@ -15,40 +17,52 @@ import { LegendaSeries } from '../../components/producao/justos/LegendaSeries';
 import { usePaleta } from '../../components/producao/justos/usePaleta';
 import { JustosCorretorasLayout } from '../../components/producao/justos/JustosCorretorasLayout';
 import { CabecalhoApolices, CelulasApolices, NOTA_APOLICES } from '../../components/producao/justos/JustosRanking';
+import { JustosFichaCotacoes, JustosFichaFatos } from '../../components/producao/justos/JustosFicha';
 import { mesAno } from '../../components/producao/justos/contas';
 import {
-  CAMINHO_CORRETORAS_JUSTOS, competenciasJustos, filtrosJustos, PREMIO_EMITIDO,
+  CAMINHO_CORRETORAS_JUSTOS, competenciasJustos, filtrosJustos, linkFicha, PREMIO_EMITIDO,
 } from '../../components/producao/justos/referencia';
 import { listaMeses } from '../../components/producao/justos/textos';
+import { useConsulta } from '../../components/producao/justos/useConsulta';
+import { SemDado } from '../../components/producao/justos/ValoresCotacoes';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarData } from '../../utils/documentos';
 import { formatarCompetencia, formatarEixoCurto, formatarInteiro, formatarMoeda2 } from '../../utils/producaoFormat';
 import { reais } from '../metas/api';
 
+/** Mês sem detalhe vem com as apólices zeradas na API: é falta de dado, não zero. */
+const apolicesDe = ({ situacao_mes, apolices }: MesCorretoraJustos) =>
+  situacao_mes === 'sem_detalhe' && !apolices?.emitida_centavos && !apolices?.cancelada_centavos ? null : apolices ?? null;
+
+const emMil = (centavos: number) => Math.abs(centavos) >= 100000
+  ? `${(centavos / 100000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
+  : formatarInteiro(centavos / 100);
+
 function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; comercial: boolean }) {
   const palette = usePaleta();
   const axis = buildAxisStyle(palette);
   const faltantes = meses.filter((mes) => mes.situacao_mes === 'sem_detalhe').map((mes) => mes.competencia);
-  const comissao = !comercial && meses.some((mes) => mes.comissao_centavos != null);
-
   const apolices = !comercial && meses.some((mes) => mes.apolices != null);
-  const ultimo = meses[meses.length - 1];
-  // Mês sem detalhe vem com as apólices zeradas na API: no gráfico é lacuna, não zero.
   const serieApolices = (campo: 'emitida_centavos' | 'cancelada_centavos' | 'liquida_centavos') =>
-    meses.map((mes) => mes.situacao_mes === 'sem_detalhe' ? null : mes.apolices?.[campo] ?? null);
+    meses.map((mes) => apolicesDe(mes)?.[campo] ?? null);
 
-  if (meses.length === 0) return <p className="chart-note">Nenhuma competência disponível.</p>;
+  const estreito = window.innerWidth <= 640;
+  const [cancelada, liquida] = seriesApolices(palette, serieApolices('cancelada_centavos'), serieApolices('liquida_centavos'));
 
   return (
-    <>
+    <section className="chart-card just-ficha-grafico" aria-labelledby="ficha-justos">
+      <h3 id="ficha-justos" className="chart-card-title">
+        {apolices ? 'Emitida, cancelada e líquida' : 'Prêmio emitido por mês'}
+      </h3>
+      {!apolices && <p className="chart-note">{PREMIO_EMITIDO}</p>}
       {apolices && (
         <LegendaSeries itens={[
-          ['Emitida (apólices)', 'var(--s-auto)'], ['Cancelada', 'var(--s-res)'], ['Líquida', 'var(--text-primary)', true],
+          ['Emitida', 'var(--s-auto)'], ['Cancelada', 'var(--s-res)'], ['Líquida (emitida menos cancelada)', 'var(--text-primary)', true],
         ]} />
       )}
       <EChart
-        height={260}
+        height={300}
         ariaLabel={`${apolices
           ? 'Evolução mensal das apólices emitidas, canceladas e líquidas'
           : 'Evolução mensal do prêmio emitido'} da Justos. Os valores estão na tabela abaixo.`}
@@ -56,7 +70,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
           grid: { left: 8, right: 8, top: 20, bottom: 8, containLabel: true },
           tooltip: {
             ...buildTooltipStyle(palette, 'axis'),
-            valueFormatter: (valor: unknown) => typeof valor === 'number' ? reais(valor) : 'faltando',
+            valueFormatter: (valor: unknown) => typeof valor === 'number' ? reais(valor) : 'sem dado',
           },
           xAxis: {
             ...axis,
@@ -64,11 +78,11 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
             data: meses.map((mes) => mesAno(mes.competencia)),
             axisLabel: {
               ...axis.axisLabel,
-              interval: window.innerWidth <= 640 ? 'auto' : 0,
+              interval: estreito ? 'auto' : 0,
               showMaxLabel: true,
               formatter: (rotulo: string) => {
                 const mes = meses.find((m) => mesAno(m.competencia) === rotulo);
-                const estado = mes?.situacao_mes === 'sem_detalhe' ? 'faltando'
+                const estado = mes?.situacao_mes === 'sem_detalhe' ? 'sem dado'
                   : mes && !mes.fechado ? 'aberto' : rotulo.slice(4);
                 return `${rotulo.slice(0, 3)}\n${estado}`;
               },
@@ -81,7 +95,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
           },
           series: [
             {
-              name: apolices ? 'Emitida (apólices)' : 'Prêmio emitido',
+              name: apolices ? 'Emitida' : 'Prêmio emitido',
               type: 'bar',
               barMaxWidth: 24,
               itemStyle: { color: palette.auto },
@@ -90,26 +104,47 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                 ? serieApolices('emitida_centavos')
                 : meses.map((mes) => mes.situacao_mes === 'sem_detalhe' ? null : mes.premio_centavos ?? null),
             },
-            ...(apolices ? seriesApolices(
-              palette,
-              serieApolices('cancelada_centavos'),
-              serieApolices('liquida_centavos'),
-            ) : []),
+            ...(apolices ? [cancelada, {
+              ...liquida,
+              symbol: 'circle',
+              symbolSize: 10,
+              itemStyle: { color: palette.surface, borderColor: palette.fg, borderWidth: 3 },
+              lineStyle: { color: palette.fg, width: 3 },
+              label: {
+                // No celular os rótulos se sobrepõem; os valores estão na tabela.
+                show: !estreito, position: 'bottom', distance: 8, padding: [3, 5], borderRadius: 4, borderWidth: 1,
+                color: palette.fg, backgroundColor: palette.surface, borderColor: palette.border,
+                fontWeight: 700, fontSize: 11, fontFamily: palette.font,
+                formatter: ({ value }: { value: unknown }) => typeof value === 'number' ? emMil(value) : '',
+              },
+            }] : []),
           ],
         }}
       />
-      {faltantes.length > 0 && <p className="chart-note">Meses com detalhe faltando no gráfico: {listaMeses(faltantes)}.</p>}
+      {faltantes.length > 0 && <p className="chart-note">Sem dado em {listaMeses(faltantes)}: fica sem valor, não é zero.</p>}
+    </section>
+  );
+}
+
+function MesAMes({ meses, comercial }: { meses: MesCorretoraJustos[]; comercial: boolean }) {
+  const comissao = !comercial && meses.some((mes) => mes.comissao_centavos != null);
+  const apolices = !comercial && meses.some((mes) => mes.apolices != null);
+  const ultimo = meses[meses.length - 1];
+
+  return (
+    <section className="chart-card" aria-labelledby="ficha-meses">
+      <h3 id="ficha-meses" className="chart-card-title">Mês a mês</h3>
       {apolices && <p className="chart-note">{NOTA_APOLICES}</p>}
       <div className="table-wrap">
         <div className="table-scroll">
-          <table role="table" className="data-table tabela-bloco-movel just-densa" style={{ minWidth: 0 }}>
+          <table role="table" className="data-table tabela-bloco-movel just-densa just-meses" style={{ minWidth: 0 }}>
             <caption className="sr-only">Detalhe mensal da Justos</caption>
             <thead role="rowgroup">
               <tr role="row">
                 <th scope="col">Competência</th>
                 <th scope="col">Situação do mês</th>
                 <th scope="col" className="num-col">Prêmio emitido</th>
-                <th scope="col" className="num-col">Quantidade</th>
+                <th scope="col" className="num-col">Apólices</th>
                 {apolices && <CabecalhoApolices />}
                 {comissao && <th scope="col" className="num-col">Comissão</th>}
               </tr>
@@ -119,15 +154,18 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
                 <tr role="row" key={mes.competencia}>
                   <td role="cell" data-rotulo="Competência">{mesAno(mes.competencia)}</td>
                   <td role="cell" data-rotulo="Situação do mês">
-                    {mes.situacao_mes === 'sem_detalhe' ? 'faltando' : mes.fechado ? 'Fechado' : 'Aberto'}
+                    {mes.situacao_mes === 'sem_detalhe' ? <SemDado /> : mes.fechado ? 'Fechado' : 'Aberto'}
                   </td>
-                  <td role="cell" className="num-col" data-rotulo={mes.premio_centavos != null ? 'Prêmio emitido' : undefined}>
-                    {mes.premio_centavos != null && reais(mes.premio_centavos)}
+                  <td role="cell" className="num-col" data-rotulo="Prêmio emitido">
+                    {mes.premio_centavos != null ? reais(mes.premio_centavos) : <SemDado />}
                   </td>
-                  <td role="cell" className="num-col" data-rotulo={mes.quantidade != null ? 'Quantidade' : undefined}>
-                    {mes.quantidade != null && formatarInteiro(mes.quantidade)}
+                  <td role="cell" className="num-col" data-rotulo="Apólices">
+                    {mes.quantidade != null ? formatarInteiro(mes.quantidade) : <SemDado />}
                   </td>
-                  {apolices && <CelulasApolices valores={mes.apolices} />}
+                  {apolices && (apolicesDe(mes) ? <CelulasApolices valores={apolicesDe(mes)} />
+                    : ['Emitida', 'Cancelada', 'Líquida', '% cancelado'].map((rotulo) => (
+                      <td role="cell" className="num-col" data-rotulo={rotulo} key={rotulo}><SemDado /></td>
+                    )))}
                   {comissao && (
                     <td role="cell" className="num-col" data-rotulo={mes.comissao_centavos != null ? 'Comissão' : undefined}>
                       {mes.comissao_centavos != null && reais(mes.comissao_centavos)}
@@ -146,7 +184,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
           </table>
         </div>
       </div>
-    </>
+    </section>
   );
 }
 
@@ -201,8 +239,10 @@ function RealizadoBradesco({ ficha }: { ficha: FichaCorretoraProducao }) {
   );
 }
 
-function Ficha({ corretorId, competencia, comercial }: {
+function Ficha({ corretorId, competencia, comercial, mesCorrente, seletor }: {
   corretorId: string;
+  mesCorrente: boolean;
+  seletor: ReactNode;
   competencia: string;
   comercial: boolean;
 }) {
@@ -215,6 +255,8 @@ function Ficha({ corretorId, competencia, comercial }: {
   const [tentativaJustos, setTentativaJustos] = useState(0);
   const [tentativaBradesco, setTentativaBradesco] = useState(0);
   const autorizado = meses !== undefined;
+  const ranking = useConsulta(lerRankingJustosDoMes, autorizado ? competencia : null);
+  const cotacoes = { consulta: useConsulta(lerCotacoesJustos, autorizado ? competencia : null), mesCorrente };
 
   useEffect(() => {
     const controle = new AbortController();
@@ -247,16 +289,25 @@ function Ficha({ corretorId, competencia, comercial }: {
   }} />;
   if (!meses) return <ProducaoSkeleton label="Carregando ficha da corretora…" />;
 
+  const nome = bradesco?.nome ?? ranking.dados?.itens.find((i) => i.corretor_id === corretorId)?.nome
+    ?? cotacoes.consulta.dados?.itens.find((i) => i.corretor_id === corretorId)?.nome;
   return (
     <>
-      <h2 className="page-title" style={{ overflowWrap: 'anywhere' }}>
-        {bradesco?.nome ? <NomeCorretora nome={bradesco.nome} /> : 'Ficha da corretora'}
-      </h2>
-      <section className="chart-card" aria-labelledby="ficha-justos">
-        <h3 id="ficha-justos" className="chart-card-title">Justos — prêmio emitido</h3>
-        <p className="chart-note">{PREMIO_EMITIDO}</p>
-        <EvolucaoJustos meses={meses} comercial={comercial} />
-      </section>
+      <div className="just-topo">
+        <div>
+          <h2 className="page-title" style={{ overflowWrap: 'anywhere' }}>
+            {nome ? <NomeCorretora nome={nome} /> : 'Ficha da corretora'}
+          </h2>
+          <p className="surface-card-desc">Ficha na Justos</p>
+        </div>
+        {seletor}
+      </div>
+      <JustosFichaFatos meses={meses} ranking={ranking} cotacoes={cotacoes} corretorId={corretorId}
+        competencia={competencia} comercial={comercial} />
+      {meses.length === 0 ? <p className="chart-note">Nenhuma competência disponível.</p>
+        : <EvolucaoJustos meses={meses} comercial={comercial} />}
+      <JustosFichaCotacoes mes={cotacoes} corretorId={corretorId} competencia={competencia} />
+      {meses.length > 0 && <MesAMes meses={meses} comercial={comercial} />}
       <section className="chart-card" aria-labelledby="ficha-bradesco">
         <h3 id="ficha-bradesco" className="chart-card-title">Bradesco — realizado do grupo</h3>
         {bradesco ? <RealizadoBradesco ficha={bradesco} /> : erroBradesco === 'ausente' ? (
@@ -276,9 +327,16 @@ function Ficha({ corretorId, competencia, comercial }: {
 
 export function JustosCorretoraFichaPage({ corretorId }: { corretorId: string }) {
   useDocumentTitle('Produção · Justos · Ficha da corretora');
-  const { location } = useRouter();
+  const { location, navigate } = useRouter();
   const { user } = useAuth();
-  const filtros = filtrosJustos(location.search, competenciasJustos());
+  const competencias = competenciasJustos();
+  const filtros = filtrosJustos(location.search, competencias);
+  const seletor = (
+    <select aria-label="Competência" className="select prod-select" value={filtros.competencia}
+      onChange={(e) => navigate(linkFicha(corretorId, { ...filtros, competencia: e.target.value }))}>
+      {competencias.map((mes) => <option key={mes} value={mes}>{mesAno(mes)}</option>)}
+    </select>
+  );
   return (
     <JustosCorretorasLayout>
       <div className="detail-sections">
@@ -288,7 +346,8 @@ export function JustosCorretoraFichaPage({ corretorId }: { corretorId: string })
           </Link>
         </div>
         <Ficha key={`${user?.id}:${user?.papel}:${corretorId}:${filtros.competencia}`} corretorId={corretorId}
-          competencia={filtros.competencia} comercial={user?.papel === 'comercial'} />
+          competencia={filtros.competencia} comercial={user?.papel === 'comercial'}
+          mesCorrente={filtros.competencia === competencias[0]} seletor={seletor} />
       </div>
     </JustosCorretorasLayout>
   );
