@@ -13,6 +13,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import pairwise
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -1050,7 +1051,37 @@ def _cancelamentos(
     return saida
 
 
-_Visto = tuple[date, Counter[tuple[int, Decimal]]]  # dia da coleta; parcela e prêmio das linhas
+_Linhas = Counter[tuple[int, Decimal]]  # parcela e prêmio
+_Visto = tuple[date, _Linhas]  # dia da coleta e linhas
+
+
+def _estornado(linhas: _Linhas) -> dict[int, Decimal]:
+    """O valor estornado de cada parcela."""
+    soma: dict[int, Decimal] = defaultdict(Decimal)
+    for (parcela, premio), n in linhas.items():
+        soma[parcela] -= min(premio, Decimal(0)) * n
+    return soma
+
+
+def _parcelas_que_cairam(antes: _Linhas, agora: _Linhas) -> set[int]:
+    valor = _estornado(agora)
+    return {n for n, x in _estornado(antes).items() if valor[n] < x}
+
+
+def _voltou(coletas: list[_Linhas]) -> bool:
+    """Se um estorno sumiu e voltou, se o valor de uma parcela caiu e subiu, mesmo sem repetir o
+    número, ou se uma caiu na mesma coleta em que outra subiu."""
+    cairam: set[int] = set()
+    sumidos: _Linhas = Counter()
+    for antes, agora in pairwise(coletas):
+        caem, sobem = _parcelas_que_cairam(antes, agora), _parcelas_que_cairam(agora, antes)
+        if sobem and (caem or cairam & sobem):
+            return True
+        if any(premio < 0 for _, premio in (agora - antes) & sumidos):
+            return True
+        cairam |= caem
+        sumidos |= antes - agora
+    return False
 
 
 def _meses_instaveis(
@@ -1060,21 +1091,18 @@ def _meses_instaveis(
     desconto em mês fechado e mais de um estorno, algum deles sumiu e voltou, e as linhas mudaram
     com o mês aberto. `vistos` são as coletas que a mostram cancelada, da mais velha à mais nova.
     Avisa a mais de propósito: não separa as voltas que o cálculo acerta."""
-    antes: Counter[tuple[int, Decimal]] = Counter()
-    sumidos, todos = antes.copy(), antes.copy()
-    voltou, mudou = False, set()
-    for dia, linhas in vistos:
-        agora = Counter({x: n for x, n in linhas.items() if x[1] < 0})
-        havia = Counter({x: n for x, n in antes.items() if x[1] < 0})
-        voltou = voltou or bool((agora - havia) & sumidos)
-        sumidos |= havia - agora
-        todos |= agora
-        if linhas != antes and dia >= abertura:
-            mudou.add(dia)
-        antes = linhas
-    if not (voltou and mudou and todos.total() > 1 and any(d < abertura for d in descontos)):
+    mudancas = {
+        dia
+        for (_, antes), (dia, linhas) in pairwise([(date.min, Counter()), *vistos])
+        if linhas != antes and dia >= abertura
+    }
+    todos: _Linhas = Counter()
+    for _, linhas in vistos:
+        todos |= Counter({x: n for x, n in linhas.items() if x[1] < 0})
+    voltou = _voltou([linhas for _, linhas in vistos])
+    if not (voltou and mudancas and todos.total() > 1 and any(d < abertura for d in descontos)):
         return set()
-    return {d.replace(day=1) for d in mudou.union(descontos) if d >= abertura}
+    return {d.replace(day=1) for d in mudancas.union(descontos) if d >= abertura}
 
 
 def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
@@ -1115,7 +1143,7 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
             arquivos = [ler(mes, sha256) for mes, sha256 in coletas[quando].items()]
             if len(arquivos) < meses or None in arquivos:
                 continue  # sem um dos arquivos, o estorno só pareceria ter sumido
-            linhas: dict[str, Counter[tuple[int, Decimal]]] = defaultdict(Counter)
+            linhas: dict[str, _Linhas] = defaultdict(Counter)
             canceladas: dict[str, bool | None] = {}
             for lancamentos, da_lista in filter(None, arquivos):
                 canceladas |= da_lista

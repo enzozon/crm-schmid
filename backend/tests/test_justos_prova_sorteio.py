@@ -207,58 +207,76 @@ def test_sorteio_com_a_virada_estornos_que_somem_e_voltam_sao_iguais_a_conta_sim
     assert viu == {"sumiram", "voltaram"}
 
 
-@pytest.mark.parametrize(("parcelas", "minimo"), [(2, 3), (3, 10)])
-def test_sorteio_todo_total_errado_de_janeiro_sai_como_estorno_instavel(
-    parcelas: int, minimo: int
-) -> None:
-    """Estornos que somem e voltam à vontade em volta da virada: o cálculo erra alguns totais, e a
-    conferência tem de avisar em todos eles, no dia do erro. A conta simples não julga a coleta em
-    que some estorno preso em dezembro e entra outro: a sequência para ali."""
-    r = random.Random(7)
-    erradas = 0
-    for _ in range(300):
-        estornos, sequencia = Estornos(), []
-        for _ in range(12):
-            estornos = dict(estornos)
-            for k in r.sample(range(1, parcelas + 1), r.choice([0, 1, 1, 2])):
-                if not estornos.pop(k, 0):
-                    estornos[k] = VALOR
-            sequencia.append(estornos)
+def sortear_virada(
+    semente: int, sequencias: int, parcelas: int, mudancas: list[int]
+) -> Counter[str]:
+    """Estornos de 20 e 50 que somem, voltam e trocam de valor em volta da virada. O cálculo erra
+    alguns totais de janeiro. Conta as sequências erradas, as erradas que a conferência calou no
+    dia do erro e as certas avisadas à toa."""
+    r = random.Random(semente)
+    saida: Counter[str] = Counter()
+    for _ in range(sequencias):
         with pytest.MonkeyPatch.context() as mp:
-            p = Portal(mp)
+            p, estornos = Portal(mp), Estornos()
             p.coletar(date(2026, 12, 20), {}, "ativa", parcelas)
-            historia: list[tuple[date, Estornos | None]] = []
-            fechado: dict[date, int] = {}
-            presos: set[int] = set()
-            antes, errada = Estornos(), False
-            for n, estornos in enumerate(sequencia):
+            vistos: list[Any] = []
+            presos = dict.fromkeys(range(1, parcelas + 1), VALOR)  # o que dezembro guarda
+            errada = calada = avisada = False
+            for n in range(12):
                 dia = date(2026, 12, 29) + timedelta(n)
                 if n == 6:
                     p.abertura = JAN
-                    fechado = {d: x for d, x in conta_simples(historia).items() if d < JAN}
-                    desde = [e or {} for d, e in historia if d >= date(2026, 12, 31)]
-                    presos = set.intersection(*(set(e) for e in desde))
-                if presos - estornos.keys() and estornos.keys() - antes.keys() - presos:
-                    break
-                historia.append((dia, estornos))
-                antes = estornos
-                de_janeiro: list[tuple[date, Estornos | None]] = [
-                    (d, {k: x for k, x in (e or {}).items() if k not in presos})
-                    for d, e in historia
-                ]
-                certo = fechado | conta_simples(de_janeiro)
-                saiu = p.coletar(dia, estornos, "cancelada", parcelas)
+                for k in r.sample(range(1, parcelas + 1), r.choice(mudancas)):
+                    outros = [x for x in (0, 20, VALOR) if x != estornos.get(k, 0)]
+                    estornos = estornos | {k: r.choice(outros)}
+                lidos = {k: x for k, x in estornos.items() if x}
+                saiu = p.coletar(dia, lidos, "cancelada", parcelas)
+                linhas = Counter((k, Decimal(-x)) for k, x in lidos.items())
+                vistos.append((dia, linhas))
+                if date(2026, 12, 31) <= dia < date(2027, 1, 4):
+                    presos = {k: min(x, lidos.get(k, 0)) for k, x in presos.items()}
+                if p.abertura == DEZ:
+                    continue
                 dezembro, janeiro = (
-                    [sum(x for d, x in y.items() if (d >= JAN) is lado) for y in (saiu, certo)]
-                    for lado in (False, True)
+                    sum(x for d, x in saiu.items() if (d >= JAN) is lado) for lado in (False, True)
                 )
-                assert dezembro[0] == dezembro[1]
-                if janeiro[0] != janeiro[1]:
-                    errada = True
-                    vistos = [
-                        (d, Counter((k, Decimal(-x)) for k, x in (e or {}).items()))
-                        for d, e in historia
-                    ]
-                    assert conferencia._meses_instaveis(vistos, p.banco.dias, p.abertura) == {JAN}
-            erradas += errada
-    assert erradas >= minimo
+                assert dezembro == sum(presos.values()) * 100
+                sobras = {k: estornos.get(k, 0) - x for k, x in presos.items()}
+                # Com estorno preso que sumiu, o novo pode ou não ter tomado o lugar dele.
+                maximo = sum(max(0, x) for x in sobras.values()) * 100
+                minimo = max(0, sum(sobras.values())) * 100
+                avisou = conferencia._meses_instaveis(vistos, p.banco.dias, p.abertura) == {JAN}
+                errou = not minimo <= janeiro <= maximo
+                errada, avisada = errada or errou, avisada or avisou
+                calada = calada or (errou and not avisou)
+        saida["erradas"] += errada
+        saida["caladas"] += calada
+        saida["avisadas_a_toa"] += avisada and not errada
+    return saida
+
+
+@pytest.mark.parametrize(
+    ("parcelas", "mudancas", "erradas"),
+    [(2, [0, 1, 1, 2], 3), (3, [0, 1, 1, 2], 5), (2, [0, 0, 1], 0)],
+)
+def test_sorteio_todo_total_errado_de_janeiro_sai_como_estorno_instavel(
+    parcelas: int, mudancas: list[int], erradas: int
+) -> None:
+    contagem = sortear_virada(7, 300, parcelas, mudancas)
+    assert contagem["caladas"] == 0 and contagem["erradas"] >= erradas
+
+
+def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
+    """A parcela caiu e subiu sem repetir o número, ou caiu quando outra subiu."""
+    fim = date(2026, 12, 31)
+
+    def instavel(*coletas: Estornos) -> bool:
+        vistos = [
+            (fim + timedelta(4 * bool(n) + n), Counter((k, Decimal(-x)) for k, x in e.items()))
+            for n, e in enumerate(coletas)
+        ]
+        return conferencia._meses_instaveis(vistos, [fim], JAN) == {JAN}
+
+    assert instavel({1: 20}, {2: 50}, {1: 50, 2: 20}, {1: 50})
+    assert not instavel({1: 20}, {1: 50}, {1: 50, 2: 20})  # só subiu
+    assert instavel({1: 50}, {1: 50, 2: 20, 3: 20}, {1: 20, 2: 20, 3: 50}, {1: 20})  # trocou

@@ -12,6 +12,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from tests.test_justos_coleta_db import portal  # noqa: F401
+from tests.test_justos_coletor import pagas
 from tests.test_justos_conferencia_canceladas_db import FEV, VIRADA, ver
 from tests.test_justos_db import sql
 from tests.test_justos_dois_meses_db import despublicar
@@ -27,14 +28,30 @@ from tests.test_justos_prova_parcial_db import (
     jan,
     vazio,  # noqa: F401
     vender,
+    volta,
 )
 from tests.test_metas_c1 import Time, time_a  # noqa: F401
+
+E1_20, E2_20 = volta(1, 2, valor="20.00"), volta(2, 2, "2026-12-21", "20.00")
+
+
+def tres(*estornos: int) -> list[Any]:
+    """Três parcelas de 50, com estes estornos."""
+    cobradas = pagas("a", "50.00", "2026-12-10", 3)
+    return [*cobradas, *(volta(n, 3, valor=f"{x}.00") for n, x in enumerate(estornos, 1) if x)]
+
 
 CASOS: dict[str, Any] = {
     "a": [(FIM, AMBOS), (jan(2), [*DUAS, E2]), (jan(3), AMBOS), (UTIL, AMBOS),
           (jan(5), [*DUAS, E1]), (jan(6), [*DUAS, E2])],
     "b": [(FIM, [*DUAS, E2]), (UTIL, [*DUAS, E2]), (jan(5), AMBOS), (jan(6), [*DUAS, E1]),
           (jan(7), AMBOS), (jan(8), [*DUAS, E2]), (jan(9), AMBOS), (jan(10), [*DUAS, E1])],
+    # o estorno volta com outro valor: o certo em janeiro é -3000
+    "outro_valor": [(FIM, [*DUAS, E1_20]), (UTIL, [*DUAS, E1_20]), (jan(5), [*DUAS, E2]),
+                    (jan(6), [*DUAS, E1, E2_20]), (jan(7), [*DUAS, E1])],
+    # o de dezembro diminui quando outro cresce, e depois os outros somem: o certo é 0
+    "troca": [(FIM, tres(50)), (jan(2), tres(50, 20, 20)), (UTIL, tres(50, 20, 20)),
+              (jan(5), tres(20, 20, 50)), (jan(6), tres(20, 0, 50)), (jan(7), tres(20))],
 }  # fmt: skip
 UTIL_FEV = date(2027, 2, 2)
 FEV_10, UTIL_MAR = date(2027, 2, 10), date(2027, 3, 2)
@@ -55,12 +72,14 @@ def lancar(c: Cenario, mes: date) -> None:
     )
 
 
-@pytest.mark.parametrize(("caso", "publicado"), [("a", -5000), ("b", 0)])
+@pytest.mark.parametrize(
+    ("caso", "publicado"), [("a", -5000), ("b", 0), ("outro_valor", -5000), ("troca", -2000)]
+)
 def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
     vazio: Cenario, caso: str, publicado: int
 ) -> None:
     c = vazio
-    vender(c, DUAS)
+    vender(c, tres() if caso == "troca" else DUAS)
     for dia, linhas in CASOS[caso]:
         cancelar(c, dia, linhas)
     assert c.aberta == JAN and c.nas_metas(JAN) == publicado  # o cálculo não muda nesta tarefa
@@ -68,12 +87,13 @@ def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
         situacao, motivo, *_ = ver(c, JAN, medida)
         assert situacao in ("parcial", "diverge") and motivo == "estorno_instavel"
     assert ver(c, DEZ)[1] != "estorno_instavel"
-    assert instaveis(c)[-1].endswith("em 2027-01.")
     for dia in (FEV, UTIL_FEV, date(2027, 2, 3)):  # nem a coleta nem o editor fecham janeiro
         cancelar(c, dia, linhas)
         assert c.publicar() == 200
         assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"
         assert ver(c, FEV)[1] != "estorno_instavel"
+    [aviso] = instaveis(c)  # um só, por mais que a coleta repita
+    assert aviso.endswith("em 2027-01.")
     pendente = na_tela(c, date(2027, 2, 3))["fechamento_pendente"]
     assert pendente["competencias"] == [str(JAN)]
     assert "sumiu" in pendente["motivo"] and "defeito" not in pendente["motivo"]
@@ -85,9 +105,9 @@ def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
     assert c.aberta == FEV
     assert na_tela(c, date(2027, 2, 4))["fechamento_pendente"] is None
     # a mesma apólice muda de novo: o mês novo também fica preso
-    cancelar(c, FEV_10, AMBOS)
+    cancelar(c, FEV_10, tres(20, 50) if caso == "troca" else AMBOS)
     assert ver(c, FEV)[1] == "estorno_instavel"
-    cancelar(c, UTIL_MAR, AMBOS)
+    cancelar(c, UTIL_MAR, tres(20, 50) if caso == "troca" else AMBOS)
     assert c.aberta == FEV
 
 
