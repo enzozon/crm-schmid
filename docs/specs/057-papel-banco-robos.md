@@ -261,6 +261,13 @@ diagnóstico estiver fora do formato (`parametro_invalido`). O robô repete a co
 nulo e registra a recusa no log; sem isso, a execução volta à fila e termina em `tentativas`, sem o motivo
 real. O mesmo vale para `robo_svc_abortar`. Regra das partes 8 a 12.
 
+**Falta de permissão com o pedido em mãos.** Com 42501 ou 42883 o pedido não vai à revisão manual, mas a
+tentativa é gasta. No preparo, a execução volta à fila quando a trava vence (40 minutos) e, na terceira vez,
+termina em `erro`/`tentativas`; corrigida a permissão, o preparo precisa ser pedido de novo. No envio há uma
+tentativa só: nada é clicado, a execução termina em `abortada`/`lease_vencida`, o par continua em
+`pronto_para_envio` e o gestor confirma de novo. O painel da Excelsior fica em erro até um trabalho da mesma
+etapa (preparo ou envio) terminar sem erro, ou até o robô ser reiniciado; fila vazia não limpa o erro.
+
 ## 4. Migração em fases
 
 ### 4.1 Credencial
@@ -325,6 +332,9 @@ N/A. Um robô parado por falta de permissão aparece pelo batimento, que já exi
 - `ROBO_DATABASE_URL` aponta para o dono → não sobe, com o nome do papel e sem a URL.
 - Função nova existe e o `GRANT` foi esquecido → erro 42501, robô em erro no painel; não vira fila vazia.
 - Trava vence durante o preenchimento → a gravação é recusada com `lease_perdida`; nada é sobrescrito.
+- Trava vence antes do clique → `robo_svc_abortar` e `robo_svc_devolver` também são recusadas, nos dois papéis. O
+  motivo real (`ja_cadastrado`, por exemplo) vira `abortada`/`lease_vencida`, e o robô pausado nesse momento
+  perde a confirmação do gestor, que confirma de novo. Nada é enviado.
 - Intenção de clique gravada e o robô é trocado de papel → a recuperação marca `envio_indeterminado`, como hoje.
 - Dois robôs, um em cada papel, na mesma fila → permitido na transição; a trava da linha é a mesma.
 - Release nova com banco antigo → o `atualizar.sh` migra antes de trocar a release.
@@ -370,6 +380,9 @@ N/A. Nenhuma fonte nova.
    - Motivo e campos em `registrar_rodada_envio`, quando o robô não informa o desfecho: partes 8 a 12.
    - Rodada do preparo: cada robô passa `execucao` e `dono` a `historico.registrar_execucao`, senão o `crm_robo`
      a recusa. A do envio já passa: partes 8 a 14.
+   - Falta de permissão em Suhai, Bradesco, Youse e MAPFRE: eles ainda não usam `batimento.sem_acesso`. Um 42501
+     iria à revisão manual como `tela`, ou abortaria o envio como `barreira_falhou`, com o painel em ok. Cada um
+     precisa subir o erro e mostrá-lo no painel, como a Excelsior, antes de trocar de papel: partes 8 a 12.
    - Diagnóstico de `coletas_bradesco` e batida dos serviços que não são robôs de cadastro: seguem com o dono.
 7. **Units:** ajuste por robô, guia de troca e de volta. Habilita a fase 2.
 8. **Suhai.**
