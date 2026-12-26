@@ -62,7 +62,7 @@ CREATE TABLE ezze_apolices (
     status text NOT NULL,
     forma_pagamento text NOT NULL,
     valor_total_centavos bigint NOT NULL,
-    valor_detalhe_informativo_centavos bigint NOT NULL,
+    valor_detalhe_informativo_centavos bigint,
     corretor_codigo text CHECK (corretor_codigo <> ''),
     corretor_id uuid,
     comissao_pct numeric,
@@ -82,6 +82,8 @@ COMMENT ON COLUMN ezze_apolices.emissao_lista IS
     'data que a lista do portal mostrou: é por ela que a apólice é procurada';
 COMMENT ON COLUMN ezze_apolices.comissoes IS
     'de cada corretora: {"codigo", "lider", "pct"}; código nulo é corretora fora da assessoria';
+COMMENT ON COLUMN ezze_apolices.valor_detalhe_informativo_centavos IS
+    'só informação; nulo quando o portal mandou fração de centavo';
 CREATE INDEX ezze_apolices_coleta ON ezze_apolices (tenant_id, coleta_id);
 CREATE INDEX ezze_apolices_corretor ON ezze_apolices (tenant_id, corretor_id);
 CREATE TABLE ezze_endossos (

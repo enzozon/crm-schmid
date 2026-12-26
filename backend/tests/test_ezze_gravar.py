@@ -437,6 +437,18 @@ def test_status_e_tipo_desconhecidos_ficam_a_conferir(gravar: Any, owner_engine:
     assert vigente(owner_engine).a_conferir == ["status_desconhecido", "tipo_endosso_desconhecido"]
 
 
+def test_fracao_de_centavo_no_detalhe_informativo_nao_recusa(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    codigo, saida = gravar(pacote(ap(ValorTotal=300.301), ap(B)))
+    assert (codigo, saida["contagens"]["detalhe_com_fracao"]) == (0, 1)
+    a, b = vigente(owner_engine), vigente(owner_engine, B)
+    assert (a.valor_detalhe_informativo_centavos, a.valor_total_centavos) == (None, 30030)
+    assert b.valor_detalhe_informativo_centavos == 150
+    _, saida = gravar(pacote(ap(ValorTotal=300.301), ap(B), dia=depois(1)))
+    assert saida["contagens"]["alteradas"] == 0
+
+
 # --- fora da lista ---
 
 
@@ -677,6 +689,10 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (_no_endosso(ValorTotal="NaN"), "pacote_invalido"),
         (_no_endosso(ValorTotal=300.3), "pacote_invalido"),
         (_no_endosso(ValorTotal="300.301"), "valor_ilegivel"),
+        (
+            lambda p: p["apolices"][A]["endossos"][0]["parcelas"][0].update(ValorParcela="100.101"),
+            "valor_ilegivel",
+        ),
         (_no_endosso(ValorTotal="1E+999999999"), "valor_ilegivel"),
         (_no_endosso(ValorTotal="1E+99999999999999999999"), "valor_ilegivel"),
         (_no_endosso(ValorTotal="1E-99999999999999999999"), "valor_ilegivel"),

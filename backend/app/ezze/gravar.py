@@ -176,13 +176,18 @@ def _decimal(valor: str) -> Decimal:
     return numero
 
 
-def _centavos(valor: str) -> int:
-    """Exato: fração de centavo é recusada, não arredondada."""
+def _centavos_ou_nulo(valor: str) -> int | None:
+    """Exato: nulo se há fração de centavo, que não é arredondada."""
     numero = _decimal(valor)
     centavos = numero.quantize(Decimal("0.01"))
-    if centavos != numero:
+    return int(centavos * 100) if centavos == numero else None
+
+
+def _centavos(valor: str) -> int:
+    centavos = _centavos_ou_nulo(valor)
+    if centavos is None:
         raise Falha("valor_ilegivel")
-    return int(centavos * 100)
+    return centavos
 
 
 # --- versão: as colunas de ezze_apolices, mais os endossos com as parcelas ---
@@ -258,7 +263,7 @@ def _lida(a: Apolice) -> Versao:
         "status": a.DescricaoStatus,
         "forma_pagamento": a.FormaPagamento,
         "valor_total_centavos": total,
-        "valor_detalhe_informativo_centavos": _centavos(a.valor_detalhe_informativo),
+        "valor_detalhe_informativo_centavos": _centavos_ou_nulo(a.valor_detalhe_informativo),
         "corretor_codigo": codigo,
         "comissao_pct": _decimal(lider.PeComissao) if lider else None,
         "comissoes": _comissoes(a),
@@ -425,6 +430,9 @@ def _contar(
         "lider_a_conferir": motivos["lider"],
         "status_desconhecido": motivos["status_desconhecido"],
         "tipo_endosso_desconhecido": motivos["tipo_endosso_desconhecido"],
+        "detalhe_com_fracao": sum(
+            v["valor_detalhe_informativo_centavos"] is None for v in depois.values()
+        ),
         "endossos_divergentes": sum(
             e["diverge"] for v in depois.values() for e in v["endossos"].values()
         ),
