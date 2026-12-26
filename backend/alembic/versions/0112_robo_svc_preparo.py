@@ -1,7 +1,7 @@
 """Funções do preparo dos robôs para o papel crm_robo (spec 057, parte 3, #414)
 
 Revision ID: 0112
-Revises: 0105
+Revises: 0117
 Create Date: 2026-12-25
 
 - Seis funções robo_svc_* (SECURITY DEFINER do crm_owner): reivindicar, renovar, snapshot,
@@ -18,7 +18,7 @@ from alembic import op
 from app.db import exige_papel
 
 revision = "0112"
-down_revision = "0105"
+down_revision = "0117"
 branch_labels = None
 depends_on = None
 
