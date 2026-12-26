@@ -531,6 +531,45 @@ def test_janela_que_some_ou_aparece_no_laco_nao_atrapalha_as_outras() -> None:
 
 
 @pytest.mark.navegador
+def test_janela_aberta_por_outra_janela_tambem_e_fechada(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    abertas: list[Page] = []
+
+    def abrir(corpo: dict[str, Any]) -> None:
+        if not abertas:
+            for de in (pagina, None):
+                with pagina.context.expect_page() as nova:
+                    (de or abertas[0]).evaluate(
+                        "() => { window.open('https://outro.exemplo.test/') }"
+                    )
+                abertas.append(nova.value)
+
+    portal.ganchos[LISTA] = abrir
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert len(abertas) == 2
+    assert pagina.context.pages == [pagina]
+
+
+@pytest.mark.navegador
+def test_sessao_cdp_que_cai_no_fechamento_nao_deixa_a_guarda(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    portal.apolices = {}
+    fechar = leitura._Tela._fechar_janelas
+
+    def cair(tela: leitura._Tela, sessao: CDPSession) -> None:
+        sessao.detach()
+        fechar(tela, sessao)
+
+    monkeypatch.setattr(leitura._Tela, "_fechar_janelas", cair)
+    assert rodar()[0]["codigo"] == "tela_inesperada_ou_incompleta"
+    pagina.evaluate(f"() => {_GRAVAR}")
+    assert portal.outros == [("POST", "gravar")]  # a guarda saiu
+    assert all(not pagina._impl_obj.listeners(e) for e in ("request", "response"))
+
+
+@pytest.mark.navegador
 def test_janela_que_a_aba_ja_tinha_aberto_antes_fica(rodar: Rodar, pagina: Page) -> None:
     with pagina.expect_popup() as aberta:
         pagina.evaluate("() => { window.open('https://outro.exemplo.test/antiga') }")
@@ -863,6 +902,19 @@ def test_antiga_achada_leva_a_corretora_onde_foi_achada(
 
 
 @pytest.mark.navegador
+def test_antiga_em_duas_corretoras_fica_com_a_primeira_em_que_foi_achada(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    """A procura da que sumiu passa pela outra corretora, no mesmo dia, e vê a achada de novo."""
+    achada, sumida = numero(5), numero(7)
+    portal.apolices = {9001: [(achada, "2026-03-10")], 9002: [(achada, "2026-03-10")]}
+    antigas = {achada: "2026-03-10", sumida: "2026-03-10"}
+    resumo, pacote = rodar("--conhecidas", conhecidas(tmp_path, antigas, list(antigas)))
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 1)
+    assert pacote["refazer_encontradas"] == {achada: "9001"}
+
+
+@pytest.mark.navegador
 def test_portal_vazio_com_apolice_conhecida_no_periodo(
     rodar: Rodar, portal: Portal, tmp_path: Path
 ) -> None:
@@ -1039,6 +1091,18 @@ def test_sinal_nao_encobre_gravacao_ja_barrada(rodar: Rodar, portal: Portal, pag
     )
     assert rodar()[0]["codigo"] == "formato_novo"
     assert portal.contar()["obter-aviso"] == 1
+
+
+def test_sinal_fora_do_bloco_vale_mesmo_se_soltar_o_chrome_falhar(
+    rodar: Rodar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def soltar(*_: object) -> None:
+        with suppress(Falha):
+            os.kill(os.getpid(), signal.SIGTERM)
+        raise Exception("Connection closed while reading from the driver")
+
+    monkeypatch.setattr(listas, "ler_na_aba", soltar)
+    assert rodar()[1]["falha"] == "interrompida"
 
 
 def test_segundo_sinal_na_espera_nao_interrompe_o_pacote() -> None:
