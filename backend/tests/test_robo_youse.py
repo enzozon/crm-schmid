@@ -24,13 +24,14 @@ from sqlalchemy import Engine, text
 
 from app.cadastros import listas
 from app.publico.documentos import raiz_uploads
+from app.robos import avisos, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada
+from tests.conftest import criar_inquilino
 from tests.ia_falsa import IAFalsa
 from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_cadastro_db import _alembic
@@ -1502,6 +1503,90 @@ def laco(owner_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def _contar(owner_engine: Engine, tabela: str) -> int:
     return int(sql(owner_engine, f"SELECT count(*) FROM {tabela}").scalar_one())
+
+
+def _rodar_voltas(monkeypatch: pytest.MonkeyPatch, voltas: list[tuple[int, bool]]) -> None:
+    """Uma volta do laço por item: (minuto em que roda, trava presa por outro comando)."""
+
+    class Fim(BaseException):
+        pass
+
+    agora = [0.0]
+    presa: list[Any] = []
+    fila = list(voltas)
+
+    def proxima() -> None:
+        if presa:
+            presa.pop().__exit__(None, None, None)
+        if not fila:
+            raise Fim
+        minuto, ocupada = fila.pop(0)
+        agora[0] = minuto * 60.0
+        if ocupada:
+            presa.append(listas.trava_chrome(espera=0))
+            presa[0].__enter__()
+
+    monkeypatch.setattr(time, "monotonic", lambda: agora[0])
+    monkeypatch.setattr(time, "sleep", lambda _segundos: proxima())
+    proxima()
+    with pytest.raises(Fim):
+        robo.main([])
+
+
+@pytest.fixture
+def avisados(limpa_auth: None, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    tenant_id = criar_inquilino(owner_engine, "Time Fictício")
+    sql(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " VALUES (:t, 'youse', '{}')",
+        t=tenant_id,
+    )
+    enviados: list[str] = []
+
+    def enviar_falso(texto: str, _cliente: Any = None) -> bool:
+        enviados.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "configuracao", lambda: ("token-ficticio", "1"))
+    monkeypatch.setattr(avisos, "enviar", enviar_falso)
+    return enviados
+
+
+def test_chrome_preso_ha_mais_de_90_minutos_avisa_uma_vez_no_dia(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _rodar_voltas(monkeypatch, [(0, True), (90, True)])
+    assert avisados == []
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (200, True)])
+    [texto] = avisados
+    assert "Robô Youse" in texto and "há mais de 90 minutos" in texto
+
+
+def test_conseguir_a_trava_zera_a_contagem(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _rodar_voltas(monkeypatch, [(0, True), (60, False), (61, True), (150, True)])
+    assert avisados == []
+
+
+def test_falha_ao_avisar_nao_derruba_o_robo(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def quebrar(*_args: Any, **_kwargs: Any) -> bool:
+        raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(avisos, "avisar", quebrar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (92, False)])
+    assert ("canario", True) in laco.usos  # seguiu até a volta com a trava livre
+
+
+def test_so_chrome_ocupado_adia_a_volta(laco: Laco, monkeypatch: pytest.MonkeyPatch) -> None:
+    def outra_falha(*_args: Any) -> str:
+        raise listas.FalhaLista("registro_invalido")
+
+    monkeypatch.setattr(robo, "preparar_um", outra_falha)
+    assert laco.rodar() == 1  # vai para o `except` geral, como falha da volta
 
 
 def test_chrome_ocupado_deixa_o_preparo_na_fila(

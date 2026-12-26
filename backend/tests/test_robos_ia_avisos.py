@@ -578,6 +578,13 @@ def test_avisos_limite_texto_e_rls(
             assert conn.execute(text("SELECT count(*) FROM robo_avisos")).scalar_one() == 0
 
 
+def test_texto_do_chrome_preso_no_robo_youse() -> None:
+    texto = avisos.montar("youse", "chrome_preso", "")
+    assert texto.startswith("Robô Youse: o Chrome dos robôs está ocupado por outro comando")
+    assert "há mais de 90 minutos" in texto and "cadastros da Youse estão esperando" in texto
+    assert "Confira" in texto and "leitura" not in texto
+
+
 def test_aviso_so_registra_se_o_envio_deu_certo(
     equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
