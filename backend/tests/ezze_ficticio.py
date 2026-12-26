@@ -9,7 +9,10 @@ Não visto no portal: lista com mais de uma página (o `NumeroPagina` daqui é i
 
 import json
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -115,6 +118,33 @@ rota();
 
 def numero(n: int) -> str:
     return f"100000000{n:04d}"
+
+
+@contextmanager
+def rede_falsa() -> Iterator[tuple[str, list[str]]]:
+    """Proxy que recusa tudo: endereço dele e cada pedido à Ezze que escapou do `route`.
+
+    O que a janela manda ao ser fechada não passa pelo `route`; só aqui dá para ver."""
+    escapou: list[str] = []
+
+    class Recusa(BaseHTTPRequestHandler):
+        def do_CONNECT(self) -> None:
+            if "ezzeseguros.com.br" in self.path:
+                escapou.append(self.path)
+            self.send_error(502)
+
+        do_GET = do_POST = do_CONNECT
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Recusa)
+    Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{servidor.server_port}", escapou
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
 
 
 class Portal:
