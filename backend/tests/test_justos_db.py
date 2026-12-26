@@ -513,6 +513,7 @@ def test_privilegios_e_funcoes(owner_engine: Engine) -> None:
         "justos_renda_eventos",
         "justos_manual_excluir",
         "justos_coleta_configurar",
+        "justos_conferencia_antiga",
     }
     leituras = {"justos_abertura", "justos_primeiro_dia_util"}  # valem a RLS de quem chama
     gatilho = {"justos_guardar_abertura"}
