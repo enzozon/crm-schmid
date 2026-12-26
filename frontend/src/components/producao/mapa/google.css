@@ -49,25 +49,101 @@
   border-radius: 10px;
   font-size: 14px;
 }
-.google-grupo {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
+.google-palco {
+  position: relative;
 }
-.google-grupo > div {
+/* No alto à esquerda: a logo e os créditos do Google ficam embaixo e o zoom, à direita. */
+.google-cartao {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  width: min(320px, calc(100% - 84px));
+  max-height: calc(100% - 72px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.google-cartao-topo {
   display: flex;
-  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
   gap: 8px;
 }
-.google-exato,
-.google-aproximado {
-  width: 13px;
-  height: 13px;
-  border: 2px solid var(--s-base);
-  border-radius: 50%;
+.google-cartao h3 {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.3;
+  outline: none;
 }
-.google-exato {
-  background: var(--s-base);
+.google-endereco {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+}
+.google-cartao dl {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.google-cartao dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.google-cartao dt {
+  color: var(--text-secondary);
+}
+.google-cartao dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.google-lista {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.google-lista li + li {
+  border-top: 1px solid var(--border-hairline);
+}
+.google-lista button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.google-lista button:hover {
+  background: var(--bg-hover);
+}
+.google-lista strong {
+  white-space: nowrap;
+}
+.google-numero {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #182231;
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
 }
 .google-escala {
   width: 110px;
@@ -85,6 +161,15 @@
   }
   .google-vista {
     height: 340px;
+  }
+}
+@media (max-width: 700px) {
+  .google-cartao {
+    position: static;
+    width: auto;
+    max-height: none;
+    margin-top: 10px;
+    box-shadow: none;
   }
 }
 .google-termos {

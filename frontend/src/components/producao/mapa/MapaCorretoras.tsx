@@ -30,7 +30,7 @@ export function MapaCorretoras({
 }: {
   dados: RegioesProducao;
   selecionada: { id: string } | null;
-  selecionar: (id: string) => void;
+  selecionar: (id: string | null) => void;
   mapa3d: ReactNode;
 }) {
   const [escolhido, setModo] = useState<Modo>('pinos');

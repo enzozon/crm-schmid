@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AberturaMapa, RegioesProducao } from '../../../api/producao';
 import { GESTOR_ME, REFERENCIAS_ATIVAS } from '../../../test/fixtures/producaoFixtures';
 
-const camada = vi.hoisted(() => ({ props: [] as { layers: { props: { data: unknown[] } }[] }[] }));
+interface Camada {
+  id: string;
+  props: { data: { itens: { id: string }[] }[]; onClick: (info: { object: unknown }) => void };
+}
+const camada = vi.hoisted(() => ({ props: [] as { layers: Camada[] }[] }));
 vi.mock('@deck.gl/google-maps', () => ({
   GoogleMapsOverlay: class {
     setMap() {}
@@ -38,6 +42,7 @@ const base = {
   lng: -40.31,
   precisao: 1,
 };
+const ranking = [base, { ...base, id: 'c2', nome: 'Beta Fictícia', lat: -19.5, precisao: 4 }];
 const dados: RegioesProducao = {
   referencia: '2026-11-25',
   periodo: 'mes',
@@ -54,7 +59,7 @@ const dados: RegioesProducao = {
   },
   regioes: [],
   corretores: [],
-  ranking: [base, { ...base, id: 'c2', nome: 'Beta Fictícia', lat: -19.5, precisao: 4 }],
+  ranking: [],
   responsaveis: [
     { id: 'r1', nome: 'Equipe Azul', realizado: 1234.56, n_corretores: 2, cor: '#338ced' },
   ],
@@ -77,6 +82,8 @@ let desenha = true;
 let desenhar: () => void = () => {};
 let verMapa: (visivel: boolean) => void = () => {};
 const panTo = vi.fn();
+let zoom = 7;
+let ampliou: () => void = () => {};
 const pedidosFora: string[] = [];
 
 function scripts() {
@@ -91,12 +98,19 @@ function responderScript() {
     addListener(evento: string, ouvinte: () => void) {
       // Como o real: o mapa sossega (idle) mesmo sem nenhuma imagem de fundo.
       if (evento === 'idle') ouvinte();
-      if (evento !== 'tilesloaded') return;
-      desenhar = ouvinte;
-      if (desenha) ouvinte();
+      if (evento === 'zoom_changed') ampliou = ouvinte;
+      if (evento === 'tilesloaded') {
+        desenhar = ouvinte;
+        if (desenha) ouvinte();
+      }
+      return { remove() {} };
     }
     setOptions() {}
-    setZoom() {}
+    getZoom = () => zoom;
+    setZoom(novo: number) {
+      zoom = novo;
+      ampliou();
+    }
     panTo = panTo;
   }
   vi.stubGlobal('google', {
@@ -140,6 +154,8 @@ describe('Mapa das corretoras com Google Maps', () => {
     camada.props = [];
     pedidosFora.length = 0;
     panTo.mockClear();
+    zoom = 7;
+    dados.ranking = ranking;
     vi.stubGlobal('WebGL2RenderingContext', class {});
     vi.stubGlobal(
       'IntersectionObserver',
@@ -364,6 +380,43 @@ describe('Mapa das corretoras com Google Maps', () => {
     fireEvent.click(linha);
     expect(panTo).toHaveBeenCalledTimes(2);
     expect(linha).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  const pinos = () => camada.props.at(-1)!.layers.find((l) => l.id === 'pinos')!;
+  const tocar = (id: string) =>
+    act(async () => {
+      const { data, onClick } = pinos().props;
+      onClick({ object: data.find((p) => p.itens.some((c) => c.id === id)) });
+    });
+
+  it('o grupo se abre ao clicar, e o pino mostra os dados sem mover o mapa', async () => {
+    const endereco = 'Rua Fictícia, 10 · Centro';
+    dados.ranking = [
+      { ...base, endereco } as typeof base,
+      { ...base, id: 'c3', nome: 'Gama Fictícia', lng: -40.312 },
+      { ...base, id: 'c4', nome: 'Delta Fictícia', lat: -19.5, precisao: 5 },
+    ];
+    await abrirGoogle();
+    expect(pinos().props.data.map((p) => p.itens.length)).toEqual([2]);
+    await tocar('c1');
+    expect(pinos().props.data.map((p) => p.itens.length)).toEqual([1, 1]);
+    panTo.mockClear();
+    await tocar('c1');
+    expect(panTo).not.toHaveBeenCalled();
+    const cartao = screen.getByRole('region', { name: 'Alfa Fictícia' });
+    for (const texto of [endereco, 'R$ 1.234,56', /R\$ 1\.250,00/, '+12,0%', 'Equipe Azul'])
+      expect(within(cartao).getByText(texto)).toBeVisible();
+  });
+
+  it('o mesmo prédio abre a lista com nome e produção', async () => {
+    dados.ranking = [base, { ...base, id: 'c3', nome: 'Gama Fictícia', realizado: 90 }];
+    await abrirGoogle();
+    await tocar('c3');
+    const lista = screen.getByRole('region', { name: '2 corretoras neste endereço' });
+    expect(within(lista).getByRole('heading')).toHaveFocus();
+    fireEvent.click(within(lista).getByRole('button', { name: /Gama Fictícia\s+R\$\s90,00/ }));
+    expect(screen.getByRole('region', { name: 'Gama Fictícia' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: /neste endereço/ })).toBeNull();
   });
 
   it('contador que não responde em 15 s vai para o 3D', async () => {
