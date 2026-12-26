@@ -1,0 +1,96 @@
+.mapa-ranking {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: start;
+}
+.mapa-coluna {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  justify-items: stretch;
+}
+.mapa-coluna > .seg-control {
+  justify-self: start;
+}
+/* O 3D traz col-12: aqui criaria 12 colunas e o aviso cairia sobre os botões. */
+.mapa-coluna > .col-12 {
+  grid-column: 1;
+}
+.google-vista {
+  position: relative;
+  height: 560px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--bg-canvas);
+}
+.google-tela {
+  position: absolute;
+  inset: 0;
+}
+.google-espera {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  /* Cobre o quadro vazio do Google até o primeiro desenho. */
+  z-index: 1;
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+}
+.google-motivo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  font-size: 14px;
+}
+.google-grupo {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.google-grupo > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.google-exato,
+.google-aproximado {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--s-base);
+  border-radius: 50%;
+}
+.google-exato {
+  background: var(--s-base);
+}
+.google-escala {
+  width: 110px;
+  height: 9px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #ffffb2, #fed976, #feb24c, #fd8d3c, #f03b20, #bd0026);
+}
+/* No celular a lista vem embaixo do mapa, nunca por cima: a logo e os créditos ficam livres. */
+@media (max-width: 1000px) {
+  .mapa-ranking {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mapa-coluna {
+    order: -1;
+  }
+  .google-vista {
+    height: 340px;
+  }
+}
+.google-termos {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.google-termos a {
+  color: var(--text-secondary);
+}
