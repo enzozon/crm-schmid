@@ -252,6 +252,51 @@ def test_folga_nunca_chega_a_um_real(linhas: int, esperada: str) -> None:
     assert _folga(linhas) == Decimal(esperada)
 
 
+@pytest.mark.parametrize(
+    ("grupo", "outro", "soma_guardada", "motivo"),
+    [
+        ("2003", "50", 2003, "arredondamento_possivel"),
+        ("1990", "50", 1990, "arredondamento_possivel"),  # -10: antes "diferente"
+        ("2010.5", "50", 2010.5, "diferente"),  # o próprio total tem centavos
+        ("2011", "50", 2011, "diferente"),  # passa de 0,5 x (20 + 1)
+        ("2200", "50", 2200, "diferente"),
+        ("2001", "50.10", 2001, "dentro_da_tolerancia_da_importacao"),  # centavos em outro produto
+        ("2003", "50", 2010, "guardado_diferente"),  # o arredondamento não esconde a 3ª ponta
+    ],
+)
+def test_arredondamento_possivel_so_em_arquivo_sem_centavos(
+    time_a: Time, owner_engine: Engine, grupo: str, outro: str, soma_guardada: float, motivo: str
+) -> None:
+    ident = importar(owner_engine, time_a, "bi_xlsx", {"soma": soma_guardada})
+    for periodo, produto, linhas, valor, total in (
+        ("ano", "total", 20, "100", grupo),
+        ("mes", "auto", 1, outro, outro),
+    ):
+        chave = {"t": time_a.tenant, "i": ident, "pe": periodo, "pr": produto}
+        sql(
+            owner_engine,
+            """INSERT INTO producao_grupo (tenant_id,importacao_id,periodo,produto,realizado)
+            VALUES (:t,:i,CAST(:pe AS periodo_producao),CAST(:pr AS produto_producao),
+                    CAST(:v AS numeric))""",
+            v=total,
+            **chave,
+        )
+        sql(
+            owner_engine,
+            """INSERT INTO producao_corretor
+            (tenant_id,importacao_id,linha_origem,nome_origem,periodo,produto,realizado)
+            SELECT :t,:i,n,:n,CAST(:pe AS periodo_producao),CAST(:pr AS produto_producao),
+                   CAST(:v AS numeric) FROM generate_series(1, :q) n""",
+            n=MARCA,
+            v=valor,
+            q=linhas,
+            **chave,
+        )
+    medida = ver(time_a, ident)[ANO]
+    assert estado(medida) == ("diverge", motivo)
+    assert Decimal(medida["diferenca"]) == 2000 - Decimal(grupo)  # o valor segue à vista
+
+
 def test_premio_aceito_confere_e_diverge(time_a: Time, owner_engine: Engine) -> None:
     ident = premio(owner_engine, time_a)
     medidas = ver(time_a, ident)
