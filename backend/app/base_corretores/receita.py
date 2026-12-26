@@ -7,6 +7,7 @@ retoma de onde parou.
 
 import json
 import os
+import re
 import time
 import unicodedata
 from collections import Counter
@@ -47,6 +48,9 @@ class DadosReceita(NamedTuple):
     bairro: str | None
     uf: str | None
     situacao: str | None
+    logradouro: str | None = None
+    numero: str | None = None
+    cep: str | None = None
 
 
 def cliente_http() -> httpx.Client:
@@ -74,7 +78,14 @@ def _interpretar(d: dict[str, Any]) -> DadosReceita:
         chaves = ("nome", "fantasia", "municipio", "bairro", "uf")
         situacao = d.get("situacao")
     a, b, c, e, f = (_texto(d.get(k)) for k in chaves)
-    return DadosReceita(a, b, c, e, f, _situacao(situacao))
+    logradouro, tipo = _texto(d.get("logradouro")), _texto(d.get("descricao_tipo_de_logradouro"))
+    if tipo and logradouro and not logradouro.upper().startswith(tipo.upper()):
+        logradouro = f"{tipo} {logradouro}"  # a BrasilAPI separa o tipo; a ReceitaWS não
+    cep = re.sub(r"\D", "", _texto(d.get("cep")) or "")
+    return DadosReceita(
+        a, b, c, e, f, _situacao(situacao),
+        logradouro, _texto(d.get("numero")), cep if len(cep) == 8 else None,
+    )  # fmt: skip
 
 
 def _valido(d: object) -> bool:
@@ -217,11 +228,13 @@ def enriquecer(
                 text(
                     "UPDATE corretores SET razao_social_receita = :rs,"
                     " nome_fantasia_receita = :nf, municipio_receita = :m, bairro_receita = :b,"
-                    " uf_receita = :u, situacao_receita = :s, receita_consultada_em = now()"
+                    " uf_receita = :u, situacao_receita = :s, logradouro_receita = :l,"
+                    " numero_receita = :n, cep_receita = :cep, receita_consultada_em = now()"
                     " WHERE tenant_id = :t AND id = :c"
                 ),
                 {"t": tenant, "c": c.id, "rs": r.razao_social, "nf": r.nome_fantasia,
-                 "m": r.municipio, "b": r.bairro, "u": r.uf, "s": r.situacao},
+                 "m": r.municipio, "b": r.bairro, "u": r.uf, "s": r.situacao,
+                 "l": r.logradouro, "n": r.numero, "cep": r.cep},
             )  # fmt: skip
             if r.situacao in INATIVAS:
                 contagem["inativar"] += 1

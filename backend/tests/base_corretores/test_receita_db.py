@@ -95,6 +95,25 @@ def test_nao_sobrescreve_nome(owner_engine: Engine, tenant: uuid.UUID, tmp_path:
     )
 
 
+def test_grava_endereco_sem_tocar_no_cadastro(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    resp = brasil(GAMA, "GAMA CORRETORA", "Ativa", "VILA VELHA") | {
+        "descricao_tipo_de_logradouro": "RUA", "logradouro": "FICTICIA", "numero": "12",
+        "cep": "29100001",
+    }  # fmt: skip
+    cadastro = "SELECT cep, logradouro, numero FROM corretores WHERE documento = :d"
+    receita = cadastro.replace("cep, logradouro, numero", "cep_receita, logradouro_receita,"
+                               " numero_receita")  # fmt: skip
+    rodar(owner_engine, tenant, tmp_path, {})
+    antes = consulta(owner_engine, cadastro, d=GAMA)
+    (tmp_path / f"{GAMA}.json").unlink(missing_ok=True)
+    rodar(owner_engine, tenant, tmp_path, {GAMA: resp})
+    assert consulta(owner_engine, cadastro, d=GAMA) == antes
+    assert tuple(consulta(owner_engine, receita, d=GAMA)[0]) == ("29100001", "RUA FICTICIA", "12")
+    assert "FICTICIA" not in caplog.text
+
+
 def test_nome_bate_com_fantasia_nao_diverge(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
 ) -> None:
