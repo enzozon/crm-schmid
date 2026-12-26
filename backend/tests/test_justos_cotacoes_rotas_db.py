@@ -8,12 +8,14 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app.auth.deps import nome_cookie
 from app.justos.coletor import FUSO
+from app.justos.cotacoes import Leitura, gravar_cotacoes
 from tests.conftest import criar_sessao, criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import gerar_cnpj, inserir_corretor
 from tests.test_justos_db import sql
@@ -44,9 +46,9 @@ def cotacoes(
     """Cada linha: slug, CNPJ, total e data da leitura; sem total, a leitura falhou."""
     sql(
         engine,
-        "INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto)"
-        " VALUES(:t,:m,:em,:i)",
-        t=time.tenant, m=FEV, em=DEPOIS, i=incompleto,
+        "INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto,"
+        "tem_sem_ligacao) VALUES(:t,:m,:em,:i,:l)",
+        t=time.tenant, m=FEV, em=DEPOIS, i=incompleto, l=any(li[1] is None for li in linhas),
     )  # fmt: skip
     for slug, documento, total, lida_em in linhas:
         sql(
@@ -102,7 +104,7 @@ def test_soma_os_slugs_do_cnpj_antes_da_taxa_e_separa_as_listas(
     )  # fmt: skip
     producao(owner_engine, time_a, (A, 5))
     r = ler(time_a, "editor", date(2026, 2, 17))  # qualquer dia vale pelo mês
-    assert (r["competencia"], r["completo"]) == ("2026-02-01", True)
+    assert (r["competencia"], r["completo"]) == ("2026-02-01", False)
     assert "com repetição" in r["regra"]
     assert (r["sem_ligacao"], r["pessoas_fisicas"]) == (1, 0)
     assert r["producao_parcial"] is False
@@ -136,6 +138,7 @@ def test_so_a_corretora_sem_leitura_boa_vai_para_sem_dado(
     r = ler(time_a, "editor")  # nada lido
     assert r["completo"] is False
     assert r["sem_ligacao"] is r["pessoas_fisicas"] is r["producao_parcial"] is None
+    assert r["tem_sem_ligacao"] is r["sem_cadastro"] is None
     assert nomes(r) == {
         "cotam_e_nao_vendem": [],
         "sem_cotacao": [],
@@ -253,6 +256,56 @@ def test_quantidade_sem_ligacao_so_para_quem_ve_todas_as_carteiras(
     assert comercial["sem_ligacao"] is comercial["pessoas_fisicas"] is None
     outro = ler(time_b, "editor")
     assert (outro["sem_ligacao"], outro["pessoas_fisicas"]) == (1, 0)
+
+
+def test_cadastro_sem_ligacao_deixa_o_mes_incompleto_e_avisa_o_comercial(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    producao(owner_engine, time_a, (A, 2))
+
+    def gravar(*ligacoes: tuple[str, str]) -> None:
+        with Session(owner_engine) as db, db.begin():
+            leituras = [Leitura("alfa-1", 0), Leitura("alfa-2", 50)]
+            assert not gravar_cotacoes(db, time_a.tenant, FEV, leituras, ligacoes, DEPOIS)
+
+    gravar(("alfa-1", A))  # o outro cadastro do mesmo CNPJ ainda não se ligou
+    for quem, quantidade in (("editor", 1), ("davi", None)):
+        r = ler(time_a, quem)
+        assert (r["completo"], r["tem_sem_ligacao"]) == (False, True)
+        assert r["sem_ligacao"] == quantidade
+        assert "alfa-2" not in str(r)
+    gravar(("alfa-2", A))
+    for quem in ("editor", "davi"):
+        r = ler(time_a, quem)
+        assert (r["completo"], r["tem_sem_ligacao"]) == (True, False)
+        assert (r["itens"][0]["cotacoes"], r["itens"][0]["conversao_bp"]) == (50, 400)
+
+
+def test_cnpj_sem_cadastro_na_base_e_contado_a_parte(time_a: Time, owner_engine: Engine) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    cotacoes(owner_engine, time_a, ("alfa", A, 3, DEPOIS), ("fora", B, 4, DEPOIS))
+    producao(owner_engine, time_a, (A, 1))
+    r = ler(time_a, "editor")
+    assert (r["completo"], r["sem_cadastro"], r["sem_ligacao"]) == (False, 1, 0)
+    assert "fora" not in str(r) and B not in str(r)
+    comercial = ler(time_a, "davi")  # as listas são só da carteira: nada falta nelas
+    assert (comercial["completo"], comercial["sem_cadastro"]) == (True, None)
+    cadastrar(owner_engine, time_a, "Beta", B, quem="lia")
+    r = ler(time_a, "editor")
+    assert (r["completo"], r["sem_cadastro"]) == (True, 0)
+
+
+def test_leitura_de_so_parte_das_corretoras_nunca_sai_completa(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    cotacoes(owner_engine, time_a, ("alfa", A, 3, DEPOIS))
+    producao(owner_engine, time_a, (A, 1))
+    assert ler(time_a, "editor")["completo"] is True
+    cadastrar(owner_engine, time_a, "Beta", B)
+    r = ler(time_a, "editor")
+    assert (r["completo"], nomes(r)["sem_dado"]) == (False, ["Beta"])
 
 
 def test_comercial_so_recebe_a_propria_carteira(time_a: Time, owner_engine: Engine) -> None:

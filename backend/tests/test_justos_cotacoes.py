@@ -40,7 +40,8 @@ class Pagina:
 
 
 def ler(pagina: Any, *slugs: str, **opcoes: Any) -> list[Leitura]:
-    return ler_cotacoes(pagina, slugs, opcoes.pop("mes", MES), HOJE, **opcoes)
+    mes = opcoes.pop("mes", MES)
+    return ler_cotacoes(pagina, slugs, [mes], HOJE, **opcoes)[mes]
 
 
 def test_um_pedido_por_corretora_em_serie_com_pausa() -> None:
@@ -143,6 +144,38 @@ def test_tres_falhas_seguidas_encerram_a_rodada() -> None:
     leituras = ler(pagina, *"abcdefgh")
     assert pagina.lidas == list("abcdef")  # o acerto em "c" recomeça a conta
     assert [x.falha for x in leituras[6:]] == ["erro_portal", "erro_portal"]
+
+
+JAN = date(2026, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("status", "pedidos", "falha"),
+    [
+        (401, 1, "navegador_sem_login"),
+        (403, 1, "navegador_sem_login"),
+        (429, 1, "excesso_de_consultas"),
+        (500, 3, "erro_portal"),  # duas falhas em janeiro e a terceira em fevereiro
+    ],
+)
+def test_encerramento_vale_para_os_meses_seguintes(status: int, pedidos: int, falha: str) -> None:
+    fora = {"status": status}
+    pagina: Any = Pagina(alfa=fora, beta=fora)
+    lidos = ler_cotacoes(pagina, iter(["alfa", "beta"]), [JAN, MES], HOJE)
+    assert len(pagina.lidas) == pedidos
+    assert lidos == {m: [Leitura(s, falha=falha) for s in ("alfa", "beta")] for m in (JAN, MES)}
+
+
+def test_teto_vale_para_a_carga_inteira() -> None:
+    pagina: Any = Pagina()
+    lidos = ler_cotacoes(pagina, ["alfa", "beta"], [JAN, MES], HOJE, teto=3)
+    assert [(p["partner"], p["created_from"]) for p in pagina.passos if isinstance(p, dict)] == [
+        ("alfa", "2026-01-01"),
+        ("beta", "2026-01-01"),
+        ("alfa", "2026-02-01"),
+    ]
+    assert pagina.passos.count(cotacoes.PAUSA_MS) == 2  # a pausa vale também entre os meses
+    assert lidos[MES] == [Leitura("alfa", 5, 3, 2), Leitura("beta", falha="teto_da_rodada")]
 
 
 def test_a_corretora_nao_aparece_no_repr() -> None:

@@ -32,10 +32,11 @@ TABELAS = ("justos_cotacoes", "justos_cotacoes_meses")
 def semear(engine: Engine, time: Time, *linhas: tuple[str, str | None, int]) -> None:
     sql(
         engine,
-        "INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto)"
-        " VALUES(:t,:m,now(),false)",
+        "INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto,"
+        "tem_sem_ligacao) VALUES(:t,:m,now(),false,:l)",
         t=time.tenant,
         m=FEV,
+        l=any(documento is None for _, documento, _ in linhas),
     )
     for slug, documento, total in linhas:
         sql(
@@ -245,6 +246,18 @@ def test_sem_ligacao_segura_fica_a_conferir(time_a: Time, owner_engine: Engine) 
         "pf": (None, "pessoa_fisica"),
         "mista": (None, "mais_de_um_documento"),
     }
+
+
+def test_mes_guarda_se_ha_cadastro_sem_ligacao(time_a: Time, owner_engine: Engine) -> None:
+    def tem(*ligacoes: tuple[str, str | None]) -> bool:
+        gravar(owner_engine, time_a, Leitura("alfa", 1), Leitura("beta", 1), ligacoes=ligacoes)
+        [linha] = sql(owner_engine, "SELECT tem_sem_ligacao FROM justos_cotacoes_meses")
+        return bool(linha[0])
+
+    assert tem(("alfa", A)) is True
+    assert tem(("beta", A), ("beta", B)) is True  # dois CNPJs: também não se sabe de quem é
+    assert tem(("beta", PESSOA_FISICA)) is False  # pessoa física nunca se liga
+    assert tem(("beta", B)) is False
 
 
 def test_ligacao_provada_so_muda_com_outra_prova(time_a: Time, owner_engine: Engine) -> None:

@@ -8,6 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from itertools import product
 from typing import Any
 from uuid import UUID
 
@@ -22,7 +23,7 @@ from app.justos.coletor import PESSOA_FISICA
 from app.justos.corretoras_calculo import participacao
 
 PAUSA_MS = 1_000
-TETO = 250  # pedidos por rodada
+TETO = 250  # pedidos por carga, somados todos os meses
 FALHAS_SEGUIDAS = 3  # portal fora do ar: não insiste com as outras corretoras
 _POR_STATUS = {
     401: "navegador_sem_login",
@@ -109,25 +110,25 @@ def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
 
 
 def ler_cotacoes(
-    pagina: Page, slugs: Iterable[str], mes: date, hoje: date, teto: int = TETO
-) -> list[Leitura]:
-    """Uma leitura por corretora, na ordem recebida; `mes` é o dia 1.
+    pagina: Page, slugs: Iterable[str], meses: Iterable[date], hoje: date, teto: int = TETO
+) -> dict[date, list[Leitura]]:
+    """Uma leitura por corretora em cada mês, na ordem recebida; cada mês é o dia 1.
 
-    Sessão vencida, limite do portal ou falhas seguidas encerram a rodada: as que faltam saem com
-    o mesmo código."""
-    leituras: list[Leitura] = []
+    Sessão vencida, limite do portal, falhas seguidas ou o teto encerram a carga inteira: as que
+    faltam, também nos meses seguintes, saem com o mesmo código."""
+    leituras: dict[date, list[Leitura]] = defaultdict(list)
     encerrada: str | None = None
     seguidas = 0
-    for n, slug in enumerate(dict.fromkeys(slugs)):
+    for n, (mes, slug) in enumerate(product(dict.fromkeys(meses), dict.fromkeys(slugs))):
         if encerrada is None and n >= teto:
             encerrada = "teto_da_rodada"
         if encerrada:
-            leituras.append(Leitura(slug, falha=encerrada))
+            leituras[mes].append(Leitura(slug, falha=encerrada))
             continue
         if n:
             pagina.wait_for_timeout(PAUSA_MS)
         leitura = _consultar(pagina, slug, mes, hoje)
-        leituras.append(leitura)
+        leituras[mes].append(leitura)
         seguidas = seguidas + 1 if leitura.falha else 0
         if leitura.falha in _ENCERRAM or seguidas == FALHAS_SEGUIDAS:
             encerrada = leitura.falha
@@ -166,8 +167,8 @@ def gravar_cotacoes(
     chave = {"t": tenant, "m": mes, "em": lida_em}
     db.execute(  # primeiro o mês: a trava dele põe duas rodadas em fila
         text("""
-        INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto)
-        VALUES(:t,:m,:em,true)
+        INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto,tem_sem_ligacao)
+        VALUES(:t,:m,:em,true,true)
         ON CONFLICT (tenant_id,competencia) DO UPDATE SET lida_em=EXCLUDED.lida_em"""),
         chave,
     )
@@ -207,9 +208,10 @@ def gravar_cotacoes(
     return bool(
         db.scalar(
             text("""
-            UPDATE justos_cotacoes_meses m SET incompleto=(
+            UPDATE justos_cotacoes_meses m SET (incompleto,tem_sem_ligacao)=(
                 SELECT bool_or(c.falha IS NOT NULL OR  -- lida antes de o mês acabar:
-                    c.lida_em AT TIME ZONE 'America/Sao_Paulo'<m.competencia+interval '1 month')
+                    c.lida_em AT TIME ZONE 'America/Sao_Paulo'<m.competencia+interval '1 month'),
+                    bool_or(coalesce(c.a_conferir<>'pessoa_fisica',false))
                   FROM justos_cotacoes c
                  WHERE c.tenant_id=m.tenant_id AND c.competencia=m.competencia)
              WHERE m.tenant_id=:t AND m.competencia=:m RETURNING incompleto"""),

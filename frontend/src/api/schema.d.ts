@@ -5899,6 +5899,10 @@ export interface components {
             sem_dado: components["schemas"]["CotacoesCorretoraJustos"][];
             /** Sem Ligacao */
             sem_ligacao: number | null;
+            /** Tem Sem Ligacao */
+            tem_sem_ligacao: boolean | null;
+            /** Sem Cadastro */
+            sem_cadastro: number | null;
             /** Pessoas Fisicas */
             pessoas_fisicas: number | null;
         };

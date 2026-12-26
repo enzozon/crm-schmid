@@ -5,7 +5,8 @@ Revises: 0117
 Create Date: 2026-12-25
 
 - justos_cotacoes_meses: um registro por mês lido; `incompleto` diz que alguma corretora falhou ou
-  que o mês ainda não tinha acabado na leitura (aí não há taxa).
+  que o mês ainda não tinha acabado na leitura (aí não há taxa). `tem_sem_ligacao` diz que há
+  corretora sem CNPJ ligado, fora pessoa física: o comercial não vê essas linhas, só este aviso.
 - justos_cotacoes: a contagem de cada corretora do portal (slug), sem nenhum dado de cliente.
   documento: CNPJ ligado com segurança; sem ele, `a_conferir` diz o motivo.
   falha: código da última leitura que falhou; o total e a data são da última que deu certo.
@@ -33,6 +34,7 @@ CREATE TABLE justos_cotacoes_meses (
     competencia date NOT NULL CHECK (extract(day FROM competencia) = 1),
     lida_em timestamptz NOT NULL,
     incompleto boolean NOT NULL,
+    tem_sem_ligacao boolean NOT NULL,
     PRIMARY KEY (tenant_id, competencia)
 );
 CREATE TABLE justos_cotacoes (

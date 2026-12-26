@@ -31,7 +31,9 @@ class CotacoesCorretoraJustos(BaseModel):
 
 class CotacoesJustos(BaseModel):
     competencia: date
-    completo: bool  # cotações e produção lidas sem falha, depois de o mês acabar
+    # Cotações e produção lidas sem falha, depois de o mês acabar, com `sem_dado` vazia e sem
+    # nada em `tem_sem_ligacao` nem em `sem_cadastro`.
+    completo: bool
     # Produção lida antes de o mês acabar: `emitidas` ainda pode crescer. None se não foi lida.
     producao_parcial: bool | None
     regra: str
@@ -41,6 +43,8 @@ class CotacoesJustos(BaseModel):
     sem_dado: list[CotacoesCorretoraJustos]  # sem leitura boa feita depois de o mês acabar
     # Cadastros da Justos no mês sem ligação segura a um CNPJ; None para o comercial e sem leitura.
     sem_ligacao: int | None
+    tem_sem_ligacao: bool | None  # o mesmo aviso, também para o comercial; None sem leitura
+    sem_cadastro: int | None  # ligados a um CNPJ fora da nossa base; mesma regra do None
     pessoas_fisicas: int | None  # nunca se ligam a CNPJ: fora de `sem_ligacao`, mesma regra do None
 
 
@@ -55,11 +59,18 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
         f"""SELECT
             (SELECT NOT incompleto FROM justos_cotacoes_meses
               WHERE tenant_id = :tenant AND competencia = :mes) AS cotacoes,
+            (SELECT tem_sem_ligacao FROM justos_cotacoes_meses
+              WHERE tenant_id = :tenant AND competencia = :mes) AS tem_sem_ligacao,
             (SELECT atualizado_em {LIDA_DEPOIS_DO_FIM} FROM justos_corretoras_meses
               WHERE tenant_id = :tenant AND competencia = :mes) AS producao,
             (SELECT count(*) FROM justos_cotacoes
               WHERE tenant_id = :tenant AND competencia = :mes
                 AND a_conferir <> 'pessoa_fisica') AS sem_ligacao,
+            (SELECT count(*) FROM justos_cotacoes q
+              WHERE q.tenant_id = :tenant AND q.competencia = :mes AND q.documento IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM corretores c
+                    WHERE c.tenant_id = q.tenant_id AND c.documento = q.documento
+                      AND c.anonimizado_em IS NULL)) AS sem_cadastro,
             (SELECT count(*) FROM justos_cotacoes
               WHERE tenant_id = :tenant AND competencia = :mes
                 AND a_conferir = 'pessoa_fisica') AS pessoas_fisicas""",
@@ -108,9 +119,11 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
             usuario=ctx.usuario,
         ).mappings()
     ]
+    sem_dado = [i for lida, i in lidas if not lida]
     return CotacoesJustos(
         competencia=mes,
-        completo=bool(lido.cotacoes and lido.producao),
+        completo=bool(lido.cotacoes and lido.producao)
+        and not (sem_dado or lido.tem_sem_ligacao or lido.sem_cadastro),
         producao_parcial=None if lido.producao is None else not lido.producao,
         regra=REGRA_CONVERSAO,
         itens=[i for _, i in lidas],
@@ -118,7 +131,9 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
             i for lida, i in lidas if lida and lido.producao and i.cotacoes and i.emitidas == 0
         ],
         sem_cotacao=[i for lida, i in lidas if lida and i.cotacoes == 0],
-        sem_dado=[i for lida, i in lidas if not lida],
+        sem_dado=sem_dado,
         sem_ligacao=None if sem_contagem else lido.sem_ligacao,
+        tem_sem_ligacao=lido.tem_sem_ligacao,
+        sem_cadastro=None if sem_contagem else lido.sem_cadastro,
         pessoas_fisicas=None if sem_contagem else lido.pessoas_fisicas,
     )

@@ -20324,6 +20324,28 @@
             ],
             "title": "Sem Ligacao"
           },
+          "tem_sem_ligacao": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tem Sem Ligacao"
+          },
+          "sem_cadastro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sem Cadastro"
+          },
           "pessoas_fisicas": {
             "anyOf": [
               {
@@ -20347,6 +20369,8 @@
           "sem_cotacao",
           "sem_dado",
           "sem_ligacao",
+          "tem_sem_ligacao",
+          "sem_cadastro",
           "pessoas_fisicas"
         ],
         "title": "CotacoesJustos"
