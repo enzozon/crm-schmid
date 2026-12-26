@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "bot-youse-renda"
 version = "0.1.0"
-description = "Coletor dos relatórios de produção do portal de parcerias da Youse para o CRM Schmid"
+description = "Leitura e conferência dos relatórios de produção do portal de parcerias da Youse para o CRM Schmid"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -23,11 +23,6 @@ bot-youse-renda = "bot_youse_renda.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bot_youse_renda"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-markers = ["browser: usa Chromium local contra o portal falso"]
 
 [tool.ruff]
 line-length = 100
