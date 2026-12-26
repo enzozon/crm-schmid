@@ -1,6 +1,6 @@
 """Cotações da Justos por corretora e mês (#564): página falsa, só dados fictícios."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -41,7 +41,7 @@ class Pagina:
 
 def ler(pagina: Any, *slugs: str, **opcoes: Any) -> list[Leitura]:
     mes = opcoes.pop("mes", MES)
-    return ler_cotacoes(pagina, slugs, [mes], HOJE, **opcoes)[mes]
+    return ler_cotacoes(pagina, slugs, [mes], HOJE, {}, **opcoes)[mes]
 
 
 def test_um_pedido_por_corretora_em_serie_com_pausa() -> None:
@@ -161,14 +161,14 @@ JAN = date(2026, 1, 1)
 def test_encerramento_vale_para_os_meses_seguintes(status: int, pedidos: int, falha: str) -> None:
     fora = {"status": status}
     pagina: Any = Pagina(alfa=fora, beta=fora)
-    lidos = ler_cotacoes(pagina, iter(["alfa", "beta"]), [JAN, MES], HOJE)
+    lidos = ler_cotacoes(pagina, iter(["alfa", "beta"]), [JAN, MES], HOJE, {})
     assert len(pagina.lidas) == pedidos
     assert lidos == {m: [Leitura(s, falha=falha) for s in ("alfa", "beta")] for m in (JAN, MES)}
 
 
 def test_teto_vale_para_a_carga_inteira() -> None:
     pagina: Any = Pagina()
-    lidos = ler_cotacoes(pagina, ["alfa", "beta"], [JAN, MES], HOJE, teto=3)
+    lidos = ler_cotacoes(pagina, ["alfa", "beta"], [JAN, MES], HOJE, {}, teto=3)
     assert [(p["partner"], p["created_from"]) for p in pagina.passos if isinstance(p, dict)] == [
         ("alfa", "2026-01-01"),
         ("beta", "2026-01-01"),
@@ -176,6 +176,60 @@ def test_teto_vale_para_a_carga_inteira() -> None:
     ]
     assert pagina.passos.count(cotacoes.PAUSA_MS) == 2  # a pausa vale também entre os meses
     assert lidos[MES] == [Leitura("alfa", 5, 3, 2), Leitura("beta", falha="teto_da_rodada")]
+
+
+def test_carga_repetida_chega_as_ultimas_e_termina_mesmo_acima_do_teto() -> None:
+    lidas: dict[tuple[date, str], datetime] = {}
+    pedidos = []
+    for dia in (1, 2, 3):
+        pagina: Any = Pagina()
+        lidos = ler_cotacoes(pagina, "abc", [JAN, MES], HOJE, lidas, teto=4)
+        pedidos.append(
+            [(p["created_from"][5:7], p["partner"]) for p in pagina.passos if isinstance(p, dict)]
+        )
+        for mes, leituras in lidos.items():
+            for li in leituras:
+                assert li.falha in (None, "teto_da_rodada")
+                # Quem já tem leitura boa não vira falha por não caber na carga.
+                assert not (li.falha and (mes, li.slug) in lidas)
+                if not li.falha:
+                    lidas[mes, li.slug] = datetime(2026, 3, dia, tzinfo=UTC)
+    jan, fev = ([(mes, s) for s in "abc"] for mes in ("01", "02"))
+    assert pedidos == [
+        [*jan, fev[0]],
+        [fev[1], fev[2], jan[0], jan[1]],  # primeiro as que faltam
+        [jan[2], fev[0], jan[0], jan[1]],  # depois as lidas há mais tempo
+    ]
+
+
+@pytest.mark.parametrize("ruins", [(0, 1, 2), (3, 9, 15), (17, 18, 19)])
+@pytest.mark.parametrize("teto", [15, 40])
+def test_corretoras_que_sempre_falham_nao_impedem_as_outras(
+    ruins: tuple[int, ...], teto: int
+) -> None:
+    slugs = [f"c{n:02}" for n in range(20)]
+    falham = {slugs[n] for n in ruins}
+    boa = next(s for s in slugs if s not in falham)
+    lidas = {(MES, boa): datetime(2026, 3, 1, tzinfo=UTC)}
+    vistas: set[str] = set()
+    for dia in range(2, 8):
+        pagina: Any = Pagina(**{s: {"status": 500} for s in falham})
+        for li in ler_cotacoes(pagina, slugs, [MES], HOJE, lidas, teto=teto)[MES]:
+            if li.falha:
+                assert li.slug in falham or li.falha == "teto_da_rodada"
+            else:
+                lidas[MES, li.slug] = datetime(2026, 3, dia, tzinfo=UTC)
+                vistas.add(li.slug)
+    assert vistas == set(slugs) - falham
+
+
+def test_sessao_vencida_marca_falha_ate_em_quem_ja_foi_lida() -> None:
+    lidas = {(MES, "alfa"): datetime(2026, 3, 1, tzinfo=UTC)}
+    pagina: Any = Pagina(beta={"status": 401})
+    falha = "navegador_sem_login"
+    assert ler_cotacoes(pagina, ["alfa", "beta"], [MES], HOJE, lidas) == {
+        MES: [Leitura("beta", falha=falha), Leitura("alfa", falha=falha)]
+    }
 
 
 def test_a_corretora_nao_aparece_no_repr() -> None:

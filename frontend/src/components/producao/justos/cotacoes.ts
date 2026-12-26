@@ -13,8 +13,10 @@ const conta = (n: number, um: string, varios: string) => `${formatarInteiro(n)} 
  */
 export function motivosIncompletos(c: CotacoesJustos, mesCorrente: boolean, corretorId?: string): string[] {
   if (c.completo) return [];
+  // Quem não tem cadastro na Justos não tem o que ler, e não deixa o mês incompleto.
+  const semDado = c.sem_dado.filter((i) => i.motivo !== 'sem_cadastro_na_justos');
   // No mês corrente a API põe todas em `sem_dado`, até as que já têm a contagem parcial.
-  const semLeitura = c.sem_dado.filter((i) =>
+  const semLeitura = semDado.filter((i) =>
     (!mesCorrente || i.cotacoes === null) && (!corretorId || i.corretor_id === corretorId)).length;
   const semCadastro = c.sem_cadastro ?? 0;
   const motivos: string[] = [];
@@ -27,6 +29,6 @@ export function motivosIncompletos(c: CotacoesJustos, mesCorrente: boolean, corr
       : 'há corretora da Justos sem CNPJ ligado, que pode ter cotado');
   }
   if (semCadastro > 0 && !corretorId) motivos.push(`${conta(semCadastro, 'cadastro', 'cadastros')} da Justos fora da nossa base`);
-  const explicado = c.sem_dado.length > 0 || c.producao_parcial !== false || c.tem_sem_ligacao || semCadastro > 0;
+  const explicado = semDado.length > 0 || c.producao_parcial !== false || c.tem_sem_ligacao || semCadastro > 0;
   return explicado ? motivos : ['alguma leitura falhou'];
 }

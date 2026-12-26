@@ -18,7 +18,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app.justos.coletor import FUSO, PESSOA_FISICA
-from app.justos.cotacoes import Leitura, gravar_cotacoes
+from app.justos.cotacoes import Leitura, gravar_cotacoes, lidas_sem_falha
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto, gerar_cnpj, inserir_corretor
 from tests.test_justos_db import sql
@@ -212,6 +212,18 @@ def test_falha_guarda_o_que_havia_e_deixa_o_mes_incompleto(
     assert gravar(owner_engine, time_a, Leitura("alfa", 6)) is False
 
 
+def test_lidas_sem_falha_deixa_de_fora_o_que_a_carga_precisa_reler(
+    time_a: Time, time_b: Time, owner_engine: Engine
+) -> None:
+    gravar(owner_engine, time_b, Leitura("alheia", 1))
+    gravar(owner_engine, time_a, Leitura("alfa", 5), Leitura("beta", 1))
+    falhas = Leitura("beta", falha="erro_portal"), Leitura("gama", falha="teto_da_rodada")
+    gravar(owner_engine, time_a, *falhas, quando=MAIS_TARDE)
+    with Session(owner_engine) as db:
+        assert lidas_sem_falha(db, time_a.tenant, [FEV]) == {(FEV, "alfa"): DEPOIS}
+        assert lidas_sem_falha(db, time_a.tenant, [date(2026, 1, 1)]) == {}
+
+
 def test_corretora_lida_so_durante_o_mes_segura_a_taxa(time_a: Time, owner_engine: Engine) -> None:
     gravar(owner_engine, time_a, Leitura("alfa", 5), quando=DURANTE)
     assert gravar(owner_engine, time_a, Leitura("beta", 1)) is True
@@ -258,6 +270,19 @@ def test_mes_guarda_se_ha_cadastro_sem_ligacao(time_a: Time, owner_engine: Engin
     assert tem(("beta", A), ("beta", B)) is True  # dois CNPJs: também não se sabe de quem é
     assert tem(("beta", PESSOA_FISICA)) is False  # pessoa física nunca se liga
     assert tem(("beta", B)) is False
+
+
+def test_cadastro_solto_so_avisa_com_cotacao_ou_sem_leitura(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    for leitura, avisa in (
+        (Leitura("solta", falha="erro_portal"), True),  # nunca lida
+        (Leitura("solta", 0), False),
+        (Leitura("solta", 2), True),
+    ):
+        gravar(owner_engine, time_a, Leitura("alfa", 1), leitura)
+        [linha] = sql(owner_engine, "SELECT tem_sem_ligacao FROM justos_cotacoes_meses")
+        assert linha[0] is avisa
 
 
 def test_ligacao_provada_so_muda_com_outra_prova(time_a: Time, owner_engine: Engine) -> None:

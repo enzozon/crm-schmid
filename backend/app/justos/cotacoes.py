@@ -5,9 +5,9 @@ na página: ao Python só chegam o total e a divisão entre mensal e anual.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import product
 from typing import Any
 from uuid import UUID
@@ -109,21 +109,52 @@ def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
     return _interpretar(slug, bruto)
 
 
-def ler_cotacoes(
-    pagina: Page, slugs: Iterable[str], meses: Iterable[date], hoje: date, teto: int = TETO
-) -> dict[date, list[Leitura]]:
-    """Uma leitura por corretora em cada mês, na ordem recebida; cada mês é o dia 1.
+def lidas_sem_falha(
+    db: Session, tenant: UUID, meses: Iterable[date]
+) -> dict[tuple[date, str], datetime]:
+    """Mês, corretora e data das leituras boas que nenhuma falha posterior pôs em dúvida."""
+    linhas = db.execute(
+        text("""SELECT competencia,slug,lida_em FROM justos_cotacoes
+            WHERE tenant_id=:t AND competencia=ANY(:m) AND falha IS NULL"""),
+        {"t": tenant, "m": list(meses)},
+    )
+    return {(mes, slug): lida_em for mes, slug, lida_em in linhas}
 
+
+def ler_cotacoes(
+    pagina: Page, slugs: Iterable[str], meses: Iterable[date], hoje: date,
+    lidas: Mapping[tuple[date, str], datetime], teto: int = TETO,
+) -> dict[date, list[Leitura]]:  # fmt: skip
+    """Uma leitura por corretora em cada mês; cada mês é o dia 1.
+
+    `lidas`: o que `lidas_sem_falha` devolve. A cada duas que faltam, na ordem recebida, vai uma
+    já lida, da mais antiga para a mais nova: repetir a mesma lista chega a todas, mesmo acima do
+    teto.
     Sessão vencida, limite do portal, falhas seguidas ou o teto encerram a carga inteira: as que
-    faltam, também nos meses seguintes, saem com o mesmo código."""
+    faltam, também nos meses seguintes, saem com o mesmo código. Só o teto não marca falha em quem
+    já tem leitura boa: ela fica de fora do resultado."""
+    nunca = datetime.min.replace(tzinfo=UTC)
+    ordem = sorted(
+        product(dict.fromkeys(meses), dict.fromkeys(slugs)), key=lambda par: lidas.get(par, nunca)
+    )
+    faltam = [par for par in ordem if par not in lidas]
+    boas = [par for par in ordem if par in lidas]
+    # Duas que faltam e uma boa: a boa zera as falhas seguidas, e corretora que sempre falha não
+    # encerra a carga. shortcut: sem nenhuma boa, três dessas no começo ainda encerram; se
+    # acontecer, guardar quantas vezes cada uma falhou e deixá-las por último.
+    pares = []
+    while faltam or boas:
+        pares += faltam[:2] + boas[:1]
+        del faltam[:2], boas[:1]
     leituras: dict[date, list[Leitura]] = defaultdict(list)
     encerrada: str | None = None
     seguidas = 0
-    for n, (mes, slug) in enumerate(product(dict.fromkeys(meses), dict.fromkeys(slugs))):
+    for n, (mes, slug) in enumerate(pares):
         if encerrada is None and n >= teto:
             encerrada = "teto_da_rodada"
         if encerrada:
-            leituras[mes].append(Leitura(slug, falha=encerrada))
+            if encerrada != "teto_da_rodada" or (mes, slug) not in lidas:
+                leituras[mes].append(Leitura(slug, falha=encerrada))
             continue
         if n:
             pagina.wait_for_timeout(PAUSA_MS)
@@ -211,7 +242,9 @@ def gravar_cotacoes(
             UPDATE justos_cotacoes_meses m SET (incompleto,tem_sem_ligacao)=(
                 SELECT bool_or(c.falha IS NOT NULL OR  -- lida antes de o mês acabar:
                     c.lida_em AT TIME ZONE 'America/Sao_Paulo'<m.competencia+interval '1 month'),
-                    bool_or(coalesce(c.a_conferir<>'pessoa_fisica',false))
+                    -- com zero cotações, não muda soma nem taxa
+                    bool_or(coalesce(c.a_conferir<>'pessoa_fisica'
+                        AND c.total IS DISTINCT FROM 0,false))
                   FROM justos_cotacoes c
                  WHERE c.tenant_id=m.tenant_id AND c.competencia=m.competencia)
              WHERE m.tenant_id=:t AND m.competencia=:m RETURNING incompleto"""),

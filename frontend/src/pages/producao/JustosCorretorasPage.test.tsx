@@ -20,11 +20,13 @@ const ranking: RankingJustos = {
 
 const cotacao = (corretor_id: string, nome: string, cotacoes: number | null, emitidas: number | null, conversao_bp: number | null) =>
   ({ corretor_id, nome, cotacoes, emitidas, conversao_bp, lida_em: null });
+const semDado = (itens: CotacoesJustos['itens'], motivo: CotacoesJustos['sem_dado'][number]['motivo'] = 'leitura_falhou') =>
+  itens.map((i) => ({ ...i, motivo }));
 const semLeitura = [cotacao('alfa', 'Álfa Seguros', null, 2, null), cotacao('beta', 'Beta Seguros', null, 1, null)];
 /** Como a rota responde hoje: nenhuma cotação gravada. */
 const cotacoesVazias: CotacoesJustos = {
-  competencia: '2026-02-01', completo: false, producao_parcial: false, regra: 'regra',
-  itens: semLeitura, cotam_e_nao_vendem: [], sem_cotacao: [], sem_dado: semLeitura,
+  competencia: '2026-02-01', completo: false, leitura_incompleta: null, producao_parcial: false, regra: 'regra',
+  itens: semLeitura, cotam_e_nao_vendem: [], sem_cotacao: [], sem_dado: semDado(semLeitura),
   sem_ligacao: null, tem_sem_ligacao: null, sem_cadastro: null, pessoas_fisicas: null,
 };
 const delta = cotacao('delta', 'Delta Seguros', 64, 0, 0);
@@ -245,7 +247,7 @@ describe('quem está vendendo mais', () => {
     abrir({
       competencia: mes,
       dados: (m) => m === mes ? { ...ranking, inicio: mes, fim: mes, fechado: false } : ranking,
-      cotacoes: { ...cotacoesVazias, competencia: mes, producao_parcial: true, itens, sem_dado: itens },
+      cotacoes: { ...cotacoesVazias, competencia: mes, producao_parcial: true, itens, sem_dado: semDado(itens) },
     });
     const podio = await screen.findByRole('list', { name: 'As três que mais vendem' });
     expect(await within(podio).findByText('16')).toBeInTheDocument();
@@ -261,6 +263,7 @@ describe('quem está vendendo mais', () => {
     ['cadastro sem ligação', { sem_dado: [], tem_sem_ligacao: true }, /sem CNPJ ligado/],
     ['fora da base', { sem_dado: [], sem_cadastro: 3 }, /3 cadastros da Justos fora da nossa base/],
     ['sem explicação', { sem_dado: [] }, /alguma leitura falhou/],
+    ['só sem cadastro na Justos', { sem_dado: semDado(semLeitura, 'sem_cadastro_na_justos') }, /alguma leitura falhou/],
   ])('avisa dados incompletos: %s', async (_, parte, texto) => {
     abrir({ cotacoes: { ...cotacoesVazias, ...parte } });
     expect(await screen.findByText(/dados incompletos/)).toHaveTextContent(texto);

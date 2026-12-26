@@ -5922,6 +5922,8 @@ export interface components {
             competencia: string;
             /** Completo */
             completo: boolean;
+            /** Leitura Incompleta */
+            leitura_incompleta: boolean | null;
             /** Producao Parcial */
             producao_parcial: boolean | null;
             /** Regra */
@@ -5933,7 +5935,7 @@ export interface components {
             /** Sem Cotacao */
             sem_cotacao: components["schemas"]["CotacoesCorretoraJustos"][];
             /** Sem Dado */
-            sem_dado: components["schemas"]["CotacoesCorretoraJustos"][];
+            sem_dado: components["schemas"]["CotacoesSemDadoJustos"][];
             /** Sem Ligacao */
             sem_ligacao: number | null;
             /** Tem Sem Ligacao */
@@ -5942,6 +5944,29 @@ export interface components {
             sem_cadastro: number | null;
             /** Pessoas Fisicas */
             pessoas_fisicas: number | null;
+        };
+        /** CotacoesSemDadoJustos */
+        CotacoesSemDadoJustos: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Cotacoes */
+            cotacoes: number | null;
+            /** Emitidas */
+            emitidas: number | null;
+            /** Conversao Bp */
+            conversao_bp: number | null;
+            /** Lida Em */
+            lida_em: string | null;
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "sem_cadastro_na_justos" | "sem_ligacao" | "leitura_falhou" | "lida_antes_do_fim";
         };
         /** CriarPedidoEquipe */
         CriarPedidoEquipe: {

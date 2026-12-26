@@ -1,6 +1,7 @@
 """Cotações da Justos e conversão em apólices, por corretora e mês (#564). Só leitura."""
 
 from datetime import date, datetime
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -18,6 +19,7 @@ router = APIRouter(
 )
 # Lida antes de o mês acabar (horário de São Paulo), a contagem ainda ia crescer.
 LIDA_DEPOIS_DO_FIM = "AT TIME ZONE 'America/Sao_Paulo' >= competencia + interval '1 month'"
+Motivo = Literal["sem_cadastro_na_justos", "sem_ligacao", "leitura_falhou", "lida_antes_do_fim"]
 
 
 class CotacoesCorretoraJustos(BaseModel):
@@ -29,23 +31,42 @@ class CotacoesCorretoraJustos(BaseModel):
     lida_em: datetime | None  # a leitura mais antiga entre as somadas
 
 
+class CotacoesSemDadoJustos(CotacoesCorretoraJustos):
+    motivo: Motivo
+
+
 class CotacoesJustos(BaseModel):
     competencia: date
-    # Cotações e produção lidas sem falha, depois de o mês acabar, com `sem_dado` vazia e sem
-    # nada em `tem_sem_ligacao` nem em `sem_cadastro`.
+    # Cotações e produção lidas sem falha, depois de o mês acabar, sem nada em `tem_sem_ligacao`
+    # nem em `sem_cadastro`, e em `sem_dado` só quem não tem cadastro na Justos.
     completo: bool
+    # Alguma leitura do mês falhou ou é de antes de ele acabar, em qualquer carteira e mesmo com
+    # leitura boa anterior. None sem leitura.
+    leitura_incompleta: bool | None
     # Produção lida antes de o mês acabar: `emitidas` ainda pode crescer. None se não foi lida.
     producao_parcial: bool | None
     regra: str
     itens: list[CotacoesCorretoraJustos]
     cotam_e_nao_vendem: list[CotacoesCorretoraJustos]  # vazia sem a produção do mês fechado
     sem_cotacao: list[CotacoesCorretoraJustos]
-    sem_dado: list[CotacoesCorretoraJustos]  # sem leitura boa feita depois de o mês acabar
+    sem_dado: list[CotacoesSemDadoJustos]  # sem leitura boa feita depois de o mês acabar
     # Cadastros da Justos no mês sem ligação segura a um CNPJ; None para o comercial e sem leitura.
     sem_ligacao: int | None
-    tem_sem_ligacao: bool | None  # o mesmo aviso, também para o comercial; None sem leitura
+    # Algum deles tem cotação ou nunca foi lido; também para o comercial. None sem leitura.
+    tem_sem_ligacao: bool | None
     sem_cadastro: int | None  # ligados a um CNPJ fora da nossa base; mesma regra do None
     pessoas_fisicas: int | None  # nunca se ligam a CNPJ: fora de `sem_ligacao`, mesma regra do None
+
+
+def _motivo(corretora: Any, mes: Any) -> Motivo:
+    if corretora["ligada"]:
+        return "leitura_falhou" if corretora["cotacoes"] is None else "lida_antes_do_fim"
+    # Mês nunca lido, ou quem emitiu: a produção prova o cadastro que a lista lida não trouxe.
+    if mes.cotacoes is None or corretora["emitidas"]:
+        return "leitura_falhou"
+    # shortcut: a RLS esconde do comercial o cadastro solto com 0 cotações, e para ele o motivo sai
+    # `sem_cadastro_na_justos`; se incomodar, guardar o aviso em justos_cotacoes_meses (migração).
+    return "sem_ligacao" if mes.tem_sem_ligacao or mes.sem_ligacao else "sem_cadastro_na_justos"
 
 
 @router.get("")
@@ -80,7 +101,7 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
     sem_contagem = comercial or lido.cotacoes is None
     lidas = [
         (
-            r["lida"],
+            None if r["lida"] else _motivo(r, lido),
             CotacoesCorretoraJustos(
                 corretor_id=r["corretor_id"],
                 nome=r["nome"],
@@ -94,7 +115,7 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
         )
         for r in ctx.sql(
             f"""SELECT c.id AS corretor_id,c.nome,q.cotacoes,q.lida_em,
-                coalesce(q.lida,false) AS lida,
+                coalesce(q.lida,false) AS lida, q.documento IS NOT NULL AS ligada,
                 CASE WHEN :producao_lida THEN coalesce(j.quantidade,0) END AS emitidas
             FROM corretores c
             LEFT JOIN justos_corretoras j ON j.tenant_id = c.tenant_id
@@ -119,18 +140,20 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
             usuario=ctx.usuario,
         ).mappings()
     ]
-    sem_dado = [i for lida, i in lidas if not lida]
+    sem_dado = [CotacoesSemDadoJustos(**dict(i), motivo=m) for m, i in lidas if m]
+    faltam = any(i.motivo != "sem_cadastro_na_justos" for i in sem_dado)
     return CotacoesJustos(
         competencia=mes,
         completo=bool(lido.cotacoes and lido.producao)
-        and not (sem_dado or lido.tem_sem_ligacao or lido.sem_cadastro),
+        and not (faltam or lido.tem_sem_ligacao or lido.sem_cadastro),
+        leitura_incompleta=None if lido.cotacoes is None else not lido.cotacoes,
         producao_parcial=None if lido.producao is None else not lido.producao,
         regra=REGRA_CONVERSAO,
         itens=[i for _, i in lidas],
         cotam_e_nao_vendem=[
-            i for lida, i in lidas if lida and lido.producao and i.cotacoes and i.emitidas == 0
+            i for m, i in lidas if not m and lido.producao and i.cotacoes and i.emitidas == 0
         ],
-        sem_cotacao=[i for lida, i in lidas if lida and i.cotacoes == 0],
+        sem_cotacao=[i for m, i in lidas if not m and i.cotacoes == 0],
         sem_dado=sem_dado,
         sem_ligacao=None if sem_contagem else lido.sem_ligacao,
         tem_sem_ligacao=lido.tem_sem_ligacao,
