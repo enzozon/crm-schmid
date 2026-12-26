@@ -31,6 +31,7 @@ from app import cli
 from app.cadastros import listas
 from app.producao import youse_coleta as gravador
 from app.producao.youse import importar_pacote
+from app.robos import avisos
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
@@ -104,6 +105,21 @@ def coletor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Coletor:
     monkeypatch.setattr(gravador, "ESPERA_CHROME_S", 0)
     monkeypatch.setattr(listas, "_TRAVA_CHROME", trava)
     return Coletor(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def telegram(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Nenhum teste fala com o Telegram: o envio vira uma lista."""
+    textos: list[str] = []
+
+    def enviar(texto: str, cliente: Any = None) -> bool:
+        textos.append(texto.removesuffix(f"\n{avisos.LINK}"))
+        return True
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    return textos
 
 
 @pytest.fixture
@@ -649,6 +665,135 @@ def test_dry_run_com_falha_nao_mexe_no_estado(
     coletor.responde("site_fora")
     assert rodar("--dry-run") == (1, {"resultado": "falha", "motivo": "site_fora"})
     assert estado(owner_engine, time_a.tenant) is None
+
+
+# --- avisos ---
+
+LOGIN = "Robô Youse: Entre no portal da Youse no Chrome dos robôs."
+MUDOU = "Robô Youse: o portal mudou e a coleta não leu a tela."
+FALHOU = "Robô Youse: a coleta de produção falhou."
+VOLTOU = "Robô Youse: a coleta voltou a funcionar."
+
+
+@pytest.mark.parametrize(
+    ("codigo", "titulo"),
+    [
+        ("login_captcha", LOGIN),
+        ("login_codigo", LOGIN),
+        ("login_senha", LOGIN),
+        ("login_recusado", LOGIN),
+        ("captcha_no_portal", LOGIN),
+        ("navegador_sem_login", LOGIN),
+        ("card_ausente:renovacoes", MUDOU),
+        ("csv:cabecalho", MUDOU),
+        ("janela_ausente", MUDOU),
+        ("tela_inesperada", MUDOU),
+        ("assessoria_ausente", MUDOU),
+        ("site_fora", FALHOU),
+    ],
+)
+def test_falha_avisa_uma_vez_por_dia(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    telegram: list[str],
+    codigo: str,
+    titulo: str,
+) -> None:
+    coletor.responde(codigo, codigo, codigo)
+    rodar()
+    with owner_engine.begin() as conn:  # o aviso da primeira hora do dia ainda vale o dia todo
+        conn.execute(
+            text(
+                "UPDATE robo_avisos SET enviado_em = date_trunc('day', now(), 'America/Sao_Paulo')"
+            )
+        )
+    rodar()
+    assert telegram == [f"{titulo}\n{codigo}"]
+    outro_dia(owner_engine)
+    with owner_engine.begin() as conn:
+        conn.execute(text("UPDATE robo_avisos SET enviado_em = enviado_em - interval '1 day'"))
+    rodar()
+    assert len(telegram) == 2
+
+
+def test_voltou_sai_uma_vez_por_queda(
+    rodar: Any, coletor: Coletor, owner_engine: Engine, telegram: list[str]
+) -> None:
+    coletor.responde(pacote(mes(NOV), idade=60))
+    rodar()
+    assert telegram == []  # sem queda, nada a comemorar
+    outro_dia(owner_engine)
+    coletor.responde("site_fora", pacote(mes(NOV), idade=50), pacote(mes(NOV), idade=40))
+    rodar()
+    rodar()
+    with owner_engine.begin() as conn:  # no outro dia, a queda já encerrada não repete
+        conn.execute(text("UPDATE robo_avisos SET enviado_em = enviado_em - interval '1 day'"))
+    outro_dia(owner_engine)
+    rodar()
+    assert telegram == [f"{FALHOU}\nsite_fora", VOLTOU]
+
+
+def test_previa_avisa_uma_vez_por_mes_e_motivo(
+    rodar: Any, coletor: Coletor, owner_engine: Engine, telegram: list[str]
+) -> None:
+    ruim = mes(NOV, 5000, confere=False)
+    coletor.responde(pacote(ruim, idade=60), pacote(ruim, idade=30))
+    rodar()
+    outro_dia(owner_engine)
+    rodar()
+    assert telegram == [
+        "Robô Youse: um mês não conferiu e ficou em prévia.\n2026-11: renovacoes_x_csv"
+    ]
+
+
+def test_mes_fechado_que_mudou_avisa_uma_vez_por_mudanca(
+    rodar: Any, coletor: Coletor, owner_engine: Engine, telegram: list[str]
+) -> None:
+    coletor.responde(
+        pacote(mes(NOV, 1000), idade=60),
+        pacote(mes(NOV, 1100), idade=50),
+        pacote(mes(NOV, 1100), idade=40),
+        pacote(mes(NOV, 1000), idade=30),
+    )
+    for _ in range(4):
+        rodar()
+        outro_dia(owner_engine)
+    mudou = "Robô Youse: um mês fechado mudou no portal.\n2026-11"
+    assert telegram == [mudou, mudou]
+
+
+@pytest.mark.parametrize("resposta", [pacote(mes(NOV)), "site_fora"])
+def test_dry_run_nao_avisa(
+    rodar: Any, coletor: Coletor, telegram: list[str], resposta: Any
+) -> None:
+    coletor.responde(resposta)
+    rodar("--dry-run")
+    assert telegram == []
+
+
+@pytest.mark.parametrize(
+    ("resposta", "esperado"),
+    [("site_fora", "falha"), (pacote(mes(NOV, confere=False)), "importada")],
+)
+def test_falha_ao_avisar_nao_muda_o_resultado(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    resposta: Any,
+    esperado: str,
+) -> None:
+    def quebra(*_: Any, **__: Any) -> bool:
+        raise RuntimeError(SEGREDO)
+
+    monkeypatch.setattr(avisos, "avisar", quebra)
+    coletor.responde(resposta)
+    codigo, saida = rodar()
+    assert (codigo, saida["resultado"]) == (int(esperado == "falha"), esperado)
+    falha = "site_fora" if esperado == "falha" else None
+    assert estado(owner_engine, time_a.tenant).falha == falha
 
 
 # --- permissões e migração ---

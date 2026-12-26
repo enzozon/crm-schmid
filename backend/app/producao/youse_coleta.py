@@ -6,15 +6,18 @@ nome de um gestor. A saída e o estado levam só códigos, meses e situações.
 """
 
 import json
+import logging
 import os
 import re
 import signal
 import subprocess
 import sys
-from datetime import date
+from collections.abc import Callable
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from bot_youse_renda.contrato_crm import CARDS, LoteYouse
 from bot_youse_renda.rodada import meses_da_rodada, ultimo_dia
@@ -30,6 +33,7 @@ from app.db import sqlalchemy_url
 from app.producao.revincular import abrir_sessao, fechar_sessao
 from app.producao.youse import MAX_PACOTE, _abrir, importar_pacote
 from app.producao.youse_coletor import PASTA, PRAZO_S
+from app.robos import avisos
 from app.settings import get_settings
 
 COMANDO = [sys.executable, "-m", "app.producao.youse_coletor"]
@@ -48,6 +52,11 @@ MESES_NO_PORTAL = 6  # inteiros, contando o corrente
 PERDIDO = "mes_antigo_perdido"  # coleta publicada, mas incompleta: a segunda rodada tenta de novo
 _CODIGO = re.compile(r"[A-Za-z_]+(:[A-Za-z_]+)*")  # o mesmo formato que o banco aceita
 _HOJE = "(now() AT TIME ZONE 'America/Sao_Paulo')::date"
+FUSO = ZoneInfo("America/Sao_Paulo")
+SEMPRE = datetime.min.replace(tzinfo=FUSO)  # `desde` do aviso que sai uma vez só
+_SEM_SESSAO = ("navegador_sem_login", "escolha_de_usuario")
+_TELA = ("janela_ausente", "tela_inesperada", "assessoria_ausente", "leitura_invalida")
+log = logging.getLogger(__name__)
 
 
 class FalhaGravador(RuntimeError):
@@ -267,6 +276,87 @@ def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse, falha: 
     return "importada" if novidade else "sem_novidade"
 
 
+# --- avisos ---
+
+
+def _motivo_aviso(codigo: str) -> str:
+    if codigo.startswith("login_") or "captcha" in codigo or codigo in _SEM_SESSAO:
+        return "youse_coleta_login"
+    if codigo.startswith(("card_", "csv:", "periodo_fora_do_limite:")) or codigo in _TELA:
+        return "youse_coleta_portal_mudou"
+    return "youse_coleta_falha"
+
+
+def _mudados(engine: Engine, tenant: UUID, meses: list[date]) -> list[tuple[date, UUID]]:
+    """Mês fechado cujo ativo difere da versão fechada anterior. Sai do catálogo, não da rodada:
+    se o envio falhar, a seguinte tenta de novo."""
+    colunas = ("periodo_fim", *CARDS)
+    with engine.begin() as conn:
+        linhas = conn.execute(
+            text(f"""
+            SELECT a.competencia, a.coleta_id FROM producao_youse_mensal a
+             CROSS JOIN LATERAL (
+                SELECT {", ".join(colunas)} FROM producao_youse_mensal v
+                 WHERE v.tenant_id = a.tenant_id AND v.competencia = a.competencia AND v.fechado
+                   AND v.situacao = 'substituido' AND v.regras_falhas = '[]'::jsonb
+                   AND v.coletado_em < a.coletado_em
+                 ORDER BY v.coletado_em DESC LIMIT 1) v
+             WHERE a.tenant_id = :t AND a.situacao = 'ativo' AND a.fechado
+               AND a.competencia = ANY(:meses)
+               AND ({", ".join(f"a.{c}" for c in colunas)})
+                   IS DISTINCT FROM ({", ".join(f"v.{c}" for c in colunas)})"""),
+            {"t": tenant, "meses": meses},
+        )
+        return [(linha.competencia, linha.coleta_id) for linha in linhas]
+
+
+def _avisar(
+    engine: Engine, tenant: UUID, motivo: str, codigo: str, chave: str = "", desde: Any = None
+) -> None:
+    """Só códigos, meses e contagens. Sem `desde`: um por dia."""
+    desde = desde or datetime.combine(datetime.now(FUSO).date(), time.min, FUSO)
+    avisos.avisar(engine, tenant, "youse", motivo, codigo, chave=chave, desde=desde)
+
+
+def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
+    if saida["resultado"] == "pulada":
+        return
+    if saida["resultado"] == "falha":
+        _avisar(engine, tenant, _motivo_aviso(saida["motivo"]), saida["motivo"])
+        return
+    for mes in saida["meses"]:
+        for motivo in mes["motivos"]:
+            chave = f"{mes['mes']}:{motivo}"
+            _avisar(
+                engine, tenant, "youse_coleta_nao_confere", f"{mes['mes']}: {motivo}", chave, SEMPRE
+            )
+    meses = [date.fromisoformat(f"{m['mes']}-01") for m in saida["meses"]]
+    for competencia, coleta in _mudados(engine, tenant, meses):
+        mes_ = f"{competencia:%Y-%m}"
+        _avisar(engine, tenant, "youse_coleta_mes_mudou", mes_, f"{mes_}:{coleta}", SEMPRE)
+    if saida["perdidos"]:
+        return  # coleta incompleta não encerra a queda
+    with engine.begin() as conn:
+        queda = conn.execute(
+            text(
+                "SELECT max(enviado_em) FROM robo_avisos WHERE tenant_id = :t AND robo = 'youse'"
+                " AND motivo IN ('youse_coleta_login', 'youse_coleta_portal_mudou',"
+                " 'youse_coleta_falha')"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+    if queda:
+        _avisar(engine, tenant, "voltou", "", desde=queda)
+
+
+def _sem_derrubar(avisar: Callable[..., None], *args: Any) -> None:
+    """Falha ao avisar nunca muda o resultado nem a saída da coleta."""
+    try:
+        avisar(*args)
+    except Exception as erro:  # noqa: BLE001 — a mensagem pode levar a URL com token: só o tipo
+        log.warning("aviso da coleta falhou (%s)", type(erro).__name__)
+
+
 # --- rodada ---
 
 
@@ -338,7 +428,9 @@ def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
                     _registrar_falha(engine, tenant_id, saida["motivo"])
                 except SQLAlchemyError:
                     print("estado_nao_gravado", file=sys.stderr)
-        print(json.dumps(saida))
+        print(json.dumps(saida), flush=True)
+        if not dry_run:
+            _sem_derrubar(_avisar_rodada, engine, tenant_id, saida)
         incompleta = saida.get("perdidos") or saida.get("motivo") == PERDIDO
         return 1 if saida["resultado"] == "falha" or incompleta else 0
     finally:
