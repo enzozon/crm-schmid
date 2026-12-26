@@ -93,10 +93,11 @@ def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
         assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"
         assert ver(c, FEV)[1] != "estorno_instavel"
     [aviso] = instaveis(c)  # um só, por mais que a coleta repita
-    assert aviso.endswith("em 2027-01.")
+    assert aviso.endswith("em 2027-01.") and "depois da virada do mês" in aviso
     pendente = na_tela(c, date(2027, 2, 3))["fechamento_pendente"]
     assert pendente["competencias"] == [str(JAN)]
     assert "sumiu" in pendente["motivo"] and "defeito" not in pendente["motivo"]
+    assert "não desconta mais sozinho" in pendente["motivo"]
     # conferido por uma pessoa: o valor certo entra à mão, e o fechamento segue
     despublicar(c, JAN)
     lancar(c, JAN)
