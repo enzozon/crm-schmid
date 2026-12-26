@@ -279,6 +279,14 @@ export async function getRegioesProducao(
   return (await res.json()) as RegioesProducao;
 }
 
+export type AberturaMapa = Schemas['AberturaMapa'];
+
+/** Conta uma abertura do Google Maps (spec 049, regra 11). A chave só vem quando pode abrir. */
+export async function abrirMapaRegioes(): Promise<AberturaMapa> {
+  const res = await producaoFetch('/producao/regioes/mapa', { method: 'POST' });
+  return (await res.json()) as AberturaMapa;
+}
+
 export async function downloadRegioesXlsx(params: RegioesParams): Promise<void> {
   const res = await producaoFetch(`/producao/regioes.xlsx?${regioesQuery(params)}`);
   const nome = `producao-regioes-${params.referencia ?? 'atual'}-${params.periodo ?? 'mes'}.xlsx`;

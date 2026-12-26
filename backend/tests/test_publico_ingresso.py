@@ -252,8 +252,16 @@ def test_tela_crm_envia_csp_com_hash_do_tema_sem_tocar_api(caddy: str) -> None:
     assert "frame-ancestors 'none'" in csp
     assert "object-src 'none'" in csp
     assert "base-uri 'self'" in csp
-    assert "worker-src 'self'" in csp
-    assert "blob:" not in csp.split("worker-src", 1)[1].split(";", 1)[0]
+    diretivas = {d.split()[0]: d.split()[1:] for d in csp.split(";")}
+    # O Google Maps exige worker de blob: (spec 049, regra 16); script segue sem blob: nem curinga.
+    assert diretivas["worker-src"] == ["'self'", "blob:"]
+    assert diretivas["script-src"] == [
+        "'self'",
+        f"'{hash_tema}'",
+        "https://maps.googleapis.com",
+        "https://maps.gstatic.com",
+    ]
+    assert "*" not in csp
 
     api = _get(caddy, CRM, "/api/health")
     assert api.status_code == 200

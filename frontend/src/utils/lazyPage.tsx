@@ -37,6 +37,23 @@ export function tentarRecarregarAposDeploy(
   return true;
 }
 
+const comReserva = new WeakSet<object>();
+
+/** Import de um pedaço que tem reserva na tela: a falha dele nunca recarrega a página. */
+export function semRecarga<T>(pedido: Promise<T>): Promise<T> {
+  return pedido.catch((erro: unknown) => {
+    if (erro instanceof Object) comReserva.add(erro);
+    throw erro;
+  });
+}
+
+/** O Vite avisa a janela antes de rejeitar o import: espera a rejeição para saber se há reserva. */
+export function aoFalharPedaco({ payload }: VitePreloadErrorEvent, recarregar?: () => void) {
+  setTimeout(() => {
+    if (!comReserva.has(payload)) tentarRecarregarAposDeploy(recarregar);
+  });
+}
+
 export function lazyPage<TProps extends object>(
   loader: () => Promise<ComponentType<TProps>>,
   opcoes?: { recarregar?: () => void },
