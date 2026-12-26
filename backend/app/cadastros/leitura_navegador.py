@@ -56,7 +56,7 @@ def permissao_login(reservado: bool) -> Callable[[], None]:
         if not reservado:
             raise FalhaLista(LOGIN_NECESSARIO)
         if not restantes:
-            raise FalhaLista("login_bloqueado")
+            raise FalhaLista("navegador_sem_login")  # não bloqueia o dia: alguém pode entrar à mão
         restantes -= 1
 
     return reservar_login

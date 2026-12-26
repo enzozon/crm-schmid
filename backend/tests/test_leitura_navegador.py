@@ -204,20 +204,25 @@ def test_sessao_caida_reserva_e_entra_uma_vez(cenario: Cenario) -> None:
     assert cenario.leituras()[0][:3] == ("ezze", "concluida", None)
 
 
-def test_portal_que_devolve_ao_login_nao_entra_de_novo(cenario: Cenario) -> None:
+@pytest.mark.parametrize("tela", ["de_dentro", "de_login"])
+def test_portal_que_devolve_ao_login_nao_entra_de_novo(cenario: Cenario, tela: str) -> None:
     # listas._ler de verdade: a sessão continua caída depois de entrar
-    cenario.navegador("""
+    cenario.navegador(f"""
 def sem_sessao(*_):
     raise FalhaLista("navegador_sem_login")
-listas._sessao = sem_sessao
+telas = iter([{tela == "de_login"}])
+listas._sessao = lambda _: sem_sessao() if next(telas, True) else None
 listas.entrar = lambda _pagina: anotar("login")
 def coletar(seguradora, *, reservar_login):
     return listas._ler(MagicMock(), sem_sessao, reservar_login)
 """)
     assert cenario.rodar("ezze") == 1
     assert cenario.anotado() == ["login"]
-    assert cenario.leituras() == [("ezze", "precisa_login", "login_bloqueado", 0)]
-    assert cenario.rodar("ezze") == 0  # pulada: login bloqueado no dia
+    assert cenario.leituras() == [("ezze", "precisa_login", "navegador_sem_login", 0)]
+    # não bloqueia o dia: alguém pode ter entrado à mão. O login automático segue gasto.
+    cenario.navegador()
+    assert cenario.rodar("ezze") == 0
+    assert cenario.leituras()[1][:3] == ("ezze", "concluida", None)
     assert cenario.anotado() == ["login"]
 
 

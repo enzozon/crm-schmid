@@ -259,8 +259,8 @@ horários, freios, avisos e unit não mudaram.
    sempre. Se o gravador morrer, o sistema encerra o filho (`PR_SET_PDEATHSIG`).
 5. **Login:** a primeira passada só responde `login_necessario` se a sessão caiu. O gravador reserva o login do
    dia (`leitura_gravador._reservar_login`, com a trava da Youse entre inquilinos) e abre a segunda passada, com
-   uma permissão de uso único: se o portal devolver ao login depois de entrar, termina em `login_bloqueado`, sem
-   segundo login. Reserva negada termina em `login_bloqueado`; na Youse, em `navegador_sem_login`, que não
+   uma permissão de uso único: se o portal devolver ao login depois de entrar, termina em `navegador_sem_login`,
+   sem segundo login, e o dia não fica bloqueado: a leitura seguinte vale se alguém entrar à mão. Reserva negada termina em `login_bloqueado`; na Youse, em `navegador_sem_login`, que não
    bloqueia o dia. São no máximo duas passadas na mesma leitura. `login_necessario` nunca é motivo final.
 6. **Fim da rodada:** um só `_avisar` com todos os resultados; batimento e `_revincular_producao` no gravador.
    Erro não previsto em uma seguradora vira `erro_inesperado` nela e não para as outras. Erro de banco ainda para
