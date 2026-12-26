@@ -4,10 +4,12 @@ fictícios, PostgreSQL com RLS."""
 
 import os
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any
 from uuid import UUID
 
@@ -389,6 +391,15 @@ def test_alerta_de_mes_provisorio_antigo(time_a: Time, owner_engine: Engine, por
     assert set(p.payload["blockers"].values()) == {0}
 
 
+def leitura_concluida(
+    engine: Engine, tenant: UUID, _seg: str, _consultas: Any, leitura: int | None, _prazo: float
+) -> Any:
+    resultado = ("concluida", None, 1, Counter[str]())
+    if leitura is not None:
+        lt._concluir(engine, tenant, leitura, *resultado)
+    return resultado
+
+
 def rodar_comando(
     monkeypatch: pytest.MonkeyPatch,
     time: Time,
@@ -402,7 +413,7 @@ def rodar_comando(
     monkeypatch.setattr(listas, "trava_chrome", trava)
     guardar = [] if batidas is None else batidas
     monkeypatch.setattr(batimento, "bater", lambda _e, _r, situacao, _p: guardar.append(situacao))
-    monkeypatch.setattr(lt, "Consultas", lambda _http: None)
+    monkeypatch.setattr(lt, "Consultas", lambda _http, **_: None)
     return lt.leitura_portais_cli(
         os.environ["MIGRATION_DATABASE_URL"], str(time.tenant), list(segs) or None, dry
     )
@@ -425,10 +436,8 @@ def test_comando_roda_a_coleta_so_com_a_chave_ligada(
 def test_falha_da_coleta_nao_derruba_as_outras(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from collections import Counter
-
     monkeypatch.setenv(lt.CHAVE, "ezze")
-    monkeypatch.setattr(lt, "ler_uma", lambda *_: ("concluida", None, 1, Counter()))
+    monkeypatch.setattr(lt, "ler_uma", leitura_concluida)
     configurar(time_a)
     portal(RuntimeError("x"))
     assert rodar_comando(monkeypatch, time_a, "ezze", dry=True) == 0
@@ -437,6 +446,43 @@ def test_falha_da_coleta_nao_derruba_as_outras(
     [leitura] = sql(owner_engine, "SELECT seguradora,situacao FROM leituras_portal")
     assert tuple(leitura) == ("ezze", "concluida")
     assert [m for m, _ in portal.avisos] == ["justos_falha"]
+
+
+@pytest.mark.parametrize("cabe", [True, False])
+def test_renda_respeita_o_prazo_da_rodada(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch, cabe: bool
+) -> None:
+    from app.robos import avisos
+
+    def travar(*_: Any, **__: Any) -> Any:
+        fim = monotonic() + 20
+        while monotonic() < fim:
+            try:
+                sleep(20)
+            except Exception:  # o corte não pode parar em um except genérico
+                pass
+        pytest.fail("a renda passou do prazo da rodada")
+
+    monkeypatch.delenv(lt.CHAVE, raising=False)
+    monkeypatch.setattr(lt, "_PRAZO_NAVEGADOR_S", 1.0 if cabe else 600.0)
+    monkeypatch.setattr(lt, "_PRAZO_ENCERRAR_S", 1.0)
+    monkeypatch.setattr(lt, "_PRAZO_RODADA_S", 4.0)
+    configurar(time_a)
+    portal(extratos())
+    monkeypatch.setattr(listas, "ler_na_aba", travar)
+    enviados: list[str] = []
+    monkeypatch.setattr(
+        avisos, "avisar", lambda _e, _t, _r, motivo, *_, **__: enviados.append(motivo)
+    )
+    batidas: list[str] = []
+    assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1
+    assert batidas == ["falha"]
+    assert enviados == (["justos_falha"] if cabe else [])
+    [(tentativas, falha)] = sql(
+        owner_engine, "SELECT tentativas_dia, falha FROM justos_coleta_config"
+    )
+    assert (tentativas, falha) == ((1, "interrompida") if cabe else (0, None))
+    assert posicoes(owner_engine, time_a.tenant) == []
 
 
 def test_batimento_segue_em_falha_ate_o_dia_seguinte(
@@ -479,7 +525,7 @@ def test_chrome_ocupado_bate_e_avisa_uma_vez_no_dia(
 ) -> None:
     from app.robos import avisos
 
-    def ocupado() -> Any:
+    def ocupado(_espera: float) -> Any:
         raise FalhaLista("chrome_ocupado")
 
     monkeypatch.delenv(lt.CHAVE, raising=False)
@@ -535,15 +581,13 @@ def test_seguradora_justos_so_depende_da_chave_na_tela(
 def test_erro_de_banco_na_chave_nao_derruba_as_outras(
     time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from collections import Counter
-
     from sqlalchemy.exc import OperationalError
 
     def ligada(*_: Any) -> bool:
         raise OperationalError("SELECT", {}, Exception("x"))
 
     monkeypatch.setenv(lt.CHAVE, "ezze")
-    monkeypatch.setattr(lt, "ler_uma", lambda *_: ("concluida", None, 1, Counter()))
+    monkeypatch.setattr(lt, "ler_uma", leitura_concluida)
     monkeypatch.setattr(coleta, "ligada", ligada)
     batidas: list[str] = []
     assert rodar_comando(monkeypatch, time_a, batidas=batidas) == 1
