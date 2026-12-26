@@ -1,8 +1,9 @@
 """Toda guarda de rede (`.route`) precisa lidar com service worker (#611).
 
-Pedido feito pelo service worker da página passa por fora da guarda. Quem abre o próprio contexto
-usa `service_workers="block"`; quem usa o Chrome dos robôs (CDP) ou recebe a página de fora
-confere `navigator.serviceWorker?.controller` e para. A regra é lida na árvore sintática.
+`page.route` não vê pedido feito pelo service worker da página; `context.route` vê, mas a regra
+vale para as duas, porque sem o worker não há o que escapar. Quem abre o próprio contexto usa
+`service_workers="block"`; quem usa o Chrome dos robôs (CDP) ou recebe a página de fora confere
+`navigator.serviceWorker?.controller` e para. A regra é lida na árvore sintática.
 """
 
 import ast
