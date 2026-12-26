@@ -21,7 +21,7 @@ EnvironmentFile=%h/.config/secrets/crm-robo.env
 ExecStartPre=/usr/lib/postgresql/16/bin/pg_isready -q -t 30 -h %h/.local/run/postgresql
 ExecStart=/bin/sh -c 'exec @RAIZ@/current/backend/.venv/bin/python -m app.cli youse-coleta --tenant "$CRM_TENANT"'
 # Pior caso: pg_isready 30 s + espera pelo Chrome 600 s + duas chamadas do coletor (sem e com
-# login), 2 x 1800 s + encerramento 60 s = 4290 s (71 min 30 s). Folga até 80 min.
+# login), 2 x (1800 s + encerramento 60 s) = 4350 s (72 min 30 s). Folga até 80 min.
 TimeoutStartSec=80min
 # SIGTERM só no comando: ele encerra o coletor (até 60 s) e só então solta a trava do Chrome
 KillMode=mixed

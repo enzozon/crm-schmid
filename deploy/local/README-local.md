@@ -536,7 +536,8 @@ O `instalar.sh` copia `crm-youse-coleta.timer`, mas não habilita. O `crm-robo.e
 - Rodar à mão (grava): `systemctl --user start crm-youse-coleta.service`
 - Última execução: `journalctl --user -u crm-youse-coleta` (só códigos, meses e situações).
 
-Roda em dias úteis às 11:45, com segunda chance às 15:45.
+Roda em dias úteis às 11:45, com segunda chance às 15:45. Horário perdido com o notebook desligado
+não é recuperado.
 
 ## Conferência semanal na Receita
 
