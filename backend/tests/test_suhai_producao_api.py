@@ -4,7 +4,7 @@ import json
 import os
 import uuid
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import pytest
@@ -148,7 +148,9 @@ def test_fechado_no_prazo_e_a_foto_do_mes_inteiro_com_ajuste(gravar: Gravar, ler
     gravar("2026-12-07T22:00:00-03:00", v(4, 400))
     gravar("2026-12-08T00:10:00-03:00", v(1, 100), v(5, 500, "990003"))
     [mes] = ler()["meses"]
-    assert mes["fechado_em"].startswith("2026-12-07T22:00:00-03:00")
+    # o mesmo instante: o fuso do texto é o da sessão do banco (UTC no CI)
+    fechado_em = datetime.fromisoformat(mes["fechado_em"])
+    assert fechado_em == datetime.fromisoformat("2026-12-07T22:00:00-03:00")
     assert mes["fechado_depois_do_prazo"] is False
     assert {s["codigo"]: numeros(s) for s in mes["sem_corretora"]} == {
         A: (n(1, 100), n(4, 400), n(-3, -300)),
