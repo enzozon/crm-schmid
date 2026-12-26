@@ -1,7 +1,7 @@
 """Justos: contagem de cotações por corretora e mês (#564)
 
 Revision ID: 0118
-Revises: 0117
+Revises: 0115
 Create Date: 2026-12-25
 
 - justos_cotacoes_meses: um registro por mês lido; `incompleto` diz que alguma corretora falhou ou
@@ -21,7 +21,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0118"
-down_revision = "0117"
+down_revision = "0115"
 branch_labels = None
 depends_on = None
 
