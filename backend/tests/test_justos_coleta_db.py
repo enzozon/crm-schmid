@@ -7,7 +7,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
@@ -73,6 +73,7 @@ def portal(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], None]:
     """Troca a leitura da aba: devolve os extratos ou levanta a falha. Sem `lista`, todas as
     anuais estão vigentes."""
     avisos: list[tuple[str, str]] = []
+    unicos: set[tuple[Any, str, str]] = set()
     monkeypatch.setenv(SEGREDO, "segredo-ficticio-" * 2)
 
     def responder(resposta: Any, lista: Any = "vigentes") -> None:
@@ -87,7 +88,15 @@ def portal(monkeypatch: pytest.MonkeyPatch) -> Callable[[Any], None]:
 
         monkeypatch.setattr(listas, "ler_na_aba", ler)
 
-    def avisar(_e: Any, _t: Any, _r: str, motivo: str, codigo: str, **_: Any) -> bool:
+    def avisar(
+        _e: Any, t: Any, _r: str, motivo: str, codigo: str, *, chave: str = "",
+        desde: datetime | None = None,
+    ) -> bool:  # fmt: skip
+        """Como o de verdade: o aviso com chave sai uma vez só. Sem ela, repete a cada coleta."""
+        assert desde == (datetime.min.replace(tzinfo=UTC) if chave else None)
+        if chave and (t, motivo, chave) in unicos:
+            return False
+        unicos.add((t, motivo, chave))
         avisos.append((motivo, codigo))
         return True
 
