@@ -186,7 +186,9 @@ def consultar(
             completas = [
                 c.coletada_em
                 for c in quando
-                if c.situacao == "ok" and _dia(c.coletada_em) >= _seguinte(mes)
+                if c.situacao == "ok"
+                and _dia(c.coletada_em) >= _seguinte(mes)
+                and c.periodo_fim >= _seguinte(mes) - timedelta(1)
             ]
             no_prazo = [q for q in completas if _dia(q) <= prazo]
             if completas:

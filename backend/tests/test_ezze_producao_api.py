@@ -73,7 +73,10 @@ def ap(numero: str, *endossos: tuple[str, int], codigo: str | None = A, **mudar:
 
 @pytest.fixture
 def gravar(owner_engine: Engine, tenant: uuid.UUID) -> Gravar:
-    """Uma coleta e as versões que ela viu; o período é o do leitor (do mês anterior até o dia)."""
+    """Uma coleta e as versões que ela viu; o período é o do leitor (do mês anterior até o dia).
+
+    `periodo_fim` troca o fim do período.
+    """
 
     def gravar(
         quando: str,
@@ -81,6 +84,7 @@ def gravar(owner_engine: Engine, tenant: uuid.UUID) -> Gravar:
         situacao: str = "ok",
         falha: str | None = None,
         dono: uuid.UUID = tenant,
+        periodo_fim: str | None = None,
     ) -> None:
         if len(quando) == 10:
             quando += "T12:30:00-03:00"
@@ -97,7 +101,7 @@ def gravar(owner_engine: Engine, tenant: uuid.UUID) -> Gravar:
                     "sha": uuid.uuid4().hex * 2,
                     "em": quando,
                     "ini": (dia.replace(day=1) - timedelta(1)).replace(day=1),
-                    "fim": dia,
+                    "fim": periodo_fim or dia,
                     "s": situacao,
                     "f": falha,
                 },
@@ -256,6 +260,19 @@ def test_meio_do_mes_e_incompleta_nao_fecham(
     assert mes["dados_em"].startswith(quando)
 
 
+def test_periodo_que_para_no_meio_do_mes_nao_fecha(gravar: Gravar, ler: Ler) -> None:
+    gravar("2026-12-02", ap(AP1, ("2026-11-10", 300)), periodo_fim="2026-11-15")
+    mes = mes_de(ler())
+    assert (mes["fechado_em"], numeros(mes)) == (None, (n(1, 1, 300), None, None))
+
+
+def test_ok_do_dia_primeiro_fecha_o_mes(gravar: Gravar, ler: Ler) -> None:
+    gravar("2026-12-01", ap(AP1, ("2026-11-10", 300)))
+    mes = mes_de(ler())
+    assert mes["fechado_em"].startswith("2026-12-01")
+    assert numeros(mes) == (n(1, 1, 300), n(1, 1, 300), n(0, 0, 0))
+
+
 def test_endosso_novo_em_apolice_antiga_vira_ajuste_e_mes_sem_coleta_aparece(
     gravar: Gravar, ler: Ler
 ) -> None:
@@ -389,3 +406,32 @@ def test_apolices_paginadas_e_filtradas(
     url = f"/producao/ezze/apolices?mes=2026-11&corretor_id={c}&grupo=sem_corretora"
     assert cliente.get(url).status_code == 422
     assert cliente.get("/producao/ezze/apolices?mes=2026-13").status_code == 422
+
+
+def test_apolices_mascaram_o_cpf_do_nome_de_mei(
+    gravar: Gravar, apolices: Ler, corretora: Any
+) -> None:
+    ligada = corretora("Fulana Inventada 52998224725")
+    gravar("2026-12-02", ap(AP1, ("2026-11-10", 100), corretor_id=ligada))
+    [linha] = apolices()["apolices"]
+    assert linha["corretora"].startswith("Fulana Inventada")
+    assert "52998224725" not in json.dumps(linha)
+
+
+def test_apolice_de_corretora_anonimizada_vem_sem_corretora(
+    gravar: Gravar, apolices: Ler, corretora: Any, owner_engine: Engine
+) -> None:
+    some = corretora("Nome Que Some")
+    gravar("2026-12-02", ap(AP1, ("2026-11-10", 100), corretor_id=some))
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now() WHERE id = :id"), {"id": some}
+        )
+    [linha] = apolices(grupo="sem_corretora")["apolices"]
+    assert (linha["numero"], linha["corretor_id"], linha["corretora"]) == (AP1, None, None)
+
+
+def test_apolice_que_perdeu_o_endosso_do_mes_sai_da_lista(gravar: Gravar, apolices: Ler) -> None:
+    gravar("2026-12-02", ap(AP1, ("2026-10-01", 100), ("2026-11-10", 300)))
+    gravar("2026-12-10", ap(AP1, ("2026-10-01", 100)))
+    assert apolices() == {"total": 0, "pagina": 1, "por_pagina": 50, "apolices": []}
