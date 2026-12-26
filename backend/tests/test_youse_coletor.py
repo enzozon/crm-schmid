@@ -6,6 +6,8 @@ são tocados. Dados fictícios.
 
 import json
 import os
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -14,12 +16,14 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.request import urlopen
 
 import pytest
 from bot_youse_renda import relatorios
 from bot_youse_renda.pacote import ler_pacote
+from bot_youse_renda.relatorios import ErroPortal
 from bot_youse_renda.rodada import meses_da_rodada, ultimo_dia
 from playwright.sync_api import CDPSession, sync_playwright
 
@@ -44,6 +48,7 @@ def chrome(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     perfil = tmp_path_factory.mktemp("perfil")
     processo = subprocess.Popen(
         [executavel, "--headless=new", "--no-sandbox", "--no-first-run", "--disable-gpu"]
+        + ["--disable-popup-blocking"]  # o pior caso: quem segura o popup é o coletor
         + ["--remote-debugging-port=0", f"--user-data-dir={perfil}", "about:blank"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -276,11 +281,7 @@ def test_mes_invalido_nem_abre_o_navegador(
     assert portal.pedidos == []
 
 
-def test_roda_sem_nenhum_endereco_de_banco(
-    chrome: str, portal: PortalFalso, tmp_path: Path
-) -> None:
-    ambiente = {k: v for k, v in os.environ.items() if not k.endswith("DATABASE_URL")}
-    ambiente |= {"CRM_YOUSE_DL": str(tmp_path / "win"), "CRM_YOUSE_DL_WIN": str(tmp_path / "win")}
+def _em_outro_processo(chrome: str, portal: PortalFalso, tmp_path: Path) -> list[str]:
     codigo = f"""
 import pathlib, runpy, sys
 from app.cadastros import drive_legados, vistoria
@@ -290,9 +291,238 @@ pathlib.Path.home = classmethod(lambda _: pathlib.Path({str(tmp_path)!r}))
 sys.argv = ["youse_coletor", "--meses", {PRINCIPAIS!r}]
 runpy.run_module("app.producao.youse_coletor", run_name="__main__")
 """
+    return [sys.executable, "-c", codigo]
+
+
+def _ambiente_sem_banco(tmp_path: Path) -> dict[str, str]:
+    ambiente = {k: v for k, v in os.environ.items() if not k.endswith("DATABASE_URL")}
+    return ambiente | {
+        "CRM_YOUSE_DL": str(tmp_path / "win"),
+        "CRM_YOUSE_DL_WIN": str(tmp_path / "win"),
+    }
+
+
+def test_roda_sem_nenhum_endereco_de_banco(
+    chrome: str, portal: PortalFalso, tmp_path: Path
+) -> None:
     rodada = subprocess.run(
-        [sys.executable, "-c", codigo], env=ambiente, capture_output=True, text=True, timeout=120
+        _em_outro_processo(chrome, portal, tmp_path),
+        env=_ambiente_sem_banco(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert json.loads(rodada.stdout)["codigo"] == "ok", rodada.stderr
     (arquivo,) = (tmp_path / ".local/state/crm/youse-coleta").iterdir()
     ler_pacote(arquivo.read_bytes())
+
+
+def test_sigterm_fecha_a_aba_e_nao_deixa_arquivo(
+    chrome: str, portal: PortalFalso, tmp_path: Path
+) -> None:
+    antes = abas(chrome)
+    # o clique não baixa nada: a rodada fica esperando o arquivo
+    portal.script = "addEventListener('load', () => { $('#vendas').onclick = () => 0; });"
+    processo = subprocess.Popen(
+        _em_outro_processo(chrome, portal, tmp_path),
+        env=_ambiente_sem_banco(tmp_path),
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        for _ in range(300):
+            if portal.consultas and any((tmp_path / "win").glob("coleta-*")):
+                break
+            time.sleep(0.1)
+        time.sleep(1)
+        processo.send_signal(signal.SIGTERM)
+        saida, _ = processo.communicate(timeout=60)
+    finally:
+        processo.kill()
+    assert json.loads(saida)["codigo"] == "interrompido"
+    assert abas(chrome) == antes
+    assert not list((tmp_path / "win").iterdir())
+    assert not list((tmp_path / ".local/state/crm/youse-coleta").iterdir())
+
+
+def test_apaga_sobra_de_rodada_morta(rodar: Any, tmp_path: Path) -> None:
+    sobra = tmp_path / "privada" / "tmpmorta"
+    sobra.mkdir(parents=True)
+    (sobra / "vendas.csv").write_text("x")
+    assert rodar(PRINCIPAIS)["codigo"] == "ok"
+    assert not sobra.exists()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "window.open('/popup');",
+        # com o `target` anulado o link abriria na própria aba: segura, para a tela ficar
+        """const a = document.createElement('a'); a.href = '/popup'; a.target = '_blank';
+           a.onclick = (e) => { if (a.target === '_self') e.preventDefault(); };
+           document.body.append(a); a.click();""",
+    ],
+)
+def test_nada_abre_aba_nova(rodar: Any, portal: PortalFalso, script: str) -> None:
+    portal.script = script
+    assert rodar(PRINCIPAIS)["codigo"] == "ok"
+    assert not [p for p in portal.pedidos if p.startswith("POST")]
+
+
+# link fora do documento: passa pelo init script, e quem segura é o evento `popup`
+_ESCAPA = """const a = document.createElement('a');
+a.href = '/nada'; a.target = '_blank'; a.click();"""
+
+
+def test_popup_que_escapa_para_a_coleta(rodar: Any, portal: PortalFalso, tmp_path: Path) -> None:
+    portal.script = _ESCAPA
+    assert rodar(PRINCIPAIS)["codigo"] == "popup_bloqueado"
+    assert pacotes(tmp_path) == []
+
+
+def test_popup_no_login_para(rodar: Any, portal: PortalFalso) -> None:
+    portal.logado = False
+    portal.extra_login = f"<script>window.open('/popup'); {_ESCAPA}</script>"
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "popup_bloqueado"
+    assert not [p for p in portal.pedidos if p == "POST /escrita-do-popup"]
+
+
+def test_arquivo_preso_em_mes_antigo_mantem_os_principais(
+    rodar: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = shutil.copyfile
+
+    def copiar(origem: Any, destino: Any) -> Any:
+        if Path(destino).name.startswith(f"{ANTIGO:%Y-%m}"):
+            raise PermissionError
+        return original(origem, destino)
+
+    monkeypatch.setattr(shutil, "copyfile", copiar)
+    saida = rodar(COM_ANTIGO)
+    assert (saida["codigo"], saida["publicaveis"]) == ("ok", 2)
+    assert saida["perdidos"] == {f"{ANTIGO:%Y-%m}": "download_falhou"}
+
+
+@pytest.mark.parametrize(("vence_em", "codigo"), [(ANTIGO, "ok"), (ANTERIOR, "prazo_esgotado")])
+def test_prazo_vencido(
+    rodar: Any,
+    portal: PortalFalso,
+    comportamentos: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    vence_em: date,
+    codigo: str,
+) -> None:
+    # o relógio salta quando o portal recebe a consulta do mês
+    relogio = lambda: 1e9 if f"{vence_em:%Y-%m}" in portal.consultas else 0.0  # noqa: E731
+    monkeypatch.setattr(coletor, "time", SimpleNamespace(monotonic=relogio))
+    saida = rodar(COM_ANTIGO)
+    assert saida["codigo"] == codigo
+    assert comportamentos.count("allow") == (4 if codigo == "ok" else 0)
+    if codigo == "ok":
+        assert saida["perdidos"] == {f"{ANTIGO:%Y-%m}": "prazo_esgotado"}
+
+
+class _Tela:
+    """Só o relógio da espera: a cada passo, `passo` mexe nos arquivos."""
+
+    def __init__(self, passo: Any = lambda n: None) -> None:
+        self.passo, self.n = passo, 0
+
+    def wait_for_timeout(self, _: float) -> None:
+        self.n += 1
+        self.passo(self.n)
+
+
+@pytest.mark.parametrize("caso", ["crdownload", "dois", "crescendo"])
+def test_download_que_nao_terminou_nao_serve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caso: str
+) -> None:
+    monkeypatch.setattr(coletor, "DOWNLOAD_MS", 1000)
+    pasta = tmp_path / "dl"
+    pasta.mkdir()
+    nomes = {"crdownload": ["v.csv.crdownload"], "dois": ["v.csv", "outro.csv"]}
+    for nome in nomes.get(caso, []):
+        (pasta / nome).write_text("meio")
+
+    def crescer(n: int) -> None:
+        if caso == "crescendo":
+            (pasta / "v.csv").write_text("x" * n)
+
+    with pytest.raises(ErroPortal, match="download_nao_terminou"):
+        coletor._esperar_arquivo(_Tela(crescer), pasta, float("inf"))  # type: ignore[arg-type]
+
+
+def test_espera_o_nome_final(tmp_path: Path) -> None:
+    (tmp_path / "v.csv.crdownload").write_text("meio")
+
+    def terminar(n: int) -> None:
+        if n == 3:
+            (tmp_path / "v.csv.crdownload").rename(tmp_path / "v.csv")
+
+    achado = coletor._esperar_arquivo(_Tela(terminar), tmp_path, float("inf"))  # type: ignore[arg-type]
+    assert achado == tmp_path / "v.csv"
+
+
+@pytest.mark.parametrize(
+    "envio",
+    [
+        "fetch('/envio', {method: 'PUT', body: 'x'}).catch(() => 0);",
+        """const f = new FormData(); f.append('a', new Blob(['x']), 'a.txt');
+           fetch('/envio', {method: 'POST', body: f}).catch(() => 0);""",
+    ],
+)
+@pytest.mark.parametrize("logado", [True, False])
+def test_upload_e_barrado(rodar: Any, portal: PortalFalso, envio: str, logado: bool) -> None:
+    portal.logado = logado
+    portal.script, portal.extra_login = envio, f"<script>{envio}</script>"
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "ok"
+    assert not [p for p in portal.pedidos if p.endswith("/envio")]
+
+
+def test_login_so_envia_para_a_youse_e_o_cognito(rodar: Any, portal: PortalFalso) -> None:
+    portal.logado = False
+    outro = portal.url.replace("127.0.0.1", "localhost")
+    portal.extra_login = (
+        f"<script>fetch('{outro}/telemetria', {{method: 'POST', mode: 'no-cors', body: 'x'}})"
+        ".catch(() => 0);</script>"
+    )
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "ok"
+    assert "POST /telemetria" not in portal.pedidos
+    assert coletor._destino_de_login(f"https://{coletor.COGNITO}/")
+    assert coletor._destino_de_login("https://api.youse.com.br/x")
+    assert not coletor._destino_de_login("https://cognito-idp.us-east-1.amazonaws.com/")
+    assert not coletor._destino_de_login("https://youse.com.br.exemplo.test/")
+
+
+def test_captcha_por_iframe(rodar: Any, portal: PortalFalso) -> None:
+    portal.logado = False
+    portal.extra_login = '<iframe title="challenge" srcdoc="x"></iframe>'
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "login_captcha"
+    assert portal.envios == 0
+
+
+def test_service_worker_impede_o_login(rodar: Any, portal: PortalFalso) -> None:
+    portal.logado = False
+    portal.extra_login = """<script>Object.defineProperty(
+        navigator.serviceWorker, 'controller', {get: () => ({})});</script>"""
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "requisicao_inesperada"
+    assert portal.envios == 0
+
+
+def test_portal_fora_no_login(
+    rodar: Any, portal: PortalFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    portal.status = 503
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "site_fora"
+    monkeypatch.setattr(coletor, "PORTAL", "http://127.0.0.1:1")
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "site_fora"
+
+
+def test_tela_lenta_no_login(
+    rodar: Any, portal: PortalFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(coletor, "ABERTURA_MS", 500)
+    portal.logado = False
+    portal.extra_login = "<style>form { display: none }</style>"
+    assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "tela_lenta"
+    assert portal.envios == 0

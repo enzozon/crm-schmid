@@ -84,7 +84,7 @@ _LOGIN = """<!doctype html><meta charset="utf-8"><p>{texto}</p>
 <form method="post" action="/sessao">
   <input name="usuario" data-autofill><input name="senha" type="password" data-autofill>
   <button>Entrar</button>
-</form>"""
+</form>{extra}"""
 
 _RELATORIOS = """<!doctype html><meta charset="utf-8">
 <p role="text" color="#FFFFFF">ASSESSORIA FICTICIA</p><h1>Relatórios</h1>
@@ -98,6 +98,7 @@ _RELATORIOS = """<!doctype html><meta charset="utf-8">
 const $ = (s) => document.querySelector(s);
 let mes = '';
 {mutation}
+{extra}
 $('#filtrar').onclick = async () => {{
   const [ini, fim] = [$('[name="date.from"]').value, $('[name="date.end"]').value];
   $('#filtros').textContent = 'Carregando...';
@@ -126,6 +127,9 @@ class PortalFalso:
         self.sem_card: set[str] = set()
         self.derruba_sessao: set[str] = set()
         self.csv_vazio: set[str] = set()
+        self.script = ""  # roda ao abrir os relatórios
+        self.extra_login = ""  # HTML a mais na tela de login
+        self.status = 200  # o de /relatorios
         self.pedidos: list[str] = []  # "MÉTODO /caminho[?mes]"
         self.consultas: list[str] = []  # mês de cada filtro aplicado
         portal = self
@@ -156,12 +160,21 @@ class PortalFalso:
                     portal.texto_login = portal.texto_recusa
                     self._responder(portal.tela())
 
+            def do_PUT(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                portal.pedidos.append(f"PUT {self.path}")
+                self._responder("")
+
             def do_GET(self) -> None:
                 partes = urlsplit(self.path)
                 portal.pedidos.append(f"GET {partes.path}")
                 busca = {k: v[0] for k, v in parse_qs(partes.query).items()}
                 if partes.path == "/relatorios":
-                    self._responder(portal.tela())
+                    self._responder(portal.tela(), codigo=portal.status)
+                elif partes.path == "/popup":  # aba nova que escreve assim que abre
+                    self._responder(
+                        "<script>fetch('/escrita-do-popup', {method: 'POST', body: 'x'})</script>"
+                    )
                 elif partes.path == "/v1/portal/reports/sales":
                     mes = busca["initial_date"][:7]
                     portal.consultas.append(mes)
@@ -195,7 +208,7 @@ class PortalFalso:
 
     def tela(self) -> str:
         if not self.logado:
-            return _LOGIN.format(texto=self.texto_login)
+            return _LOGIN.format(texto=self.texto_login, extra=self.extra_login)
         mutation = """fetch('/graphql', {method: 'POST', headers: {'content-type':
             'application/json'}, body: JSON.stringify({query: 'mutation { apagar(id: 1) }'})})
             .catch(() => 0);"""
@@ -206,6 +219,7 @@ class PortalFalso:
                 f'<div><p>{ROTULOS[nome]}</p><p id="{nome}">0</p></div>' for nome in CARDS
             ),
             mutation=mutation if self.escreve else "",
+            extra=self.script,
         )
 
     def cards(self, mes: str) -> str:

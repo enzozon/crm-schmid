@@ -16,14 +16,17 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from bot_youse_renda.contrato_crm import FUSO, LoteYouse, MesYouse
 from bot_youse_renda.relatorios import SELETORES, Baixar, ErroPortal, janela, ler_assessoria
@@ -66,6 +69,18 @@ TELA_MS = 60_000
 ABERTURA_MS = 20_000
 DOWNLOAD_MS = 180_000
 PASSO_MS = 500
+PRAZO_S = 25 * 60  # rodada inteira, login incluído
+COGNITO = "cognito-idp.sa-east-1.amazonaws.com"  # a região que o portal usa
+# A rota da aba não vale para popup: nada abre aba nova.
+# shortcut: link fora do documento e form.submit() escapam; o evento "popup" fecha e para a rodada
+SEM_POPUP = """
+window.open = () => null;
+for (const tipo of ['click', 'auxclick', 'submit'])
+  addEventListener(tipo, (e) => {
+    const alvo = e.target.closest?.('a, area, form');
+    if (alvo) alvo.target = '_self';
+  }, true);
+"""
 TITULO = "h1:has-text('Relatórios')"
 
 
@@ -97,26 +112,73 @@ def _motivo(erro: Exception) -> str:
     return f"erro:{type(erro).__name__}"
 
 
+def _sem_popup(popups: list[Any]) -> None:
+    if popups:
+        raise FalhaColeta("popup_bloqueado")
+
+
+def _no_prazo(prazo: float) -> None:
+    if time.monotonic() >= prazo:
+        raise FalhaColeta("prazo_esgotado")  # não é `ErroPortal`: não há nova tentativa
+
+
 # --- login ---
+
+
+def _destino_de_login(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    return host in (urlsplit(PORTAL).hostname, "youse.com.br", COGNITO) or host.endswith(
+        ".youse.com.br"
+    )
 
 
 async def _entrar_na_aba(contexto: BrowserContext, app_env: str) -> bool:
     async def guarda(rota: Route) -> None:
         # o login é um POST comum: a guarda de leitura o barraria. Escrita continua barrada
-        classe = robo.operacao(cast(Any, rota.request))
-        if pode_requisitar(rota.request.url, app_env) and classe in (None, "consulta", "outro"):
+        pedido = rota.request
+        classe = robo.operacao(cast(Any, pedido))
+        destino = pedido.method in ("GET", "HEAD", "OPTIONS") or _destino_de_login(pedido.url)
+        if (
+            pode_requisitar(pedido.url, app_env)
+            and destino
+            and classe in (None, "consulta", "outro")
+        ):
             await rota.continue_()
         else:
             await rota.abort()
 
+    popups: list[Any] = []
+
+    async def fechar(popup: Any) -> None:
+        popups.append(popup)
+        await popup.close()
+
     pagina = await contexto.new_page()
     try:
+        await pagina.add_init_script(SEM_POPUP)
+        pagina.on("popup", fechar)
         await pagina.route("**/*", guarda)
-        await pagina.goto(f"{PORTAL}/relatorios", wait_until="domcontentloaded", timeout=TELA_MS)
+        try:
+            resposta = await pagina.goto(
+                f"{PORTAL}/relatorios", wait_until="domcontentloaded", timeout=TELA_MS
+            )
+        except PlaywrightTimeout:
+            raise FalhaColeta("tela_lenta") from None
+        except PlaywrightError:
+            raise FalhaColeta("site_fora") from None
+        if resposta and resposta.status >= 400 and resposta.status != 401:
+            raise FalhaColeta("site_fora")
         titulo = pagina.locator(TITULO).first
         definida = titulo.or_(pagina.locator(f"{CAMPO_SENHA}, {_CAPTCHA_VISIVEL}")).first
-        with suppress(PlaywrightTimeout):
+        try:
             await definida.wait_for(timeout=ABERTURA_MS)
+        except PlaywrightTimeout:
+            # tela de código não tem senha: quem dá o motivo é `entrar_youse`
+            if not motivo_login(await pagina.locator("body").inner_text()):
+                raise FalhaColeta("tela_lenta") from None
+        # requisições de um service worker escapariam da rota
+        if await pagina.evaluate("() => Boolean(navigator.serviceWorker?.controller)"):
+            raise FalhaColeta("requisicao_inesperada")
         if await titulo.is_visible():
             return False
         try:
@@ -126,6 +188,7 @@ async def _entrar_na_aba(contexto: BrowserContext, app_env: str) -> bool:
         return True
     finally:
         await pagina.close()
+        _sem_popup(popups)
 
 
 def _entrar(app_env: str) -> bool:
@@ -142,9 +205,10 @@ def _limpar_downloads() -> None:
         shutil.rmtree(sobra, ignore_errors=True)
 
 
-def _esperar_arquivo(page: Page, pasta: Path) -> Path:
+def _esperar_arquivo(page: Page, pasta: Path, prazo: float) -> Path:
     anterior = 0
     for _ in range(DOWNLOAD_MS // PASSO_MS):
+        _no_prazo(prazo)
         page.wait_for_timeout(PASSO_MS)
         itens = list(pasta.iterdir())
         # o Chrome reserva o nome final com um arquivo vazio ao lado do .crdownload
@@ -161,7 +225,7 @@ def _esperar_arquivo(page: Page, pasta: Path) -> Path:
 
 
 @contextmanager
-def _downloads(page: Page) -> Iterator[Baixar]:
+def _downloads(page: Page, prazo: float) -> Iterator[Baixar]:
     """Os arquivos descem numa pasta do Windows, como no coletor do Bradesco. Cada download tem
     a sua subpasta: um arquivo atrasado nunca é tomado pelo seguinte."""
     navegador = page.context.browser
@@ -170,14 +234,18 @@ def _downloads(page: Page) -> Iterator[Baixar]:
     separador = "\\" if "\\" in DL_WIN else "/"
 
     def baixar(clicar: Any, destino: Path) -> None:
-        DL.mkdir(parents=True, exist_ok=True)
-        pasta = Path(tempfile.mkdtemp(prefix=PREFIXO, dir=DL))
-        cdp.send(
-            "Browser.setDownloadBehavior",
-            {"behavior": "allow", "downloadPath": f"{DL_WIN}{separador}{pasta.name}"},
-        )
-        clicar()
-        shutil.copyfile(_esperar_arquivo(page, pasta), destino)
+        _no_prazo(prazo)
+        try:
+            DL.mkdir(parents=True, exist_ok=True)
+            pasta = Path(tempfile.mkdtemp(prefix=PREFIXO, dir=DL))
+            cdp.send(
+                "Browser.setDownloadBehavior",
+                {"behavior": "allow", "downloadPath": f"{DL_WIN}{separador}{pasta.name}"},
+            )
+            clicar()
+            shutil.copyfile(_esperar_arquivo(page, pasta, prazo), destino)
+        except OSError:  # arquivo preso em /mnt/c: falha só deste mês, com nova tentativa
+            raise ErroPortal("download_falhou") from None
         shutil.rmtree(pasta, ignore_errors=True)
 
     _limpar_downloads()
@@ -219,8 +287,11 @@ def _abrir_relatorios(page: Page, sem_sessao: str) -> None:
     raise ErroPortal("tela_inesperada")
 
 
-def _coletar_mes(page: Page, mes: Mes, pasta: Path, baixar: Baixar, sem_sessao: str) -> MesYouse:
+def _coletar_mes(
+    page: Page, mes: Mes, pasta: Path, baixar: Baixar, sem_sessao: str, prazo: float
+) -> MesYouse:
     def preparar() -> None:
+        _no_prazo(prazo)
         _abrir_relatorios(page, sem_sessao)
         primeiro, ultimo = janela(page)
         if mes[0] < primeiro or mes[1] > ultimo:
@@ -247,32 +318,45 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
     principais = meses_da_rodada(ref)
     pedidos.sort(key=lambda m: m not in principais)  # os principais primeiro (regra 11)
 
+    prazo = time.monotonic() + PRAZO_S
     app_env = get_settings().app_env
     validar_url(PORTAL, app_env)
     sem_sessao = "login_recusado" if pode_entrar and _entrar(app_env) else "login_necessario"
     PASTA.mkdir(mode=0o700, parents=True, exist_ok=True)
     PASTA.chmod(0o700)
+    for sobra in PASTA.glob("tmp*"):  # de rodada morta sem passar pelos `finally`
+        shutil.rmtree(sobra, ignore_errors=True)
     carimbo = datetime.now(FUSO)
     prontos: list[MesYouse] = []
     perdidos: dict[str, str] = {}
+    popups: list[Any] = []
     with (
         tempfile.TemporaryDirectory(dir=PASTA) as temporaria,
         robo.aba_logada() as page,
-        _downloads(page) as baixar,
+        _downloads(page, prazo) as baixar,
     ):
         relatorios = Path(temporaria)
         page.set_viewport_size({"width": 1280, "height": 900})
         page.set_default_timeout(TELA_MS)
+        page.add_init_script(SEM_POPUP)
+
+        def fechar(popup: Page) -> None:
+            popups.append(popup)
+            popup.close()
+
+        page.on("popup", fechar)
         page.route("**/*", robo._guarda_de_leitura(app_env))
         assessoria = ""
         for mes in pedidos:
             try:
-                prontos.append(_coletar_mes(page, mes, relatorios, baixar, sem_sessao))
+                prontos.append(_coletar_mes(page, mes, relatorios, baixar, sem_sessao, prazo))
                 assessoria = assessoria or ler_assessoria(page)
             except (FalhaColeta, ErroPortal, PlaywrightError, ValidationError) as erro:
                 if mes in principais:
                     raise
                 perdidos[_nome(mes[0])] = _motivo(erro)
+            finally:
+                _sem_popup(popups)  # para a rodada, mesmo em mês antigo
         if not prontos:
             return Resultado("nenhum_mes", perdidos=perdidos)
         if not assessoria:
@@ -289,15 +373,24 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
     )
 
 
+def _interromper(*_: object) -> None:
+    raise SystemExit("interrompido")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.producao.youse_coletor")
     parser.add_argument("--meses", required=True, help="AAAA-MM separados por vírgula")
     parser.add_argument("--pode-entrar", action="store_true", help="permite um envio do login")
     args = parser.parse_args(argv)
+    anterior = signal.signal(signal.SIGTERM, _interromper)  # para passar pelos `finally`
     try:
         resultado = coletar(args.meses, args.pode_entrar)
+    except SystemExit:
+        resultado = Resultado("interrompido")
     except Exception as erro:  # última barreira: nunca sai sem a linha JSON
         resultado = Resultado(_motivo(erro))
+    finally:
+        signal.signal(signal.SIGTERM, anterior)
     print(json.dumps(asdict(resultado), ensure_ascii=False))
     return 0 if resultado.codigo == "ok" else 1
 

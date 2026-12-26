@@ -30,6 +30,13 @@ As regras da spec 055 continuam valendo: total da assessoria, número do indicad
 3. **Só leitura.** `mutation`, envio de arquivo e outros destinos ficam barrados pela guarda. Passa a renovação de sessão que a guarda do cadastro já libera.
 4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. **A provar no ensaio.**
 
+**Proteções do coletor:**
+- Nada abre aba nova (a guarda da aba não vale para popup): `window.open` e `target=_blank` são anulados; se um popup escapar, é fechado e a rodada para com `popup_bloqueado`.
+- No login, envio (`POST`) só para `youse.com.br` e para o Cognito `sa-east-1`; `mutation` e arquivo continuam barrados. Service worker na tela para antes do envio.
+- Portal fora no login: `site_fora`; tela lenta: `tela_lenta`.
+- Prazo da rodada: 25 minutos. Vencido, nada mais é baixado: com os dois principais lidos, publica e os demais contam como perdidos; sem eles, `prazo_esgotado`.
+- Falha de arquivo no download (`download_falhou`) perde só o mês. SIGTERM encerra com `interrompido`, fechando a aba; sobras de rodada morta são apagadas na seguinte. Quem chama manda SIGTERM antes de SIGKILL.
+
 ### 2. Disputa pela aba e horário
 
 | Quem usa o Chrome 9224 | Hoje pega a trava `chrome-9224`? | Quando |
