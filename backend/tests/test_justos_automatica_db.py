@@ -387,7 +387,7 @@ def test_migracao_desce_e_sobe(
                 conn.execute(text(f"SELECT {funcao}(:i)"), {"i": p.id})
     finally:
         alembic("upgrade", "head")
-    assert len(antigas) == len(novas) - 5  # as quatro da 0091 e publicar_meses
+    assert len(antigas) == len(novas) - 6  # as da 0091, publicar_meses e a da 0116
     assert funcoes() == novas
     assert oficiais(owner_engine, time_a)[ABERTA] == p.id
     assert estado(time_a)["publicar_automatico"] is False
