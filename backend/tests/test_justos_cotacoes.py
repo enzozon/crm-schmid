@@ -202,6 +202,27 @@ def test_carga_repetida_chega_as_ultimas_e_termina_mesmo_acima_do_teto() -> None
     ]
 
 
+@pytest.mark.parametrize("ruins", [(0, 1, 2), (3, 9, 15), (17, 18, 19)])
+@pytest.mark.parametrize("teto", [15, 40])
+def test_corretoras_que_sempre_falham_nao_impedem_as_outras(
+    ruins: tuple[int, ...], teto: int
+) -> None:
+    slugs = [f"c{n:02}" for n in range(20)]
+    falham = {slugs[n] for n in ruins}
+    boa = next(s for s in slugs if s not in falham)
+    lidas = {(MES, boa): datetime(2026, 3, 1, tzinfo=UTC)}
+    vistas: set[str] = set()
+    for dia in range(2, 8):
+        pagina: Any = Pagina(**{s: {"status": 500} for s in falham})
+        for li in ler_cotacoes(pagina, slugs, [MES], HOJE, lidas, teto=teto)[MES]:
+            if li.falha:
+                assert li.slug in falham or li.falha == "teto_da_rodada"
+            else:
+                lidas[MES, li.slug] = datetime(2026, 3, dia, tzinfo=UTC)
+                vistas.add(li.slug)
+    assert vistas == set(slugs) - falham
+
+
 def test_sessao_vencida_marca_falha_ate_em_quem_ja_foi_lida() -> None:
     lidas = {(MES, "alfa"): datetime(2026, 3, 1, tzinfo=UTC)}
     pagina: Any = Pagina(beta={"status": 401})

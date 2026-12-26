@@ -127,15 +127,25 @@ def ler_cotacoes(
 ) -> dict[date, list[Leitura]]:  # fmt: skip
     """Uma leitura por corretora em cada mês; cada mês é o dia 1.
 
-    `lidas`: o que `lidas_sem_falha` devolve. Primeiro vai o que falta, na ordem recebida, e depois
-    as leituras mais antigas: repetir a mesma lista chega a todas, mesmo acima do teto.
+    `lidas`: o que `lidas_sem_falha` devolve. A cada duas que faltam, na ordem recebida, vai uma
+    já lida, da mais antiga para a mais nova: repetir a mesma lista chega a todas, mesmo acima do
+    teto.
     Sessão vencida, limite do portal, falhas seguidas ou o teto encerram a carga inteira: as que
     faltam, também nos meses seguintes, saem com o mesmo código. Só o teto não marca falha em quem
     já tem leitura boa: ela fica de fora do resultado."""
     nunca = datetime.min.replace(tzinfo=UTC)
-    pares = sorted(
+    ordem = sorted(
         product(dict.fromkeys(meses), dict.fromkeys(slugs)), key=lambda par: lidas.get(par, nunca)
     )
+    faltam = [par for par in ordem if par not in lidas]
+    boas = [par for par in ordem if par in lidas]
+    # Duas que faltam e uma boa: a boa zera as falhas seguidas, e corretora que sempre falha não
+    # encerra a carga. shortcut: sem nenhuma boa, três dessas no começo ainda encerram; se
+    # acontecer, guardar quantas vezes cada uma falhou e deixá-las por último.
+    pares = []
+    while faltam or boas:
+        pares += faltam[:2] + boas[:1]
+        del faltam[:2], boas[:1]
     leituras: dict[date, list[Leitura]] = defaultdict(list)
     encerrada: str | None = None
     seguidas = 0

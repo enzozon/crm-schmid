@@ -356,6 +356,19 @@ def test_so_quem_nao_tem_cadastro_na_justos_nao_impede_o_mes_completo(
     assert "solta" not in str(r)
 
 
+def test_quem_emitiu_sem_cadastro_na_lista_lida_deixa_o_mes_incompleto(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    cadastrar(owner_engine, time_a, "Alfa", A)
+    cadastrar(owner_engine, time_a, "Beta", B)
+    cotacoes(owner_engine, time_a, ("alfa", A, 5, DEPOIS))
+    producao(owner_engine, time_a, (A, 1), (B, 4))
+    for quem in ("editor", "davi"):
+        corpo = ler(time_a, quem)
+        assert motivos(corpo) == {"Beta": "leitura_falhou"}
+        assert corpo["completo"] is False
+
+
 def test_comercial_so_recebe_a_propria_carteira(time_a: Time, owner_engine: Engine) -> None:
     cadastrar(owner_engine, time_a, "Alfa", A)
     cadastrar(owner_engine, time_a, "Beta", B, quem="lia")

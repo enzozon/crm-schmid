@@ -67,7 +67,7 @@ Devolve `{competencia, completo, leitura_incompleta, producao_parcial, regra, it
 - **Conversão:** `conversao_bp` é apólices emitidas ÷ cotações do mês, em pontos-base (1250 = 12,5%). A conta é sobre cotações, com repetição, e não liga cotação a apólice; `regra` traz esse texto para a tela. Nulo é "sem taxa", nunca 0%: falta a leitura da corretora ou a produção do mês fechado, ou não houve cotação.
 - **`sem_dado`:** a corretora sem leitura boa feita depois de o mês acabar (horário de São Paulo), em qualquer um dos seus cadastros. Cada corretora é julgada por si: as outras seguem nas listas e com taxa. Se a última leitura falhou, `cotacoes` e `lida_em` são da última boa; quando ela foi feita depois de o mês acabar, a corretora segue nas listas e com taxa.
 - **`motivo`** (só em `sem_dado`):
-  - `leitura_falhou`: algum cadastro dela nunca foi lido com sucesso, ou o mês ainda não teve leitura.
+  - `leitura_falhou`: algum cadastro dela nunca foi lido com sucesso, o mês ainda não teve leitura, ou ela emitiu no mês sem nenhum cadastro ligado na lista lida.
   - `lida_antes_do_fim`: só há leitura boa de antes de o mês acabar, em algum dos cadastros.
   - `sem_ligacao`: nenhum cadastro ligado ao CNPJ dela, mas há cadastro sem ligação no mês que pode ser dela.
   - `sem_cadastro_na_justos`: nenhum cadastro ligado ao CNPJ dela nem cadastro sem ligação que possa ser. É o único motivo que não impede `completo`. O comercial recebe este motivo também quando os cadastros sem ligação têm todos zero cotações, porque não os enxerga: para ele, a tela deve dizer "sem cadastro ligado", e não "não existe na Justos".

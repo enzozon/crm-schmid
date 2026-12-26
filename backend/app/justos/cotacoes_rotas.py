@@ -61,7 +61,8 @@ class CotacoesJustos(BaseModel):
 def _motivo(corretora: Any, mes: Any) -> Motivo:
     if corretora["ligada"]:
         return "leitura_falhou" if corretora["cotacoes"] is None else "lida_antes_do_fim"
-    if mes.cotacoes is None:  # mês nunca lido: nada se sabe do cadastro
+    # Mês nunca lido, ou quem emitiu: a produção prova o cadastro que a lista lida não trouxe.
+    if mes.cotacoes is None or corretora["emitidas"]:
         return "leitura_falhou"
     # shortcut: a RLS esconde do comercial o cadastro solto com 0 cotações, e para ele o motivo sai
     # `sem_cadastro_na_justos`; se incomodar, guardar o aviso em justos_cotacoes_meses (migração).
