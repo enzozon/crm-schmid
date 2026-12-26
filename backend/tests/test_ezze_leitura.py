@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from playwright.sync_api import Browser, BrowserContext, CDPSession, Page, Route, sync_playwright
@@ -22,7 +22,17 @@ from app.cadastros import listas
 from app.cadastros.listas import FalhaLista
 from app.ezze import leitura
 from app.ezze.coletor import Falha
-from tests.ezze_ficticio import API, BASE, CNPJ, CPF, CPF_SEGURADO, SEGURADO, Portal, numero
+from tests.ezze_ficticio import (
+    API,
+    BASE,
+    CNPJ,
+    CPF,
+    CPF_SEGURADO,
+    SEGURADO,
+    Portal,
+    numero,
+    rede_falsa,
+)
 
 HOJE = date(2026, 12, 26)
 LISTA = "obter-apolices-por-corretor-ramo"
@@ -38,11 +48,23 @@ _NA_VOLTA = (
 
 
 @pytest.fixture(scope="module")
-def navegador() -> Iterator[Browser]:
+def rede() -> Iterator[tuple[str, list[str]]]:
+    with rede_falsa() as rede:
+        yield rede
+
+
+@pytest.fixture
+def escapou(rede: tuple[str, list[str]]) -> list[str]:
+    rede[1].clear()
+    return rede[1]
+
+
+@pytest.fixture(scope="module")
+def navegador(rede: tuple[str, list[str]]) -> Iterator[Browser]:
     with sync_playwright() as pw:
         try:
-            # nenhum nome resolve: o que escapar do portal falso não chega à rede
-            nav = pw.chromium.launch(args=["--host-resolver-rules=MAP * ~NOTFOUND"])
+            # tudo vai ao proxy que recusa: o que escapar do portal falso não chega à rede
+            nav = pw.chromium.launch(proxy={"server": rede[0]})
         except Exception:
             pytest.skip("chromium indisponível")
         yield nav
@@ -402,6 +424,151 @@ def test_janela_lenta_do_fim_do_bloco_e_fechada_ainda_com_a_guarda(
     sessao.detach()
 
 
+_AO_FECHAR = {
+    "beacon": f"navigator.sendBeacon('{API}Apolice/gravar', '{{}}')",
+    "keepalive": _GRAVAR.replace("{method", "{keepalive: true, method"),
+}
+
+
+def abrir_janela_que_grava_ao_fechar(
+    portal: Portal, pagina: Page, grava: str, opcoes: str = "", trava_ms: int = 0
+) -> None:
+    """Com `trava_ms`, o script da janela prende a janela logo depois de ela carregar."""
+    # no HTML, e não em `add_init_script`: com `opener` aquele ouvinte some quando a janela carrega
+    html = (
+        f"<script>addEventListener('pagehide', () => {grava});"
+        f" if ({trava_ms}) addEventListener('load', () => {{ const ate = Date.now() + {trava_ms};"
+        " while (Date.now() < ate); })</script>"
+    )
+    pagina.context.route(
+        "**/?janela", lambda route: route.fulfill(content_type="text/html", body=html)
+    )
+    abertas: list[Page] = []
+
+    def abrir(corpo: dict[str, Any]) -> None:
+        if not abertas:
+            with pagina.context.expect_page() as janela:
+                pagina.evaluate(f"() => {{ window.open('{BASE}?janela'{opcoes}) }}")
+            abertas.append(janela.value)
+            if not trava_ms:
+                janela.value.wait_for_load_state()
+
+    portal.ganchos[LISTA] = abrir
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("opcoes", ["", ", '_blank', 'noopener'"])
+@pytest.mark.parametrize("grava", _AO_FECHAR.values(), ids=_AO_FECHAR.keys())
+def test_janela_que_grava_ao_ser_fechada_nao_chega_ao_portal(
+    rodar: Rodar, portal: Portal, pagina: Page, escapou: list[str], grava: str, opcoes: str
+) -> None:
+    abrir_janela_que_grava_ao_fechar(portal, pagina, grava, opcoes)
+    assert rodar()[0]["codigo"] == "formato_novo"
+    pagina.wait_for_timeout(2000)
+    assert (portal.outros, escapou) == ([], [])
+    assert pagina.context.pages == [pagina]
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("grava", _AO_FECHAR.values(), ids=_AO_FECHAR.keys())
+@pytest.mark.parametrize("cabe_no_prazo", [True, False])
+def test_janela_travada_so_e_fechada_depois_de_bloqueada(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    escapou: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    grava: str,
+    cabe_no_prazo: bool,
+) -> None:
+    """A que não solta no prazo fica aberta: fechá-la sem o bloqueio é que faria gravar."""
+    if not cabe_no_prazo:
+        monkeypatch.setattr(leitura, "FECHAR_S", 1)
+    abrir_janela_que_grava_ao_fechar(portal, pagina, grava, ", '_blank', 'noopener'", 3000)
+    assert rodar()[0]["codigo"] == "formato_novo"
+    pagina.wait_for_timeout(3500)
+    assert (portal.outros, escapou) == ([], [])
+    assert len(pagina.context.pages) == (1 if cabe_no_prazo else 2)
+
+
+def test_janela_que_some_ou_aparece_no_laco_nao_atrapalha_as_outras() -> None:
+    tela = leitura._Tela(cast(Page, None), 0)
+    tela.janelas = {"some", "fica"}
+    vivas = {"aba", "some", "fica"}
+    feito: list[tuple[str, str]] = []
+
+    class Falso:
+        def on(self, _: str, ouvinte: Callable[[dict[str, Any]], None]) -> None:
+            self.avisar = ouvinte
+
+        def send(self, metodo: str, p: dict[str, Any] | None = None) -> dict[str, Any]:
+            p = p or {}
+            if metodo == "Target.getTargets":
+                return {"targetInfos": [{"targetId": v} for v in vivas]}
+            if metodo == "Target.attachToTarget":
+                if p["targetId"] == "some":
+                    vivas.discard("some")
+                    raise PlaywrightError("No target with given id found")
+                return {"sessionId": p["targetId"]}
+            if metodo == "Target.sendMessageToTarget":
+                pedido = json.loads(p["message"])
+                feito.append((pedido["method"], p["sessionId"]))
+                resposta = json.dumps({"id": pedido["id"], "result": {}})
+                self.avisar({"sessionId": p["sessionId"], "message": resposta})
+                return {}
+            assert metodo == "Target.closeTarget"
+            feito.append(("fechar", p["targetId"]))
+            vivas.discard(p["targetId"])
+            if p["targetId"] == "fica":
+                vivas.add("nova")
+                tela.janelas.add("nova")
+            return {}
+
+    tela._fechar_janelas(cast(CDPSession, Falso()))
+    passos = ("Network.enable", "Network.setBlockedURLs", "fechar")
+    assert feito == [(passo, janela) for janela in ("fica", "nova") for passo in passos]
+    assert vivas == {"aba"}
+
+
+@pytest.mark.navegador
+def test_janela_aberta_por_outra_janela_tambem_e_fechada(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    abertas: list[Page] = []
+
+    def abrir(corpo: dict[str, Any]) -> None:
+        if not abertas:
+            for de in (pagina, None):
+                with pagina.context.expect_page() as nova:
+                    (de or abertas[0]).evaluate(
+                        "() => { window.open('https://outro.exemplo.test/') }"
+                    )
+                abertas.append(nova.value)
+
+    portal.ganchos[LISTA] = abrir
+    assert rodar()[0]["codigo"] == "formato_novo"
+    assert len(abertas) == 2
+    assert pagina.context.pages == [pagina]
+
+
+@pytest.mark.navegador
+def test_sessao_cdp_que_cai_no_fechamento_nao_deixa_a_guarda(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    portal.apolices = {}
+    fechar = leitura._Tela._fechar_janelas
+
+    def cair(tela: leitura._Tela, sessao: CDPSession) -> None:
+        sessao.detach()
+        fechar(tela, sessao)
+
+    monkeypatch.setattr(leitura._Tela, "_fechar_janelas", cair)
+    assert rodar()[0]["codigo"] == "tela_inesperada_ou_incompleta"
+    pagina.evaluate(f"() => {_GRAVAR}")
+    assert portal.outros == [("POST", "gravar")]  # a guarda saiu
+    assert all(not pagina._impl_obj.listeners(e) for e in ("request", "response"))
+
+
 @pytest.mark.navegador
 def test_janela_que_a_aba_ja_tinha_aberto_antes_fica(rodar: Rodar, pagina: Page) -> None:
     with pagina.expect_popup() as aberta:
@@ -622,7 +789,8 @@ def test_bloco_sem_avanco_encerra(
 
 def test_bloco_cabe_em_5_minutos_e_da_a_vez() -> None:
     # sobra para a última ação do Playwright (15 s) e para a volta à tela (15 s e as chamadas)
-    assert leitura.ULTIMO_PASSO_S < leitura.FIM_DO_BLOCO_S <= 300 - 15 - 15 - leitura.ASSENTAR_S
+    volta = 15 + 15 + leitura.ASSENTAR_S + leitura.FECHAR_S
+    assert leitura.ULTIMO_PASSO_S < leitura.FIM_DO_BLOCO_S <= 300 - volta
     assert leitura.ENTRE_BLOCOS_S > 5  # quem espera a trava tenta a cada 5 s
 
 
@@ -731,6 +899,19 @@ def test_antiga_achada_leva_a_corretora_onde_foi_achada(
     assert set(pacote["apolices"]) == ({numero(5)} if teto == 1500 else set())
     pf = "pf-" + hashlib.sha256(CPF.encode()).hexdigest()[:12]
     assert pacote["refazer_encontradas"] == {numero(5): pf}  # nem a do período, nem a que sumiu
+
+
+@pytest.mark.navegador
+def test_antiga_em_duas_corretoras_fica_com_a_primeira_em_que_foi_achada(
+    rodar: Rodar, portal: Portal, tmp_path: Path
+) -> None:
+    """A procura da que sumiu passa pela outra corretora, no mesmo dia, e vê a achada de novo."""
+    achada, sumida = numero(5), numero(7)
+    portal.apolices = {9001: [(achada, "2026-03-10")], 9002: [(achada, "2026-03-10")]}
+    antigas = {achada: "2026-03-10", sumida: "2026-03-10"}
+    resumo, pacote = rodar("--conhecidas", conhecidas(tmp_path, antigas, list(antigas)))
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 1)
+    assert pacote["refazer_encontradas"] == {achada: "9001"}
 
 
 @pytest.mark.navegador
@@ -910,6 +1091,18 @@ def test_sinal_nao_encobre_gravacao_ja_barrada(rodar: Rodar, portal: Portal, pag
     )
     assert rodar()[0]["codigo"] == "formato_novo"
     assert portal.contar()["obter-aviso"] == 1
+
+
+def test_sinal_fora_do_bloco_vale_mesmo_se_soltar_o_chrome_falhar(
+    rodar: Rodar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def soltar(*_: object) -> None:
+        with suppress(Falha):
+            os.kill(os.getpid(), signal.SIGTERM)
+        raise Exception("Connection closed while reading from the driver")
+
+    monkeypatch.setattr(listas, "ler_na_aba", soltar)
+    assert rodar()[1]["falha"] == "interrompida"
 
 
 def test_segundo_sinal_na_espera_nao_interrompe_o_pacote() -> None:

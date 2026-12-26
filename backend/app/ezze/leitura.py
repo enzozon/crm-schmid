@@ -52,7 +52,7 @@ PRAZO_S: float = 30
 ULTIMO_PASSO_S: float = 200
 FIM_DO_BLOCO_S: float = 250
 ASSENTAR_S: float = 5  # chamadas da tela de volta, antes de tirar a guarda
-FECHAR_S: float = 5  # para as janelas abertas pela aba sumirem
+FECHAR_S: float = 15  # para bloquear e fechar as janelas abertas pela aba
 ENTRE_BLOCOS_S: float = 10  # quem espera a trava tenta a cada 5 s
 MAX_PAGINAS = 1000
 DIAS_GUARDADOS = 30
@@ -210,7 +210,22 @@ class _Tela:
         aba.detach()
 
     def _fechar_janelas(self, navegador: CDPSession) -> None:
-        """Só volta com elas fechadas: `closeTarget` responde antes de a janela sumir."""
+        """Só volta com elas fechadas: `closeTarget` responde antes de a janela sumir.
+
+        O que a janela manda ao ser fechada não passa pela guarda: antes, fica sem rede. A que não
+        confirma isso no prazo (script travado) fica aberta.
+        """
+        # por mensagem, e não `new_cdp_session`: essa não vê janela ainda sem a primeira resposta
+        # e espera a travada sem limite
+        sessoes: dict[str, str] = {}  # janela → sessão
+        sem_rede: set[str] = set()  # sessões
+
+        def confirmar(evento: Corpo) -> None:
+            resposta = json.loads(evento["message"])
+            if resposta.get("id") == 2 and "error" not in resposta:
+                sem_rede.add(evento["sessionId"])
+
+        navegador.on("Target.receivedMessageFromTarget", confirmar)
         limite = time.monotonic() + FECHAR_S
         while time.monotonic() < limite:
             alvos = navegador.send("Target.getTargets")["targetInfos"]
@@ -218,9 +233,27 @@ class _Tela:
             if not abertas:
                 return
             for janela in abertas:
-                with suppress(PlaywrightError):  # sumiu entre as duas chamadas
-                    navegador.send("Target.closeTarget", {"targetId": janela})
+                with suppress(PlaywrightError):  # sumiu entre as chamadas
+                    if janela not in sessoes:
+                        sessoes[janela] = self._tirar_rede(navegador, janela)
+                    elif sessoes[janela] in sem_rede:
+                        navegador.send("Target.closeTarget", {"targetId": janela})
             time.sleep(0.05)
+
+    @staticmethod
+    def _tirar_rede(navegador: CDPSession, janela: str) -> str:
+        """Pede o bloqueio sem esperar por ele; devolve a sessão, que fica até o fim do bloco."""
+        sessao: str = navegador.send(
+            "Target.attachToTarget", {"targetId": janela, "flatten": False}
+        )["sessionId"]
+        for pedido in (
+            {"id": 1, "method": "Network.enable"},
+            {"id": 2, "method": "Network.setBlockedURLs", "params": {"urls": ["*"]}},
+        ):
+            navegador.send(
+                "Target.sendMessageToTarget", {"sessionId": sessao, "message": json.dumps(pedido)}
+            )
+        return sessao
 
     def _no_pedido(self, pedido: Request) -> None:
         partes = urlsplit(pedido.url)
