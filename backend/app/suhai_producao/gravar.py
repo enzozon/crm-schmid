@@ -5,10 +5,14 @@ Só insere: cada mudança é uma linha nova, ligada à coleta que a viu. A saíd
 motivo e contagens.
 """
 
+import hashlib
 import json
+import sys
 from calendar import monthrange
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, Self
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import (
@@ -21,9 +25,14 @@ from pydantic import (
     TypeAdapter,
     model_validator,
 )
+from sqlalchemy import Connection, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.corretores.schemas import cnpj_valido
+from app.db import sqlalchemy_url
 
+MAX_PACOTE = 16 * 1024 * 1024
 FUSO = ZoneInfo("America/Sao_Paulo")
 FOLGA_RELOGIO = timedelta(minutes=5)
 INICIO = datetime(2026, 12, 1, tzinfo=UTC)  # não havia coleta antes: data menor é relógio errado
@@ -202,3 +211,224 @@ def _periodo(meses: list[str]) -> tuple[date, date]:
 
 def _dia_1(mes: str) -> date:
     return date.fromisoformat(f"{mes}-01")
+
+
+# --- conferência e versões ---
+
+Chave = tuple[str, str, str]  # mês, documento, código
+
+
+class Valor(NamedTuple):
+    quantidade: int
+    valor_centavos: int
+    pf_codigo: str | None
+
+
+def _conferir_somas(pacote: PacoteColeta) -> None:
+    """Regra 17: por mês e documento, a soma por Corretor é igual à soma por Status."""
+    for s in pacote.status:
+        do_painel = [t for t in pacote.totais if (t.mes, t.documento) == (s.mes, s.documento)]
+        if (s.quantidade, s.valor_centavos) != (
+            sum(t.quantidade for t in do_painel),
+            sum(t.valor_centavos for t in do_painel),
+        ):
+            raise Falha("painel_nao_fecha")
+
+
+def _mudancas(pacote: PacoteColeta, atuais: dict[Chave, Valor]) -> dict[Chave, Valor]:
+    """Só o que mudou (regra 22). `atuais` tem só os meses do pacote."""
+    pfs = {c.codigo: c.pf for c in pacote.corretores}
+
+    def pf(chave: Chave) -> str | None:
+        # quem não veio na lista de corretores mantém o pseudônimo que já tinha
+        antes = atuais.get(chave)
+        return pfs.get(chave[2], antes.pf_codigo if antes else None)
+
+    lidos: dict[Chave, tuple[int, int]] = {
+        (t.mes, t.documento, t.codigo): (t.quantidade, t.valor_centavos) for t in pacote.totais
+    }
+    com_valor = {chave[:2] for chave, (q, v) in lidos.items() if q or v}
+    if any(
+        (a.quantidade or a.valor_centavos) and c[:2] not in com_valor for c, a in atuais.items()
+    ):
+        raise Falha("portal_vazio")  # regra 18
+    # quem sumiu do painel fica com zero
+    depois = {c: Valor(*lidos.get(c, (0, 0)), pf(c)) for c in atuais.keys() | lidos.keys()}
+    return {c: v for c, v in sorted(depois.items()) if v != atuais.get(c)}
+
+
+def _contar(
+    pacote: PacoteColeta, atuais: dict[Chave, Valor], novas: dict[Chave, Valor]
+) -> dict[str, int]:
+    lidas = {(t.mes, t.documento, t.codigo) for t in pacote.totais}
+    return {
+        "linhas": len(lidas),
+        "corretores": len(pacote.corretores),
+        "novas": len(novas.keys() - atuais.keys()),
+        "alteradas": len(novas.keys() & atuais.keys() & lidas),
+        "zeradas": len(novas.keys() - lidas),
+    }
+
+
+# --- banco ---
+
+
+def _travar(conn: Connection, tenant: UUID) -> None:
+    conn.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended('suhai-gravar:' || :t, 0))"),
+        {"t": str(tenant)},
+    )
+
+
+def _atuais(conn: Connection, tenant: UUID, periodo: tuple[date, date]) -> dict[Chave, Valor]:
+    """A versão que vale de cada linha: a da coleta mais recente que a gravou."""
+    return {
+        (f"{r.mes:%Y-%m}", r.documento, r.corretor_codigo): Valor(
+            r.quantidade, r.valor_centavos, r.pf_codigo
+        )
+        for r in conn.execute(
+            text(
+                "SELECT DISTINCT ON (s.mes, s.documento, s.corretor_codigo) s.*"
+                " FROM suhai_totais s"
+                " JOIN suhai_coletas c ON (c.tenant_id, c.id) = (s.tenant_id, s.coleta_id)"
+                " WHERE s.tenant_id = :t AND s.mes BETWEEN :ini AND :fim"
+                " ORDER BY s.mes, s.documento, s.corretor_codigo, c.coletada_em DESC"
+            ),
+            {"t": tenant, "ini": periodo[0], "fim": periodo[1]},
+        )
+    }
+
+
+def _inserir_totais(
+    conn: Connection, tenant: UUID, coleta: UUID, novas: dict[Chave, Valor]
+) -> None:
+    if novas:
+        conn.execute(
+            text(
+                "INSERT INTO suhai_totais (tenant_id, coleta_id, mes, documento, corretor_codigo,"
+                " quantidade, valor_centavos, pf_codigo) VALUES (:t, :coleta, :mes, :documento,"
+                " :codigo, :quantidade, :valor_centavos, :pf_codigo)"
+            ),
+            [
+                {
+                    "t": tenant,
+                    "coleta": coleta,
+                    "mes": _dia_1(mes),
+                    "documento": documento,
+                    "codigo": codigo,
+                    **valor._asdict(),
+                }
+                for (mes, documento, codigo), valor in novas.items()
+            ],
+        )
+
+
+def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict[str, Any]:
+    if dry_run:
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+    recebido = _abrir(dados)
+    pacote, periodo = recebido.pacote, _periodo(recebido.meses)
+    sha = hashlib.sha256(dados).hexdigest()
+    _travar(conn, tenant)
+    if conn.scalar(
+        text("SELECT EXISTS (SELECT 1 FROM suhai_coletas WHERE tenant_id = :t AND sha256 = :s)"),
+        {"t": tenant, "s": sha},
+    ):
+        return {"resultado": "repetida"}
+    novas: dict[Chave, Valor] = {}
+    contagens: dict[str, int] = {}
+    falha = None
+    if pacote is None:
+        falha = "pacote_invalido"
+    elif isinstance(pacote, PacoteFalha):
+        falha = pacote.falha if pacote.falha in FALHAS_DO_LEITOR else "falha_na_coleta"
+    elif isinstance(pacote, PacoteCanario):
+        contagens = pacote.contagens
+    else:
+        try:
+            _conferir_somas(pacote)
+            if conn.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM suhai_coletas WHERE tenant_id = :t"
+                    " AND tipo = 'coleta' AND situacao = 'ok' AND coletada_em >= :em"
+                    " AND periodo_ini <= :fim AND periodo_fim >= :ini)"
+                ),
+                {"t": tenant, "em": pacote.coletada_em, "ini": periodo[0], "fim": periodo[1]},
+            ):
+                # sem linha: não é falha da coleta, e como coleta boa mudaria o número fechado
+                return {"resultado": "recusada", "motivo": "pacote_antigo"}
+            atuais = _atuais(conn, tenant, periodo)
+            novas = _mudancas(pacote, atuais)
+            contagens = _contar(pacote, atuais, novas)
+        except Falha as erro:
+            falha = erro.codigo
+    if not dry_run:
+        coleta = conn.execute(
+            text(
+                "INSERT INTO suhai_coletas (tenant_id, tipo, sha256, coletada_em, periodo_ini,"
+                " periodo_fim, situacao, falha, contagens) VALUES (:t, :tipo, :sha, :em, :ini,"
+                " :fim, :situacao, :falha, CAST(:contagens AS jsonb)) RETURNING id"
+            ),
+            {
+                "t": tenant,
+                "tipo": recebido.tipo,
+                "sha": sha,
+                "em": recebido.coletada_em,
+                "ini": periodo[0],
+                "fim": periodo[1],
+                "situacao": "falha" if falha else "ok",
+                "falha": falha,
+                "contagens": json.dumps(contagens),
+            },
+        ).scalar_one()
+        _inserir_totais(conn, tenant, coleta, novas)
+    if falha:
+        return {"resultado": "recusada", "motivo": falha}
+    return {
+        "resultado": "ensaio" if dry_run else "gravada",
+        "tipo": recebido.tipo,
+        "contagens": contagens,
+    }
+
+
+# --- comando ---
+
+
+def _ler(arquivo: Path) -> bytes:
+    try:
+        with arquivo.open("rb") as fonte:
+            dados = fonte.read(MAX_PACOTE + 1)
+    except OSError:
+        raise Falha("pacote_ilegivel") from None
+    if len(dados) > MAX_PACOTE:
+        raise Falha("pacote_ilegivel")
+    return dados
+
+
+def suhai_gravar_cli(url: str | None, arquivo: Path, tenant: str, dry_run: bool) -> int:
+    """Sai 0 gravada, repetida ou ensaio; 1 recusada ou em falha; 2 sem configuração."""
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        try:
+            with engine.begin() as conn:
+                tenant_id = _tenant(conn, tenant)
+        except FalhaVistoria as erro:
+            print(str(erro), file=sys.stderr)
+            return 2
+        except SQLAlchemyError:
+            print("falha_banco", file=sys.stderr)
+            return 1
+        try:
+            dados = _ler(arquivo)
+            with engine.begin() as conn:
+                saida = _gravar(conn, tenant_id, dados, dry_run)
+        except (Falha, SQLAlchemyError) as erro:
+            motivo = erro.codigo if isinstance(erro, Falha) else "falha_banco"
+            saida = {"resultado": "recusada", "motivo": motivo}
+        print(json.dumps(saida))
+        return 1 if "motivo" in saida else 0
+    finally:
+        engine.dispose()

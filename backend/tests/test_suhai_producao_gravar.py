@@ -5,21 +5,28 @@ Só dado fictício.
 
 import json
 import os
-from datetime import UTC, datetime
+import uuid
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import Engine, text
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
+from app import cli
 from app.suhai_producao import gravar as gravador
 from app.suhai_producao.gravar import Falha, PacoteCanario, PacoteColeta, PacoteFalha
+from tests.conftest import criar_inquilino
 
 A, B, C = "990001", "990002", "990003"
 CNPJ, CPF, PF = "11222333000181", "52998224725", "pf-0123456789ab"
 NOV, DEZ = "2026-11", "2026-12"
 RESERVADOS = (A, B, C, CNPJ, CPF, PF, "pf-")
+Saida = tuple[int, dict[str, Any]]
 Total = tuple[str, str, str, int, int]  # mês, documento, código, quantidade, centavos
 
 
@@ -173,3 +180,288 @@ def test_erro_do_modelo_nao_repete_documento() -> None:
         with pytest.raises(ValueError) as erro:
             modelo.model_validate_json(json.dumps(conteudo))
         assert not any(r in str(erro.value) for r in RESERVADOS if r != "pf-")
+
+
+# --- gravação ---
+
+
+@pytest.fixture
+def gravar(
+    tenant: uuid.UUID, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> Callable[..., Saida]:
+    def gravar(conteudo: dict[str, Any] | bytes, *opcoes: str) -> Saida:
+        dados = conteudo if isinstance(conteudo, bytes) else json.dumps(conteudo).encode()
+        origem = tmp_path / "pacote.json"
+        origem.write_bytes(dados)
+        capsys.readouterr()
+        codigo = cli.main(["suhai-gravar", str(origem), "--tenant", str(tenant), *opcoes])
+        saida = capsys.readouterr()
+        for reservado in RESERVADOS:  # só códigos de motivo e contagens
+            assert reservado not in saida.out + saida.err
+        return codigo, json.loads(saida.out)
+
+    return gravar
+
+
+def linhas(engine: Engine, sql: str) -> list[tuple[Any, ...]]:
+    with engine.begin() as conn:
+        return [tuple(r) for r in conn.execute(text(sql))]
+
+
+def coletas(engine: Engine) -> list[tuple[Any, ...]]:
+    return linhas(
+        engine, "SELECT tipo, situacao, falha FROM suhai_coletas ORDER BY coletada_em, falha"
+    )
+
+
+def versoes(engine: Engine) -> list[tuple[Any, ...]]:
+    """Todas as linhas de total, da mais antiga para a mais nova."""
+    return linhas(
+        engine,
+        "SELECT to_char(mes, 'YYYY-MM'), documento, corretor_codigo, quantidade, valor_centavos"
+        " FROM suhai_totais t JOIN suhai_coletas c ON c.id = t.coleta_id"
+        " ORDER BY c.coletada_em, 1, 2, 3",
+    )
+
+
+def recusada(saida: Saida, motivo: str) -> None:
+    assert saida == (1, {"resultado": "recusada", "motivo": motivo})
+
+
+def test_grava_totais_e_pf_sem_ligar_corretora(gravar: Any, owner_engine: Engine) -> None:
+    assert gravar(pacote(*BASE)) == (
+        0,
+        {
+            "resultado": "gravada",
+            "tipo": "coleta",
+            "contagens": {
+                "linhas": 4, "corretores": 3, "novas": 4, "alteradas": 0, "zeradas": 0,
+            },
+        },
+    )  # fmt: skip
+    assert versoes(owner_engine) == sorted(BASE)
+    assert linhas(
+        owner_engine,
+        "SELECT DISTINCT corretor_codigo, pf_codigo, corretor_id FROM suhai_totais ORDER BY 1",
+    ) == [(A, None, None), (B, PF, None)]
+    assert linhas(
+        owner_engine, "SELECT situacao, periodo_ini, periodo_fim, contagens FROM suhai_coletas"
+    ) == [
+        (
+            "ok", date(2026, 11, 1), date(2026, 12, 31),
+            {"linhas": 4, "corretores": 3, "novas": 4, "alteradas": 0, "zeradas": 0},
+        )
+    ]  # fmt: skip
+
+
+def test_mesmo_pacote_duas_vezes_nao_grava_nada(gravar: Any, owner_engine: Engine) -> None:
+    for conteudo in (pacote(*BASE), falhou(coletada_em=em(29)), canario(coletada_em=em(30))):
+        gravar(conteudo)
+        antes = coletas(owner_engine), versoes(owner_engine)
+        assert gravar(conteudo) == (0, {"resultado": "repetida"})
+        assert (coletas(owner_engine), versoes(owner_engine)) == antes
+
+
+def test_sem_mudanca_so_cria_a_coleta(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(*BASE))
+    assert gravar(pacote(*BASE, quando=em(29)))[0] == 0
+    assert len(coletas(owner_engine)) == 2
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+def test_so_o_que_mudou_vira_linha_e_quem_sumiu_fica_com_zero(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    gravar(pacote(*BASE))
+    mudou, nova = (NOV, "apolice", A, 2, 20_001), (DEZ, "apolice", C, 1, 700)
+    # sumiu: B da apólice de novembro
+    segunda = pacote(mudou, *BASE[2:], nova, quando=em(29))
+    contagens = gravar(segunda)[1]["contagens"]
+    assert (contagens["novas"], contagens["alteradas"], contagens["zeradas"]) == (1, 1, 1)
+    zerada = (NOV, "apolice", B, 0, 0)
+    depois = sorted(BASE) + sorted([mudou, zerada, nova])
+    assert versoes(owner_engine) == depois
+    # a que já está em zero não ganha outra linha, e pode voltar
+    gravar(segunda | {"coletada_em": em(30)})
+    assert versoes(owner_engine) == depois
+    gravar(pacote(mudou, *BASE[1:], nova, quando=em(31)))
+    assert versoes(owner_engine) == [*depois, BASE[1]]
+    # o pseudônimo da que sumiu continua na linha com zero
+    assert linhas(
+        owner_engine, f"SELECT DISTINCT pf_codigo FROM suhai_totais WHERE corretor_codigo = '{B}'"
+    ) == [(PF,)]
+
+
+def test_corretor_fora_da_lista_mantem_o_pf_e_nao_vira_mudanca(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    gravar(pacote(*BASE))
+    gravar(pacote(*BASE, quando=em(29), corretores=[]))
+    assert versoes(owner_engine) == sorted(BASE)
+    # já o pseudônimo que mudou na lista é versão nova
+    gravar(pacote(*BASE, quando=em(30), corretores=[{"codigo": B, "pf": "pf-ba9876543210"}]))
+    assert versoes(owner_engine) == [*sorted(BASE), BASE[1]]
+
+
+def test_mes_fora_do_pacote_nao_e_zerado(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(*BASE))
+    gravar(pacote(BASE[3], quando=em(29), meses=[DEZ]))
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+# --- conferência (regras 17 a 19) ---
+
+
+@pytest.mark.parametrize("campo", ["quantidade", "valor_centavos"])
+@pytest.mark.parametrize("indice", range(4))  # cada mês e documento
+def test_painel_nao_fecha(gravar: Any, owner_engine: Engine, campo: str, indice: int) -> None:
+    gravar(pacote(*BASE))
+    errado = pacote((NOV, "apolice", A, 9, 9), *BASE[1:], quando=em(29))
+    errado["status"][indice][campo] += 1
+    recusada(gravar(errado), "painel_nao_fecha")
+    assert coletas(owner_engine)[1] == ("coleta", "falha", "painel_nao_fecha")
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+@pytest.mark.parametrize("zerado", [(), ((NOV, "endosso", A, 0, 0),)])
+def test_portal_vazio_so_com_valor_gravado(
+    gravar: Any, owner_engine: Engine, zerado: tuple[Total, ...]
+) -> None:
+    assert gravar(pacote(*BASE))[0] == 0  # endosso de dezembro vazio e sem nada gravado: aceito
+    assert gravar(pacote(*BASE, quando=em(29)))[0] == 0
+    recusada(gravar(pacote(*BASE[:2], *zerado, BASE[3], quando=em(30))), "portal_vazio")
+    assert coletas(owner_engine)[2] == ("coleta", "falha", "portal_vazio")
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+def test_mes_sem_producao_e_coleta_boa(gravar: Any, owner_engine: Engine) -> None:
+    assert gravar(pacote())[0] == 0
+    assert gravar(pacote(quando=em(29)))[0] == 0
+    assert coletas(owner_engine) == [("coleta", "ok", None)] * 2
+    assert versoes(owner_engine) == []
+
+
+@pytest.mark.parametrize("nome", INVALIDOS)
+def test_pacote_invalido_so_registra_a_coleta(gravar: Any, owner_engine: Engine, nome: str) -> None:
+    recusada(gravar(INVALIDOS[nome]), "pacote_invalido")
+    tipo = "canario" if nome.startswith("canario") else "coleta"
+    assert coletas(owner_engine) == [(tipo, "falha", "pacote_invalido")]
+    assert versoes(owner_engine) == []
+
+
+def test_ilegivel_so_avisa(gravar: Any, owner_engine: Engine) -> None:
+    recusada(gravar(b"{"), "pacote_ilegivel")
+    recusada(gravar(sem_corpo(falha="erro_portal", coletada_em="ontem")), "pacote_ilegivel")
+    assert coletas(owner_engine) == []
+
+
+def test_pacote_grande_demais(gravar: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gravador, "MAX_PACOTE", 10)
+    recusada(gravar(pacote()), "pacote_ilegivel")
+
+
+# --- falha, canário e ordem dos pacotes (regra 22) ---
+
+
+def test_falhas_iguais_em_dias_diferentes_sao_duas_linhas(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    for dia in (28, 29):
+        recusada(gravar(falhou("navegador_sem_login", coletada_em=em(dia))), "navegador_sem_login")
+    assert coletas(owner_engine) == [("coleta", "falha", "navegador_sem_login")] * 2
+
+
+def test_falha_fora_da_lista_nao_e_repetida(gravar: Any, owner_engine: Engine) -> None:
+    for dia, codigo in ((28, f"erro no {CPF}"), (29, "painel_nao_fecha")):
+        recusada(gravar(falhou(codigo, coletada_em=em(dia))), "falha_na_coleta")
+    recusada(gravar(falhou("captcha_no_portal", tipo="canario")), "captcha_no_portal")
+    assert sorted(coletas(owner_engine)) == [
+        ("canario", "falha", "captcha_no_portal"),
+        ("coleta", "falha", "falha_na_coleta"),
+        ("coleta", "falha", "falha_na_coleta"),
+    ]
+
+
+def test_canario_so_registra_a_coleta(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(*BASE))
+    assert gravar(canario(coletada_em=em(29))) == (
+        0,
+        {"resultado": "gravada", "tipo": "canario", "contagens": {"corretoras": 3}},
+    )
+    assert coletas(owner_engine)[1] == ("canario", "ok", None)
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+def test_canario_ou_falha_mais_nova_nao_barra_a_coleta_pendente(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    gravar(canario(coletada_em=em(30)))
+    gravar(falhou(coletada_em=em(30, 12)))
+    gravar(pacote(*BASE, quando=em(30, 13), versao=2))
+    assert gravar(pacote(*BASE))[0] == 0
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+def test_pacote_mais_antigo_nao_grava_nada(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(BASE[3], quando=em(29), meses=[DEZ]))
+    antes = coletas(owner_engine), versoes(owner_engine)
+    # basta um mês em comum; na mesma hora também não há como saber qual vale
+    recusada(gravar(pacote(*BASE)), "pacote_antigo")
+    recusada(gravar(pacote(quando=em(29), meses=[DEZ])), "pacote_antigo")
+    assert (coletas(owner_engine), versoes(owner_engine)) == antes
+    # mês que a mais nova não cobriu entra
+    assert gravar(pacote(*BASE[:3], meses=[NOV]))[0] == 0
+    assert sorted(versoes(owner_engine)) == sorted(BASE)
+
+
+# --- banco e comando ---
+
+
+def test_erro_no_meio_desfaz_tudo(
+    gravar: Any, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def quebrar(*_: Any) -> None:
+        with owner_engine.connect() as conn:
+            conn.execute(text("SELECT 1/0"))
+
+    monkeypatch.setattr(gravador, "_inserir_totais", quebrar)  # a coleta já foi inserida
+    recusada(gravar(pacote(*BASE)), "falha_banco")
+    assert coletas(owner_engine) == []
+
+
+def test_ensaio_confere_e_nao_grava_nada(gravar: Any, owner_engine: Engine) -> None:
+    codigo, saida = gravar(pacote(*BASE), "--dry-run")
+    assert (codigo, saida["resultado"], saida["contagens"]["novas"]) == (0, "ensaio", 4)
+    recusada(gravar(falhou(), "--dry-run"), "erro_portal")
+    assert coletas(owner_engine) == []
+
+
+def test_dois_tenants_nao_se_misturam(gravar: Any, owner_engine: Engine) -> None:
+    outro = ("--tenant", str(criar_inquilino(owner_engine, "Outra assessoria")))
+    assert gravar(pacote(*BASE, quando=em(30)), *outro)[0] == 0
+    # nem antigo, nem portal vazio, nem repetido por causa do outro
+    assert gravar(pacote())[1]["resultado"] == "gravada"
+    assert gravar(pacote(*BASE, quando=em(30)))[1]["contagens"]["novas"] == 4
+
+
+def test_espera_a_trava_do_tenant(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outro = ("--tenant", str(criar_inquilino(owner_engine, "Outra assessoria")))
+    monkeypatch.setenv("PGOPTIONS", "-c lock_timeout=300ms")  # vale para o engine do comando
+    with owner_engine.begin() as conn:
+        gravador._travar(conn, tenant)
+        recusada(gravar(pacote(*BASE)), "falha_banco")
+        assert gravar(pacote(*BASE), *outro)[0] == 0  # a trava é por tenant
+    assert gravar(pacote(*BASE))[0] == 0
+
+
+def test_comando_sem_banco_tenant_ou_arquivo(
+    tenant: uuid.UUID, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    falta = str(tmp_path / "nao-existe.json")
+    assert cli.main(["suhai-gravar", falta, "--tenant", "Inexistente"]) == 2
+    assert "tenant_inexistente" in capsys.readouterr().err
+    assert cli.main(["suhai-gravar", falta, "--tenant", str(tenant)]) == 1
+    assert json.loads(capsys.readouterr().out)["motivo"] == "pacote_ilegivel"
+    assert gravador.suhai_gravar_cli(None, Path(falta), str(tenant), False) == 2
