@@ -33,7 +33,7 @@ export function JustosParaLigar({ ranking, fechado, cotacoes, filtros }: {
         <h2 id="justos-para-ligar" className="just-secao-titulo">Para quem ligar</h2>
         <p className="surface-card-desc">
           Toque num número para ver os nomes. A mesma corretora pode estar em mais de uma lista.
-          {ranking.mes_atual && ` Listas pelo último mês fechado, ${mesAno(ranking.mes_atual)}.`}
+          {ranking.mes_atual && ` Listas de ${mesAno(ranking.mes_atual)}, o último mês fechado até o escolhido.`}
         </p>
       </div>
       <div className="just-botoes" role="group" aria-label="Listas para ligar">

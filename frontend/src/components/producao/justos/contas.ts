@@ -1,3 +1,4 @@
+import type { MesCorretoraJustos } from '../../../api/justos';
 import type { components } from '../../../api/schema';
 import { formatarData } from '../../../utils/documentos';
 import { formatarCompetencia, formatarMoeda, formatarPctPontos } from '../../../utils/producaoFormat';
@@ -307,3 +308,7 @@ export function gerarInsights(a: Analise): Insight[] {
   }
   return saida.slice(0, 5);
 }
+
+/** Mês sem detalhe vem com as apólices zeradas na API: é falta de dado, não zero. */
+export const apolicesDe = ({ situacao_mes, apolices }: MesCorretoraJustos) =>
+  situacao_mes === 'sem_detalhe' && !apolices?.emitida_centavos && !apolices?.cancelada_centavos ? null : apolices ?? null;

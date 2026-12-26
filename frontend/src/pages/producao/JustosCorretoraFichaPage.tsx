@@ -18,7 +18,7 @@ import { usePaleta } from '../../components/producao/justos/usePaleta';
 import { JustosCorretorasLayout } from '../../components/producao/justos/JustosCorretorasLayout';
 import { CabecalhoApolices, CelulasApolices, NOTA_APOLICES } from '../../components/producao/justos/JustosRanking';
 import { JustosFichaCotacoes, JustosFichaFatos } from '../../components/producao/justos/JustosFicha';
-import { mesAno } from '../../components/producao/justos/contas';
+import { apolicesDe, mesAno } from '../../components/producao/justos/contas';
 import {
   CAMINHO_CORRETORAS_JUSTOS, competenciasJustos, filtrosJustos, linkFicha, PREMIO_EMITIDO,
 } from '../../components/producao/justos/referencia';
@@ -31,10 +31,6 @@ import { formatarData } from '../../utils/documentos';
 import { formatarCompetencia, formatarEixoCurto, formatarInteiro, formatarMoeda2 } from '../../utils/producaoFormat';
 import { reais } from '../metas/api';
 
-/** Mês sem detalhe vem com as apólices zeradas na API: é falta de dado, não zero. */
-const apolicesDe = ({ situacao_mes, apolices }: MesCorretoraJustos) =>
-  situacao_mes === 'sem_detalhe' && !apolices?.emitida_centavos && !apolices?.cancelada_centavos ? null : apolices ?? null;
-
 const emMil = (centavos: number) => Math.abs(centavos) >= 100000
   ? `${(centavos / 100000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
   : formatarInteiro(centavos / 100);
@@ -42,8 +38,9 @@ const emMil = (centavos: number) => Math.abs(centavos) >= 100000
 function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; comercial: boolean }) {
   const palette = usePaleta();
   const axis = buildAxisStyle(palette);
-  const faltantes = meses.filter((mes) => mes.situacao_mes === 'sem_detalhe').map((mes) => mes.competencia);
   const apolices = !comercial && meses.some((mes) => mes.apolices != null);
+  const faltantes = meses.filter((mes) => mes.situacao_mes === 'sem_detalhe' && !(apolices && apolicesDe(mes)))
+    .map((mes) => mes.competencia);
   const serieApolices = (campo: 'emitida_centavos' | 'cancelada_centavos' | 'liquida_centavos') =>
     meses.map((mes) => apolicesDe(mes)?.[campo] ?? null);
 
@@ -82,7 +79,7 @@ function EvolucaoJustos({ meses, comercial }: { meses: MesCorretoraJustos[]; com
               showMaxLabel: true,
               formatter: (rotulo: string) => {
                 const mes = meses.find((m) => mesAno(m.competencia) === rotulo);
-                const estado = mes?.situacao_mes === 'sem_detalhe' ? 'sem dado'
+                const estado = mes && faltantes.includes(mes.competencia) ? 'sem dado'
                   : mes && !mes.fechado ? 'aberto' : rotulo.slice(4);
                 return `${rotulo.slice(0, 3)}\n${estado}`;
               },

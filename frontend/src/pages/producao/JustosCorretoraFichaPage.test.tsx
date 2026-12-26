@@ -18,6 +18,10 @@ const cotacoesLidas = {
 const semLeitura = { ...linhaCotacao, cotacoes: null, conversao_bp: null };
 const cotacoesVazias = { ...cotacoesLidas, completo: false, itens: [semLeitura], sem_dado: [semLeitura] };
 
+const semApolices = { emitida_centavos: 0, cancelada_centavos: 0, liquida_centavos: 0, cancelado_bp: null as number | null };
+let apolicesFev = semApolices;
+let rankingFalha = false;
+
 function abrir(statusJustos = 200, comApolices = false, cotacoes: typeof cotacoesLidas | null = cotacoesVazias, papel = 'gestor') {
   const fetchMock = vi.fn(async (entrada: RequestInfo | URL) => {
     const url = new URL(String(entrada), window.location.origin);
@@ -35,9 +39,7 @@ function abrir(statusJustos = 200, comApolices = false, cotacoes: typeof cotacoe
           }),
         },
         { competencia: '2026-02-01', premio_centavos: null, quantidade: null, situacao_mes: 'sem_detalhe', fechado: true,
-          ...(comApolices && {
-            apolices: { emitida_centavos: 0, cancelada_centavos: 0, liquida_centavos: 0, cancelado_bp: null },
-          }),
+          ...(comApolices && { apolices: apolicesFev }),
         },
         {
           competencia: '2026-03-01', premio_centavos: 0, quantidade: 0, situacao_mes: 'ok', fechado: false,
@@ -50,6 +52,7 @@ function abrir(statusJustos = 200, comApolices = false, cotacoes: typeof cotacoe
     }
     if (url.pathname.endsWith('/justos/cotacoes')) return cotacoes ? json(cotacoes) : json({}, 500);
     if (url.pathname.endsWith('/justos/corretoras')) {
+      if (rankingFalha) return json({}, 500);
       return json({
         inicio: '2026-03-01', fim: '2026-03-01', competencias_sem_detalhe: [],
         itens: [
@@ -75,6 +78,8 @@ function abrir(statusJustos = 200, comApolices = false, cotacoes: typeof cotacoe
 
 afterEach(() => {
   cleanup();
+  apolicesFev = semApolices;
+  rankingFalha = false;
   vi.unstubAllGlobals();
 });
 
@@ -172,4 +177,26 @@ it('troca a competência na própria ficha', async () => {
 it('para o comercial a posição é a da própria carteira', async () => {
   abrir(200, false, cotacoesLidas, 'comercial');
   await temFato('Posição em mar/2026', 'na sua carteira');
+});
+
+it('avisa e deixa repetir quando a posição no ranking falha', async () => {
+  rankingFalha = true;
+  abrir(200, true, cotacoesLidas);
+  const aviso = (await screen.findByText('Não foi possível carregar a posição no ranking.')).closest('div')!;
+  await temFato('Posição em mar/2026', 'sem dado');
+  rankingFalha = false;
+  fireEvent.click(within(aviso).getByRole('button', { name: 'Tentar novamente' }));
+  await temFato('Posição em mar/2026', '2º de 2');
+  expect(screen.queryByText('Não foi possível carregar a posição no ranking.')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['com apólices lidas', { emitida_centavos: 9000, cancelada_centavos: 1000, liquida_centavos: 8000, cancelado_bp: 1111 }, /R\$.80.*emitida R\$.90, cancelada R\$.10/, false],
+  ['com tudo zerado', semApolices, 'sem dado', true],
+] as const)('mês sem detalhe %s: topo e nota do gráfico dizem o mesmo', async (_caso, apolices, liquida, faltando) => {
+  apolicesFev = apolices;
+  abrir(200, true, cotacoesLidas);
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Competência' }), { target: { value: '2026-02-01' } });
+  await temFato('Líquida em fev/2026', liquida);
+  expect(screen.queryAllByText(/^Sem dado em fev/)).toHaveLength(faltando ? 1 : 0);
 });

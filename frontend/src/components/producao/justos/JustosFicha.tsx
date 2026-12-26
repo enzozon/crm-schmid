@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import type { MesCorretoraJustos, RankingJustos } from '../../../api/justos';
 import { formatarInteiro, formatarPctPontos } from '../../../utils/producaoFormat';
-import { dinheiro, mesAno, mesMenos, percentual } from './contas';
+import { apolicesDe, dinheiro, mesAno, mesMenos, percentual } from './contas';
 import { FORMULA_CONVERSAO } from './cotacoes';
 import { queVenderam } from './listas';
+import { ProducaoErro } from '../ProducaoStates';
 import type { Consulta } from './useConsulta';
 import { AvisoCotacoes, SemDado, ValorConversao, ValorCotacoes, type CotacoesDoMes } from './ValoresCotacoes';
 
@@ -62,27 +63,32 @@ export function JustosFichaFatos({ meses, ranking, cotacoes, corretorId, compete
   comercial: boolean;
 }) {
   const mes = meses.find((m) => m.competencia === competencia);
-  const semDetalhe = !mes || mes.situacao_mes === 'sem_detalhe';
   const apolices = comercial ? null : mes?.apolices;
+  const lidas = mes ? apolicesDe(mes) : null;
   const linha = cotacoes.consulta.dados?.itens.find((i) => i.corretor_id === corretorId);
   const aberto = mes && !mes.fechado ? ' (mês aberto)' : '';
   return (
-    <div className="just-fatos">
-      <Posicao ranking={ranking} corretorId={corretorId} competencia={competencia} comercial={comercial} />
-      <Variacao meses={meses} />
-      {apolices ? (
-        <Fato nome={`Líquida em ${mesAno(competencia)}`}
-          valor={semDetalhe ? <SemDado /> : dinheiro(apolices.liquida_centavos)}
-          nota={!semDetalhe && `emitida ${dinheiro(apolices.emitida_centavos)}, cancelada ${dinheiro(apolices.cancelada_centavos)}${aberto}`} />
-      ) : (
-        <Fato nome={`Prêmio emitido em ${mesAno(competencia)}`}
-          valor={mes?.premio_centavos == null ? <SemDado /> : dinheiro(mes.premio_centavos)} nota={aberto.trim()} />
+    <>
+      {ranking.falha && (
+        <ProducaoErro mensagem="Não foi possível carregar a posição no ranking." onRetry={ranking.repetir} />
       )}
-      <Fato nome={`Conversão em ${mesAno(competencia)}`} valor={<ValorConversao mes={cotacoes} corretorId={corretorId} />}
-        nota={linha?.conversao_bp != null
-          ? `${formatarInteiro(linha.emitidas)} apólices ÷ ${formatarInteiro(linha.cotacoes)} cotações`
-          : cotacoes.mesCorrente && cotacoes.consulta.dados && 'sai quando o mês fecha'} />
-    </div>
+      <div className="just-fatos">
+        <Posicao ranking={ranking} corretorId={corretorId} competencia={competencia} comercial={comercial} />
+        <Variacao meses={meses} />
+        {apolices ? (
+          <Fato nome={`Líquida em ${mesAno(competencia)}`}
+            valor={lidas ? dinheiro(lidas.liquida_centavos) : <SemDado />}
+            nota={lidas && `emitida ${dinheiro(lidas.emitida_centavos)}, cancelada ${dinheiro(lidas.cancelada_centavos)}${aberto}`} />
+        ) : (
+          <Fato nome={`Prêmio emitido em ${mesAno(competencia)}`}
+            valor={mes?.premio_centavos == null ? <SemDado /> : dinheiro(mes.premio_centavos)} nota={aberto.trim()} />
+        )}
+        <Fato nome={`Conversão em ${mesAno(competencia)}`} valor={<ValorConversao mes={cotacoes} corretorId={corretorId} />}
+          nota={linha?.conversao_bp != null
+            ? `${formatarInteiro(linha.emitidas)} apólices ÷ ${formatarInteiro(linha.cotacoes)} cotações`
+            : cotacoes.mesCorrente && cotacoes.consulta.dados && 'sai quando o mês fecha'} />
+      </div>
+    </>
   );
 }
 
