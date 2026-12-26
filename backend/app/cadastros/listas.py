@@ -17,7 +17,6 @@ from uuid import UUID
 from playwright.async_api import Page as PaginaAsync
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, sync_playwright
-from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
@@ -27,6 +26,7 @@ from app.cadastros.leitura_arquivo import _PASTA
 from app.cadastros.leitura_arquivo import Coleta as Coleta
 from app.cadastros.leitura_arquivo import FalhaLista as FalhaLista
 from app.cadastros.leitura_arquivo import Linha as Linha
+from app.cadastros.leitura_gravador import _reservar_login as _reservar_login
 from app.robos.conexao import abrir_engine
 
 _CDP = "http://127.0.0.1:9224"
@@ -139,35 +139,6 @@ def entrar(pagina: Page) -> None:
         _sessao(pagina)
     except FalhaLista:
         raise FalhaLista("login_recusado") from None
-
-
-def _reservar_login(engine: Engine, tenant: UUID, seguradora: str) -> None:
-    with engine.begin() as conn:
-        if seguradora == "youse":
-            # A sessão da Youse é compartilhada pelos serviços e pelos tenants.
-            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('crm.login.youse'))"))
-            if conn.scalar(
-                text("""
-                SELECT EXISTS (
-                    SELECT 1 FROM controle_leitura_portal
-                    WHERE seguradora = 'youse'
-                      AND dia_login = (now() AT TIME ZONE 'America/Sao_Paulo')::date
-                )
-            """)
-            ):
-                raise FalhaLista("login_bloqueado")
-        reservado = conn.execute(
-            text("""
-            INSERT INTO controle_leitura_portal (tenant_id, seguradora, dia_login)
-            VALUES (:t, :s, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
-            ON CONFLICT (tenant_id, seguradora) DO UPDATE SET dia_login = EXCLUDED.dia_login
-            WHERE controle_leitura_portal.dia_login IS DISTINCT FROM EXCLUDED.dia_login
-            RETURNING dia_login
-        """),
-            {"t": tenant, "s": seguradora},
-        ).first()
-        if reservado is None:
-            raise FalhaLista("login_bloqueado")
 
 
 async def entrar_youse(

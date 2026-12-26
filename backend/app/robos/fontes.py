@@ -44,6 +44,19 @@ _MOTIVOS_LEITURA = {
     "conta_ou_lista_diferente": "A conta ou a lista do portal é diferente da esperada.",
     "lista_vazia": "O portal entregou a lista vazia.",
     "falha_banco": "O banco de dados não respondeu.",
+    "navegador_travado": "A leitura do portal passou do tempo máximo e foi encerrada.",
+    "navegador_caiu": "O programa que lê o portal parou no meio da leitura.",
+    "navegador_resposta_invalida": "O programa que lê o portal respondeu algo inesperado.",
+    "erro_inesperado": "A leitura parou por um erro inesperado do robô.",
+    "arquivo_ausente": "O arquivo com a lista do portal não foi encontrado.",
+    "arquivo_inseguro": "O arquivo com a lista do portal não estava protegido.",
+    "arquivo_grande": "A lista do portal é maior que o limite aceito.",
+    "arquivo_formato": "O arquivo com a lista do portal veio fora do formato esperado.",
+    "arquivo_outro_inquilino": "O arquivo com a lista era de outra assessoria.",
+    "arquivo_outra_seguradora": "O arquivo com a lista era de outra seguradora.",
+    "arquivo_outra_leitura": "O arquivo com a lista era de outra leitura.",
+    "arquivo_fora_da_hora": "O horário do arquivo com a lista não bate com o desta leitura.",
+    "arquivo_repetido": "Esta lista do portal já tinha sido usada.",
 }
 
 
