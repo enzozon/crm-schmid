@@ -523,7 +523,9 @@ class RamoInternoItem(BaseModel):
     produto: ProdutoRamoInterno
 
 
-SituacaoColeta = Literal["pendente", "rodando", "concluida", "parcial", "precisa_login", "erro"]
+SituacaoColeta = Literal[
+    "pendente", "rodando", "concluida", "parcial", "precisa_login", "manutencao", "erro"
+]
 
 
 class ResumoFonteColeta(Entrada):
@@ -541,9 +543,12 @@ class ResumoFonteColeta(Entrada):
 AvisoMapa = Literal["sem_dados", "erro"]
 # um só Literal (não união): o OpenAPI mantém o enum em propertyNames
 ChaveResumoColeta = Literal[
-    "mapa_pdf", "bi_xlsx", "premio_aceito_xls", "api_bradesco", "mapa", "pa"
+    "mapa_pdf", "bi_xlsx", "premio_aceito_xls", "api_bradesco", "mapa", "pa", "manutencao_ate"
 ]
-ResumoColeta = dict[ChaveResumoColeta, ResumoFonteColeta | list[ResumoFonteColeta] | AvisoMapa]
+# "manutencao_ate": fim anunciado da manutenção do portal (#583)
+ResumoColeta = dict[
+    ChaveResumoColeta, ResumoFonteColeta | list[ResumoFonteColeta] | AvisoMapa | date
+]
 
 
 class ColetaBradesco(BaseModel):

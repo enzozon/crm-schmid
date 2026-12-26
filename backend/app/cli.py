@@ -3,6 +3,7 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
+uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
     cadastro, com ligações aprovadas)
@@ -103,6 +104,7 @@ from app.producao.schemas import (
     ResumoColeta,
 )
 from app.producao.youse import MAX_PACOTE, importar_pacote
+from app.producao.youse_coleta import youse_coleta_cli
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.catalogo import CATALOGO
 from app.robos.conexao import abrir_engine
@@ -807,6 +809,44 @@ def coleta_cli(
     if iniciada is not None:
         print(iniciada)
     return codigo
+
+
+def coleta_manutencao(tenant: UUID, ate: date | None) -> int:
+    """Manutenção vista pelo keep-alive: uma linha por manutenção, sem coleta em andamento."""
+    url = get_settings().migration_database_url
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as db, db.begin():
+            travar_fila(db, tenant)
+            db.execute(
+                text("""
+                    INSERT INTO coletas_bradesco (tenant_id, situacao, concluido_em, resumo)
+                    SELECT :t, 'manutencao', now(), CAST(:resumo AS jsonb)
+                     WHERE NOT EXISTS (
+                        SELECT 1 FROM (
+                            SELECT situacao, resumo FROM coletas_bradesco
+                             WHERE tenant_id = :t AND situacao NOT IN ('pendente', 'rodando')
+                             ORDER BY concluido_em DESC NULLS LAST, id DESC LIMIT 1
+                        ) u
+                        WHERE u.situacao = 'manutencao'
+                          AND u.resumo->>'manutencao_ate'
+                              IS NOT DISTINCT FROM CAST(:ate AS text))
+                """),
+                {
+                    "t": tenant,
+                    "ate": ate.isoformat() if ate else None,
+                    "resumo": json.dumps({"manutencao_ate": ate.isoformat()} if ate else {}),
+                },
+            )
+    except DBAPIError:
+        print("Falha de banco na coleta.", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    return 0
 
 
 def _sem_novidade(fonte: str, referencia: date | None, **contagens: int) -> dict[str, Any]:
@@ -1733,6 +1773,11 @@ def main(argv: list[str] | None = None) -> int:
     youse = comandos.add_parser("importar-youse", help="importa um pacote do coletor da Youse")
     youse.add_argument("arquivo", type=Path)
     youse.add_argument("--tenant", required=True, type=UUID)
+    coleta_youse = comandos.add_parser(
+        "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
+    )
+    coleta_youse.add_argument("--tenant", required=True)
+    coleta_youse.add_argument("--dry-run", action="store_true", help="coleta e confere, sem gravar")
     alertas = comandos.add_parser("alertas-gerar", help="recalcula alertas comerciais")
     alertas.add_argument("--tenant", required=True, type=UUID)
     alertas.add_argument("--competencia", metavar="AAAA-MM")
@@ -1742,11 +1787,18 @@ def main(argv: list[str] | None = None) -> int:
     iniciar = comandos.add_parser("coleta-iniciar", help="assume um pedido de coleta Bradesco")
     iniciar.add_argument("--tenant", required=True, type=UUID)
     iniciar.add_argument("--agenda", action="store_true")
+    manutencao = comandos.add_parser(
+        "coleta-manutencao", help="registra o portal do Bradesco em manutenção"
+    )
+    manutencao.add_argument("--tenant", required=True, type=UUID)
+    manutencao.add_argument("--ate", type=date.fromisoformat, help="fim anunciado (AAAA-MM-DD)")
     finalizar = comandos.add_parser("coleta-finalizar", help="registra o resultado da coleta")
     finalizar.add_argument("--tenant", required=True, type=UUID)
     finalizar.add_argument("--id", required=True, type=UUID)
     finalizar.add_argument(
-        "--situacao", required=True, choices=("concluida", "parcial", "precisa_login", "erro")
+        "--situacao",
+        required=True,
+        choices=("concluida", "parcial", "precisa_login", "manutencao", "erro"),
     )
     finalizar.add_argument(
         "--codigo", choices=[c for c, v in CATALOGO.items() if v.robo == "bradesco"]
@@ -2068,6 +2120,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.comando == "importar-youse":
         return importar_youse(args.arquivo, args.tenant)
+    if args.comando == "youse-coleta":
+        return youse_coleta_cli(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "alertas-gerar":
         try:
             competencia = date.fromisoformat(f"{args.competencia}-01") if args.competencia else None
@@ -2076,6 +2130,8 @@ def main(argv: list[str] | None = None) -> int:
         return alertas_gerar(args.tenant, competencia)
     if args.comando == "coleta-iniciar":
         return coleta_cli(args.tenant, args.agenda)
+    if args.comando == "coleta-manutencao":
+        return coleta_manutencao(args.tenant, args.ate)
     if args.comando == "coleta-finalizar":
         return coleta_cli(
             args.tenant,

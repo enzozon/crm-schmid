@@ -1,26 +1,20 @@
 {
   "repositorio": "lucas-favero027/bot-youse-renda",
   "revisao": "aad73da788e283c52832c22649774d23d6b5c547",
-  "finalidade": "Coleta somente leitura dos relatorios do portal de parcerias da Youse",
+  "finalidade": "Leitura e conferencia dos relatorios do portal de parcerias da Youse",
+  "situacao": "A copia do CRM e a unica mantida desde 25/12/2026. O repositorio de origem fica como historico.",
   "sha256": {
-    "README.md": "483b0b909c4e2d38236f20a8728c84913bd69b977b45764332f2b41a8bd63a4a",
-    "pyproject.toml": "61ee8c4e3859f1cecee9c404e0f6cb2463ac7e30fc45ddd861d39496107ad8b6",
+    "README.md": "bb973d462c0eb72a323e411376b4cde438ac1338839d7936f3c41681a09e1be1",
+    "pyproject.toml": "bcd9b264656098d212fab729cb4d85e30935227bcafce358c4386c26dbf145ff",
     "src/bot_youse_renda/__init__.py": "669884ae7d5fc49b5c70d23a711822887b146a109f9932f9cec9b83cc158f3b5",
-    "src/bot_youse_renda/__main__.py": "51e27460a27062651211b2235e5c77ffb5805e2dd6be9ed6ff66be77967d9e97",
+    "src/bot_youse_renda/__main__.py": "fd64c13930e422ee2ff8fa9734476310692c7581208e2e1ac7053e7384a41f8c",
     "src/bot_youse_renda/conferencia.py": "4b402e0c9da4fbdd8188bcf3fd0f570d5a6965548c4439e10cd040b3cd8a4ea2",
-    "src/bot_youse_renda/config.py": "df27b1a6dc1af8a894d8928abc50fedfc3d8168569eab7efe37eefc05ce28f18",
+    "src/bot_youse_renda/config.py": "20074b4b1bb7a421031279452c1889390dfaaa5491b504eb3e00b094094812b8",
     "src/bot_youse_renda/contrato_crm.py": "a8e08d7368268824c09173e0cb2683767fde47e2fa4013705208e5d61baf17e5",
     "src/bot_youse_renda/csvs.py": "0112e023053e3f86e7df5bf63974ae6baf422d57eebc44450e9fc9ddb6d9dc66",
-    "src/bot_youse_renda/navegador.py": "5c0b1f5cc4dedafdc4079bc0cfee12f233104fe2dcc574e519710a0cd5144a8a",
     "src/bot_youse_renda/pacote.py": "7f869e475362180e1412681d34a503c422a9c9eb0ba1bd347ebc62df35baecc9",
     "src/bot_youse_renda/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "src/bot_youse_renda/relatorios.py": "e1a211e4e2c81c107a0f5ba134f6de1551783f56b01b449ce20f2a5f51e9f30a",
-    "src/bot_youse_renda/rodada.py": "261386d9cc051d53e20e2444aab55af80a934ee5a02e645a33a2d824e2dbbac0",
-    "src/bot_youse_renda/sessao.py": "2b33650c419d918c1623ad96a3b254e926f8595e7f9f18f6160cf3ed8080b2bd"
-  },
-  "divergentes_da_origem": [
-    "README.md",
-    "src/bot_youse_renda/contrato_crm.py",
-    "src/bot_youse_renda/rodada.py"
-  ]
+    "src/bot_youse_renda/relatorios.py": "eca480a1c8ddc5d1f1a7e6d54b608a21ab922af2b1f85483cdfdfcfecefbae56",
+    "src/bot_youse_renda/rodada.py": "8d0535fa62d4a9b9cfbd6aa8a7227a56e33bd7990c80a0651ca619aedd171d64"
+  }
 }

@@ -24,15 +24,18 @@ import os
 import re
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
 import httpx
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.robos import gasto_ia
+from app.robos.batimento import codigo_sql
 from app.robos.catalogo import CATALOGO
 from app.robos.vocabulario import passo_ok, so_vocabulario
 
@@ -276,24 +279,109 @@ RESERVAR = (
 )
 
 
-def reservar(
-    engine: Engine, execucao_id: uuid.UUID, falha: Falha, tabela: Tabela = "robo_execucoes"
-) -> gasto_ia.Reserva | None:
-    """Grava o passo e reserva a chamada (1 por execução, TETO_DIA por dia, em COMMIT próprio)
-    e o gasto dela. Sem saldo no mês, só o passo fica gravado."""
-    assert tabela in ("robo_execucoes", "coletas_bradesco")  # nome vai no SQL
+@dataclass(frozen=True)
+class ReservaExecucao:
+    """Reserva de um robô (robo_svc_ia_reservar). O inquilino fica no banco."""
+
+    id: uuid.UUID
+    mes: date
+    valor: Decimal
+
+
+def _reservar_execucao(
+    engine: Engine, execucao_id: uuid.UUID, falha: Falha
+) -> ReservaExecucao | None:
+    """Pelas funções robo_svc_*. Sem o dono da trava: a execução já terminou, há até 15 minutos."""
+    tem_chave = bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+    valor = gasto_ia.pior_caso(MODELO, SISTEMA + _pedido(falha), MAX_TOKENS)
+    with Session(engine) as db, db.begin():
+        passo = {"id": execucao_id, "passo": _passo(falha)}
+        reservar_vaga = text("SELECT robo_svc_diagnostico_reservar(:id, NULL, :passo, :chave)")
+        with db.begin_nested() as ponto:
+            if not db.execute(reservar_vaga, {**passo, "chave": tem_chave}).scalar_one():
+                return None
+            linha = db.execute(
+                text(
+                    "SELECT robo_svc_ia_reservar(:id, NULL, 'diagnostico', :valor) AS id,"
+                    " date_trunc('month', now())::date AS mes"
+                ),
+                {"id": execucao_id, "valor": valor},
+            ).one()
+            if linha.id is None:  # sem saldo: devolve a vaga do dia
+                ponto.rollback()
+        if linha.id is None:
+            db.execute(reservar_vaga, {**passo, "chave": False})  # só o passo
+    if linha.id is None:
+        _avisar_gasto(engine, execucao_id)
+        return None
+    return ReservaExecucao(linha.id, linha.mes, valor)
+
+
+def _gravar_execucao(
+    engine: Engine,
+    execucao_id: uuid.UUID,
+    dados: dict[str, object],
+    reserva: ReservaExecucao,
+    real: Decimal | None,
+) -> bool:
+    """Diagnóstico e acerto juntos. False: o banco recusou o formato e só a falha ficou gravada."""
+    gravar = text("SELECT robo_svc_diagnostico_gravar(:id, NULL, CAST(:d AS jsonb))")
+    aceito = True
+    with Session(engine) as db, db.begin():
+        try:
+            with db.begin_nested():
+                db.execute(gravar, {"id": execucao_id, "d": json.dumps(dados)})
+        except DBAPIError as erro:
+            if codigo_sql(erro) != "parametro_invalido":
+                raise
+            log.warning("diagnóstico IA %s: recusado pelo banco", execucao_id)
+            aceito = False
+            db.execute(gravar, {"id": execucao_id, "d": json.dumps({"estado": "erro"})})
+        db.execute(
+            text("SELECT robo_svc_ia_acertar(:id, NULL, :reserva, CAST(:real AS numeric))"),
+            {"id": execucao_id, "reserva": reserva.id, "real": real},
+        )
+    return aceito
+
+
+def _avisar_gasto(
+    engine: Engine,
+    execucao_id: uuid.UUID,
+    reserva: ReservaExecucao | None = None,
+    real: Decimal | None = None,
+) -> None:
+    """Avisos do gasto da IA. SQL direto, só do crm_owner: não há função para o crm_robo saber do
+    limite de 80%, e quem avisa é da parte 16 da spec 057. Falha aqui não muda o diagnóstico."""
+    try:
+        with Session(engine) as db:
+            tenant = db.execute(
+                text("SELECT tenant_id FROM robo_execucoes WHERE id = :id"), {"id": execucao_id}
+            ).scalar_one()
+    except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
+        log.warning("gasto da IA: aviso não conferido (%s)", codigo_sql(erro))
+        return
+    if reserva is None:
+        gasto_ia.avisar_limite(engine, tenant)
+        return
+    usado = reserva.valor if real is None else real
+    gasto_ia.avisar_acerto(engine, gasto_ia.Reserva(tenant, reserva.mes, reserva.valor), usado)
+
+
+def reservar(engine: Engine, coleta_id: uuid.UUID, falha: Falha) -> gasto_ia.Reserva | None:
+    """Coleta do Bradesco, que segue com o dono do banco: grava o passo e reserva a chamada (1 por
+    coleta, TETO_DIA por dia, em COMMIT próprio) e o gasto dela. Sem saldo no mês, só o passo."""
     with Session(engine) as db, db.begin():
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext('robo_diagnostico'))"))
         db.execute(
-            text(f"UPDATE {tabela} SET passo = :passo WHERE id = :id"),
-            {"id": execucao_id, "passo": _passo(falha)},
+            text("UPDATE coletas_bradesco SET passo = :passo WHERE id = :id"),
+            {"id": coleta_id, "passo": _passo(falha)},
         )
         if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
             return None
         valor = gasto_ia.pior_caso(MODELO, SISTEMA + _pedido(falha), MAX_TOKENS)
         with db.begin_nested() as ponto:
             tenant = db.execute(
-                text(RESERVAR.format(t=tabela)), {"id": execucao_id, "teto": TETO_DIA}
+                text(RESERVAR.format(t="coletas_bradesco")), {"id": coleta_id, "teto": TETO_DIA}
             ).scalar_one_or_none()
             if tenant is None:
                 return None
@@ -303,6 +391,26 @@ def reservar(
     if reserva is None:
         gasto_ia.avisar_limite(engine, tenant)
     return reserva
+
+
+def _gravar_coleta(
+    engine: Engine,
+    coleta_id: uuid.UUID,
+    dados: dict[str, object],
+    reserva: gasto_ia.Reserva,
+    real: Decimal | None,
+) -> None:
+    real = reserva.valor if real is None else real  # sem o uso, conta a reserva toda
+    with Session(engine) as db, db.begin():
+        db.execute(
+            text(
+                "UPDATE coletas_bradesco SET diagnostico = CAST(:d AS jsonb)"
+                " || jsonb_build_object('em', diagnostico->'em') WHERE id = :id"
+            ),
+            {"id": coleta_id, "d": json.dumps(dados)},
+        )
+        gasto_ia.acertar(db, reserva, real)
+    gasto_ia.avisar_acerto(engine, reserva, real)
 
 
 def diagnosticar_execucao(
@@ -315,24 +423,25 @@ def diagnosticar_execucao(
     """Falha final de um robô (execução ou coleta): grava passo e diagnóstico; nunca levanta.
     Quem chama só sabe se gravou: a indicação vai para a tela, não volta para o robô."""
     try:
-        reserva = reservar(engine, execucao_id, falha, tabela)
+        reserva = (
+            _reservar_execucao(engine, execucao_id, falha)
+            if tabela == "robo_execucoes"
+            else reservar(engine, execucao_id, falha)
+        )
         if reserva is None:
             return False
         diagnostico, real = chamar(falha, cliente)
-        dados = {**diagnostico.model_dump(), "estado": "ok"} if diagnostico else {"estado": "erro"}
-        with Session(engine) as db, db.begin():
-            db.execute(
-                text(
-                    f"UPDATE {tabela} SET diagnostico = CAST(:d AS jsonb)"
-                    " || jsonb_build_object('em', diagnostico->'em') WHERE id = :id"
-                ),
-                {"id": execucao_id, "d": json.dumps(dados)},
-            )
-            real = reserva.valor if real is None else real  # sem o uso, conta a reserva toda
-            gasto_ia.acertar(db, reserva, real)
-        gasto_ia.avisar_acerto(engine, reserva, real)
+        dados: dict[str, object] = (
+            {**diagnostico.model_dump(), "estado": "ok"} if diagnostico else {"estado": "erro"}
+        )
+        if isinstance(reserva, ReservaExecucao):
+            if not _gravar_execucao(engine, execucao_id, dados, reserva, real):
+                diagnostico = None
+            _avisar_gasto(engine, execucao_id, reserva, real)
+        else:
+            _gravar_coleta(engine, execucao_id, dados, reserva, real)
     except Exception as erro:  # noqa: BLE001 — o diagnóstico nunca derruba o robô
-        log.warning("diagnóstico IA %s: não gravado (%s)", execucao_id, type(erro).__name__)
+        log.warning("diagnóstico IA %s: não gravado (%s)", execucao_id, codigo_sql(erro))
         return False
     if diagnostico and diagnostico.seletor_proposto:
         log.info("diagnóstico IA %s: seletor proposto para o gestor", execucao_id)

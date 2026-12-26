@@ -1066,6 +1066,53 @@ def _ids(owner_engine: Engine) -> tuple[uuid.UUID, uuid.UUID]:
     return linha.tenant_id, linha.id
 
 
+@pytest.mark.parametrize(
+    "primeira_trava",
+    [
+        "SELECT pg_advisory_xact_lock(hashtextextended("
+        "format('cadastro:%s:%s', tenant_id, cnpj), 0)) FROM pedido_seguradoras",
+        # editar o pedido e gerar o link travam o pedido e depois o par, sem a trava do CNPJ
+        "SELECT 1 FROM pedidos_cadastro FOR UPDATE",
+    ],
+    ids=["cnpj", "pedido"],
+)
+def test_sondagem_que_conclui_trava_o_par_por_ultimo(
+    par: str, owner_engine: Engine, primeira_trava: str
+) -> None:
+    """#541: a equipe e o portal travam o CNPJ ou o pedido e depois o par; a sondagem na ordem
+    inversa dava deadlock."""
+    _enviado(owner_engine)
+    ids = _ids(owner_engine)
+    erros: list[BaseException] = []
+
+    def sondagem() -> None:
+        try:
+            robo.registrar_sondagem(
+                owner_engine, *ids, "ja_cadastrado",
+                {**FIXOS, "sondagem_conclui_sozinha": True},
+            )  # fmt: skip
+        except BaseException as erro:  # noqa: BLE001 — conferido na thread principal
+            erros.append(erro)
+
+    fio = threading.Thread(target=sondagem)
+    with owner_engine.connect() as outra, outra.begin():
+        outra.execute(text(primeira_trava))
+        fio.start()
+        limite = time.monotonic() + 10
+        while not _owner(
+            owner_engine,
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+            " AND :pid = ANY (pg_blocking_pids(pid))",
+            pid=outra.scalar(text("SELECT pg_backend_pid()")),
+        ).scalar_one():
+            assert time.monotonic() < limite, "a sondagem não chegou a esperar a trava"
+            time.sleep(0.05)
+        outra.execute(text("SELECT 1 FROM pedido_seguradoras FOR UPDATE"))
+    fio.join(timeout=10)
+    assert not fio.is_alive() and not erros, erros
+    assert status_par(owner_engine, par)[0] == "concluido"
+
+
 def test_sondagem_respeita_limite_diario(
     par: str, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

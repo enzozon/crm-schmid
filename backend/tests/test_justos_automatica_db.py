@@ -373,6 +373,7 @@ def test_migracao_desce_e_sobe(
     p = ativar(owner_engine, time_a, portal)
     novas = funcoes()
     try:
+        sql(owner_engine, "DELETE FROM justos_provas")  # senão a 0102 recusa
         alembic("downgrade", "0084")
         antigas = funcoes()
         assert (
@@ -386,7 +387,7 @@ def test_migracao_desce_e_sobe(
                 conn.execute(text(f"SELECT {funcao}(:i)"), {"i": p.id})
     finally:
         alembic("upgrade", "head")
-    assert len(antigas) == len(novas) - 5  # as quatro da 0091 e publicar_meses
+    assert len(antigas) == len(novas) - 6  # as da 0091, publicar_meses e a da 0116
     assert funcoes() == novas
     assert oficiais(owner_engine, time_a)[ABERTA] == p.id
     assert estado(time_a)["publicar_automatico"] is False

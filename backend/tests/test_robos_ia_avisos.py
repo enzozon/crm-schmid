@@ -386,6 +386,19 @@ def _gravado(owner_engine: Engine, id: uuid.UUID) -> Any:
         ).one()
 
 
+def _ocupar_o_dia(owner_engine: Engine, tenant_id: uuid.UUID, par: str, usadas: int) -> None:
+    """O limite do dia é fixo no banco: ocupa as vagas em vez de trocar o limite."""
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO robo_execucoes (tenant_id, par_id, situacao, concluido_em,"
+                " diagnostico) SELECT :t, :p, 'revisao_manual', now(),"
+                " jsonb_build_object('estado', 'erro', 'em', now()) FROM generate_series(1, :n)"
+            ),
+            {"t": tenant_id, "p": par, "n": usadas},
+        )
+
+
 def test_diagnostico_limites_e_rotas(
     par: str, equipe: dict[str, Pessoa], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -396,7 +409,7 @@ def test_diagnostico_limites_e_rotas(
     assert tuple(_gravado(owner_engine, primeira)) == ("empresa", None)  # passo sem chave
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-ficticia")
-    monkeypatch.setattr(diagnostico, "TETO_DIA", 2)
+    _ocupar_o_dia(owner_engine, tenant_id, par, diagnostico.TETO_DIA - 2)
     cliente = _resposta(_texto(IA_OK))
     assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente)
     assert diagnostico.diagnosticar_execucao(owner_engine, primeira, FALHA, cliente) is False
@@ -959,3 +972,120 @@ def test_canario_leva_a_seguradora_no_aviso_no_erro_e_no_cartao(
     c = cartao()
     assert (c["canario_falhas"], c["estado"]) == ([], "no_ar")
     assert c["ultimo_erro"]["resolvida"] is True
+
+
+def _manutencao_cli(tenant: uuid.UUID, ate: str | None) -> None:
+    args = ["coleta-manutencao", "--tenant", str(tenant)]
+    assert cli.main(args + (["--ate", ate] if ate else [])) == 0
+
+
+@pytest.mark.parametrize(
+    ("ate", "texto"),
+    [
+        ("2026-12-27", "Bradesco em manutenção até 27/12"),
+        (None, "Bradesco em manutenção"),
+    ],
+)
+def test_manutencao_avisa_uma_vez_e_login_depois_avisa(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    ate: str | None,
+    texto: str,
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    textos: list[str] = []
+
+    def enviar(mensagem: str, _cliente: object = None) -> bool:
+        textos.append(mensagem)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    # queda de login já avisada antes da manutenção
+    _coleta(owner_engine, tenant_id, "precisa_login", 60)
+    avisos.verificar(owner_engine, cliente)
+    assert any("precisa de login" in t for t in textos)
+    textos.clear()
+    _avisos_antigos(owner_engine, 50)
+
+    _manutencao_cli(tenant_id, ate)
+    _manutencao_cli(tenant_id, ate)  # o keep-alive repete a cada 10 min
+    with owner_engine.connect() as conn:
+        total = conn.execute(
+            text("SELECT count(*) FROM coletas_bradesco WHERE situacao='manutencao'")
+        ).scalar_one()
+    assert total == 1
+    avisos.verificar(owner_engine, cliente)
+    avisos.verificar(owner_engine, cliente)
+    assert textos == [f"{texto}\n{avisos.LINK}"]
+    textos.clear()
+
+    _coleta(owner_engine, tenant_id, "precisa_login", 0)
+    assert avisos.avisar(owner_engine, tenant_id, "bradesco", "precisa_login", "login", cliente)
+    assert len(textos) == 1
+
+
+def test_manutencao_longa_cala_o_atraso_e_a_volta_avisa(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    textos: list[str] = []
+
+    def enviar(mensagem: str, _cliente: object = None) -> bool:
+        textos.append(mensagem)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    dia = 24 * 60
+    _coleta(owner_engine, tenant_id, "concluida", 12 * dia)
+    _coleta(owner_engine, tenant_id, "manutencao", 3 * dia)
+
+    def sessao(resultado: str) -> None:
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO robo_batimentos (robo, etapa, resultado)"
+                    " VALUES ('bradesco', 'sessao', :r)"
+                    " ON CONFLICT (robo, etapa) DO UPDATE SET resultado = :r, ultimo_em = now()"
+                ),
+                {"r": resultado},
+            )
+
+    # a linha da coleta tem mais de 24 h, mas o keep-alive ainda vê a manutenção
+    sessao("manutencao")
+    avisos.verificar(owner_engine, cliente)
+    assert textos == []
+    sessao("ok")
+    avisos.verificar(owner_engine, cliente)
+    assert any("sem coleta concluída" in t for t in textos)
+
+
+@pytest.mark.parametrize("volta", ["concluida", "parcial"])
+def test_depois_da_manutencao_a_volta_avisa_e_a_proxima_manutencao_tambem(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch, volta: str
+) -> None:
+    tenant_id = equipe["gestor"].tenant
+    cliente = _telegram_configurado(monkeypatch)
+    textos: list[str] = []
+
+    def enviar(mensagem: str, _cliente: object = None) -> bool:
+        textos.append(mensagem)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
+    _coleta(owner_engine, tenant_id, "manutencao", 60)
+    avisos.verificar(owner_engine, cliente)
+    assert len(textos) == 1 and "voltou" not in textos[0]
+    _avisos_antigos(owner_engine, 50)
+    textos.clear()
+
+    _coleta(owner_engine, tenant_id, volta, 30)
+    avisos.verificar(owner_engine, cliente)
+    assert any("voltou a funcionar" in t for t in textos) == (volta == "concluida")
+    textos.clear()
+
+    _coleta(owner_engine, tenant_id, "manutencao", 10)
+    avisos.verificar(owner_engine, cliente)
+    assert [t for t in textos if "em manutenção" in t]

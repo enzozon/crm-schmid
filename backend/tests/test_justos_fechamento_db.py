@@ -28,7 +28,7 @@ from tests.test_justos_coleta_db import (
     outro_dia,
     portal,  # noqa: F401
 )
-from tests.test_justos_coletor import bruto
+from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_coletor import linha as linha_portal
 from tests.test_justos_db import ABERTA, ANTERIOR, FECHADA, importar, montar, sql
 from tests.test_metas_c1 import HOJE, Time, time_a, time_b  # noqa: F401
@@ -71,7 +71,8 @@ class Cenario:
         emissoes: Emissoes | list[dict[str, Any]] | Exception,
         lista: Any = "vigentes",
     ) -> bool:
-        """`emissoes` também aceita as linhas cruas do extrato (cobrança e estorno da mensal)."""
+        """`emissoes` também aceita as linhas cruas do extrato (cobrança e estorno). A anual do
+        dicionário tem só a parcela 1 cobrada, ou todas se `lista` a traz cancelada."""
         if not isinstance(quando, datetime):
             quando = datetime(quando.year, quando.month, quando.day, 8, tzinfo=FUSO)
         agora = quando
@@ -90,8 +91,11 @@ class Cenario:
                 emissoes
                 if isinstance(emissoes, list)
                 else [
-                    linha_portal(a, valor, str(dia), (1, n), "7.77")
+                    li
                     for a, (dia, valor, n) in emissoes.items()
+                    for li in pagas(a, valor, str(dia), n, comissao="7.77")[
+                        : n if isinstance(lista, dict) and lista.get(a) == "cancelada" else 1
+                    ]
                 ]
             )
             self.portal(
@@ -295,6 +299,34 @@ def test_mensal_que_muda_de_mes_segura_desde_o_mes_em_que_contava(novembro: Cena
     assert c.aberta == NOV
     assert c.coletar(date(2026, 12, 2), [ANUAL_NOV, *MENSAL_NOV, OUTUBRO]) is True
     assert (c.aberta, c.nas_metas(NOV), c.nas_metas(DEZ)) == (DEZ, 13000, 0)
+
+
+def test_emitida_do_mes_com_mensal_a_conferir_nao_confere(novembro: Cenario) -> None:
+    c = novembro
+
+    def selo(medida: str, mes: date = NOV) -> tuple[Any, ...]:
+        [r] = sql(
+            c.engine,
+            "SELECT situacao,motivo,arquivo,banco FROM conferencias"
+            " WHERE tenant_id=:t AND mes=:m AND medida=:d",
+            t=c.time.tenant,
+            m=mes,
+            d=medida,
+        )
+        return tuple(r)
+
+    assert c.coletar(date(2026, 11, 25), [ANUAL_NOV, MENSAL_NOV[0], OUTUBRO]) is True
+    assert selo("emitida") == ("confere", None, 13000, 13000)
+    # a cobrança de novembro sumiu e outubro está ilegível: a venda falta no arquivo e no CRM
+    assert c.coletar(date(2026, 12, 1), [ANUAL_NOV, MENSAL_NOV[1], *ILEGIVEL]) is True
+    assert (c.aberta, c.nas_metas(NOV)) == (NOV, 10000)
+    assert selo("emitida") == ("parcial", "historico_incompleto", 10000, 10000)
+    assert selo("emissoes") == ("parcial", "historico_incompleto", 1, 1)
+    assert selo("liquida")[0] == "parcial"
+    # o portal voltou ao normal
+    assert c.coletar(date(2026, 12, 2), [ANUAL_NOV, *MENSAL_NOV, OUTUBRO]) is True
+    assert (c.aberta, c.nas_metas(NOV)) == (DEZ, 13000)
+    assert selo("emitida") == ("confere", None, 13000, 13000)
 
 
 def fechar_como_antes(c: Cenario) -> None:
@@ -524,7 +556,8 @@ def test_sem_conferir_as_apolices_guardadas_nao_fecha(dezembro: Cenario) -> None
     c.mp.delenv(apolices.SEGREDO)
     assert c.coletar(UTIL, encolhida, {"a": "cancelada"}) is True
     assert c.aberta == DEZ
-    [(motivo, aviso)] = c.portal.avisos
+    [(motivo, aviso), (sem_prova, _)] = c.portal.avisos
+    assert sem_prova == "justos_prova"
     assert motivo == "justos_apolices" and "12/2026 continua aberto" in aviso
     c.mp.setenv(apolices.SEGREDO, "segredo-ficticio-" * 2)
     assert c.coletar(date(2027, 1, 5), encolhida, {"a": "cancelada"}) is True
@@ -739,7 +772,11 @@ def alembic(*args: str) -> None:
     assert r.returncode == 0, r.stderr
 
 
-def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
+def test_0093_preserva_mes_fechado_e_permissoes(
+    dezembro: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a descida passa pela 0096, que recusa quando há corretora guardada
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     c = dezembro
     assert c.coletar(UTIL, UMA) is True
     assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
@@ -747,6 +784,7 @@ def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
         WHERE oid='public.justos_fechar(uuid,uuid,text)'::regprocedure"""
     antes = sql(c.engine, permissoes)
     funcoes = sql(c.engine, FUNCOES)
+    sql(c.engine, "DELETE FROM justos_provas")  # senão a 0102 recusa
     try:
         alembic("downgrade", "0092")
         assert (c.aberta, c.nas_metas(DEZ)) == (JAN, 10000)
@@ -759,7 +797,11 @@ def test_0093_preserva_mes_fechado_e_permissoes(dezembro: Cenario) -> None:
     assert (c.aberta, c.nas_metas(DEZ)) == (date(2027, 2, 1), 10000)
 
 
-def test_0111_desce_e_sobe_sem_mexer_no_que_esta_aberto(novembro: Cenario) -> None:
+def test_0111_desce_e_sobe_sem_mexer_no_que_esta_aberto(
+    novembro: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a descida passa pela 0102 e pela 0096, que recusam quando há prova ou corretora guardada
+    monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
     c = novembro
     assert c.coletar(date(2026, 12, 1), [ANUAL_NOV, *MENSAL_NOV, *ILEGIVEL]) is True
     permissoes = "SELECT proowner,prosecdef,proacl::text,proconfig FROM pg_proc"
@@ -783,7 +825,8 @@ def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) ->
         alembic("downgrade", "0090")
         antigas = sql(owner_engine, FUNCOES)
         assert sql(owner_engine, "SELECT to_regclass('justos_fechamentos')")[0][0] is None
-        assert len(novas) - len(antigas) == 4
+        assert "justos_conferencia_antiga" in {f[0] for f in novas} - {f[0] for f in antigas}
+        assert len(novas) - len(antigas) == 5
         usa = "SELECT 1 FROM pg_proc WHERE proname LIKE 'justos%' AND prosrc ~ 'justos_abertura'"
         assert sql(owner_engine, usa) == []
     finally:

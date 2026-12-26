@@ -874,7 +874,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 #### ColetaBradesco
 
 - `id` (texto (uuid); obrigatório).
-- `situacao` (texto (`pendente` ou `rodando` ou `concluida` ou `precisa_login` ou `erro`); obrigatório).
+- `situacao` (texto (`pendente` ou `rodando` ou `concluida` ou `parcial` ou `precisa_login` ou `manutencao` ou `erro`); obrigatório).
 - `pedido_por_nome` (texto ou nulo; obrigatório).
 - `criado_em` (texto (date-time) ou nulo; obrigatório).
 - `iniciado_em` (texto (date-time) ou nulo; obrigatório).
