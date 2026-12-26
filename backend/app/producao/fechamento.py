@@ -117,8 +117,12 @@ class _Linha:
                 situacao, motivo = "sem_prova", "conferencia_antiga"
             elif self.sem_metas:
                 situacao, motivo = "sem_prova", self.sem_metas
-        elif self.sem_metas == "mais_de_um_comercial":
-            motivo = self.sem_metas  # o da conferência segue em motivo_conferencia
+        if self.sem_metas == "mais_de_um_comercial":
+            # Sem o valor na tela, só o motivo conta que as Metas divergem. O da conferência segue
+            # em motivo_conferencia.
+            motivo = (
+                "metas_diferente_e_mais_de_um_comercial" if self.metas_divergem else self.sem_metas
+            )
         return MedidaFechamento(
             medida=self.medida,
             periodo=self.periodo,
@@ -243,9 +247,6 @@ def _por_metas_bradesco(
     """O lado das Metas, no produto `nome`. `leitura`: o que a spec 058 concluiu, se for BI."""
     if acumulado.dono is None:
         linha.sem_metas = "sem_vinculo"
-    elif acumulado.outro:
-        # Só avisa: somar contaria duas vezes a leitura que trocou de comercial.
-        linha.sem_metas = "mais_de_um_comercial"
     elif acumulado.vendas:
         linha.sem_metas = "vendas_individuais"  # as Metas somam as vendas ao acumulado
     elif acumulado.data is None:
@@ -256,11 +257,15 @@ def _por_metas_bradesco(
         linha.metas = _valor(centavos, linha.medida)
         linha.sem_metas = "produto_fora_do_acumulado" if centavos is None else None
         if linha.metas is None or linha.crm is None or abs(linha.metas - linha.crm) <= CENTAVO:
-            return
-        if referencia and acumulado.data < referencia:
+            pass
+        elif referencia and acumulado.data < referencia:
             linha.sem_metas = "acumulado_de_dia_anterior"  # o CRM andou, as Metas ainda não
         else:
             linha.metas_divergem = True
+    if acumulado.dono and acumulado.outro:
+        # Esconde o valor, mas a divergência do dono continua travando. Somar contaria duas vezes a
+        # leitura que trocou de comercial.
+        linha.metas, linha.sem_metas = None, "mais_de_um_comercial"
 
 
 def _bradesco(
@@ -372,7 +377,9 @@ def _partes(linhas: list[_Linha]) -> dict[str, str]:
     comuns = [li for li in linhas if li.medida != "comissao"]
     return {
         "crm": _impressao(conferencia(li) for li in comuns),
-        "metas": _impressao((*chave(li), li.metas, li.metas_divergem) for li in comuns),
+        "metas": _impressao(
+            (*chave(li), li.metas, li.metas_divergem, li.sem_metas) for li in comuns
+        ),
         "comissao": _impressao(
             (*conferencia(li), li.metas) for li in linhas if li.medida == "comissao"
         ),

@@ -737,7 +737,8 @@ def test_mais_de_um_comercial_nao_esconde_o_que_a_conferencia_apontou(
     )
     s = da(ler(editor, COMPETENCIA), "bradesco")
     auto = medida(s, *AUTO)
-    assert estado(auto) == ("diverge", "mais_de_um_comercial")
+    # o valor do CRM mudou: diverge do arquivo e também das Metas
+    assert estado(auto) == ("diverge", "metas_diferente_e_mais_de_um_comercial")
     assert auto["motivo_conferencia"] == "diferente"
     assert marcar(editor, COMPETENCIA, s).status_code == 409
     # mês sem arquivo: os dois motivos também
@@ -746,6 +747,66 @@ def test_mais_de_um_comercial_nao_esconde_o_que_a_conferencia_apontou(
     auto = medida(da(ler(editor, FECHADA), "bradesco"), *AUTO)
     assert estado(auto) == ("sem_prova", "mais_de_um_comercial")
     assert (auto["metas"], auto["motivo_conferencia"]) == (None, "sem_arquivo")
+
+
+@pytest.mark.parametrize("caso", ["acumulado", "leitura"])
+def test_mais_de_um_comercial_nao_destrava_o_que_diverge(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    hoje_e(monkeypatch, ABRIL)
+    vigencia(owner_engine, time_a)
+    assert vincular_bradesco(time_a, "--automatico", "on" if caso == "acumulado" else "off") == 0
+    ident = bi(owner_engine, time_a)
+    esperada = "aplicada" if caso == "acumulado" else "conferencia"
+    assert sinc(owner_engine, time_a, ident, "2027-03-10") == esperada
+    if caso == "acumulado":
+        acumular(owner_engine, time_a, date(2027, 3, 11), auto=20010)
+    else:
+        sql(
+            owner_engine,
+            "UPDATE metas_leituras_coleta SET produtos=jsonb_set(produtos,'{auto}','20010')"
+            " WHERE importacao_producao_id=:i",
+            i=ident,
+        )
+    editor = time_a.cliente("editor")
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert medida(s, *AUTO)["situacao"] == "diverge"
+    assert marcar(editor, COMPETENCIA, s).status_code == 409
+
+    # basta o outro ter um acumulado, mesmo zerado
+    zerado = {"auto": 0, "residencial": 0, "demais_re": 0} if caso == "acumulado" else {}
+    acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi", **zerado)
+    r = editor.get(ROTA, params={"mes": str(COMPETENCIA)})
+    s = da(r.json(), "bradesco")
+    auto = medida(s, *AUTO)
+    assert estado(auto) == ("diverge", "metas_diferente_e_mais_de_um_comercial")
+    assert (auto["metas"], auto["motivo_conferencia"]) == (None, "resumo_nao_cobre")
+    assert "200.1" not in r.text
+    # o produto que não diverge só avisa
+    residencial = medida(s, "producao", "mes", "residencial")
+    assert estado(residencial) == ("sem_prova", "mais_de_um_comercial")
+    recusa = marcar(editor, COMPETENCIA, s)
+    assert recusa.status_code == 409 and "diverge" in recusa.json()["detail"]
+    assert marcas(owner_engine) == 0
+
+
+def test_outro_comercial_depois_da_marca_acende_mudou(
+    time_a: Time, owner_engine: Engine, bradesco: uuid.UUID
+) -> None:
+    sql(owner_engine, "DELETE FROM metas_acumulados")  # a dona não tem valor: só o motivo troca
+    editor, gestor = time_a.cliente("editor"), time_a.cliente("gestor")
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("sem_prova", "acumulado_ausente")
+    assert marcar(editor, COMPETENCIA, s).json()["marca"]["mudou"] is False
+    antes = gestor.get(ROTA, params={"mes": str(COMPETENCIA)}).json()
+    assert da(antes, "bradesco")["marca"]["mudou"] is False
+
+    acumular(owner_engine, time_a, date(2027, 3, 12), quem="davi")
+    s = da(ler(editor, COMPETENCIA), "bradesco")
+    assert estado(medida(s, *AUTO)) == ("sem_prova", "mais_de_um_comercial")
+    assert s["marca"]["mudou"] is True
+    # quem não edita as Metas não percebe nada
+    assert gestor.get(ROTA, params={"mes": str(COMPETENCIA)}).json() == antes
 
 
 def test_bradesco_sem_dono_e_sem_vinculo(

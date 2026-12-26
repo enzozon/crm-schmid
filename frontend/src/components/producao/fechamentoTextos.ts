@@ -58,6 +58,7 @@ const MOTIVO: Record<string, string> = {
   metas_em_conferencia: 'As Metas leram o arquivo, mas ainda não publicaram.',
   manual_existente: 'O valor das Metas foi lançado à mão.',
   mais_de_um_comercial: 'As Metas têm Bradesco neste mês em nome de outro comercial, além do que recebe a coleta. Confira no relatório das Metas se o mesmo valor não foi contado duas vezes.',
+  metas_diferente_e_mais_de_um_comercial: 'O valor nas Metas do comercial que recebe a coleta é diferente do valor do CRM. As Metas também têm Bradesco neste mês em nome de outro comercial. Confira no relatório das Metas se o mesmo valor não foi contado duas vezes.',
   sem_vinculo: 'A leitura das Metas não tem comercial vinculado.',
   vinculo_desabilitado: 'O vínculo do comercial nas Metas está desligado.',
   competencia_fechada: 'O mês já estava fechado quando as Metas leram o arquivo.',

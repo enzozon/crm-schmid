@@ -110,6 +110,21 @@ describe('Fechamento mensal', () => {
     expect(await botao()).toBeEnabled();
   });
 
+  it('com mais de um comercial e as Metas diferentes mostra os dois motivos, sem valor, e trava', async () => {
+    const producao = medida('producao', {
+      periodo: 'mes', produto: 'auto', portal: null, metas: null, situacao: 'diverge',
+      motivo: 'metas_diferente_e_mais_de_um_comercial', motivo_conferencia: 'resumo_nao_cobre',
+    });
+    abrir([{ ...justos([producao]), seguradora: 'bradesco' }]);
+    const linha = await screen.findByRole('row', { name: /Produção do mês, Auto/ });
+    expect(linha).toHaveTextContent('Diverge');
+    expect(linha).toHaveTextContent('é diferente do valor do CRM.');
+    expect(linha).toHaveTextContent('em nome de outro comercial');
+    expect(linha).toHaveTextContent('O arquivo não traz o total desta medida.');
+    expect(linha).not.toHaveTextContent(/Metas: R\$/);
+    expect(await botao()).toBeDisabled();
+  });
+
   it('na recusa mostra o motivo e lê os números de novo', async () => {
     const detail = 'Os números mudaram. Confira de novo antes de marcar';
     const chamadas = abrir([justos([medida('emitida')])], { envio: { status: 409, corpo: { detail } } });
