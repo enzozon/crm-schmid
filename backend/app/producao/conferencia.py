@@ -161,9 +161,11 @@ def _ler_justos(db: Session, tenant: UUID, mes: date, editor: bool) -> _Leitura:
     posicao = db.execute(text(POSICAO_JUSTOS), {"t": tenant, "m": mes}).first()
     valores = _medidas_justos(posicao.mes) if posicao else {}
     for li in linhas:
-        if li.medida in valores and (li.antiga or li.crm is None):
+        # Também a de outro titular, que `antiga` não vê.
+        outra = li.antiga or (posicao is not None and li.posicao not in (None, posicao.id))
+        if li.medida in valores and (outra or li.crm is None):
             # A conferência gravada é de outra posição: vale o que o CRM mostra agora, sem prova.
-            li.situacao, li.motivo = "sem_prova", "conferencia_antiga" if li.antiga else li.motivo
+            li.situacao, li.motivo = "sem_prova", "conferencia_antiga" if outra else li.motivo
             li.portal = li.segundo_calculo = None
             li.crm = _valor(valores[li.medida], li.medida)
             li.metas_divergem = None not in (li.crm, li.metas) and li.crm != li.metas
@@ -266,10 +268,6 @@ FALTA_PROVA = {
     "cancelamentos_sem_conferir": "A coleta não conferiu os cancelamentos.",
     "historico_incompleto": "Falta ler um mês do histórico.",
 }
-CONFERIDA_JUSTOS = """
-SELECT importacao_id FROM conferencias
- WHERE tenant_id = :t AND seguradora = 'justos' AND mes = :m AND medida = 'liquida'
-"""
 
 
 def _exigir_prova(ctx: Contexto, mes: date, posicao: UUID, vai: Decimal | None) -> None:
@@ -283,7 +281,7 @@ def _exigir_prova(ctx: Contexto, mes: date, posicao: UUID, vai: Decimal | None) 
     elif item.estado in ("fora", "falta_conferir") or lido.cabeca.situacao != "confere":
         motivo = item.motivo if item.estado != "nao_bate" else lido.cabeca.motivo
         falta = FALTA_PROVA.get(motivo or "", "O valor ainda não foi confirmado com o portal.")
-    elif ctx.sql(CONFERIDA_JUSTOS, t=ctx.tenant, m=mes).scalar_one() != posicao:
+    elif lido.cabeca.posicao != posicao:
         falta = "A leitura que iria para as Metas não é a conferida."
     elif vai != item.crm:
         falta = "O valor que ficaria nas Metas não é o que o CRM mostra."

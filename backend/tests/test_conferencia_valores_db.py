@@ -648,7 +648,10 @@ def test_posicao_de_outro_titular_nao_e_a_conferida(time_a: Time, owner_engine: 
     editor = time_a.cliente("editor")
     r = importar(editor, time_a, montar({ABERTA: 77700}, idade=1), "davi")
     assert r.status_code == 200, r.text
-    assert "não é a conferida" in recusa(editor)
+    item = da(ler(editor, ABERTA), "justos")
+    assert estado(item) == ("falta_conferir", "conferencia_antiga")
+    assert (item["valor"], item["portal"], item["acao"]) == ("777.00", None, None)
+    assert "Houve coleta depois da última conferência" in recusa(editor)
     assert nas_metas(owner_engine) == []
 
 
