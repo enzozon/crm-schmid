@@ -1,0 +1,168 @@
+"""Sorteio do desconto da Justos (spec 052, #557) contra a conta simples escrita aqui. Banco e
+arquivos em memória, só dados fictícios."""
+
+import random
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from itertools import accumulate
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+from app.justos import apolices, prova
+from app.justos.coletor import FUSO, Extrato, Linha, apurar, meses_ate
+
+DEZ, JAN = date(2026, 12, 1), date(2027, 1, 1)
+VENDA = datetime(2026, 12, 10, 12, tzinfo=FUSO)
+PARCELAS, VALOR, TENANT = 3, 50, UUID(int=1)
+Estornos = dict[int, int]  # parcela e valor
+
+
+class Banco:
+    """Só as consultas de `_conciliar`."""
+
+    def __init__(self) -> None:
+        self.apolice: dict[str, Any] = {}
+        self.dias: dict[date, int] = defaultdict(int)
+        self.provas: list[Any] = []
+
+    def execute(self, comando: Any, p: Any) -> Any:
+        sql = " ".join(str(comando).split())
+        if sql.startswith("SELECT a.codigo"):
+            dias = {str(d): x for d, x in self.dias.items()}
+            return [SimpleNamespace(**self.apolice, dias=dias)] if self.apolice else []
+        if sql.startswith("SELECT lida_em"):
+            return self.provas
+        if sql.startswith("INSERT INTO justos_apolices AS a"):
+            [li] = p
+            self.apolice = {
+                "codigo": li["c"],
+                "emissao": li["d"],
+                "parcelas_originais": li["p"],
+                "emitido_centavos": li["e"],
+                "a_conferir": li["a"],
+                "diferenca_regra": li["dr"],
+                "conferida_em": li["f"],
+            }
+        elif sql.startswith("INSERT INTO justos_apolices_movimentos"):
+            for li in p:
+                self.dias[li["d"]] += li["v"]
+        else:
+            assert sql.startswith("UPDATE justos_apolices SET a_conferir='fora_do_extrato'")
+        return None
+
+
+class Portal:
+    def __init__(self, mp: pytest.MonkeyPatch) -> None:
+        self.banco, self.arquivos, self.abertura = Banco(), {}, DEZ  # type: ignore[var-annotated]
+        mp.setattr(prova, "ler", lambda _, sha256: self.arquivos.get(sha256))
+
+    def coletar(self, dia: date, estornos: Estornos, situacao: Any) -> dict[date, int]:
+        agora = datetime(dia.year, dia.month, dia.day, 8, tzinfo=FUSO)
+        linhas = [
+            Linha("annual", "a", Decimal(x), None, VENDA.date(), VENDA, (n, PARCELAS), None)
+            for n, x in [
+                *((n + 1, VALOR) for n in range(PARCELAS)),
+                *((n, -x) for n, x in estornos.items()),
+            ]
+        ]
+        extratos = [
+            Extrato(m, x, len(x), sum((li.premio for li in x), Decimal(0)), Decimal(0), True)
+            for m in meses_ate(dia)
+            for x in [linhas if m == DEZ else []]
+        ]
+        conhecidas = {"a": VENDA.date()} if self.banco.apolice else {}
+        apolices._conciliar(
+            self.banco, TENANT, b"x" * 32, extratos,  # type: ignore[arg-type]
+            apurar(extratos, dia, self.abertura, conhecidas), {"a": situacao}, agora,
+            self.abertura, False,
+        )  # fmt: skip
+        for e in extratos:
+            nome = f"{agora}:{e.mes}"
+            self.arquivos[nome] = prova.conteudo(e, None, b"x" * 32, TENANT, {})
+            self.banco.provas.append(SimpleNamespace(lida_em=agora, mes=e.mes, sha256=nome))
+        return {d: x for d, x in self.banco.dias.items() if x}
+
+
+def conta_simples(historia: list[tuple[date, Estornos | None]]) -> dict[date, int]:
+    """O desconto de cada dia com tudo aberto. De cada estorno vale o menor valor daquele dia até
+    hoje ou até a reativação (None), que devolve no dia dela o que estava descontado."""
+    saida: dict[date, int] = {}
+    trechos: list[list[tuple[date, Estornos | None]]] = [[]]
+    for coleta in historia:
+        trechos[-1].append(coleta)
+        if coleta[1] is None:
+            trechos.append([])
+    for trecho in trechos:
+        antes = 0
+        vistos = [e for _, e in trecho if e is not None]
+        for i, (dia, estornos) in enumerate(trecho):
+            total = 0
+            if estornos is not None:
+                total = sum(min(e.get(n, 0) for e in vistos[i:]) for n in estornos) * 100
+            saida[dia] = total - antes
+            antes = total
+    return {d: x for d, x in saida.items() if x}
+
+
+def sortear(r: random.Random, estornos: Estornos, dia: date) -> tuple[Estornos, Any]:
+    """Some, volta, cresce ou diminui; às vezes a apólice é reativada."""
+    novos = dict(estornos)
+    for _ in range(r.choice([0, 1, 1, 2])):
+        parcela = r.randint(1, PARCELAS)
+        if valor := r.choice([0, 0, 20, VALOR, VALOR]):
+            novos[parcela] = valor
+        else:
+            novos.pop(parcela, None)
+    return novos, "ativa" if r.random() < 0.15 else "cancelada"
+
+
+def test_sorteio_com_o_mes_aberto_e_igual_a_conta_simples() -> None:
+    r = random.Random(557)
+    viu: set[str] = set()
+    for _ in range(400):
+        with pytest.MonkeyPatch.context() as mp:
+            p, historia, estornos = Portal(mp), [], {}  # type: ignore[var-annotated]
+            p.coletar(date(2026, 12, 20), {}, "ativa")
+            for n in range(9):
+                dia = date(2026, 12, 27) + timedelta(n)
+                antes, (estornos, situacao) = estornos, sortear(r, estornos, dia)
+                historia.append((dia, estornos if situacao == "cancelada" else None))
+                assert p.coletar(dia, estornos, situacao) == conta_simples(historia), historia
+                sumidos = {k for _, e in historia[:-1] if e for k in e} - antes.keys()
+                viu |= {situacao}
+                viu |= {"voltou"} if sumidos & estornos.keys() else set()
+                viu |= {"cresceu"} if any(x > antes.get(k, x) for k, x in estornos.items()) else viu
+    assert viu == {"ativa", "cancelada", "voltou", "cresceu"}
+
+
+def test_sorteio_com_a_virada_nunca_muda_mes_fechado() -> None:
+    r = random.Random(558)
+    for _ in range(400):
+        with pytest.MonkeyPatch.context() as mp:
+            p, estornos, antes = Portal(mp), {}, {}  # type: ignore[var-annotated]
+            p.coletar(date(2026, 12, 20), {}, "ativa")
+            reativada = False  # com dezembro fechado: nada dele segue descontado
+            for n in range(12):
+                dia = date(2026, 12, 29) + timedelta(n)
+                estornos, situacao = sortear(r, estornos, dia)
+                if n == 6:
+                    p.abertura = JAN
+                dias = p.coletar(dia, estornos, situacao)
+                if p.abertura == JAN:
+                    assert {d: x for d, x in dias.items() if d < JAN} == {
+                        d: x for d, x in antes.items() if d < JAN
+                    }
+                total, provado = sum(dias.values()), sum(estornos.values()) * 100
+                saldos = list(accumulate(x for _, x in sorted(dias.items())))
+                assert all(0 <= x <= PARCELAS * VALOR * 100 for x in saldos)
+                if situacao == "ativa":
+                    assert total == 0
+                    reativada = p.abertura == JAN
+                else:  # só o que ficou preso em mês fechado passa do provado
+                    preso = sum(x for d, x in dias.items() if d < p.abertura)
+                    assert provado <= total <= provado + (0 if reativada else preso)
+                antes = dias
