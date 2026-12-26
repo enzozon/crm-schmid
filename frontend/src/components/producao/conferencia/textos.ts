@@ -39,7 +39,7 @@ export function mesesDaLista(): string[] {
 const diaMes = (iso: string) => iso.slice(0, 10).split('-').reverse().slice(0, 2).join('/');
 
 export function textoConferido(iso: string | null): string {
-  if (!iso) return 'Sem horário de conferência: nenhum valor deste mês foi conferido.';
+  if (!iso) return 'Sem horário de conferência neste mês';
   const d = new Date(iso);
   const hora = `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`;
   return d.toDateString() === new Date().toDateString()

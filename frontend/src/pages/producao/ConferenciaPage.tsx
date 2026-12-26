@@ -189,7 +189,7 @@ export function ConferenciaPage() {
   const comLateral = larga && naoBatem.length + (vista ? 1 : 0) > 0;
 
   return (
-    <AppShell sectionTitle="Produção">
+    <AppShell sectionTitle="Conferência">
       <MotionConfig reducedMotion="user">
         <div className="conf">
           <header className="conf-topo">

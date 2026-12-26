@@ -53,7 +53,8 @@ describe('Conferência de valores', () => {
 
   it('mostra o percentual do servidor, quem não bate e o resto na sanfona', async () => {
     abrir({ 'GET ': () => json(lista([JUSTOS, YOUSE, MAPFRE, TOKIO, ZURICH])) });
-    expect(await screen.findByText('45,4%')).toBeInTheDocument();
+    // A primeira montagem carrega a página e o motion: com a suíte em paralelo passa de 6 s.
+    expect(await screen.findByText('45,4%', {}, { timeout: 25000 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '1 precisa de você' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^Justos: faltam R\$\s100,00 nas Metas$/ })).toBeInTheDocument();
     const tabela = screen.getByRole('table', { name: 'Valor por seguradora' });
@@ -126,6 +127,21 @@ describe('Conferência de valores', () => {
     await screen.findByText('45,4%');
     fireEvent.change(screen.getByRole('combobox', { name: 'Mês' }), { target: { value: mesesDaLista()[3] } });
     await waitFor(() => expect(vistos).toEqual([mesesDaLista()[1], mesesDaLista()[3]]));
+  });
+
+  it('o menu marca a Conferência, e não a Produção', async () => {
+    abrir({ 'GET ': () => json(lista([YOUSE])) });
+    const menu = await screen.findByRole('navigation', { name: 'Seções do sistema' });
+    expect(within(menu).getByRole('link', { name: 'Conferência' })).toHaveAttribute('aria-current', 'page');
+    expect(within(menu).getByRole('link', { name: 'Produção' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('a escolha de produção leva à conferência', async () => {
+    abrir({ 'GET ': () => json(lista([YOUSE])) });
+    const menu = await screen.findByRole('navigation', { name: 'Seções do sistema' });
+    fireEvent.click(within(menu).getByRole('link', { name: 'Produção' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Abrir conferência de valores →' }));
+    expect(await screen.findByRole('heading', { name: 'Conferência de valores' })).toBeInTheDocument();
   });
 
   it('frase não inventa número e diz quando sobra', () => {
