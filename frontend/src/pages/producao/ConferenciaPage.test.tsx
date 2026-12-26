@@ -133,6 +133,21 @@ describe('Conferência de valores', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('no computador já abre no primeiro problema, e "Ver onde" troca a seguradora', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1180px'), addEventListener() {}, removeEventListener() {} }));
+    const chamadas = abrir({
+      'GET ': () => json(lista([YOUSE, JUSTOS, BRADESCO])),
+      'GET /justos': () => json(detalhe(JUSTOS)),
+      'GET /bradesco': () => json(detalhe(BRADESCO)),
+    });
+    const lateral = await screen.findByRole('complementary', { name: 'Detalhe da seguradora' });
+    expect(await within(lateral).findByText('A origem dos dados não separa este valor por corretora.')).toBeInTheDocument();
+    expect(within(lateral).getByText('Justos')).toBeInTheDocument();
+    expect(chamadas.map((c) => c.rota)).not.toContain('GET /bradesco');
+    fireEvent.click(await verOnde('Bradesco'));
+    expect(await within(lateral).findByText('Bradesco')).toBeInTheDocument();
+  });
+
   it('sem divisão por corretora mostra o motivo, nunca lista vazia', async () => {
     abrir({ 'GET ': () => json(lista([JUSTOS])), 'GET /justos': () => json(detalhe(JUSTOS)) });
     fireEvent.click(await verOnde('Justos'));

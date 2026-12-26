@@ -188,7 +188,8 @@ export function ConferenciaPage() {
     { id: 'fora', estado: 'fora', titulo: `${fora.length} fora da conta`, lista: fora },
   ].filter((i) => i.lista.length > 0).map(({ lista, ...i }) => ({ ...i, conteudo: linhas(lista) }));
 
-  const vista = dados?.seguradoras.find((s) => s.seguradora === ver);
+  // No computador o painel ao lado nunca fica vazio: sem escolha, mostra o primeiro problema da lista.
+  const vista = dados?.seguradoras.find((s) => s.seguradora === ver) ?? (larga ? naoBatem[0] : undefined);
   const abrir = (s: Seguradora) => {
     setVer(s.seguradora);
     if (larga) lateral.current?.focus();
@@ -198,7 +199,7 @@ export function ConferenciaPage() {
       acao={larga ? undefined : acao(vista, true)} />
     : null;
   const vazia = dados?.seguradoras.length === 0;
-  const comLateral = larga && naoBatem.length + (vista ? 1 : 0) > 0;
+  const comLateral = larga && !!vista;
 
   return (
     <AppShell sectionTitle="Conferência">
@@ -239,7 +240,7 @@ export function ConferenciaPage() {
               </div>
               {comLateral ? (
                 <aside ref={lateral} className="conf-lateral" tabIndex={-1} aria-label="Detalhe da seguradora">
-                  {detalhe ?? <p className="conf-lateral-vazia">Toque em “Ver onde” para abrir uma seguradora.</p>}
+                  {detalhe}
                 </aside>
               ) : null}
             </div>
