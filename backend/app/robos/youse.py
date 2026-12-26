@@ -420,6 +420,11 @@ def divergencias(variaveis: Any, previa: Previa) -> list[str]:
 TEXTO_OU_COMENTARIO = re.compile(r'"""(?:\\"""|[\s\S])*?"""|"(?:\\.|[^"\\\r\n])*"|#[^\r\n]*')
 CAMINHO_SESSAO = re.compile(r"/(?:token|refresh|refresh[-_]token)/?$")
 CHAVES_SESSAO = frozenset({"grant_type", "refresh_token", "client_id", "scope"})
+# a sessão do portal é do Cognito: só este endereço, este alvo e estas chaves
+COGNITO = "cognito-idp.sa-east-1.amazonaws.com"
+ALVO_COGNITO = "AWSCognitoIdentityProviderService.InitiateAuth"
+CHAVES_COGNITO = frozenset({"ClientId", "AuthFlow", "AuthParameters"})
+PARAMETROS_COGNITO = frozenset({"REFRESH_TOKEN", "DEVICE_KEY"})
 
 
 def _sem_comentarios(query: str) -> str:
@@ -448,9 +453,37 @@ def _so_consulta(query: str) -> bool:
     return "query" in tipos and set(tipos) <= {"query", "fragment"} and not sobra
 
 
-def _renova_sessao(request: Request) -> bool:
-    """POST da própria Youse que só troca o token: nenhum dado cabe nele, nem no endereço."""
+def _renova_no_cognito(request: Request) -> bool:
+    """InitiateAuth que só troca o token de renovação; login e qualquer chave a mais não passam."""
     partes = urlsplit(request.url)
+    if (partes.scheme, partes.path, partes.query) != ("https", "/", ""):
+        return False
+    if request.headers.get("x-amz-target") != ALVO_COGNITO:
+        return False
+    texto, corpo = _corpo(request)
+    if not isinstance(corpo, dict) or corpo.keys() != CHAVES_COGNITO:
+        return False
+    parametros = corpo["AuthParameters"]
+    if not isinstance(parametros, dict) or not parametros.keys() <= PARAMETROS_COGNITO:
+        return False
+    # chave repetida some no dict, mas iria na requisição
+    chaves: list[str] = []
+    json.loads(texto, object_pairs_hook=lambda pares: chaves.extend(k for k, _ in pares))
+    return (
+        len(chaves) == len(corpo) + len(parametros)
+        and corpo["AuthFlow"] == "REFRESH_TOKEN_AUTH"
+        and isinstance(corpo["ClientId"], str)
+        and "REFRESH_TOKEN" in parametros
+        and all(isinstance(v, str) for v in parametros.values())
+    )
+
+
+def _renova_sessao(request: Request) -> bool:
+    """POST da Youse ou do Cognito dela que só troca o token: nenhum dado cabe nele, nem no
+    endereço."""
+    partes = urlsplit(request.url)
+    if partes.netloc == COGNITO:
+        return _renova_no_cognito(request)
     host = (partes.hostname or "").lower()
     if not (host in LOCAIS or _do_dominio(host, "youse.com.br")):
         return False
