@@ -43,7 +43,7 @@ export interface CartaoRoboProps {
 function classeTomCartao(cartao: Cartao): string {
   if (cartao.estado === 'parado' || cartao.estado === 'com_erro') return 'robot-card-erro';
   if (cartao.pausado_motivo) return 'robot-card-pausado';
-  if (cartao.estado === 'sem_dados') return '';
+  if (cartao.manutencao || cartao.estado === 'sem_dados') return '';
   return 'robot-card-ok';
 }
 
@@ -79,6 +79,13 @@ export function CaixaFalha({ cartao, catalogo }: { cartao: Cartao; catalogo: Cat
   const guiaErro = ultimoErro ? orientacaoDoCodigo(ultimoErro.codigo, cartao.robo, catalogo) : null;
   const quebrado = cartao.estado === 'parado' || cartao.estado === 'com_erro';
 
+  if (cartao.manutencao && cartao.estado !== 'parado') {
+    return (
+      <div className="robot-fail-box">
+        <div className="robot-info-row">{cartao.manutencao}</div>
+      </div>
+    );
+  }
   // Parado, ou com erro que não deixou código (cópia de segurança): não dá para chamar de "sem falha".
   if (quebrado && (!ultimoErro || erroResolvido)) {
     const parado = cartao.estado === 'parado';
@@ -168,7 +175,13 @@ export function CartaoRobo({
           ) : (
             <h3 className="robot-name">{nome}</h3>
           )}
-          <ChipSituacao situacao={situacao} estado={cartao.estado} />
+          {cartao.manutencao && cartao.estado !== 'parado' ? (
+            <SeloEstado tom="neutral" forma="neutro">
+              Em manutenção
+            </SeloEstado>
+          ) : (
+            <ChipSituacao situacao={situacao} estado={cartao.estado} />
+          )}
           {cartao.pausado_motivo && situacao !== 'pausado' ? (
             <SeloEstado tom="warn" forma="aviso">
               Disparo pausado

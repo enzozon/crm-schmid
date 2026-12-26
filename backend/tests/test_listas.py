@@ -794,6 +794,85 @@ def test_mapfre_fecha_o_ultimo_aviso_visivel_antes_do_login(
     pg.close()
 
 
+def _aviso_mapfre(classe: str, botao: str) -> str:
+    return (
+        f"<ion-modal class='{classe}' style='position:fixed;inset:0;display:block;"
+        f"background:white'><ion-button>{botao}</ion-button></ion-modal>"
+    )
+
+
+# cada clique fica registrado; "Entendido" fecha só o próprio aviso e "Sair" leva ao login
+_PILHA = """<script>window.cliques=[];
+function aoClicar(e){const b=e.target.closest('ion-button'); if(!b) return;
+cliques.push(b.textContent);
+if(b.textContent==='Sair') document.body.innerHTML='<form><input type=password></form>';
+else b.parentElement.remove();}
+document.addEventListener('click',aoClicar)</script>"""
+
+
+@pytest.mark.parametrize(
+    ("tela", "cliques"),
+    [
+        # empilhados, e o "Sair" chega depois
+        (
+            _aviso_mapfre("session-expired-modal", "Entendido") * 2
+            + "<script>setTimeout(()=>document.body.insertAdjacentHTML('beforeend',"
+            + f'"{_aviso_mapfre("confirm-modal", "Sair")}"),2500)</script>',
+            ["Entendido", "Entendido", "Sair"],
+        ),
+        # "Sair" já na tela tem preferência
+        (
+            _aviso_mapfre("session-expired-modal", "Entendido")
+            + _aviso_mapfre("confirm-modal", "Sair"),
+            ["Sair"],
+        ),
+        # "Sair" coberto por outro aviso: o clique barrado não derruba o laço
+        (
+            _aviso_mapfre("confirm-modal", "Sair")
+            + _aviso_mapfre("session-expired-modal", "Entendido"),
+            ["Entendido", "Sair"],
+        ),
+    ],
+)
+def test_mapfre_fecha_todos_os_avisos_antes_do_login(
+    navegador: Browser, monkeypatch: pytest.MonkeyPatch, tela: str, cliques: list[str]
+) -> None:
+    pg, _ = _portal_mapfre(navegador, _PILHA + tela)
+    vistos: list[list[str]] = []
+
+    def entrar(p: Page) -> None:
+        vistos.append(p.evaluate("window.cliques"))
+        p.goto("about:blank")
+
+    monkeypatch.setattr(listas, "entrar", entrar)
+    leitor = MagicMock(side_effect=[listas.FalhaLista("navegador_sem_login"), ([], 7)])
+    reservar = MagicMock()
+    assert listas._ler(pg, leitor, reservar, listas._TELA_LOGIN["mapfre"]) == ([], 7)
+    reservar.assert_called_once_with()
+    assert vistos == [cliques]
+    pg.close()
+
+
+@pytest.mark.parametrize(("limite", "valor"), [("_MAPFRE_AVISOS", 3), ("_MAPFRE_PRAZO", 2.0)])
+def test_mapfre_aviso_que_nao_fecha_para_no_limite(
+    navegador: Browser, monkeypatch: pytest.MonkeyPatch, limite: str, valor: float
+) -> None:
+    pg, _ = _portal_mapfre(
+        navegador,
+        "<script>window.cliques=0;document.addEventListener('click',()=>cliques++)</script>"
+        + _aviso_mapfre("session-expired-modal", "Entendido"),
+    )
+    monkeypatch.setattr(listas, limite, valor)
+    leitor = MagicMock(side_effect=listas.FalhaLista("navegador_sem_login"))
+    reservar = MagicMock()
+    with pytest.raises(listas.FalhaLista, match="navegador_sem_login"):
+        listas._ler(pg, leitor, reservar, listas._TELA_LOGIN["mapfre"])
+    assert leitor.call_count == 2
+    reservar.assert_not_called()
+    assert 1 <= pg.evaluate("window.cliques") <= 8
+    pg.close()
+
+
 @pytest.mark.parametrize(("usuario_ok", "senha_ok"), [(True, True), (False, True), (True, False)])
 def test_mapfre_entra_com_o_cpf_mascarado_so_se_o_chrome_pos_a_senha(
     usuario_ok: bool, senha_ok: bool

@@ -1,0 +1,2 @@
+{"mensagemRetorno": "", "codigoHttp": 200, "objetoRetorno": {"Apolices": [{"NumeroApolice": "10000000000000001", "CodigoProduto": 1, "NumeroProduto": "001", "NomeProduto": "Produto Ficticio", "NumeroRamo": 31, "NomeRamo": "Ramo Ficticio", "NomeSegurado": "Beltrana Segurada Inventada", "DataEmissao": "2026-01-10"}],
+  "Paginacao": [{"NumeroTotalPaginas": 1}]}}

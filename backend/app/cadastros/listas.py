@@ -3,16 +3,13 @@
 import csv
 import hashlib
 import json
-import os
 import re
 import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 from uuid import UUID
@@ -23,14 +20,16 @@ from playwright.sync_api import Locator, Page, sync_playwright
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.base_corretores.adapters._portal_csv import ler_coletado
 from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
+from app.cadastros import leitura_arquivo
+from app.cadastros.leitura_arquivo import _CAB as _CAB
+from app.cadastros.leitura_arquivo import _PASTA
+from app.cadastros.leitura_arquivo import Coleta as Coleta
+from app.cadastros.leitura_arquivo import FalhaLista as FalhaLista
+from app.cadastros.leitura_arquivo import Linha as Linha
 from app.robos.conexao import abrir_engine
 
 _CDP = "http://127.0.0.1:9224"
-_PASTA = Path.home() / ".local/state/crm/listas"
-_CAB = ("codigo", "nome", "cnpj", "status_no_portal")
-_ARQUIVO = re.compile(r"(ezze|zurich|suhai|justos|youse|mapfre)_[\w-]+\.csv")
 # um processo por vez no Chrome 9224 (listas, vistoria, Drive): spec 043, ajuste 14
 _TRAVA_CHROME = Path.home() / ".local/state/crm/chrome-9224.trava"
 _HOSTS = {
@@ -56,12 +55,6 @@ _FORMULARIO = f"form:visible:has({CAMPO_SENHA})"
 _USUARIO = 'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
 _AUTOFILL = "e => e.matches(':-webkit-autofill')"
 _PREENCHIDO = f":scope:has({_USUARIO}:-webkit-autofill):has({CAMPO_SENHA}:-webkit-autofill)"
-Linha = tuple[str, str, str, str]
-Coleta = tuple[list[Linha], int]
-
-
-class FalhaLista(RuntimeError):
-    pass
 
 
 def _na_landing(pagina: Page) -> bool:
@@ -506,6 +499,8 @@ _MAPFRE_CODIGO = "ion-modal.broker-internal-code-modal:visible"
 _MAPFRE_SAIR = "ion-modal.confirm-modal ion-button:visible"
 _MAPFRE_CAMPO = f"{_MAPFRE_CODIGO} select-whith-filter ion-input"
 _MAPFRE_ITENS = "ion-list.select-filter__list ion-item"
+_MAPFRE_AVISOS = 8  # cliques
+_MAPFRE_PRAZO = 45.0  # segundos
 
 
 def _sessao_mapfre(pagina: Page) -> None:
@@ -590,6 +585,30 @@ def _ativar_aba(host: str) -> None:
         return
 
 
+def _fechar_avisos_mapfre(pagina: Page, senha: Locator) -> None:
+    """A sessão morta empilha avisos, e o "Sair" pode chegar segundos depois: fecha até a senha."""
+    sair = pagina.locator(_MAPFRE_SAIR).filter(has_text=re.compile(r"^\s*Sair\s*$"))
+    entendido = pagina.locator(f"{_MAPFRE_EXPIROU}:visible ion-button:visible").filter(
+        has_text=re.compile(r"^\s*Entendido\s*$")
+    )
+    fim = time.monotonic() + _MAPFRE_PRAZO
+    for _ in range(_MAPFRE_AVISOS):
+        resto = fim - time.monotonic()
+        if resto <= 0:
+            return
+        senha.or_(sair).or_(entendido).first.wait_for(timeout=resto * 1000)
+        if senha.count():
+            return
+        for botao in (sair, entendido):
+            if botao.count():
+                try:
+                    botao.last.click(timeout=2000)
+                    break
+                except PlaywrightError:  # outro aviso na frente: tenta o outro botão
+                    pass
+        pagina.wait_for_timeout(500)
+
+
 def _ler[T](
     pagina: Page,
     leitor: Callable[[Page], T],
@@ -620,23 +639,18 @@ def _ler[T](
                 pagina.goto(tela_login, wait_until="domcontentloaded")
                 try:
                     senha = pagina.locator(CAMPO_SENHA).first
-                    # MAPFRE: a tela guarda a sessão morta e pede para sair ou avisa que expirou
-                    fechar = (
-                        pagina.locator(_MAPFRE_SAIR)
-                        .filter(has_text=re.compile(r"^\s*Sair\s*$"))
-                        .first
-                    )
                     if tela_login == _TELA_LOGIN["mapfre"]:
-                        entendido = (
-                            pagina.locator(f"{_MAPFRE_EXPIROU}:visible ion-button:visible")
-                            .filter(has_text=re.compile(r"^\s*Entendido\s*$"))
-                            .last
+                        _fechar_avisos_mapfre(pagina, senha)
+                    else:
+                        fechar = (
+                            pagina.locator(_MAPFRE_SAIR)
+                            .filter(has_text=re.compile(r"^\s*Sair\s*$"))
+                            .first
                         )
-                        fechar = fechar.or_(entendido).last
-                    senha.or_(fechar).first.wait_for()
-                    if fechar.count():
-                        fechar.click()
-                        senha.wait_for()
+                        senha.or_(fechar).first.wait_for()
+                        if fechar.count():
+                            fechar.click()
+                            senha.wait_for()
                 except PlaywrightError:
                     _sessao(pagina)  # sem tela de login, o portal renovou a sessão: lê de novo
             pagina.wait_for_timeout(3000)
@@ -684,20 +698,6 @@ def ler_na_aba[T](
     raise FalhaLista("navegador_sem_login")
 
 
-def _arquivos(pasta: Path, agora: datetime, *, expurgar: bool) -> list[Path]:
-    corte = (agora - timedelta(days=30)).timestamp()
-    recentes = []
-    for arquivo in pasta.glob("*.csv"):
-        if not _ARQUIVO.fullmatch(arquivo.name) or arquivo.is_symlink() or not arquivo.is_file():
-            continue
-        if arquivo.stat().st_mtime < corte:
-            if expurgar:
-                arquivo.unlink()
-        else:
-            recentes.append(arquivo)
-    return recentes
-
-
 def processar(
     seguradora: str,
     tenant: UUID,
@@ -708,78 +708,16 @@ def processar(
     coletor: Callable[[str], Coleta] | None = None,
     ensaio: Callable[[list[Linha]], None] | None = None,
 ) -> int:
-    """coletor: quem lê o portal (a Youse vem da vistoria). ensaio: no dry-run, recebe a lista
-    já conferida (travas de total e 80%) sem nada gravado."""
-    if not dry_run:
-        pasta.mkdir(parents=True, mode=0o700, exist_ok=True)
-    descritor = os.open(pasta, os.O_DIRECTORY | os.O_NOFOLLOW) if pasta.exists() else None
-    try:
-        if descritor is not None:
-            flock(descritor, LOCK_EX)
-            if not dry_run:
-                os.fchmod(descritor, 0o700)
-        agora = datetime.now(UTC)
-        arquivos = _arquivos(pasta, agora, expurgar=not dry_run)
-        prefixo = f"{seguradora}_{tenant}_"
-        marcador = pasta / f"{prefixo}total"
-        anteriores = [arq for arq in arquivos if arq.name.startswith(prefixo)]
-        anterior = 0
-        for arquivo in anteriores:
-            with arquivo.open(encoding="utf-8", newline="") as fonte:
-                anterior = max(anterior, sum(1 for _ in csv.reader(fonte, delimiter=";")) - 1)
-        if (
-            not anteriores
-            and marcador.is_file()
-            and marcador.stat().st_mtime >= (agora - timedelta(days=30)).timestamp()
-        ):
-            anterior = int(marcador.read_text(encoding="ascii"))
-        linhas, esperado = (coletor or coletar)(seguradora)
-        print(f"coletadas={len(linhas)} esperadas={esperado} anteriores={anterior}")
-        if len(linhas) != esperado:
-            raise FalhaLista("total_incompleto")
-        if not linhas:
-            raise FalhaLista("lista_vazia")
-        if 5 * len(linhas) < 4 * anterior:
-            raise FalhaLista("total_abaixo_de_80_por_cento")
-        if dry_run:
-            if ensaio is not None:
-                ensaio(linhas)
-            return 0
-        destino = pasta / f"{prefixo}{agora:%Y%m%dT%H%M%S%f}.csv"
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=pasta, delete=False
-        ) as temporario:
-            rascunho = Path(temporario.name)
-            try:
-                escritor = csv.writer(temporario, delimiter=";")
-                escritor.writerow(_CAB)
-                escritor.writerows(linhas)
-                temporario.close()
-                ler_coletado(rascunho, sem_status=seguradora in {"zurich", "justos"})
-                rascunho.replace(destino)
-            finally:
-                rascunho.unlink(missing_ok=True)
-        # lista que não chegou a ser cruzada não pode virar a base dos 80% da próxima
-        codigo = 1
-        try:
-            codigo = cruzar_arquivo(seguradora, destino, tenant)
-        finally:
-            if codigo != 0:
-                destino.unlink(missing_ok=True)
-        if codigo != 0:
-            return codigo
-        with NamedTemporaryFile(mode="w", encoding="ascii", dir=pasta, delete=False) as total:
-            rascunho = Path(total.name)
-            try:
-                total.write(f"{len(linhas)}\n")
-                total.close()
-                rascunho.replace(marcador)
-            finally:
-                rascunho.unlink(missing_ok=True)
-        return 0
-    finally:
-        if descritor is not None:
-            os.close(descritor)
+    """leitura_arquivo.processar com o Chrome como coletor padrão."""
+    return leitura_arquivo.processar(
+        seguradora,
+        tenant,
+        dry_run,
+        cruzar_arquivo,
+        pasta=pasta,
+        coletor=coletor or coletar,
+        ensaio=ensaio,
+    )
 
 
 def listas_cli(

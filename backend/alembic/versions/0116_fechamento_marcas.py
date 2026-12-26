@@ -1,7 +1,7 @@
 """Fechamento mensal: marca de conferido por seguradora e mês (spec 053, #577)
 
 Revision ID: 0116
-Revises: 0105
+Revises: 0117
 Create Date: 2026-12-25
 
 - conferencia_marcas: quem marcou, quando e a impressão (SHA-256) do que estava na tela. Cada marca
@@ -24,7 +24,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0116"
-down_revision = "0105"
+down_revision = "0117"
 branch_labels = None
 depends_on = None
 

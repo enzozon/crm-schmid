@@ -6,6 +6,7 @@ Cuidados (design, seção 7.1):
 - relê os cards depois dos downloads; se mudaram, refaz o mês (até 3 tentativas no total).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -37,6 +38,8 @@ ROTULOS = {
     "cancelamento_valor": "Cancelamento",
     "cancelamentos_qtd": "Cancelamentos",
 }
+# Clica e deixa o arquivo baixado no destino. Quem abre o navegador sabe por onde o arquivo chega.
+Baixar = Callable[[Callable[[], None], Path], None]
 TENTATIVAS = 3
 ESPERA_CONSULTA_MS = 15_000
 ASSENTAR_MS = 500
@@ -115,6 +118,19 @@ def ler_cards(page: Page) -> dict[str, Decimal | int]:
     return cards
 
 
+def janela(page: Page) -> tuple[date, date]:
+    """Primeiro e último dia que o campo de data do portal aceita."""
+    limites = (("data_inicial", "min"), ("data_final", "max"))
+    try:
+        inicio, fim = (
+            date.fromisoformat(page.locator(SELETORES[campo]).first.get_attribute(limite) or "")
+            for campo, limite in limites
+        )
+    except ValueError:
+        raise ErroPortal("janela_ausente") from None
+    return inicio, fim
+
+
 def filtrar(page: Page, inicio: date, fim: date) -> None:
     """Aplica o período e espera a tela confirmar exatamente esse período."""
     for campo, valor in (("data_inicial", inicio), ("data_final", fim)):
@@ -152,21 +168,15 @@ def filtrar(page: Page, inicio: date, fim: date) -> None:
     page.wait_for_timeout(ASSENTAR_MS)  # deixa a tela pintar o resultado da consulta
 
 
-def _baixar(page: Page, seletor: str, destino: Path) -> Path:
-    with page.expect_download() as info:
-        page.locator(SELETORES[seletor]).first.click()
-    info.value.save_as(destino)
-    return destino
-
-
-def coletar_mes(page: Page, inicio: date, fim: date, pasta: Path) -> ColetaMes:
-    pasta.mkdir(parents=True, exist_ok=True)
+def coletar_mes(page: Page, inicio: date, fim: date, pasta: Path, baixar: Baixar) -> ColetaMes:
     prefixo = f"{inicio:%Y-%m}"
+    vendas = pasta / f"{prefixo}-vendas.csv"
+    canc = pasta / f"{prefixo}-cancelamentos.csv"
     for tentativa in range(1, TENTATIVAS + 1):
         filtrar(page, inicio, fim)
         antes = ler_cards(page)
-        vendas = _baixar(page, "baixar_vendas", pasta / f"{prefixo}-vendas.csv")
-        canc = _baixar(page, "baixar_cancelamentos", pasta / f"{prefixo}-cancelamentos.csv")
+        baixar(page.locator(SELETORES["baixar_vendas"]).first.click, vendas)
+        baixar(page.locator(SELETORES["baixar_cancelamentos"]).first.click, canc)
         filtrar(page, inicio, fim)
         if ler_cards(page) == antes:
             return ColetaMes(inicio, fim, antes, vendas, canc, tentativa)

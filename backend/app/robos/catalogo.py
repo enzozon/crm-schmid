@@ -409,6 +409,13 @@ CATALOGO = {
         "token, captcha ou troca de senha) e salve a senha no Chrome se ele oferecer. A "
         "coleta tenta de novo em até 15 min.",
     ),
+    "manutencao": _item(
+        "bradesco",
+        "bloqueio",
+        "Portal em manutenção",
+        "O Portal de Negócios avisou que está em manutenção programada.",
+        "Não é preciso fazer nada: a coleta volta sozinha quando o portal voltar.",
+    ),
     "importar": _item(
         "bradesco",
         "tecnico",

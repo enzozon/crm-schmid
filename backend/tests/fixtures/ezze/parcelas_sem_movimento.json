@@ -1,0 +1,2 @@
+{"mensagemRetorno": "", "codigoHttp": 200, "objetoRetorno": {"Parcelas": [
+  {"NumeroParcela": 1, "ValorParcela": 0, "DataVencimento": "2026-02-10", "NomeFormaPagamento": "Boleto", "CodigoFormaPagamento": 1, "NomeStatusParcela": "Pendente", "IdParcela": 1, "NumeroEndosso": 9907, "CodigoCorretor": 8001, "CodigoCobranca": 1}]}}
