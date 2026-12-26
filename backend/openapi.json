@@ -3297,6 +3297,289 @@
         }
       }
     },
+    "/producao/conferencia": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Consultar",
+        "operationId": "consultar_producao_conferencia_get",
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Mes"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConferenciaValores"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/conferencia/{seguradora}": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Detalhar",
+        "operationId": "detalhar_producao_conferencia__seguradora__get",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Mes"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetalheConferencia"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/conferencia/{seguradora}/metas": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Prever Metas",
+        "operationId": "prever_metas_producao_conferencia__seguradora__metas_get",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Seguradora"
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Mes"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaMetas"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Atualizar Metas",
+        "description": "Publica pela rota da Justos, s\u00f3 se o resultado for o que a pr\u00e9via mostrou.",
+        "operationId": "atualizar_metas_producao_conferencia__seguradora__metas_post",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvioMetas"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeguradoraConferencia"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/producao/conferencia/{seguradora}/leitura": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Ler Portal",
+        "description": "Pede a coleta pela fila que j\u00e1 existe. S\u00f3 o Bradesco tem uma: a da Justos e a da Youse rodam\npor hor\u00e1rio, sem pedido.",
+        "operationId": "ler_portal_producao_conferencia__seguradora__leitura_post",
+        "parameters": [
+          {
+            "name": "seguradora",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Seguradora"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColetaBradesco"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/producao/ezze": {
       "get": {
         "tags": [
@@ -17739,6 +18022,77 @@
         ],
         "title": "ConferenciaMetlife"
       },
+      "ConferenciaValores": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "percentual": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentual"
+          },
+          "conferido_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conferido Em"
+          },
+          "valor_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Total"
+          },
+          "valor_batendo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor Batendo"
+          },
+          "seguradoras": {
+            "items": {
+              "$ref": "#/components/schemas/SeguradoraConferencia"
+            },
+            "type": "array",
+            "title": "Seguradoras"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "percentual",
+          "conferido_em",
+          "valor_total",
+          "valor_batendo",
+          "seguradoras"
+        ],
+        "title": "ConferenciaValores"
+      },
       "Config": {
         "properties": {
           "seguradora": {
@@ -20215,6 +20569,70 @@
         ],
         "title": "CorretoraBase"
       },
+      "CorretoraConferencia": {
+        "properties": {
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "portal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portal"
+          },
+          "crm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crm"
+          },
+          "metas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metas"
+          },
+          "falta": {
+            "type": "string",
+            "title": "Falta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "falta"
+        ],
+        "title": "CorretoraConferencia"
+      },
       "CorretoraJustos": {
         "properties": {
           "participacao_bp": {
@@ -21688,6 +22106,208 @@
           "detail"
         ],
         "title": "DescarteRecusado"
+      },
+      "DetalheConferencia": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "bate",
+              "nao_bate",
+              "falta_conferir",
+              "fora"
+            ],
+            "title": "Estado"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor"
+          },
+          "portal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portal"
+          },
+          "crm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crm"
+          },
+          "metas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metas"
+          },
+          "motivo_metas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Metas"
+          },
+          "onde": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "crm",
+                  "metas"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onde"
+          },
+          "falta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falta"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "dados_de": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados De"
+          },
+          "dados_ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados Ate"
+          },
+          "nao_enviado_metas": {
+            "type": "boolean",
+            "title": "Nao Enviado Metas",
+            "default": false
+          },
+          "acao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "atualizar_metas",
+                  "ler_portal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acao"
+          },
+          "corretoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CorretoraConferencia"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras"
+          },
+          "corretoras_batem": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras Batem"
+          },
+          "motivo_sem_corretoras": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Sem Corretoras"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "nome",
+          "estado",
+          "corretoras"
+        ],
+        "title": "DetalheConferencia"
       },
       "DetalheErro": {
         "properties": {
@@ -23226,6 +23846,26 @@
           "execucao_id"
         ],
         "title": "EnvioConfirmado"
+      },
+      "EnvioMetas": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "versao": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Versao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "versao"
+        ],
+        "title": "EnvioMetas"
       },
       "EnvioRecusado": {
         "properties": {
@@ -29417,6 +30057,49 @@
         ],
         "title": "MesJustos"
       },
+      "MesMetas": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "antes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antes"
+          },
+          "depois": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depois"
+          },
+          "fecha": {
+            "type": "boolean",
+            "title": "Fecha"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "antes",
+          "depois",
+          "fecha"
+        ],
+        "title": "MesMetas"
+      },
       "MesProducaoYouse": {
         "properties": {
           "vendas_novas": {
@@ -32990,6 +33673,87 @@
         ],
         "title": "PreviaImportacaoContagens"
       },
+      "PreviaMetas": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "antes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Antes"
+          },
+          "depois": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depois"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesMetas"
+            },
+            "type": "array",
+            "title": "Meses"
+          },
+          "corretoras": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CorretoraConferencia"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretoras"
+          },
+          "motivo_sem_corretoras": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Sem Corretoras"
+          },
+          "versao": {
+            "type": "string",
+            "title": "Versao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "mes",
+          "antes",
+          "depois",
+          "meses",
+          "versao"
+        ],
+        "title": "PreviaMetas"
+      },
       "PreviaYouse": {
         "properties": {
           "id": {
@@ -35420,6 +36184,171 @@
           "ordem"
         ],
         "title": "Seguradora"
+      },
+      "SeguradoraConferencia": {
+        "properties": {
+          "seguradora": {
+            "type": "string",
+            "title": "Seguradora"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "bate",
+              "nao_bate",
+              "falta_conferir",
+              "fora"
+            ],
+            "title": "Estado"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor"
+          },
+          "portal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portal"
+          },
+          "crm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crm"
+          },
+          "metas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metas"
+          },
+          "motivo_metas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Metas"
+          },
+          "onde": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "crm",
+                  "metas"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onde"
+          },
+          "falta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falta"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
+          "dados_de": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados De"
+          },
+          "dados_ate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados Ate"
+          },
+          "nao_enviado_metas": {
+            "type": "boolean",
+            "title": "Nao Enviado Metas",
+            "default": false
+          },
+          "acao": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "atualizar_metas",
+                  "ler_portal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seguradora",
+          "nome",
+          "estado"
+        ],
+        "title": "SeguradoraConferencia"
       },
       "SeguradoraFechamento": {
         "properties": {
