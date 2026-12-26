@@ -178,7 +178,7 @@ Direito direto do `crm_robo`: **nenhum** em todas as linhas. A tabela diz o que 
 | `robo_canario_execucoes` | `robo_svc_canario_estado`, `robo_svc_canario_gravar` | último resultado | uma linha, cancelando a fila só no caso atual |
 | `robo_pedidos` | `robo_svc_pedido_canario_*` | id do pedido pendente | situacao, trava, datas |
 | `robo_batimentos` | `robo_svc_bater`, `robo_svc_ultima_batida` | ultimo_em do próprio robô | a linha do robô |
-| `robo_rodadas*` | `robo_registrar_rodada` (já existe) | ids apagados pela retenção | uma rodada |
+| `robo_rodadas*` | `robo_svc_registrar_rodada` † | ids apagados pela retenção, só do mesmo robô e inquilino | uma rodada, da própria execução ou do canário |
 | `orcamento_ia` | `robo_svc_ia_reservar`, `_acertar` (Zurich) | saldo como sim/não | reserva e acerto; a linha do mês herda o teto da mais recente do mesmo inquilino e uso, ou US$ 20 |
 | `metlife_acoes`, `metlife_dados` | `robo_svc_metlife_*` | ação reivindicada, dados do par, **"solicitante ainda pode?" como sim/não** em vez de `usuarios` | situação e resultado da ação |
 
@@ -188,6 +188,18 @@ Detalhes que a implementação precisa respeitar:
   `robo_svc_intencao`, com as conferências de 0030.
 - **Diagnóstico depois do fim:** `[S]` alguns caminhos gravam o diagnóstico quando a trava já foi limpa.
   A função aceita trava viva ou execução encerrada há até 15 minutos, e só preenche o que está vazio.
+- **Histórico das rodadas:** `robo_registrar_rodada` (0058) aceita qualquer robô e inquilino e continua só do
+  dono. O `crm_robo` usa `robo_svc_registrar_rodada` (0115), e `historico.py` escolhe pelo papel da conexão.
+  - Com execução: inquilino, robô e pedido saem do banco, e o que for informado diferente é recusado. A rodada é
+    gravada depois de concluir, ou com a trava perdida, então não se exige trava viva: basta a execução ter
+    começado, a trava ou o fim ter no máximo 1 hora e o dono, se ainda houver, ser quem chama. O prazo não usa
+    `iniciado_em`, que no preparo guarda a hora da primeira tentativa. Se outro robô já tomou a execução, a
+    rodada `lease_perdida` do primeiro não é gravada; fica só o aviso no log.
+  - Sem execução: só `canario`, sem print, global ou do inquilino com pedido de canário concluído há até
+    15 minutos. `backup` e `bradesco` são recusados.
+  - A poda (3 últimas e 30 dias) alcança só o mesmo robô e inquilino; a dos demais é do expurgo diário.
+  - **Texto livre:** a máscara de e-mail e número continua no Python (`_sem_dado_pessoal`). A função só limita
+    o tamanho (resumo em 300 caracteres, detalhe em 64 KiB); não confere se há dado pessoal.
 - **Reconciliação automática:** só sai de `envio_indeterminado` ainda sem conferência humana, como em 0052, e a
   função nova aceita só execuções da MAPFRE. Um robô falho poderia registrar protocolo falso nesse estado; o
   histórico com origem robô permite achar e corrigir.
@@ -228,7 +240,7 @@ tem de ser o SQLSTATE 42501, para "zero linhas" não passar por sucesso.
 | Esquema, papéis, tabelas temporárias | `test_robo_sem_ddl_nem_papeis`: `CREATE`, `ALTER`, `SET ROLE` para cada papel; `pg_has_role` falso para todos; atributos do papel |
 | Qualquer coisa nova | `test_lista_fechada_do_robo`: compara o catálogo (`has_table_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_function_privilege` em `public`) com uma lista fixa; função nova sem `REVOKE` de `PUBLIC` ou `GRANT` novo quebra o CI |
 
-Lista esperada: zero tabelas, visões e sequências. Funções: as `robo_svc_*`, `robo_registrar_rodada`,
+Lista esperada: zero tabelas, visões e sequências. Funções: as `robo_svc_*`,
 `robo_bradesco_concluir_sondagem` (se não for embrulhada) e as auxiliares já abertas a `PUBLIC`, cada uma
 com motivo escrito no teste, no estilo de `tests/test_privilegios_db.py`.
 
@@ -240,7 +252,8 @@ um deles pode reivindicar a fila de outro (pergunta 1).
 **Mais dois limites do papel único.** Qualquer robô pode gravar um canário bom para qualquer inquilino e
 seguradora. Isso derruba só essa barreira: a aprovação do gestor, o envio real ligado e o hash continuam
 valendo. E, nos 15 minutos depois do fim de uma execução, quem souber o id grava o passo e o diagnóstico
-dela, mesmo de outro inquilino, porque a trava já foi limpa; os ids vêm da fila comum. O banco confere o
+dela, mesmo de outro inquilino, porque a trava já foi limpa; os ids vêm da fila comum. O mesmo vale para a
+rodada do histórico, até 1 hora depois do fim. O banco confere o
 formato do que é gravado, não a autoria. Só um papel por robô (pergunta 1) reduz os dois.
 
 **Diagnóstico recusado no fim do preparo.** `robo_svc_concluir_preparo` recusa a conclusão inteira se o
@@ -350,11 +363,13 @@ N/A. Nenhuma fonte nova.
 4. **Funções do finalizar:** intenção, conclusão, indeterminado, abortar, devolver, prévia aprovada.
 5. **Funções de apoio:** canário, pedido de canário, batimento, diagnóstico; teste de lista fechada e seção 3.
 6. **Núcleo Python** (`excelsior.py`, `finalizar.py`, `diagnostico.py`, `canario.py`, `batimento.py`), testes nos dois papéis.
-   Feita (t414i). O histórico sai igual nos dois papéis: a 0115 dá ao `crm_robo` o `EXECUTE` de
-   `robo_registrar_rodada`, e o núcleo passa o `pedido_id` da reivindicação. Continua em SQL direto, só do dono, e cada item precisa sair antes da troca do robô que o usa:
+   Feita (t414i, t414m). O histórico sai igual nos dois papéis: como `crm_robo`, por `robo_svc_registrar_rodada`
+   (0115), com a execução e o dono que o núcleo passa. Continua em SQL direto, só do dono, e cada item precisa sair antes da troca do robô que o usa:
    - Avisos do gasto da IA (80% e excedente), que leem `orcamento_ia`: parte 16.
    - `devolver_a_fila` da Youse com a intenção já gravada: parte 11.
    - Motivo e campos em `registrar_rodada_envio`, quando o robô não informa o desfecho: partes 8 a 12.
+   - Rodada do preparo: cada robô passa `execucao` e `dono` a `historico.registrar_execucao`, senão o `crm_robo`
+     a recusa. A do envio já passa: partes 8 a 14.
    - Diagnóstico de `coletas_bradesco` e batida dos serviços que não são robôs de cadastro: seguem com o dono.
 7. **Units:** ajuste por robô, guia de troca e de volta. Habilita a fase 2.
 8. **Suhai.**

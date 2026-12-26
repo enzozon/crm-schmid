@@ -47,8 +47,9 @@ FUNCOES_CRM_ROBO = {
     "robo_svc_motivo_finalizar(uuid,uuid)",
     "robo_svc_ia_reservar(uuid,uuid,text,numeric)",
     "robo_svc_ia_acertar(uuid,uuid,uuid,numeric)",
-    # histórico das rodadas (0058, spec 057 seção 3): insere uma rodada e poda as antigas
-    "robo_registrar_rodada(uuid,uuid,text,timestamp with time zone,text,text,text,jsonb,text[])",
+    # histórico das rodadas: insere uma e poda as antigas, só do mesmo robô e inquilino
+    "robo_svc_registrar_rodada(uuid,uuid,uuid,uuid,text,timestamp with time zone,text,text,text,"
+    "jsonb,text[])",
 }
 
 
@@ -156,6 +157,8 @@ def test_lista_fechada_do_robo(robo_engine: Engine, owner_engine: Engine) -> Non
         "robo_registrar_canario(gen_random_uuid(), 'excelsior', 'ok', true, true, NULL, NULL)",
         "robo_bater('excelsior', 'ok', NULL)",
         "robo_diagnostico_conferido('{}')",
+        "robo_registrar_rodada(gen_random_uuid(), NULL, 'backup', now(), 'ok', 'x', NULL,"
+        " '{}', '{}')",
     ],
 )
 def test_robo_nao_chama_funcoes_internas(robo_engine: Engine, chamada: str) -> None:
@@ -172,8 +175,8 @@ def test_robo_registra_rodada_sem_alcancar_o_historico(
         with robo_engine.begin() as conn:
             conn.execute(
                 text(
-                    "SELECT robo, id FROM robo_registrar_rodada("
-                    ":id, NULL, 'canario', now(), 'ok', 'x', NULL, '{}', '{}')"
+                    "SELECT robo, id FROM robo_svc_registrar_rodada("
+                    ":id, NULL, NULL, NULL, 'canario', now(), 'ok', 'x', NULL, '{}', '{}')"
                 ),
                 {"id": rodada},
             )

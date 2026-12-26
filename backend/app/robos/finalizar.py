@@ -434,4 +434,6 @@ def registrar_rodada_envio(
         campos,
         par_id=execucao.par_id,
         pedido_id=execucao.pedido_id,
+        execucao=execucao.id,
+        dono=execucao.dono,
     )

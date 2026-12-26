@@ -708,6 +708,8 @@ FUNCOES = {
     # orçamento da IA (migração 0115)
     "robo_svc_ia_reservar": "p_execucao p_dono p_uso p_valor",
     "robo_svc_ia_acertar": "p_execucao p_dono p_reserva p_real",
+    "robo_svc_registrar_rodada": "p_id p_execucao p_dono p_tenant p_robo p_iniciada p_resultado"
+    " p_resumo p_motivo p_detalhe p_prints",
 }
 CATALOGO = """
     SELECT p.proname, p.prosecdef, p.proconfig, p.proowner::regrole::text AS dono, p.prosrc,
@@ -734,10 +736,7 @@ def _antigas(owner_engine: Engine) -> dict[str, str]:
         r[0]: r[1]
         for r in _owner(
             owner_engine,
-            # o EXECUTE do histórico para o crm_robo é da 0115: sai e volta com a descida
-            "SELECT p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid))"
-            " || CASE WHEN p.proname = 'robo_registrar_rodada'"
-            " THEN replace(p.proacl::text, ',crm_robo=X/crm_owner', '') ELSE p.proacl::text END"
+            "SELECT p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || p.proacl::text"
             " FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'"
             " AND p.proowner = 'crm_owner'::regrole AND p.proname NOT LIKE 'robo\\_svc\\_%'"
             " AND p.proname <> 'robo_diagnostico_conferido'",

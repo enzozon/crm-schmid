@@ -1,4 +1,5 @@
-"""Spec 057: teto mensal da IA (robo_svc_ia_*), chamado de fato como crm_robo.
+"""Spec 057, migração 0115, chamada de fato como crm_robo: teto mensal da IA (robo_svc_ia_*) e
+histórico das rodadas (robo_svc_registrar_rodada).
 
 Só dados fictícios. A referência é o caminho atual (app.ia.orcamento, como crm_owner).
 """
@@ -326,10 +327,6 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(
     antigas, todas = _antigas(owner_engine), _owner(owner_engine, nomes).all()
     com = set(_owner(owner_engine, tabelas).scalars())
     gasto_antes = saldos(owner_engine)
-    historico = (
-        "SELECT has_function_privilege('crm_robo', oid, 'EXECUTE') FROM pg_proc"
-        " WHERE proname = 'robo_registrar_rodada'"
-    )
     try:
         desce = _alembic("downgrade", "0114")
         assert desce.returncode == 0, desce.stderr
@@ -337,15 +334,14 @@ def test_desce_so_o_que_criou_e_sobe_de_novo(
         assert {f.proname for f in todas} - ficaram == {
             "robo_svc_ia_reservar",
             "robo_svc_ia_acertar",
+            "robo_svc_registrar_rodada",
         }
         assert com - set(_owner(owner_engine, tabelas).scalars()) == {"robo_ia_reservas"}
         assert _antigas(owner_engine) == antigas
         assert saldos(owner_engine) == gasto_antes
-        assert _owner(owner_engine, historico).scalar_one() is False
     finally:
         sobe = _alembic("upgrade", "0115")
         assert sobe.returncode == 0, sobe.stderr
     assert _owner(owner_engine, nomes).all() == todas
     assert set(_owner(owner_engine, tabelas).scalars()) == com
-    assert _owner(owner_engine, historico).scalar_one() is True
     assert _antigas(owner_engine) == antigas

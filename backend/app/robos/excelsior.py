@@ -1339,6 +1339,8 @@ def processar_um(engine: Engine, preencher: Preencher, dono: uuid.UUID | None = 
         campos_erro if ok else [],
         par_id=execucao.par_id,
         pedido_id=execucao.pedido_id,
+        execucao=execucao.id,
+        dono=dono,
         previa=caminhos_prints(execucao.id, prints) if ok else (),
     )
     if not ok:
