@@ -96,6 +96,84 @@
   font-size: 13px;
   color: var(--text-secondary);
 }
+.sem-endereco summary,
+.sem-endereco li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.sem-endereco summary {
+  cursor: pointer;
+}
+/* O flex tira a seta do navegador. */
+.sem-endereco summary::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.sem-endereco details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.sem-endereco summary > span {
+  flex: 1;
+}
+.sem-endereco summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.sem-endereco details + details {
+  border-top: 1px solid var(--border-hairline);
+}
+.sem-endereco ul {
+  margin: 0;
+  padding: 0 0 8px 21px;
+  list-style: none;
+}
+.sem-endereco li {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.sem-endereco li > span:last-child,
+.sem-endereco strong {
+  flex: none;
+}
+.sem-endereco small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.sem-endereco-conta {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.sem-endereco-conta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sem-endereco-conta dt {
+  color: var(--text-secondary);
+}
+.sem-endereco-conta dd {
+  margin: 0;
+}
+.sem-endereco-conta > div:last-child > * {
+  font-weight: 700;
+  color: var(--text-primary);
+}
 @container (min-width: 460px) {
   .ranking-linha {
     grid-template-columns: 38px minmax(0, 1fr) auto;

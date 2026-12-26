@@ -199,9 +199,11 @@ describe('Produção por região', () => {
     abrir();
     // Separa a carga lazy da rota da animação dos indicadores.
     await screen.findByRole('heading', { name: 'Regiões do Espírito Santo' }, { timeout: 15000 });
-    expect(await screen.findByText('R$ 1.499,45')).toBeVisible();
+    const painel = await screen.findByRole('region', { name: 'Indicadores principais' });
+    expect(await within(painel).findByText('R$ 1.499,45')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Regiões' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('-R$ 0,55')).toBeVisible();
+    const faixas = screen.getByRole('region', { name: 'Valores fora das regiões' });
+    expect(within(faixas).getByText('-R$ 0,55')).toBeVisible();
     const botao = screen.getByRole('button', { name: /Vitória/ });
     expect(screen.getByRole('rowheader', { name: /Vitória/ })).toHaveAttribute('scope', 'row');
     expect(botao).toHaveAttribute('aria-expanded', 'false');
@@ -307,12 +309,12 @@ describe('Produção por região', () => {
       name: 'Ficha de Beta Fictícia',
     });
     expect(within(ficha).getByRole('heading')).toHaveFocus();
-    expect(within(ficha).getByText('Local aproximado no mapa.')).toBeVisible();
+    expect(within(ficha).getByText(/Sem endereço exato: não tem pino no mapa/)).toBeVisible();
     fireEvent.keyDown(ficha, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: /Ficha de/ })).toBeNull();
     expect(linha).toHaveFocus();
     fireEvent.click(within(lista).getByRole('button', { name: /Épsilon/ }));
-    expect(screen.getByText('Sem localização: não aparece no mapa.')).toBeVisible();
+    expect(screen.getByText(/não tem pino no mapa. Falta a cidade/)).toBeVisible();
   });
 
   it('a soma do ranking com as faixas bate com o total oficial', async () => {
@@ -332,6 +334,24 @@ describe('Produção por região', () => {
       }, 0);
     expect(soma).toBe(1800);
     expect(soma).toBe(total);
+  });
+
+  it('pinos, lista sem endereço e Fora do ES somam o total mostrado da Visão Geral', async () => {
+    abrir({
+      ...dados,
+      kpis: { ...dados.kpis, total: { valor: 1799.45, fonte: 'mapa_pdf' } },
+    });
+    const lista = await screen.findByRole('region', { name: 'Sem endereço exato' });
+    expect(within(lista).getByRole('heading')).toHaveTextContent('Sem endereço exato (2)');
+    expect(within(lista).getByRole('link', { name: /Beta Fictícia/, hidden: true })).toHaveAttribute(
+      'href',
+      '/corretores/c2',
+    );
+    const valores = [...lista.querySelectorAll('dd')].map((dd) =>
+      Number(dd.textContent!.replace(/[^\d,-]/g, '').replace(',', '.')),
+    );
+    expect(valores).toEqual([1000, 500, 300, -0.55, 1799.45]);
+    expect(valores.slice(0, -1).reduce((s, v) => s + v, 0)).toBeCloseTo(valores.at(-1)!, 2);
   });
 
   it('recupera de erro na consulta com nova tentativa', async () => {
