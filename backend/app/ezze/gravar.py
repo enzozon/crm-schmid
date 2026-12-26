@@ -145,11 +145,15 @@ def _abrir(dados: bytes) -> Pacote:
         raise Falha("pacote_invalido") from None
     sem_achar = set(pacote.refazer_nao_encontradas)
     na_lista = pacote.listadas.keys() | pacote.refazer_encontradas.keys()
-    mes_anterior = (pacote.periodo_fim.replace(day=1) - timedelta(days=1)).replace(day=1)
+    try:
+        mes_anterior = (pacote.periodo_fim.replace(day=1) - timedelta(days=1)).replace(day=1)
+        dia_da_coleta = pacote.coletada_em.astimezone(FUSO).date()
+    except ArithmeticError:  # data no limite do calendário
+        raise Falha("pacote_invalido") from None
     if (
         pacote.coletada_em > datetime.now(UTC) + FOLGA_RELOGIO
         or pacote.periodo_ini != mes_anterior  # regra 4
-        or pacote.periodo_fim > pacote.coletada_em.astimezone(FUSO).date()
+        or pacote.periodo_fim > dia_da_coleta
         or any(n != a.NumeroApolice for n, a in pacote.apolices.items())
         or any(n != a.NumeroApolice for n, a in pacote.listadas.items())
         or pacote.listadas.keys() & pacote.refazer_encontradas.keys()
@@ -162,7 +166,10 @@ def _abrir(dados: bytes) -> Pacote:
 
 
 def _decimal(valor: str) -> Decimal:
-    numero = Decimal(valor)
+    try:
+        numero = Decimal(valor)
+    except ArithmeticError:  # expoente que nem o Decimal aceita
+        raise Falha("valor_ilegivel") from None
     # o tamanho vem antes da conta: 1E+999999999 é um texto curto
     if numero and not -12 < numero.adjusted() < 12:
         raise Falha("valor_ilegivel")

@@ -678,6 +678,12 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (_no_endosso(ValorTotal=300.3), "pacote_invalido"),
         (_no_endosso(ValorTotal="300.301"), "valor_ilegivel"),
         (_no_endosso(ValorTotal="1E+999999999"), "valor_ilegivel"),
+        (_no_endosso(ValorTotal="1E+99999999999999999999"), "valor_ilegivel"),
+        (_no_endosso(ValorTotal="1E-99999999999999999999"), "valor_ilegivel"),
+        (_na_apolice(valor_detalhe_informativo="1E+99999999999999999999"), "valor_ilegivel"),
+        (lambda p: p.update(periodo_fim="0001-01-05"), "pacote_invalido"),
+        (lambda p: p.update(coletada_em="0001-01-01T00:00:00Z"), "pacote_invalido"),
+        (_na_apolice(DataFimVigencia="10000-01-01"), "pacote_invalido"),
         (lambda p: p["apolices"].clear(), "conhecidas_desatualizadas"),
         (lambda p: p["listadas"].clear(), "pacote_invalido"),  # lida sem dizer onde foi achada
         (lambda p: p.update(refazer_nao_encontradas=[B]), "conhecidas_desatualizadas"),
