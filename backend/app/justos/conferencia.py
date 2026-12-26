@@ -1052,7 +1052,7 @@ def _cancelamentos(
 
 
 _Linhas = Counter[tuple[int, Decimal]]  # parcela e prêmio
-_Visto = tuple[date, _Linhas]  # dia da coleta e linhas
+_Visto = tuple[date, _Linhas, bool]  # dia da coleta, linhas e se algum mês veio ilegível
 
 
 def _estornado(linhas: _Linhas) -> dict[int, Decimal]:
@@ -1091,18 +1091,25 @@ def _meses_instaveis(
     desconto em mês fechado e mais de um estorno, algum deles sumiu e voltou, e as linhas mudaram
     com o mês aberto. `vistos` são as coletas que a mostram cancelada, da mais velha à mais nova.
     Avisa a mais de propósito: não separa as voltas que o cálculo acerta."""
-    mudancas = {
-        dia
-        for (_, antes), (dia, linhas) in pairwise([(date.min, Counter()), *vistos])
+    boas = [(dia, linhas) for dia, linhas, ilegivel in vistos if not ilegivel]
+    mudancas = [
+        (dia, antes, linhas)
+        for (_, antes), (dia, linhas) in pairwise([(date.min, Counter()), *boas])
         if linhas != antes and dia >= abertura
-    }
+    ]
     todos: _Linhas = Counter()
-    for _, linhas in vistos:
+    for _, linhas, _ in vistos:
         todos |= Counter({x: n for x, n in linhas.items() if x[1] < 0})
-    voltou = _voltou([linhas for _, linhas in vistos])
+    voltou = _voltou([linhas for _, linhas in boas])
+    # O que falta no mês ilegível não sumiu, mas o cálculo lê esse arquivo para achar o dia de uma
+    # queda de verdade: se houve uma, a volta depois dele também conta.
+    if any(_parcelas_que_cairam(antes, linhas) for _, antes, linhas in mudancas):
+        voltou = voltou or _voltou([linhas for _, linhas, _ in vistos])
     if not (voltou and mudancas and todos.total() > 1 and any(d < abertura for d in descontos)):
         return set()
-    return {d.replace(day=1) for d in mudancas.union(descontos) if d >= abertura}
+    return {
+        d.replace(day=1) for d in {dia for dia, *_ in mudancas}.union(descontos) if d >= abertura
+    }
 
 
 def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
@@ -1119,9 +1126,14 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
             {"t": tenant, "a": agora},
         ):
             coletas[r.lida_em][r.mes] = r.sha256
-    lidos: dict[tuple[date, str], tuple[list[_Lancamento], dict[str, bool | None]] | None] = {}
+    # As linhas, as canceladas da lista e se o mês veio ilegível.
+    lidos: dict[
+        tuple[date, str], tuple[list[_Lancamento], dict[str, bool | None], bool] | None
+    ] = {}
 
-    def ler(mes: date, sha256: str) -> tuple[list[_Lancamento], dict[str, bool | None]] | None:
+    def ler(
+        mes: date, sha256: str
+    ) -> tuple[list[_Lancamento], dict[str, bool | None], bool] | None:
         if (mes, sha256) not in lidos:
             try:
                 m = _abrir(tenant, mes, sha256)
@@ -1132,6 +1144,7 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
                 lidos[mes, sha256] = (
                     [li for li in m.lancamentos if li.apolice in com_fechado],
                     da_lista,
+                    bool(m.sem_prova) and not m.integro,
                 )
         return lidos[mes, sha256]
 
@@ -1145,20 +1158,27 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
                 continue  # sem um dos arquivos, o estorno só pareceria ter sumido
             linhas: dict[str, _Linhas] = defaultdict(Counter)
             canceladas: dict[str, bool | None] = {}
-            for lancamentos, da_lista in filter(None, arquivos):
+            ilegivel = date.min  # o mais novo
+            for mes, lido in zip(coletas[quando], arquivos, strict=True):
+                if lido is None:
+                    continue
+                lancamentos, da_lista, defeito = lido
+                ilegivel = max(ilegivel, mes) if defeito else ilegivel
                 canceladas |= da_lista
                 for li in lancamentos:
                     linhas[li.apolice][li.parcela, li.premio] += 1
-            for apolice in apolices:
+            for apolice in apolices & linhas.keys():  # sem nenhuma linha, foi o portal que falhou
                 if canceladas.get(apolice) is not False:  # ativa, o estorno dela não desconta
-                    vistos[apolice].append((dia, linhas[apolice]))
+                    # Da emissão em diante, o estorno pode ter se perdido na leitura.
+                    perdeu = ilegivel >= crm.apolices[apolice].emissao.replace(day=1)
+                    vistos[apolice].append((dia, linhas[apolice], perdeu))
         return vistos
 
     # Primeiro só o mês aberto e a coleta antes dele: a história inteira só de quem mudou ali.
     ordem = list(coletas)
     antigas = [q for q in ordem if q.astimezone(_SAO_PAULO).date() < crm.abertura]
     recentes = ver(ordem[max(0, len(antigas) - 1) :], com_fechado)
-    mudaram = {a for a, v in recentes.items() if any(x != v[0][1] for _, x in v)}
+    mudaram = {a for a, v in recentes.items() if any(x != v[0][1] for _, x, _ in v)}
     # A que não aparece cancelada na coleta de antes pode ter mudado sem que se veja aqui.
     mudaram |= {a for a, v in recentes.items() if v[0][0] >= crm.abertura}
     if not mudaram:

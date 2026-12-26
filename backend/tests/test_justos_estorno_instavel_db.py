@@ -16,7 +16,7 @@ from tests.test_justos_coletor import pagas
 from tests.test_justos_conferencia_canceladas_db import FEV, VIRADA, ver
 from tests.test_justos_db import sql
 from tests.test_justos_dois_meses_db import despublicar
-from tests.test_justos_fechamento_db import DEZ, JAN, UTIL, Cenario, na_tela
+from tests.test_justos_fechamento_db import DEZ, JAN, NOV, UTIL, Cenario, na_tela
 from tests.test_justos_prova_parcial_db import (
     AMBOS,
     DUAS,
@@ -158,3 +158,32 @@ def test_falha_da_conferencia_nao_solta_o_mes(
         assert ver(c, JAN)[:2] == ("sem_prova", "conferencia_falhou")
         assert c.aberta == JAN
     assert any("segundo cálculo" in texto for _, texto in c.portal.avisos)
+
+
+@pytest.mark.parametrize("falha", ["sem_nenhuma_linha", "mes_com_defeito"])
+def test_falha_passageira_do_portal_nao_segura_o_mes(vazio: Cenario, falha: str) -> None:
+    c = vazio
+    vender(c, DUAS)
+    for dia in (FIM, UTIL):
+        cancelar(c, dia, AMBOS)
+    # a linha repetida tomou o lugar de um estorno: dezembro, já fechado, vem com defeito
+    cancelar(c, jan(5), [] if falha == "sem_nenhuma_linha" else [*DUAS, E2, E2])
+    defeitos = na_tela(c, jan(5))["meses_com_defeito"]
+    assert [m["competencia"] for m in defeitos] == (
+        [str(DEZ)] if falha != "sem_nenhuma_linha" else []
+    )
+    for dia in (jan(6), jan(7), UTIL_FEV):
+        cancelar(c, dia, AMBOS)
+        assert c.nas_metas(JAN) == 0 and ver(c, JAN)[1] != "estorno_instavel"
+    assert c.aberta == FEV and instaveis(c) == []
+
+
+def test_defeito_em_mes_anterior_a_venda_nao_cala_o_aviso(vazio: Cenario) -> None:
+    """O cálculo segue descontando com um mês antigo ilegível, e isso pode durar semanas."""
+    c = vazio
+    velha = pagas("velha", "10.00", "2026-11-10", 1)
+    vender(c, [*DUAS, *velha])
+    for dia, linhas in CASOS["a"]:
+        cancelar(c, dia, [*linhas, *velha, *velha])
+        assert [m["competencia"] for m in na_tela(c, dia)["meses_com_defeito"]] == [str(NOV)]
+    assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"

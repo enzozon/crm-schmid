@@ -61,7 +61,12 @@ class Portal:
         mp.setattr(prova, "ler", lambda _, sha256: self.arquivos.get(sha256))
 
     def coletar(
-        self, dia: date, estornos: Estornos, situacao: Any, parcelas: int = PARCELAS
+        self,
+        dia: date,
+        estornos: Estornos,
+        situacao: Any,
+        parcelas: int = PARCELAS,
+        ilegivel: bool = False,
     ) -> dict[date, int]:
         agora = datetime(dia.year, dia.month, dia.day, 8, tzinfo=FUSO)
         linhas = [
@@ -72,15 +77,16 @@ class Portal:
             ]
         ]
         extratos = [
-            Extrato(m, x, len(x), sum((li.premio for li in x), Decimal(0)), Decimal(0), True)
+            Extrato(m, x, len(x), sum((li.premio for li in x), Decimal(0)), Decimal(0), True,
+                    "linhas_faltando" if ilegivel and m == DEZ else None)
             for m in meses_ate(dia)
             for x in [linhas if m == DEZ else []]
-        ]
+        ]  # fmt: skip
         conhecidas = {"a": VENDA.date()} if self.banco.apolice else {}
         apolices._conciliar(
             self.banco, TENANT, b"x" * 32, extratos,  # type: ignore[arg-type]
             apurar(extratos, dia, self.abertura, conhecidas), {"a": situacao}, agora,
-            self.abertura, False,
+            self.abertura, ilegivel,
         )  # fmt: skip
         for e in extratos:
             nome = f"{agora}:{e.mes}"
@@ -208,11 +214,12 @@ def test_sorteio_com_a_virada_estornos_que_somem_e_voltam_sao_iguais_a_conta_sim
 
 
 def sortear_virada(
-    semente: int, sequencias: int, parcelas: int, mudancas: list[int]
+    semente: int, sequencias: int, parcelas: int, mudancas: list[int], falha: float
 ) -> Counter[str]:
     """Estornos de 20 e 50 que somem, voltam e trocam de valor em volta da virada. O cálculo erra
-    alguns totais de janeiro. Conta as sequências erradas, as erradas que a conferência calou no
-    dia do erro e as certas avisadas à toa."""
+    alguns totais de janeiro. Conta as sequências erradas; as erradas que a conferência calou no dia
+    do erro; as que ela calou porque a regra não olha a apólice; e as certas avisadas à toa. `falha`
+    é a chance de dezembro, já fechado, vir ilegível, com qualquer estorno dentro."""
     r = random.Random(semente)
     saida: Counter[str] = Counter()
     for _ in range(sequencias):
@@ -221,18 +228,23 @@ def sortear_virada(
             p.coletar(date(2026, 12, 20), {}, "ativa", parcelas)
             vistos: list[Any] = []
             presos = dict.fromkeys(range(1, parcelas + 1), VALOR)  # o que dezembro guarda
-            errada = calada = avisada = False
+            errada = calada = avisada = fora = False
             for n in range(12):
                 dia = date(2026, 12, 29) + timedelta(n)
                 if n == 6:
                     p.abertura = JAN
-                for k in r.sample(range(1, parcelas + 1), r.choice(mudancas)):
-                    outros = [x for x in (0, 20, VALOR) if x != estornos.get(k, 0)]
-                    estornos = estornos | {k: r.choice(outros)}
-                lidos = {k: x for k, x in estornos.items() if x}
-                saiu = p.coletar(dia, lidos, "cancelada", parcelas)
+                ilegivel = p.abertura == JAN and r.random() < falha
+                if ilegivel:
+                    lidos = {k: r.choice([0, 20, VALOR]) for k in presos}
+                else:
+                    for k in r.sample(range(1, parcelas + 1), r.choice(mudancas)):
+                        outros = [x for x in (0, 20, VALOR) if x != estornos.get(k, 0)]
+                        estornos = estornos | {k: r.choice(outros)}
+                    lidos = estornos
+                lidos = {k: x for k, x in lidos.items() if x}
+                saiu = p.coletar(dia, lidos, "cancelada", parcelas, ilegivel)
                 linhas = Counter((k, Decimal(-x)) for k, x in lidos.items())
-                vistos.append((dia, linhas))
+                vistos.append((dia, linhas, ilegivel))
                 if date(2026, 12, 31) <= dia < date(2027, 1, 4):
                     presos = {k: min(x, lidos.get(k, 0)) for k, x in presos.items()}
                 if p.abertura == DEZ:
@@ -248,31 +260,44 @@ def sortear_virada(
                 avisou = conferencia._meses_instaveis(vistos, p.banco.dias, p.abertura) == {JAN}
                 errou = not minimo <= janeiro <= maximo
                 errada, avisada = errada or errou, avisada or avisou
-                calada = calada or (errou and not avisou)
+                # Sem nada preso em dezembro a regra não olha a apólice (spec 052, regra 2).
+                calada = calada or (errou and not avisou and dezembro > 0)
+                fora = fora or (errou and not avisou and dezembro == 0)
         saida["erradas"] += errada
         saida["caladas"] += calada
+        saida["fora_da_regra"] += fora
         saida["avisadas_a_toa"] += avisada and not errada
     return saida
 
 
 @pytest.mark.parametrize(
-    ("parcelas", "mudancas", "erradas"),
-    [(2, [0, 1, 1, 2], 3), (3, [0, 1, 1, 2], 5), (2, [0, 0, 1], 0)],
+    ("parcelas", "mudancas", "falha", "erradas"),
+    [
+        (2, [0, 1, 1, 2], 0, 3),
+        (3, [0, 1, 1, 2], 0, 5),
+        (2, [0, 0, 1], 0, 0),
+        (3, [0, 1, 1, 2], 0.3, 1),
+    ],
 )
 def test_sorteio_todo_total_errado_de_janeiro_sai_como_estorno_instavel(
-    parcelas: int, mudancas: list[int], erradas: int
+    parcelas: int, mudancas: list[int], falha: float, erradas: int
 ) -> None:
-    contagem = sortear_virada(7, 300, parcelas, mudancas)
+    contagem = sortear_virada(7, 300, parcelas, mudancas, falha)
     assert contagem["caladas"] == 0 and contagem["erradas"] >= erradas
 
 
 def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
-    """A parcela caiu e subiu sem repetir o número, ou caiu quando outra subiu."""
+    """A parcela caiu e subiu sem repetir o número. O que falta só no mês ilegível não sumiu, salvo
+    se depois um estorno cai de verdade: aí o cálculo pode errar o dia dele."""
     fim = date(2026, 12, 31)
 
-    def instavel(*coletas: Estornos) -> bool:
+    def instavel(*coletas: Estornos | None, ilegivel: int = -1) -> bool:
         vistos = [
-            (fim + timedelta(4 * bool(n) + n), Counter((k, Decimal(-x)) for k, x in e.items()))
+            (
+                fim + timedelta(4 * bool(n) + n),
+                Counter((k, Decimal(-x)) for k, x in (e or {}).items()),
+                n == ilegivel,
+            )
             for n, e in enumerate(coletas)
         ]
         return conferencia._meses_instaveis(vistos, [fim], JAN) == {JAN}
@@ -280,3 +305,6 @@ def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
     assert instavel({1: 20}, {2: 50}, {1: 50, 2: 20}, {1: 50})
     assert not instavel({1: 20}, {1: 50}, {1: 50, 2: 20})  # só subiu
     assert instavel({1: 50}, {1: 50, 2: 20, 3: 20}, {1: 20, 2: 20, 3: 50}, {1: 20})  # trocou
+    ambos = {1: 50, 2: 50}
+    assert not instavel(ambos, {2: 50}, ambos, ilegivel=1)
+    assert instavel(ambos, {}, ambos, {2: 50}, ilegivel=1)
