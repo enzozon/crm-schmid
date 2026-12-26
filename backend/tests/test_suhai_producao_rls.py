@@ -149,6 +149,9 @@ def test_nem_o_gestor_escreve(owner_engine: Engine, app_engine: Engine, tenant: 
     [
         ({"situacao": "falha", "falha": "portal_vazio"}, True),
         ({"tipo": "canario"}, True),
+        ({"tipo": "canario", "situacao": "falha", "falha": "portal_vazio"}, True),
+        ({"sha256": "a" * 63}, False),
+        ({"sha256": "A" * 64}, False),
         ({"situacao": "falha"}, False),
         ({"falha": "portal_vazio"}, False),
         ({"situacao": "falha", "falha": "Texto livre 123"}, False),
@@ -177,6 +180,19 @@ def test_sha256_unico_por_tenant(owner_engine: Engine, tenant: uuid.UUID) -> Non
     with pytest.raises(DBAPIError) as erro:
         inserir(owner_engine, "suhai_coletas", coleta(tenant, sha256=sha))
     assert sqlstate(erro) == "23505"
+
+
+def test_mudanca_vira_linha_na_coleta_seguinte(owner_engine: Engine, tenant: uuid.UUID) -> None:
+    semear(owner_engine, tenant)
+    depois = coleta(tenant)
+    inserir(owner_engine, "suhai_coletas", depois)
+    zerado = total(tenant, depois["id"], quantidade=0, valor_centavos=0)
+    inserir(owner_engine, "suhai_totais", zerado)
+    with pytest.raises(DBAPIError) as erro:
+        inserir(owner_engine, "suhai_totais", zerado)
+    assert sqlstate(erro) == "23505"
+    valores = linhas(owner_engine, "SELECT valor_centavos FROM suhai_totais ORDER BY 1")
+    assert [v for (v,) in valores] == [-12345, 0]
 
 
 @pytest.mark.parametrize(
