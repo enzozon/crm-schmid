@@ -65,6 +65,8 @@ export interface Cartao {
   taxa_7d: number | null;
   taxa_30d: number | null;
   ultimo_erro: UltimoErro | null;
+  /** "Bradesco em manutenção até 27/12": o portal está fora de propósito. */
+  manutencao?: string | null;
   /** Só no canário: seguradoras com falha ainda aberta. */
   canario_falhas?: NomeRobo[];
   bloqueio: string | null;
@@ -378,6 +380,9 @@ export interface LeituraRobo {
 
 /** Coleta da Justos e leitura das corretoras (#462): só o que a origem registra. */
 export type Fonte = components['schemas']['Fonte'];
+
+export type Rotina = components['schemas']['Rotina'];
+export type SituacaoRotina = Rotina['situacao'];
 
 export interface Visao {
   /** Início da última leitura em que tudo respondeu. */

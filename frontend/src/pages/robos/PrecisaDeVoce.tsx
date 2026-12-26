@@ -9,6 +9,7 @@ import {
 } from './api';
 import { SeloEstado } from './Chips';
 import { LinkPipeline } from './NavegacaoRobos';
+import type { LeituraRotinas } from './SaudeRotinas';
 import { contar, ehEtapasValidas, NOME, orientacaoDoCodigo } from './robosUtils';
 
 interface AvisoTriagem {
@@ -20,10 +21,36 @@ interface AvisoTriagem {
   porque: string;
   acao:
     | { tipo: 'link'; para: string; rotulo: string; primario?: boolean }
+    | { tipo: 'ancora'; para: string; rotulo: string; primario?: boolean }
     | { tipo: 'etapa'; robo: NomeRobo | 'todos'; etapa: EtapaPedido; rotulo: string; primario?: boolean };
 }
 
-function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTriagem[] {
+function avisoRotinas({ dados, erro }: LeituraRotinas): AvisoTriagem | null {
+  const ruins = (dados ?? []).filter((r) => r.situacao === 'com_erro' || r.situacao === 'atrasada');
+  if (ruins.length === 0 && !erro) return null;
+  const comErro = ruins.some((r) => r.situacao === 'com_erro');
+  return {
+    id: 'rotinas',
+    tom: comErro ? 'erro' : 'warn',
+    seloTom: comErro ? 'error' : 'warn',
+    seloTexto: comErro ? 'Com erro' : ruins.length > 0 ? 'Atrasada' : 'Sem leitura',
+    titulo:
+      ruins.length > 0
+        ? contar(ruins.length, 'rotina com problema', 'rotinas com problema')
+        : 'Rotinas sem conferência',
+    porque:
+      ruins.length > 0
+        ? `${ruins.map((r) => r.nome).join(', ')}.`
+        : 'Não foi possível ler a saúde das rotinas.',
+    acao: { tipo: 'ancora', para: '#sec-saude', rotulo: 'Ver saúde das rotinas' },
+  };
+}
+
+function montarAvisos(
+  cartoes: readonly Cartao[],
+  catalogo: Catalogo,
+  rotinas: LeituraRotinas,
+): AvisoTriagem[] {
   const porRobo = new Map(cartoes.map((c) => [c.robo, c]));
   const ordenados = ROBOS.flatMap((r) => porRobo.get(r) ?? []);
   const seguradoras = SEGURADORAS.flatMap((r) => porRobo.get(r) ?? []);
@@ -60,6 +87,10 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
       },
     });
   }
+
+  // Rotina com erro, atrasada ou sem leitura
+  const rotina = avisoRotinas(rotinas);
+  if (rotina) avisos.push(rotina);
 
   // 2. Prévias para aprovar
   const comPrevia = seguradoras.filter((c) => c.robo !== 'zurich' && c.robo !== 'youse' && ehEtapasValidas(c.etapas) && c.etapas.previa > 0);
@@ -150,10 +181,11 @@ function montarAvisos(cartoes: readonly Cartao[], catalogo: Catalogo): AvisoTria
 export interface PrecisaDeVoceProps {
   cartoes: readonly Cartao[];
   catalogo: Catalogo;
+  rotinas: LeituraRotinas;
 }
 
-export function PrecisaDeVoce({ cartoes, catalogo }: PrecisaDeVoceProps) {
-  const avisos = montarAvisos(cartoes, catalogo);
+export function PrecisaDeVoce({ cartoes, catalogo, rotinas }: PrecisaDeVoceProps) {
+  const avisos = montarAvisos(cartoes, catalogo, rotinas);
 
   return (
     <section className="robo-secao" aria-labelledby="sec-precisa">
@@ -164,7 +196,12 @@ export function PrecisaDeVoce({ cartoes, catalogo }: PrecisaDeVoceProps) {
         <span className="robo-sub">Até 3 prioridades do momento</span>
       </div>
 
-      {avisos.length === 0 ? (
+      {avisos.length === 0 && !rotinas.dados ? (
+        // Sem a resposta das rotinas ainda não dá para dizer "Tudo em dia".
+        <p className="surface-card robo-vazio" role="status">
+          Carregando…
+        </p>
+      ) : avisos.length === 0 ? (
         <div className="surface-card robo-triagem-vazia">
           <SeloEstado tom="success" forma="ok">
             Tudo em dia
@@ -187,7 +224,11 @@ export function PrecisaDeVoce({ cartoes, catalogo }: PrecisaDeVoceProps) {
                   <strong>Por quê:</strong> {aviso.porque}
                 </p>
                 <div className="triage-foot">
-                  {aviso.acao.tipo === 'link' ? (
+                  {aviso.acao.tipo === 'ancora' ? (
+                    <a href={aviso.acao.para} className={classeBotao}>
+                      {aviso.acao.rotulo}
+                    </a>
+                  ) : aviso.acao.tipo === 'link' ? (
                     <Link to={aviso.acao.para} className={classeBotao}>
                       {aviso.acao.rotulo}
                     </Link>

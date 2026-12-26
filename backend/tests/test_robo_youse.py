@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import Page, sync_playwright
 from sqlalchemy import Engine, text
 
+from app.cadastros import listas
 from app.publico.documentos import raiz_uploads
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
@@ -1351,3 +1352,153 @@ def test_cada_rodada_de_envio_leva_o_motivo_da_propria_execucao(
     assert sorted(map(tuple, historicos)) == sorted(map(tuple, gravados))
     assert {m for _, m in historicos} == {"formulario_mudou", "documento_parcial"}
     sql(owner_engine, "DELETE FROM robo_rodadas")
+
+
+# --- trava do Chrome 9224 (spec 059, regra 7) ---
+
+
+class Laco:
+    """O laço do serviço sem navegador: cada uso anota se a trava estava com o robô."""
+
+    def __init__(self) -> None:
+        self.usos: list[tuple[str, bool]] = []
+
+    def usar(self, nome: str) -> None:
+        try:
+            with listas.trava_chrome(espera=0):
+                self.usos.append((nome, False))
+        except listas.FalhaLista:
+            self.usos.append((nome, True))
+
+    def rodar(self) -> int:
+        return robo.main(["--uma-vez"])
+
+
+@pytest.fixture
+def laco(owner_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Laco:
+    laco = Laco()
+    monkeypatch.setattr(listas, "_TRAVA_CHROME", tmp_path / "chrome.trava")
+    monkeypatch.setattr(robo, "abrir_engine", lambda _url: owner_engine)
+    monkeypatch.setattr("app.robos.canario.dia_util", lambda _dia: True)
+    monkeypatch.setattr(robo, "limpar_anexos", lambda: None)
+    monkeypatch.setattr(robo, "limpar_prints", lambda: None)
+    monkeypatch.setattr(base, "limpar_falhas", lambda _pasta: None)
+
+    def preencher(valores: robo.Valores, snap: dict[str, Any]) -> robo.Previa:
+        laco.usar("preparo")
+        return _stub_previa(valores, snap)
+
+    def para(_envio: robo.Envio) -> robo.Enviar:
+        def enviar_falso(*args: Any) -> str:
+            laco.usar("envio")
+            args[3].criado(CRIADA)
+            return CRIADA
+
+        return enviar_falso
+
+    def verificar() -> list[str]:
+        laco.usar("canario")
+        return []
+
+    monkeypatch.setattr(robo, "preencher_no_navegador", lambda *_args: preencher)
+    monkeypatch.setattr(robo, "enviar_no_navegador", lambda *_args: para)
+    monkeypatch.setattr(robo, "verificar_no_navegador", lambda *_args: verificar)
+    monkeypatch.setattr(time, "sleep", lambda _segundos: None)
+    return laco
+
+
+def _contar(owner_engine: Engine, tabela: str) -> int:
+    return int(sql(owner_engine, f"SELECT count(*) FROM {tabela}").scalar_one())
+
+
+def test_chrome_ocupado_deixa_o_preparo_na_fila(
+    disparado: str, owner_engine: Engine, laco: Laco
+) -> None:
+    antes = dict(execucao(owner_engine, "preparar"))
+    tabelas = ("robo_canario_execucoes", "robo_rodadas")
+    contagem = [_contar(owner_engine, t) for t in tabelas]
+    with listas.trava_chrome(espera=0):
+        assert laco.rodar() == 0
+    assert laco.usos == []
+    assert dict(execucao(owner_engine, "preparar")) == antes
+    assert (antes["situacao"], antes["tentativas"], antes["motivo"]) == ("pendente", 0, None)
+    # nem falha de canário, nem rodada com erro no histórico
+    assert [_contar(owner_engine, t) for t in tabelas] == contagem
+    # o robô segue batendo o ponto, sem erro
+    assert sql(
+        owner_engine,
+        "SELECT resultado, ultimo_em > now() - interval '1 minute' FROM robo_batimentos"
+        " WHERE robo = 'youse' AND etapa = 'ciclo'",
+    ).one() == ("ok", True)
+
+    assert laco.rodar() == 0
+    assert laco.usos == [("canario", True), ("preparo", True)]
+    assert execucao(owner_engine, "preparar")["situacao"] == "previa_pronta"
+    with listas.trava_chrome(espera=0):  # solta no fim
+        pass
+
+
+def test_chrome_ocupado_nao_comeca_o_envio_nem_repete(
+    disparado: str, owner_engine: Engine, equipe: dict[str, Pessoa], laco: Laco
+) -> None:
+    assert robo.preparar_um(owner_engine, _stub_previa) == "previa_pronta"
+    aprovar(owner_engine, equipe["gestor"], disparado)
+    antes = dict(execucao(owner_engine, "finalizar"))
+    with listas.trava_chrome(espera=0):
+        for _ in range(3):
+            assert laco.rodar() == 0
+    assert laco.usos == []
+    assert dict(execucao(owner_engine, "finalizar")) == antes
+    assert (antes["situacao"], antes["tentativas"]) == ("pendente", 0)
+    assert antes["intencao_clique_em"] is None and antes["iniciado_em"] is None
+
+    for _ in range(2):
+        assert laco.rodar() == 0
+    assert [uso for uso in laco.usos if uso[0] == "envio"] == [("envio", True)]
+
+
+def test_canario_adiado_pela_trava_nao_gasta_retentativa(
+    par: str, owner_engine: Engine, laco: Laco, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No mesmo processo: ocupado numa volta, o canário roda na seguinte."""
+    trava = listas.trava_chrome(espera=0)
+    trava.__enter__()
+    esperas: list[float] = []
+
+    class Fim(BaseException):
+        pass
+
+    def dormir(segundos: float) -> None:
+        esperas.append(segundos)
+        if len(esperas) == 2:
+            raise Fim
+        assert laco.usos == []
+        trava.__exit__(None, None, None)
+
+    monkeypatch.setattr(time, "sleep", dormir)
+    with pytest.raises(Fim):
+        robo.main([])
+    assert laco.usos == [("canario", True)]
+    assert esperas == [30.0, 30.0]  # só o intervalo do laço: a trava não segura o batimento
+
+
+def test_volta_com_trabalho_pausa_com_a_trava_solta(
+    disparado: str, laco: Laco, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leitura dos portais tenta a trava a cada 5 s: com fila cheia, precisa de uma brecha."""
+    esperas: list[float] = []
+
+    class Fim(BaseException):
+        pass
+
+    def dormir(segundos: float) -> None:
+        with listas.trava_chrome(espera=0):  # solta durante a espera
+            esperas.append(segundos)
+        if len(esperas) == 2:
+            raise Fim
+
+    monkeypatch.setattr(time, "sleep", dormir)
+    with pytest.raises(Fim):
+        robo.main([])
+    assert laco.usos == [("canario", True), ("preparo", True)]
+    assert esperas == [6.0, 30.0]  # pausa curta depois do trabalho; sem trabalho, o intervalo

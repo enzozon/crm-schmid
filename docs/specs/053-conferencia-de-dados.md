@@ -83,6 +83,16 @@ Gestor e administrativo (mesmo padrão de `robos/rotas.py:35`, `Leitor`). **Comi
 - **Fechamento:** no 1º dia útil, uma tela lado a lado (portal · CRM · Metas) do mês anterior, com botão "marcar conferido" por seguradora, só para quem edita Metas e travado apenas quando há divergência. Mês com situação diferente de "confere" mostra o motivo antes de fechar (achado 4: fechamento em fim de semana/feriado).
 - **Saúde:** última execução boa de coleta, leitura, backup e teste diário, reaproveitando `frontend/src/pages/robos` (`RobosPage.tsx`, `CartaoRobo.tsx`) e `GET /robos` (`robos/rotas.py:277`, `quadro_saude`) mais batimento (`robos/batimento.py:67`). Backup e teste diário **não existem hoje** como batimento: entram na entrega b.
 
+### Saúde, como ficou (#575)
+- `GET /robos/rotinas` (gestor e administrativo), bloco "Saúde das rotinas" em `/robos`. Situações: em dia, em andamento, atrasada, com erro, sem registro e sem prazo definido.
+- Com tentativa em curso (coleta Bradesco pendente ou rodando; Justos e leitura há pouco iniciadas) nunca é "em dia": sem erro anterior nem atraso, fica "em andamento". Coleta Bradesco `parcial` conta como erro.
+- "Precisa de você agora" mostra rotina com erro ou atrasada, ou a falha de leitura da rota; não diz "Tudo em dia" antes da resposta.
+- Última boa é só sucesso registrado, nunca batimento: `coletas_bradesco`, `justos_coleta_config`, `producao_youse_coletas`, `leituras_portal` (freio não é sucesso), `robo_rodadas` (backup) e `robo_canario_execucoes` (teste diário).
+- Atraso: 26 h sem sucesso (o limite diário do batimento). Fora o backup, fim de semana e feriado não contam, como nos timers e canários. Sucesso em dia não útil conta o prazo a partir do dia útil seguinte.
+- A coleta da Youse é importada à mão (spec 055): sem agenda, fica "sem prazo definido".
+- A linha da Justos só vem para o editor de Metas; a da Youse, só para o gestor (RLS).
+- Limite: `robo_rodadas` guarda 3 rodadas; após 3 backups com erro seguidos a última boa some e a linha fica "com erro".
+
 ## Dados pessoais e modelo
 - Nada pessoal na prova: só somas, contagens, SHA-256 e HMAC da apólice/corretora. Logs e avisos só com códigos.
 - Tabelas (migração 0103): `conferencias`, só com a última situação de cada seguradora, mês e medida (portal, arquivo, banco, motivo, regra e versão, SHA-256, posição e hora), e `conferencia_faltas` ("o portal não trouxe", só o código e desde quando). Tela e Metas não têm coluna, porque a conferência roda antes de publicar: quem mostra lê na hora. RLS por tenant, só gestor e administrativo; a linha de comissão, só o editor de Metas; as da Justos, só o editor e o titular ("Quem vê").

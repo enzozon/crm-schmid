@@ -10,45 +10,36 @@ ligada e aplica as regras de base_corretores.leitura_portal.
 - A saída do comando só tem códigos e contagens: nada de documento ou nome.
 """
 
-import csv
 import os
 import sys
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, datetime
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Literal
+from datetime import datetime
 from uuid import UUID
 
 import httpx
 from playwright.sync_api import Error as PlaywrightError
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.base_corretores import leitura_portal as lp
-from app.base_corretores.adapters._portal_csv import ler_coletado
-from app.base_corretores.matcher import RegistroFonte
-from app.base_corretores.receita import DadosReceita
-from app.base_corretores.receita import consultar as consultar_receita
-from app.base_corretores.susep import RegistroSusep, consultar_susep
 from app.cadastros import listas
+from app.cadastros.leitura_gravador import ROBO as ROBO
+from app.cadastros.leitura_gravador import Consultas as Consultas
+from app.cadastros.leitura_gravador import Resultado, _avisar, aplicar_coleta
+from app.cadastros.leitura_gravador import _concluir as _concluir
+from app.cadastros.leitura_gravador import _historico as _historico
+from app.cadastros.leitura_gravador import _iniciar as _iniciar
+from app.cadastros.leitura_gravador import _interromper_abandonadas as _interromper_abandonadas
+from app.cadastros.leitura_gravador import pular as pular
+from app.cadastros.leitura_gravador import situacao_da_falha as situacao_da_falha
 from app.cadastros.vistoria import FalhaVistoria, _tenant, cliente_youse
 from app.producao import revincular
 from app.robos.conexao import abrir_engine
 
 CHAVE = "CRM_LEITURA_PORTAIS"
-ROBO = "leitura_portais"
 TIMER = "crm-leitura-portais.timer"
-LEITURAS_DIA = 2
-_CACHE = Path.home() / ".local/state/crm/leitura-portais"
-# login que não se resolve sozinho: só volta a tentar no dia seguinte
-_BLOQUEIA_DIA = {
-    "login_recusado", "login_bloqueado", "login_captcha", "login_codigo",
-    "login_senha", "login_campo_vazio", "captcha_no_portal",
-}  # fmt: skip
-_SEM_STATUS = {"zurich", "justos", "mapfre"}
 
 
 def ligadas() -> set[str]:
@@ -71,123 +62,6 @@ def coletor(seguradora: str, reservar_login: Callable[[], None]) -> Callable[[st
     return lambda s: listas.coletar(s, reservar_login=reservar_login)
 
 
-def registros_de(seguradora: str, linhas: list[listas.Linha]) -> list[RegistroFonte]:
-    """Mesmo leitor do CSV gravado (ler_coletado), numa pasta temporária 0700."""
-    with TemporaryDirectory() as pasta:
-        arquivo = Path(pasta) / "lista.csv"
-        with arquivo.open("w", encoding="utf-8", newline="") as saida:
-            escritor = csv.writer(saida, delimiter=";")
-            escritor.writerow(("codigo", "nome", "cnpj", "status_no_portal"))
-            escritor.writerows(linhas)
-        return ler_coletado(arquivo, sem_status=seguradora in _SEM_STATUS)
-
-
-class Consultas:
-    """Receita e SUSEP de verdade, sempre renovadas (ajuste 6)."""
-
-    def __init__(self, http: httpx.Client, cache: Path = _CACHE) -> None:
-        self.http = http
-        self.receita_dir = cache / "receita"
-        for pasta in (cache, self.receita_dir):
-            pasta.mkdir(parents=True, mode=0o700, exist_ok=True)
-
-    def receita(self, cnpj: str) -> DadosReceita | None:
-        return consultar_receita(cnpj, self.receita_dir, self.http, renovar=True)
-
-    def susep(self, documento: str) -> RegistroSusep | None | Literal["falha"]:
-        return consultar_susep(documento, None, self.http, renovar=True)
-
-
-def pular(historico: list[tuple[str, str | None]]) -> str | None:
-    """Por que não ler hoje, pelas leituras do dia (situação, motivo)."""
-    if any(s in ("concluida", "freio") for s, _ in historico):
-        return "ja_lida_hoje"
-    if any(s == "precisa_login" and m in _BLOQUEIA_DIA for s, m in historico):
-        return "login_bloqueado"
-    if len(historico) >= LEITURAS_DIA:
-        return "tentativas_esgotadas"
-    return None
-
-
-def _historico(engine: Engine, tenant: UUID, seguradora: str) -> list[tuple[str, str | None]]:
-    with engine.begin() as conn:
-        return [
-            (s, m)
-            for s, m in conn.execute(
-                text(
-                    "SELECT situacao, motivo FROM leituras_portal WHERE tenant_id = :t"
-                    " AND seguradora = :s AND situacao <> 'rodando'"
-                    " AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date"
-                    " = (now() AT TIME ZONE 'America/Sao_Paulo')::date"
-                ),
-                {"t": tenant, "s": seguradora},
-            )
-        ]
-
-
-def _interromper_abandonadas(engine: Engine, tenant: UUID) -> None:
-    """O chamador já detém a trava exclusiva do Chrome."""
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE leituras_portal SET situacao='falha', motivo='interrompida',"
-                " concluida_em=now() WHERE tenant_id=:t AND situacao='rodando'"
-            ),
-            {"t": tenant},
-        )
-
-
-def _iniciar(engine: Engine, tenant: UUID, seguradora: str) -> int | None:
-    with engine.begin() as conn:
-        id_: int | None = conn.execute(
-            text(
-                "INSERT INTO leituras_portal (tenant_id, seguradora, situacao)"
-                " VALUES (:t, :s, 'rodando') ON CONFLICT DO NOTHING RETURNING id"
-            ),
-            {"t": tenant, "s": seguradora},
-        ).scalar_one_or_none()
-        return id_
-
-
-def _concluir(
-    engine: Engine,
-    tenant: UUID,
-    leitura: int,
-    situacao: str,
-    motivo: str | None,
-    total: int | None,
-    contagem: Counter[str],
-) -> None:
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE leituras_portal SET situacao = :sit, motivo = :m, concluida_em = now(),"
-                " total_portal = :total, novos = :novos, revisao = :rev, saidas = :saidas"
-                " WHERE tenant_id = :t AND id = :id"
-            ),
-            {
-                "t": tenant,
-                "id": leitura,
-                "sit": situacao,
-                "m": motivo,
-                "total": total,
-                "novos": contagem["novos"],
-                "rev": contagem["revisao"],
-                "saidas": contagem["saidas"],
-            },
-        )
-
-
-def situacao_da_falha(motivo: str) -> str:
-    if motivo.startswith("login_") or motivo in (
-        "navegador_sem_login",
-        "captcha_no_portal",
-        "escolha_de_usuario",
-    ):
-        return "precisa_login"
-    return "falha"
-
-
 def ler_uma(
     engine: Engine,
     tenant: UUID,
@@ -196,62 +70,23 @@ def ler_uma(
     dry_run: bool,
     *,
     processar: Callable[..., int] = listas.processar,
-) -> tuple[str, str | None, int | None, Counter[str]]:
+) -> Resultado:
     """(situação, motivo, total no portal, contagem). Nunca levanta FalhaLista/FalhaVistoria."""
-    contagem: Counter[str] = Counter()
-    total: list[int] = []
-
-    def aplicar(registros: list[RegistroFonte], lista_em: datetime | None, ensaio: bool) -> None:
-        total.append(len(registros))
-        contagem.update(
-            lp.aplicar(engine, tenant, seguradora, registros, consultas, lista_em, dry_run=ensaio)
-        )
-
-    def cruzar_arquivo(seg: str, arquivo: Path, _tenant: UUID) -> int:
-        registros = ler_coletado(arquivo, sem_status=seg in _SEM_STATUS)
-        aplicar(registros, datetime.fromtimestamp(arquivo.stat().st_mtime, UTC), False)
-        return 0
-
     try:
-        processar(
-            seguradora,
+        return aplicar_coleta(
+            engine,
             tenant,
+            seguradora,
+            consultas,
             dry_run,
-            cruzar_arquivo,
-            coletor=coletor(seguradora, lambda: listas._reservar_login(engine, tenant, seguradora)),
-            ensaio=lambda linhas: aplicar(registros_de(seguradora, linhas), None, True),
+            coletor(seguradora, lambda: listas._reservar_login(engine, tenant, seguradora)),
+            processar=processar,
         )
-    except (listas.FalhaLista, FalhaVistoria, lp.ListaDiferente) as falha:
+    except FalhaVistoria as falha:
         motivo = str(falha)
-        return situacao_da_falha(motivo), motivo, None, contagem
-    except (PlaywrightError, OSError, ValueError, KeyError, TypeError, csv.Error):
-        return "falha", "falha_na_coleta_ou_no_arquivo", None, contagem
-    except SQLAlchemyError:
-        return "falha", "falha_banco", None, contagem
-    if contagem["freio"]:
-        return "freio", None, total[0] if total else None, contagem
-    return "concluida", None, total[0] if total else None, contagem
-
-
-def _avisar(engine: Engine, tenant: UUID, resultados: dict[str, tuple[str, Counter[str]]]) -> None:
-    from app.robos.avisos import avisar
-
-    nomes = {s: s.capitalize() for s in resultados}
-    if login := [nomes[s] for s, (sit, _) in resultados.items() if sit == "precisa_login"]:
-        avisar(engine, tenant, ROBO, "leitura_login", ", ".join(login))
-    if freio := [nomes[s] for s, (sit, _) in resultados.items() if sit == "freio"]:
-        avisar(engine, tenant, ROBO, "leitura_freio", ", ".join(freio))
-    repetidas = [
-        nomes[s]
-        for s, (sit, _) in resultados.items()
-        if sit == "falha"
-        and [h for h, _ in _historico(engine, tenant, s)].count("falha") >= LEITURAS_DIA
-    ]
-    if repetidas:
-        avisar(engine, tenant, ROBO, "leitura_falha", ", ".join(repetidas))
-    criados = [f"{nomes[s]} {c['novos']}" for s, (_, c) in resultados.items() if c["novos"]]
-    if criados:
-        avisar(engine, tenant, ROBO, "leitura_cadastros", ", ".join(criados))
+        return situacao_da_falha(motivo), motivo, None, Counter()
+    except PlaywrightError:
+        return "falha", "falha_na_coleta_ou_no_arquivo", None, Counter()
 
 
 def _registrar_ocupado(engine: Engine, tenant: UUID) -> None:

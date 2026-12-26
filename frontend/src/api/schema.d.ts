@@ -1443,6 +1443,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/robos/rotinas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saude Das Rotinas */
+        get: operations["saude_das_rotinas_robos_rotinas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/robos/motivos": {
         parameters: {
             query?: never;
@@ -4341,6 +4358,8 @@ export interface components {
             /** Taxa 30D */
             taxa_30d: number | null;
             ultimo_erro: components["schemas"]["UltimoErro"] | null;
+            /** Manutencao */
+            manutencao?: string | null;
             /**
              * Canario Falhas
              * @default []
@@ -4471,7 +4490,7 @@ export interface components {
              * Situacao
              * @enum {string}
              */
-            situacao: "pendente" | "rodando" | "concluida" | "parcial" | "precisa_login" | "erro";
+            situacao: "pendente" | "rodando" | "concluida" | "parcial" | "precisa_login" | "manutencao" | "erro";
             /** Pedido Por Nome */
             pedido_por_nome: string | null;
             /** Criado Em */
@@ -4482,7 +4501,7 @@ export interface components {
             concluido_em: string | null;
             /** Resumo */
             resumo: {
-                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro");
+                [key: string]: components["schemas"]["ResumoFonteColeta"] | components["schemas"]["ResumoFonteColeta"][] | ("sem_dados" | "erro") | string;
             } | null;
         };
         /** ColetaJustos */
@@ -10254,6 +10273,24 @@ export interface components {
             /** Prints */
             prints: number;
         };
+        /** Rotina */
+        Rotina: {
+            /** Id */
+            id: string;
+            /** Nome */
+            nome: string;
+            /** Ultima Boa */
+            ultima_boa: string | null;
+            /** Ultima Tentativa */
+            ultima_tentativa: string | null;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "em_dia" | "em_andamento" | "atrasada" | "com_erro" | "sem_registro" | "sem_prazo" | "manutencao";
+            /** Aviso */
+            aviso?: string | null;
+        };
         /** SalvarComplemento */
         SalvarComplemento: {
             /** Versao */
@@ -15656,6 +15693,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeituraPortal"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saude_das_rotinas_robos_rotinas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rotina"][];
                 };
             };
             /** @description Unauthorized */

@@ -224,6 +224,64 @@ papel que fizesse isso deixaria de ser mínimo. A proposta é a separação que 
 
 Os freios já existentes (queda de volume, fila de revisão, homologação da Justos) continuam no gravador.
 
+#### 2.4.1 Arquivo de uma leitura e gravador (parte 17, pronta)
+Código em `cadastros/leitura_arquivo.py` (arquivo, sem banco) e `cadastros/leitura_gravador.py` (gravador,
+sem Playwright). O comando `leitura-portais` em produção ainda não usa o arquivo: a troca é a parte 18.
+
+**Arquivo.** JSON em UTF-8, um por leitura, em `~/.local/state/crm/listas-entregas/` (pasta 0700, arquivo
+0600), com o nome `<seguradora>_<tenant>_<leitura>.json`. A pasta é separada de `listas/` porque lá fica o
+histórico que serve de base para a trava de 80%. A gravação usa rascunho, `fsync` e troca de nome.
+
+| Campo | Tipo | Conferência no gravador |
+|---|---|---|
+| `versao` | inteiro, só `1` | mudança de campo exige versão nova |
+| `tenant` | uuid | igual ao inquilino esperado |
+| `seguradora` | texto | igual à seguradora esperada |
+| `leitura` | inteiro positivo | igual à leitura reservada (`leituras_portal.id`) |
+| `coletada_em` | data e hora com fuso | entre a reserva e agora; depois da última lista aplicada |
+| `total` | inteiro, zero ou mais | igual à quantidade de linhas |
+| `linhas` | lista de 4 textos: código, nome, documento, situação | até 20.000 linhas, 500 caracteres por campo, sem NUL |
+
+Todos os campos são obrigatórios. Campo a mais, a menos ou de outro tipo recusa o arquivo. Ele também tem de
+ser arquivo comum (sem link), do próprio usuário, fechado aos outros e de até 10 MiB.
+
+**Gravador.** `reservar` devolve o id da leitura ou o motivo de não ler agora. `gravar` confere o arquivo,
+aplica as mesmas travas de volume e regras do caminho atual, encerra a leitura e apaga o arquivo, aceito ou
+recusado, porque ele tem dado pessoal. Sobras de um processo que caiu são apagadas na reserva seguinte.
+- Recusa: nada muda na base e a leitura termina em `falha`, com um destes motivos: `arquivo_ausente`,
+  `arquivo_inseguro`, `arquivo_grande`, `arquivo_formato`, `arquivo_outro_inquilino`,
+  `arquivo_outra_seguradora`, `arquivo_outra_leitura`, `arquivo_fora_da_hora`, `arquivo_repetido`. Valem
+  também os motivos que já existiam (`total_incompleto`, `lista_vazia`, `total_abaixo_de_80_por_cento`).
+- Erro não previsto: a leitura termina em `falha` com o motivo fixo `erro_inesperado`, sem o conteúdo do erro,
+  e o erro segue para quem chamou.
+- Limite: se o processo cair entre aplicar e encerrar, a base fica certa, mas repetir a gravação encerra a
+  leitura em `arquivo_repetido` com as contagens zeradas, e ela gasta uma das 2 do dia.
+- Repetido: a leitura já encerrada devolve `leitura_nao_aberta` e o registro dela não muda. Uma trava no
+  banco, por inquilino e seguradora, impede dois gravadores ao mesmo tempo.
+- Aviso: o de sempre, por `_avisar`. Falha avisa na segunda do dia, como hoje.
+
+#### 2.4.2 O que a parte 18 precisa chamar
+1. **Trava do Chrome:** um só processo a segura da reserva à gravação, e os filhos não a pedem de novo (ela
+   travaria). Com a trava na mão, o gravador chama `_interromper_abandonadas` e depois `reservar`.
+2. **Navegador**, sem `MIGRATION_DATABASE_URL` no processo: recebe inquilino, seguradora e leitura, coleta com
+   `leitura_portais.coletor` e chama `leitura_arquivo.escrever`. Se a coleta falhar, não escreve arquivo e
+   devolve só o motivo. O gravador aceita apenas motivos de uma lista fechada e encerra com `_concluir`.
+3. **Reserva do login:** hoje `listas._reservar_login` usa o banco no meio da coleta, só quando a sessão caiu.
+   Reservar antes de toda leitura gastaria o único login do dia sem precisar, e a renda da Justos divide a mesma
+   reserva. Proposta: na primeira passada, a função entregue ao coletor só levanta
+   `FalhaLista("login_necessario")`; o gravador então faz a reserva no banco (com a trava da Youse entre
+   inquilinos) e, se conseguir, o navegador roda mais uma vez, com uma função de uso único: a primeira chamada
+   passa e a segunda levanta `FalhaLista("login_bloqueado")`. Motivo: o portal pode devolver ao login depois de
+   entrar, `listas._ler` chama a reserva de novo, e sem isso haveria um segundo login no dia. A parte 18 leva
+   teste disso. Reserva negada encerra em `login_bloqueado`; na Youse mantém o motivo de hoje,
+   `navegador_sem_login`, que não bloqueia o dia. O `login_necessario` da Youse chega como `FalhaVistoria`:
+   o lado do navegador trata `FalhaVistoria` além de `FalhaLista`. São no máximo duas passadas, com a mesma leitura reservada, e
+   `_reservar_login` muda para o gravador. `login_necessario` nunca é gravado como motivo final.
+4. **Gravador:** `gravar` para cada seguradora e, no fim da rodada, um só `_avisar` com todos os resultados,
+   porque o mesmo motivo não avisa duas vezes na mesma hora. Batimento e `_revincular_producao` também ficam aqui.
+5. **Ensaio (`--dry-run`):** hoje não reserva leitura, e o arquivo exige uma. A parte 18 decide como ensaiar.
+6. **Tela dos robôs:** incluir os motivos `arquivo_*` em `robos/fontes.py`; até lá aparece o texto genérico.
+
 ## 3. O que o papel não alcança, e a prova
 
 Os testes ficam em `backend/tests/test_crm_robo_db.py`, conectados de fato como `crm_robo`. Cada negação
