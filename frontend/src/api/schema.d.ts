@@ -997,6 +997,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/suhai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar
+         * @description Produção no painel da Suhai: o que vale hoje, o número fechado e o ajuste de cada mês.
+         */
+        get: operations["consultar_producao_suhai_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -8207,6 +8227,51 @@ export interface components {
                 [key: string]: "mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco";
             };
         };
+        /** LinhaCorretoraSuhai */
+        LinhaCorretoraSuhai: {
+            /**
+             * Documento
+             * @enum {string}
+             */
+            documento: "apolice" | "endosso";
+            atual: components["schemas"]["NumeroSuhai"];
+            fechado: components["schemas"]["NumeroSuhai"] | null;
+            ajuste: components["schemas"]["NumeroSuhai"] | null;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+        };
+        /** LinhaSemCorretoraSuhai */
+        LinhaSemCorretoraSuhai: {
+            /**
+             * Documento
+             * @enum {string}
+             */
+            documento: "apolice" | "endosso";
+            atual: components["schemas"]["NumeroSuhai"];
+            fechado: components["schemas"]["NumeroSuhai"] | null;
+            ajuste: components["schemas"]["NumeroSuhai"] | null;
+            /** Codigo */
+            codigo: string;
+        };
+        /**
+         * LinhaSuhai
+         * @description `fechado` e `ajuste` (atual menos fechado) só existem em mês fechado (regra 21).
+         */
+        LinhaSuhai: {
+            /**
+             * Documento
+             * @enum {string}
+             */
+            documento: "apolice" | "endosso";
+            atual: components["schemas"]["NumeroSuhai"];
+            fechado: components["schemas"]["NumeroSuhai"] | null;
+            ajuste: components["schemas"]["NumeroSuhai"] | null;
+        };
         /**
          * LinkContinuar
          * @description Único momento em que o token aparece: o anterior deixa de valer.
@@ -8615,6 +8680,26 @@ export interface components {
             /** Avisos */
             avisos: string[];
         };
+        /** MesSuhai */
+        MesSuhai: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Aberto */
+            aberto: boolean;
+            /** Fechado Em */
+            fechado_em: string | null;
+            /** Fechado Depois Do Prazo */
+            fechado_depois_do_prazo: boolean;
+            /** Totais */
+            totais: components["schemas"]["LinhaSuhai"][];
+            /** Corretoras */
+            corretoras: components["schemas"]["LinhaCorretoraSuhai"][];
+            /** Sem Corretora */
+            sem_corretora: components["schemas"]["LinhaSemCorretoraSuhai"][];
+        };
         /** Meta */
         Meta: {
             /**
@@ -8762,6 +8847,13 @@ export interface components {
             /** Seguradoras */
             seguradoras: components["schemas"]["SeguradoraNovoPedido"][];
             pedido_aberto: components["schemas"]["PedidoAberto"] | null;
+        };
+        /** NumeroSuhai */
+        NumeroSuhai: {
+            /** Quantidade */
+            quantidade: number;
+            /** Valor Centavos */
+            valor_centavos: number;
         };
         /** Orientacao */
         Orientacao: {
@@ -9753,6 +9845,16 @@ export interface components {
             corretor: components["schemas"]["CorretorPortal"] | null;
             /** Kpis */
             kpis: components["schemas"]["KpiProdutoPortal"][];
+        };
+        /** ProducaoSuhai */
+        ProducaoSuhai: {
+            /** Ano */
+            ano: number;
+            /** Dados Em */
+            dados_em: string | null;
+            ultima_coleta: components["schemas"]["UltimaColetaSuhai"] | null;
+            /** Meses */
+            meses: components["schemas"]["MesSuhai"][];
         };
         /** ProducaoYouse */
         ProducaoYouse: {
@@ -11170,6 +11272,21 @@ export interface components {
             senha_atual: string;
             /** Senha Nova */
             senha_nova: string;
+        };
+        /** UltimaColetaSuhai */
+        UltimaColetaSuhai: {
+            /**
+             * Coletada Em
+             * Format: date-time
+             */
+            coletada_em: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "ok" | "falha";
+            /** Falha */
+            falha: string | null;
         };
         /** UltimaRodada */
         UltimaRodada: {
@@ -14670,6 +14787,51 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consultar_producao_suhai_get: {
+        parameters: {
+            query: {
+                ano: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducaoSuhai"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
