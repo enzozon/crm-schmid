@@ -1,6 +1,7 @@
 """Comando leitura-portais (spec 043, entrega 1). Sem portal: o coletor é falso. Só dados
 fictícios."""
 
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -148,6 +149,44 @@ def test_robo_nao_grava_cache_susep(tmp_path: Path) -> None:
     ) as http:
         assert lt.Consultas(http, tmp_path).susep(CPF) is None
     assert not list(tmp_path.rglob("*.json"))
+
+
+@pytest.mark.parametrize("folga", [-1.0, 0.5])
+def test_receita_e_susep_param_no_prazo(tmp_path: Path, folga: float) -> None:
+    import httpx
+
+    from tests.base_corretores.test_leitura_portal import CPF
+
+    pedidos: list[str] = []
+
+    def fora_do_ar(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(pedido.url.host)
+        return httpx.Response(503)
+
+    with httpx.Client(transport=httpx.MockTransport(fora_do_ar)) as http:
+        inicio = time.monotonic()
+        consultas = lt.Consultas(http, tmp_path, prazo=inicio + folga)
+        assert consultas.receita(NOVA) is None
+        assert consultas.susep(CPF) == "falha"
+        assert time.monotonic() - inicio < 1
+    # com folga, cada fonte só chega ao primeiro pedido: a espera até o próximo passaria do prazo
+    assert len(pedidos) <= 2 and bool(pedidos) == (folga > 0)
+
+
+@pytest.mark.navegador
+def test_prazo_corta_o_playwright_travado() -> None:
+    from playwright.sync_api import Error, sync_playwright
+
+    inicio = time.monotonic()
+    with pytest.raises(lt._FimDoPrazo), sync_playwright() as pw:
+        try:
+            navegador = pw.chromium.launch(headless=True)
+        except Error:
+            pytest.skip("chromium indisponível")
+        pagina = navegador.new_page()
+        with lt._cortar_em(1):
+            pagina.evaluate("() => new Promise(() => {})")
+    assert time.monotonic() - inicio < 30
 
 
 def test_reserva_login_uma_vez_e_recupera_abandono(owner_engine: Engine, tenant: uuid.UUID) -> None:

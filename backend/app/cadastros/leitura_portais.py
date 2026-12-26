@@ -10,14 +10,18 @@ ligada e aplica as regras de base_corretores.leitura_portal.
 - A saída do comando só tem códigos e contagens: nada de documento ou nome.
 - Este processo é o gravador (spec 057, parte 18): tem a credencial do banco e a trava do Chrome.
   Cada lista é lida por um filho sem credencial (leitura_navegador), que entrega um arquivo.
+- A rodada inteira tem prazo: o que não couber é pulado, e batimento e aviso saem sempre.
 """
 
+import math
 import os
 import signal
 import subprocess
 import sys
+import time
 from collections import Counter
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -36,6 +40,7 @@ from app.cadastros.leitura_gravador import Consultas as Consultas
 from app.cadastros.leitura_gravador import (
     Resultado,
     _avisar,
+    _desistir,
     _reservar_login,
     ensaiar,
     gravar,
@@ -54,8 +59,12 @@ from app.robos.conexao import abrir_engine
 CHAVE = "CRM_LEITURA_PORTAIS"
 TIMER = "crm-leitura-portais.timer"
 _COMANDO = (sys.executable, "-m", "app.cadastros.leitura_navegador")
-_PRAZO_NAVEGADOR_S = 600.0  # por passada; a unit dá 70 min à rodada inteira
+# a unit mata o comando em 70 min; a sobra é do pedido já aberto, do batimento e do aviso
+_PRAZO_RODADA_S = 3000.0
+_PRAZO_TRAVA_S = 600.0
+_PRAZO_NAVEGADOR_S = 600.0  # por passada
 _PRAZO_ENCERRAR_S = 10.0
+SEM_TEMPO = "sem_tempo"
 # WSL*: abrir o Chrome do Windows passa pelo powershell.exe
 _AMBIENTE = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR"}
 _AMBIENTE_PREFIXOS = ("LC_", "XDG_", "WSL", "PYTHON", "PLAYWRIGHT_")
@@ -75,6 +84,38 @@ def ambiente_navegador() -> dict[str, str]:
     }
 
 
+class _FimDoPrazo(BaseException):
+    """BaseException: nenhum `except Exception` do caminho segura o corte."""
+
+
+def _resta(prazo: float) -> float:
+    return max(0.0, prazo - time.monotonic())
+
+
+def _cabe(prazo: float) -> bool:
+    """Só começa o que tem a passada inteira pela frente: o prazo da rodada nunca corta um portal
+    no meio, o que gastaria o login e pareceria falha dele."""
+    return _resta(prazo) >= _PRAZO_NAVEGADOR_S + _PRAZO_ENCERRAR_S
+
+
+@contextmanager
+def _cortar_em(segundos: float) -> Iterator[None]:
+    """Levanta _FimDoPrazo no próprio processo; só vale na thread principal."""
+
+    def cortar(*_: object) -> None:
+        raise _FimDoPrazo
+
+    antes = signal.signal(signal.SIGALRM, cortar)
+    # repete: o corte pode cair onde a exceção é engolida, ou a limpeza dele pode travar
+    relogio = signal.setitimer(signal.ITIMER_REAL, max(segundos, 0.001), _PRAZO_ENCERRAR_S)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, antes)
+        signal.setitimer(signal.ITIMER_REAL, *relogio)
+
+
 def _encerrar(filho: subprocess.Popen[bytes]) -> None:
     """SIGTERM deixa o filho fechar a aba; depois cai o grupo, com o driver do Playwright."""
     if filho.poll() is None:
@@ -87,7 +128,12 @@ def _encerrar(filho: subprocess.Popen[bytes]) -> None:
 
 
 def _passada(
-    tenant: UUID, seguradora: str, leitura: int, entregas: Path, login_reservado: bool
+    tenant: UUID,
+    seguradora: str,
+    leitura: int,
+    entregas: Path,
+    login_reservado: bool,
+    prazo: float = math.inf,
 ) -> str:
     """Um processo de navegador: OK, com o arquivo entregue, ou o motivo da falha."""
     comando = [*_COMANDO, str(tenant), seguradora, str(leitura), str(entregas)]
@@ -108,7 +154,7 @@ def _passada(
         except OSError:
             return "navegador_caiu"
         try:
-            codigo = filho.wait(_PRAZO_NAVEGADOR_S)
+            codigo = filho.wait(min(_PRAZO_NAVEGADOR_S, _resta(prazo)))
         except subprocess.TimeoutExpired:
             return "navegador_travado"
         finally:
@@ -121,11 +167,13 @@ def _passada(
 
 
 def _navegar(
-    engine: Engine, tenant: UUID, seguradora: str, leitura: int, entregas: Path
+    engine: Engine, tenant: UUID, seguradora: str, leitura: int, entregas: Path, prazo: float
 ) -> str | None:
     """No máximo duas passadas: a segunda só com a sessão caída e o login do dia reservado."""
-    resposta = _passada(tenant, seguradora, leitura, entregas, False)
+    resposta = _passada(tenant, seguradora, leitura, entregas, False, prazo)
     if resposta == LOGIN_NECESSARIO:
+        if not _cabe(prazo):  # antes da reserva: o login do dia fica para a próxima rodada
+            return SEM_TEMPO
         try:
             _reservar_login(engine, tenant, seguradora)
         except listas.FalhaLista as falha:
@@ -133,19 +181,27 @@ def _navegar(
             return "navegador_sem_login" if seguradora == "youse" else str(falha)
         except SQLAlchemyError:
             return "falha_banco"
-        resposta = _passada(tenant, seguradora, leitura, entregas, True)
+        resposta = _passada(tenant, seguradora, leitura, entregas, True, prazo)
         if resposta == LOGIN_NECESSARIO:
             return RESPOSTA_INVALIDA
     return None if resposta == OK else resposta
 
 
 def _ler_e_gravar(
-    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas, leitura: int
+    engine: Engine,
+    tenant: UUID,
+    seguradora: str,
+    consultas: lp.Consultas,
+    leitura: int,
+    prazo: float,
 ) -> Resultado:
     entregas, pasta = leitura_arquivo._ENTREGAS, leitura_arquivo._PASTA
-    if motivo := _navegar(engine, tenant, seguradora, leitura, entregas):
+    if motivo := _navegar(engine, tenant, seguradora, leitura, entregas, prazo):
         # o filho pode ter caído depois de escrever: o arquivo tem dado pessoal
         leitura_arquivo.descartar_entregas(entregas, tenant, seguradora)
+        if motivo == SEM_TEMPO:
+            _desistir(engine, tenant, leitura)
+            return "pulada", motivo, None, Counter()
         resultado: Resultado = (situacao_da_falha(motivo), motivo, None, Counter())
         _concluir(engine, tenant, leitura, *resultado)
         return resultado
@@ -153,11 +209,13 @@ def _ler_e_gravar(
 
 
 def _ler_ensaio(
-    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas
+    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas, prazo: float
 ) -> Resultado:
     with TemporaryDirectory() as temporaria:
         entregas = Path(temporaria)
-        if motivo := _navegar(engine, tenant, seguradora, 1, entregas):
+        if motivo := _navegar(engine, tenant, seguradora, 1, entregas, prazo):
+            if motivo == SEM_TEMPO:
+                return "pulada", motivo, None, Counter()
             return situacao_da_falha(motivo), motivo, None, Counter()
         return ensaiar(
             engine, tenant, seguradora, 1, consultas,
@@ -166,16 +224,22 @@ def _ler_ensaio(
 
 
 def ler_uma(
-    engine: Engine, tenant: UUID, seguradora: str, consultas: lp.Consultas, leitura: int | None
+    engine: Engine,
+    tenant: UUID,
+    seguradora: str,
+    consultas: lp.Consultas,
+    leitura: int | None,
+    prazo: float = math.inf,
 ) -> Resultado:
     """(situação, motivo, total no portal, contagem), com a leitura já encerrada no banco.
 
-    leitura None: --dry-run. O chamador detém a trava do Chrome. Só levanta erro de banco e papel:
-    qualquer outro vira falha desta seguradora e a próxima segue."""
+    leitura None: --dry-run. O chamador detém a trava do Chrome. "pulada" é falta de tempo antes do
+    login, e nada fica no banco. Só levanta erro de banco e papel: qualquer outro vira
+    falha desta seguradora e a próxima segue."""
     try:
         if leitura is None:
-            return _ler_ensaio(engine, tenant, seguradora, consultas)
-        return _ler_e_gravar(engine, tenant, seguradora, consultas, leitura)
+            return _ler_ensaio(engine, tenant, seguradora, consultas, prazo)
+        return _ler_e_gravar(engine, tenant, seguradora, consultas, leitura, prazo)
     except (SQLAlchemyError, listas.FalhaLista):
         raise
     except Exception as erro:  # noqa: BLE001 — a mensagem pode trazer dado pessoal: só o tipo
@@ -215,9 +279,32 @@ def _revincular_producao(engine: Engine, tenant: UUID) -> None:
     print(f"revinculo: linhas {ligadas['linhas']} premio_aceito {ligadas['premio_aceito']}")
 
 
+def _renda_justos(engine: Engine, tenant: UUID, prazo: float) -> bool:
+    """A coleta roda neste processo e não tem teto próprio: o prazo da rodada corta."""
+    from app.justos import coleta
+    from app.robos.avisos import avisar
+
+    if not _cabe(prazo):
+        print(f"justos_renda: pulada {SEM_TEMPO}")
+        return False
+    try:
+        with _cortar_em(_resta(prazo)):
+            return coleta.rodar(engine, tenant)
+    except _FimDoPrazo:
+        # a tentativa segue "interrompida" no banco, como em uma queda do processo
+        print(f"justos_renda: falha {SEM_TEMPO}")
+        with suppress(SQLAlchemyError):
+            avisar(
+                engine, tenant, ROBO, "justos_falha",
+                "A coleta passou do prazo da rodada e foi encerrada.",
+            )  # fmt: skip
+        return False
+
+
 def leitura_portais_cli(
     url: str | None, tenant: str, seguradoras: list[str] | None, dry_run: bool
 ) -> int:
+    prazo = time.monotonic() + _PRAZO_RODADA_S
     engine = abrir_engine(url)
     if engine is None:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
@@ -237,6 +324,7 @@ def leitura_portais_cli(
     from app.justos import coleta as justos_coleta
 
     justos_ok = True
+    faltou_tempo = False
     resultados: dict[str, tuple[str, Counter[str]]] = {}
     try:
         with engine.begin() as conn:
@@ -252,10 +340,17 @@ def leitura_portais_cli(
         if not alvos and not com_justos and justos_ok:
             print("nenhuma seguradora ligada")
             return 0
-        with listas.trava_chrome(), httpx.Client(timeout=30) as http:
+        with (
+            listas.trava_chrome(min(_PRAZO_TRAVA_S, _resta(prazo))),
+            httpx.Client(timeout=30) as http,
+        ):
             _interromper_abandonadas(engine, tenant_id)
-            consultas = Consultas(http)
+            consultas = Consultas(http, prazo=prazo)
             for seguradora in alvos:
+                if not _cabe(prazo):
+                    faltou_tempo = True
+                    print(f"{seguradora}: pulada {SEM_TEMPO}")
+                    continue
                 leitura = None
                 if not dry_run:
                     leitura, motivo = reservar(
@@ -265,16 +360,21 @@ def leitura_portais_cli(
                         print(f"{seguradora}: pulada {motivo}")
                         continue
                 situacao, motivo_falha, _, contagem = ler_uma(
-                    engine, tenant_id, seguradora, consultas, leitura
+                    engine, tenant_id, seguradora, consultas, leitura, prazo
                 )
+                if situacao == "pulada":
+                    faltou_tempo = True
+                    print(f"{seguradora}: pulada {motivo_falha}")
+                    continue
                 resultados[seguradora] = (situacao, contagem)
                 print(f"{seguradora}: {situacao} {motivo_falha or ''} {lp.payload_log(contagem)}")
             if com_justos:
-                justos_ok = justos_coleta.rodar(engine, tenant_id)
+                justos_ok = _renda_justos(engine, tenant_id, prazo)
+        lidas = all(s in ("concluida", "freio") for s, _ in resultados.values())
         if not dry_run:
             from app.robos.batimento import bater, proxima_do_timer
 
-            ok = justos_ok and all(s in ("concluida", "freio") for s, _ in resultados.values())
+            ok = lidas and justos_ok and not faltou_tempo
             bater(engine, ROBO, "ok" if ok else "falha", proxima_do_timer(TIMER))
             _avisar(engine, tenant_id, resultados)
             if alvos:
@@ -289,5 +389,4 @@ def leitura_portais_cli(
         return 1
     finally:
         engine.dispose()
-    lidas = all(s in ("concluida", "freio") for s, _ in resultados.values())
-    return 0 if justos_ok and lidas else 1
+    return 0 if lidas and justos_ok and not faltou_tempo else 1

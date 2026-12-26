@@ -265,7 +265,18 @@ horários, freios, avisos e unit não mudaram.
 6. **Fim da rodada:** um só `_avisar` com todos os resultados; batimento e `_revincular_producao` no gravador.
    Erro não previsto em uma seguradora vira `erro_inesperado` nela e não para as outras. Erro de banco ainda para
    a rodada, como antes.
-7. **Ensaio (`--dry-run`):** o mesmo filho sem credencial entrega o arquivo em uma pasta temporária, apagada no
+7. **Prazo da rodada:** 50 minutos, contados do começo do comando em relógio monotônico; a unit mata em 70. A
+   espera da trava (até 10 minutos) e cada passada usam no máximo o que resta.
+   - Uma passada só começa com o tempo dela inteiro pela frente (10 minutos e 10 segundos). Sem isso, a
+     seguradora sai como `pulada sem_tempo`. A mesma conta é feita antes de reservar o login, que então não é
+     gasto. A reserva da leitura é apagada: não conta entre as 2 do dia nem aparece como falha do portal.
+   - Receita e SUSEP: depois do prazo, a consulta vale como fora do ar e o corretor fica para a próxima leitura.
+     Só o pedido já aberto pode passar do prazo.
+   - Renda da Justos: só começa se couber (`pulada sem_tempo`, sem gastar tentativa). No prazo, ela é cortada no
+     próprio processo, por alarme: a tentativa fica `interrompida`, como em uma queda, e sai o aviso `justos_falha`.
+   - Batimento e avisos saem do mesmo jeito. Rodada em que faltou tempo bate `falha` e o comando sai com 1. Não
+     há aviso próprio no Telegram para seguradora pulada: isso pede um motivo novo em `robos/avisos.py`.
+8. **Ensaio (`--dry-run`):** o mesmo filho sem credencial entrega o arquivo em uma pasta temporária, apagada no
    fim, com o número de leitura fixo 1, que não existe no banco. `leitura_gravador.ensaiar` faz as conferências
    do arquivo, menos as que dependem da leitura reservada (hora e repetição), e as regras sem gravar. A única
    escrita possível é a de antes: com a sessão caída, a reserva do login do dia, porque o login é real.

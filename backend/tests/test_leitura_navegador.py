@@ -133,7 +133,7 @@ def cenario(
     monkeypatch.setattr(la, "_ENTREGAS", tmp_path / "entregas")
     monkeypatch.setattr(la, "_PASTA", tmp_path / "listas")
     monkeypatch.setattr(listas, "_TRAVA_CHROME", tmp_path / "chrome.trava")
-    monkeypatch.setattr(lt, "Consultas", lambda _http: Falsas())
+    monkeypatch.setattr(lt, "Consultas", lambda _http, **_: Falsas())
     monkeypatch.setattr(
         "app.robos.avisos.avisar",
         lambda _e, _t, _r, motivo, codigo, **_: c.avisos.append((motivo, codigo)),
@@ -346,6 +346,49 @@ def coletar(seguradora, *, reservar_login):
     assert resto == ([] if surdo else ["fechou a aba"])
     assert _espera(lambda: not _vivo(int(filho)) and not _vivo(int(neto)))
     assert _livre(cenario)
+
+
+def test_rodada_sem_tempo_pula_sem_gastar_nada(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    esperas: list[float] = []
+    original = listas.trava_chrome
+
+    def trava(espera: float) -> Any:
+        esperas.append(espera)
+        return original(espera)
+
+    cenario.mp.setattr(listas, "trava_chrome", trava)
+    cenario.navegador(SESSAO_CAIDA)
+    with cenario.mp.context() as curto:
+        curto.setattr(lt, "_PRAZO_RODADA_S", 60.0)
+        assert cenario.rodar("ezze", "suhai") == 1
+    saida = capsys.readouterr().out
+    assert "ezze: pulada sem_tempo" in saida and "suhai: pulada sem_tempo" in saida
+    assert cenario.anotado() == [] and cenario.leituras() == [] and cenario.logins() == 0
+    assert cenario.batidas == ["falha"] and cenario.avisos == []
+    assert cenario.rodar("ezze") == 0  # a rodada seguinte lê normalmente
+    assert 0 < esperas[0] <= 60 and esperas[1] == 600
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_sem_tempo_para_o_login_nao_reserva(cenario: Cenario, dry: bool) -> None:
+    cenario.mp.setattr(lt, "_PRAZO_NAVEGADOR_S", 20.0)
+    cenario.mp.setattr(lt, "_PRAZO_ENCERRAR_S", 1.0)
+    cenario.navegador("import time; time.sleep(5)" + SESSAO_CAIDA)
+    with cenario.mp.context() as curto:
+        curto.setattr(lt, "_PRAZO_RODADA_S", 25.0)
+        assert cenario.rodar("ezze", dry=dry) == 1
+    assert cenario.anotado() == ["passada"] and cenario.logins() == 0
+    assert cenario.leituras() == [] and _livre(cenario)  # não conta entre as duas do dia
+    assert cenario.batidas == ([] if dry else ["falha"])
+
+
+def test_passada_usa_no_maximo_o_que_resta(cenario: Cenario) -> None:
+    cenario.navegador("time.sleep(300)")
+    inicio = time.monotonic()
+    resposta = lt._passada(cenario.tenant, "ezze", 1, cenario.tmp, False, inicio + 1)
+    assert resposta == "navegador_travado" and time.monotonic() - inicio < 15
 
 
 def test_gravador_morto_leva_o_navegador(cenario: Cenario) -> None:
