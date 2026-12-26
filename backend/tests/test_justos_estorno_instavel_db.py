@@ -1,0 +1,140 @@
+# ruff: noqa: F811, E402
+"""Estorno que some e volta em volta da virada (specs 052 e 053, #557): a conferência avisa e segura
+o fechamento do mês. Só dados fictícios, PostgreSQL com RLS e disco temporário."""
+
+import os
+from datetime import date
+from typing import Any
+
+import pytest
+
+if not os.environ.get("MIGRATION_DATABASE_URL"):
+    pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
+
+from tests.test_justos_coleta_db import portal  # noqa: F401
+from tests.test_justos_conferencia_canceladas_db import FEV, VIRADA, ver
+from tests.test_justos_db import sql
+from tests.test_justos_dois_meses_db import despublicar
+from tests.test_justos_fechamento_db import DEZ, JAN, UTIL, Cenario, na_tela
+from tests.test_justos_prova_parcial_db import (
+    AMBOS,
+    DUAS,
+    E1,
+    E2,
+    FIM,
+    ativar,
+    cancelar,
+    jan,
+    vazio,  # noqa: F401
+    vender,
+)
+from tests.test_metas_c1 import Time, time_a  # noqa: F401
+
+CASOS: dict[str, Any] = {
+    "a": [(FIM, AMBOS), (jan(2), [*DUAS, E2]), (jan(3), AMBOS), (UTIL, AMBOS),
+          (jan(5), [*DUAS, E1]), (jan(6), [*DUAS, E2])],
+    "b": [(FIM, [*DUAS, E2]), (UTIL, [*DUAS, E2]), (jan(5), AMBOS), (jan(6), [*DUAS, E1]),
+          (jan(7), AMBOS), (jan(8), [*DUAS, E2]), (jan(9), AMBOS), (jan(10), [*DUAS, E1])],
+}  # fmt: skip
+UTIL_FEV = date(2027, 2, 2)
+FEV_10, UTIL_MAR = date(2027, 2, 10), date(2027, 3, 2)
+
+
+def instaveis(c: Cenario) -> list[str]:
+    return [texto for _, texto in c.portal.avisos if "sumiu" in texto]
+
+
+def lancar(c: Cenario, mes: date) -> None:
+    sql(
+        c.engine,
+        "INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)"
+        " VALUES(:t,:u,'justos','ficticia',:m,1000)",
+        t=c.time.tenant,
+        u=c.time.ids["davi"],
+        m=mes,
+    )
+
+
+@pytest.mark.parametrize(("caso", "publicado"), [("a", -5000), ("b", 0)])
+def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
+    vazio: Cenario, caso: str, publicado: int
+) -> None:
+    c = vazio
+    vender(c, DUAS)
+    for dia, linhas in CASOS[caso]:
+        cancelar(c, dia, linhas)
+    assert c.aberta == JAN and c.nas_metas(JAN) == publicado  # o cálculo não muda nesta tarefa
+    for medida in ("cancelada", "liquida"):
+        situacao, motivo, *_ = ver(c, JAN, medida)
+        assert situacao in ("parcial", "diverge") and motivo == "estorno_instavel"
+    assert ver(c, DEZ)[1] != "estorno_instavel"
+    assert instaveis(c)[-1].endswith("em 2027-01.")
+    for dia in (FEV, UTIL_FEV, date(2027, 2, 3)):  # nem a coleta nem o editor fecham janeiro
+        cancelar(c, dia, linhas)
+        assert c.publicar() == 200
+        assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"
+        assert ver(c, FEV)[1] != "estorno_instavel"
+    pendente = na_tela(c, date(2027, 2, 3))["fechamento_pendente"]
+    assert pendente["competencias"] == [str(JAN)]
+    assert "sumiu" in pendente["motivo"] and "defeito" not in pendente["motivo"]
+    # conferido por uma pessoa: o valor certo entra à mão, e o fechamento segue
+    despublicar(c, JAN)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    cancelar(c, date(2027, 2, 4), linhas)
+    assert c.aberta == FEV
+    assert na_tela(c, date(2027, 2, 4))["fechamento_pendente"] is None
+    # a mesma apólice muda de novo: o mês novo também fica preso
+    cancelar(c, FEV_10, AMBOS)
+    assert ver(c, FEV)[1] == "estorno_instavel"
+    cancelar(c, UTIL_MAR, AMBOS)
+    assert c.aberta == FEV
+
+
+NORMAIS: dict[str, Any] = {
+    "um_so_que_some_e_volta": [[*DUAS, E1], [*DUAS, E1], DUAS, [*DUAS, E1], DUAS, [*DUAS, E1]],
+    "entra_e_fica": [[*DUAS, E1], [*DUAS, E1], AMBOS, AMBOS, AMBOS, AMBOS],
+    "some_e_nao_volta": [AMBOS, AMBOS, AMBOS, [*DUAS, E2], [*DUAS, E2], [*DUAS, E2]],
+    "reativada": [AMBOS, AMBOS, None, AMBOS, AMBOS, AMBOS],
+    "tudo_antes_da_virada": [AMBOS, AMBOS, AMBOS, AMBOS, AMBOS, AMBOS],
+}
+
+
+@pytest.mark.parametrize("caso", NORMAIS)
+def test_o_caso_comum_nao_e_segurado(vazio: Cenario, caso: str) -> None:
+    c = vazio
+    vender(c, DUAS)
+    if caso == "tudo_antes_da_virada":
+        cancelar(c, date(2026, 12, 30), AMBOS)
+        cancelar(c, date(2026, 12, 30), [*DUAS, E2])
+    dias = (FIM, UTIL, jan(5), jan(6), jan(7), UTIL_FEV)
+    for dia, linhas in zip(dias, NORMAIS[caso], strict=True):
+        if linhas is None:
+            ativar(c, dia)
+        else:
+            cancelar(c, dia, linhas)
+        assert ver(c, dia.replace(day=1))[1] != "estorno_instavel"
+    assert c.aberta == FEV and instaveis(c) == []
+
+
+def test_com_dezembro_ainda_aberto_nada_e_segurado(vazio: Cenario) -> None:
+    c = vazio
+    vender(c, DUAS)
+    for dia, linhas in ((FIM, AMBOS), (VIRADA, [*DUAS, E2]), (jan(3), AMBOS), (UTIL, AMBOS)):
+        cancelar(c, dia, linhas)
+    assert c.aberta == JAN and instaveis(c) == []
+
+
+def test_falha_da_conferencia_nao_solta_o_mes(
+    vazio: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = vazio
+    vender(c, DUAS)
+    for dia, linhas in CASOS["b"]:
+        cancelar(c, dia, linhas)
+    monkeypatch.setattr("app.justos.conferencia._instaveis", lambda *_: 1 / 0)
+    for dia in (FEV, UTIL_FEV):
+        cancelar(c, dia, linhas)
+        assert ver(c, JAN)[:2] == ("sem_prova", "conferencia_falhou")
+        assert c.aberta == JAN
+    assert any("segundo cálculo" in texto for _, texto in c.portal.avisos)

@@ -8,7 +8,7 @@ Escrito a partir das specs 045, 046, 052 e 053 e da auditoria, sem importar nada
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -31,6 +31,7 @@ _SAO_PAULO = ZoneInfo("America/Sao_Paulo")
 # A apólice segue cancelada e o extrato deixou de provar quanto foi pago ou voltou.
 _PERDEU_A_PROVA = ("pagamento_sem_prova", "a_vista", "sem_reducao")
 _GRAVIDADE = ("confere", "parcial", "diverge", "sem_prova")
+ESTORNO_INSTAVEL = "estorno_instavel"
 
 
 class _SemProva(Exception):
@@ -1049,6 +1050,98 @@ def _cancelamentos(
     return saida
 
 
+_Visto = tuple[date, Counter[tuple[int, Decimal]]]  # dia da coleta; parcela e prêmio das linhas
+
+
+def _meses_instaveis(
+    vistos: list[_Visto], descontos: Collection[date], abertura: date
+) -> set[date]:
+    """Os meses abertos em que o desconto desta apólice não é garantido (spec 052, regra 2): ela tem
+    desconto em mês fechado e mais de um estorno, algum deles sumiu e voltou, e as linhas mudaram
+    com o mês aberto. `vistos` são as coletas que a mostram cancelada, da mais velha à mais nova.
+    Avisa a mais de propósito: não separa as voltas que o cálculo acerta."""
+    antes: Counter[tuple[int, Decimal]] = Counter()
+    sumidos, todos = antes.copy(), antes.copy()
+    voltou, mudou = False, set()
+    for dia, linhas in vistos:
+        agora = Counter({x: n for x, n in linhas.items() if x[1] < 0})
+        havia = Counter({x: n for x, n in antes.items() if x[1] < 0})
+        voltou = voltou or bool((agora - havia) & sumidos)
+        sumidos |= havia - agora
+        todos |= agora
+        if linhas != antes and dia >= abertura:
+            mudou.add(dia)
+        antes = linhas
+    if not (voltou and mudou and todos.total() > 1 and any(d < abertura for d in descontos)):
+        return set()
+    return {d.replace(day=1) for d in mudou.union(descontos) if d >= abertura}
+
+
+def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
+    """Os meses abertos com `_meses_instaveis` em alguma apólice. O mês lançado à mão já foi
+    conferido por uma pessoa e fica fora."""
+    com_fechado = {a for a, dias in crm.descontos.items() if any(d < crm.abertura for d in dias)}
+    coletas: dict[datetime, dict[date, str]] = defaultdict(dict)
+    if com_fechado:
+        for r in db.execute(
+            text(
+                "SELECT lida_em,mes,sha256 FROM justos_provas"
+                " WHERE tenant_id=:t AND lida_em<=:a ORDER BY lida_em"
+            ),
+            {"t": tenant, "a": agora},
+        ):
+            coletas[r.lida_em][r.mes] = r.sha256
+    lidos: dict[tuple[date, str], tuple[list[_Lancamento], dict[str, bool | None]] | None] = {}
+
+    def ler(mes: date, sha256: str) -> tuple[list[_Lancamento], dict[str, bool | None]] | None:
+        if (mes, sha256) not in lidos:
+            try:
+                m = _abrir(tenant, mes, sha256)
+            except _SemProva:
+                lidos[mes, sha256] = None
+            else:
+                da_lista = {a: x for a, x in (m.canceladas or {}).items() if a in com_fechado}
+                lidos[mes, sha256] = (
+                    [li for li in m.lancamentos if li.apolice in com_fechado],
+                    da_lista,
+                )
+        return lidos[mes, sha256]
+
+    def ver(quandos: list[datetime], apolices: set[str]) -> dict[str, list[_Visto]]:
+        vistos: dict[str, list[_Visto]] = defaultdict(list)
+        for quando in quandos:
+            dia = quando.astimezone(_SAO_PAULO).date()
+            meses = (dia.year - HISTORICO.year) * 12 + dia.month - HISTORICO.month + 1
+            arquivos = [ler(mes, sha256) for mes, sha256 in coletas[quando].items()]
+            if len(arquivos) < meses or None in arquivos:
+                continue  # sem um dos arquivos, o estorno só pareceria ter sumido
+            linhas: dict[str, Counter[tuple[int, Decimal]]] = defaultdict(Counter)
+            canceladas: dict[str, bool | None] = {}
+            for lancamentos, da_lista in filter(None, arquivos):
+                canceladas |= da_lista
+                for li in lancamentos:
+                    linhas[li.apolice][li.parcela, li.premio] += 1
+            for apolice in apolices:
+                if canceladas.get(apolice) is not False:  # ativa, o estorno dela não desconta
+                    vistos[apolice].append((dia, linhas[apolice]))
+        return vistos
+
+    # Primeiro só o mês aberto e a coleta antes dele: a história inteira só de quem mudou ali.
+    ordem = list(coletas)
+    antigas = [q for q in ordem if q.astimezone(_SAO_PAULO).date() < crm.abertura]
+    recentes = ver(ordem[max(0, len(antigas) - 1) :], com_fechado)
+    mudaram = {a for a, v in recentes.items() if any(x != v[0][1] for _, x in v)}
+    # A que não aparece cancelada na coleta de antes pode ter mudado sem que se veja aqui.
+    mudaram |= {a for a, v in recentes.items() if v[0][0] >= crm.abertura}
+    if not mudaram:
+        return set()
+    return {
+        mes
+        for a, vistos in ver(ordem, mudaram).items()
+        for mes in _meses_instaveis(vistos, crm.descontos[a], crm.abertura)
+    } - crm.manuais
+
+
 def _ler_crm(db: Session, tenant: UUID, titular: UUID) -> _Crm:
     t = {"t": tenant, "u": titular}
     descontos: dict[str, dict[date, int]] = defaultdict(dict)
@@ -1179,7 +1272,7 @@ def _da_cancelada(
 def _medir_mes(
     mes: date, m: _Mes, banco: dict[str, Any], pela_prova: dict[str, int],
     pelo_crm: dict[str, int], n_vendas: int, em_duvida: bool, original: str | None, conferida: bool,
-    cancelado: _Cancelado, sem_lista: str | None,
+    cancelado: _Cancelado, sem_lista: str | None, instavel: bool,
 ) -> list[Resultado]:  # fmt: skip
     do_banco = {
         "emitida": banco["premium_cents"],
@@ -1239,6 +1332,9 @@ def _medir_mes(
     da_cancelada, porque, valor = _da_cancelada(
         m, cancelado, do_banco["cancelada"], sem_lista, conferida
     )
+    if instavel and da_cancelada != "sem_prova":
+        da_cancelada = "diverge" if da_cancelada == "diverge" else "parcial"
+        porque = ESTORNO_INSTAVEL
     situacao["cancelada"], arquivo["cancelada"] = (da_cancelada, porque), valor
     # A líquida vale o que valer a pior das duas: erros que se compensam não a deixam certa.
     situacao["liquida"] = max(
@@ -1257,8 +1353,9 @@ def _medir_mes(
 def _calcular(
     db: Session, tenant: UUID, titular: UUID, publicar: list[dict[str, Any]], agora: datetime,
     conferida: bool, a_conferir: Collection[str],
-) -> tuple[list[Resultado], set[str] | None]:  # fmt: skip
-    """Os resultados e as apólices do extrato; None no lugar delas se algum mês ficou sem ler."""
+) -> tuple[list[Resultado], set[str] | None, set[date]]:  # fmt: skip
+    """Os resultados, as apólices do extrato (None se algum mês ficou sem ler) e os meses com
+    estorno instável."""
     indice: dict[date, str] = {
         r.mes: r.sha256
         for r in db.execute(
@@ -1294,8 +1391,10 @@ def _calcular(
     provadas: dict[str, _Lancamento] = {}
     incertas: set[str] = set()
     cancelados: dict[date, _Cancelado] = {}
+    instaveis: set[date] = set()
     if conferida:  # senão o CRM publica o que o portal mostra hoje, sem o número original
         do_crm = _ler_crm(db, tenant, titular)
+        instaveis = _instaveis(db, tenant, do_crm, agora)
         crm = {codigo: a for codigo, a in do_crm.apolices.items() if not a.fora}
         do_periodo = [v for v in vendas if v.dia.replace(day=1) in do_banco]
         vistas = _historico(db, tenant, do_periodo, meses, agora)
@@ -1333,10 +1432,10 @@ def _calcular(
             mes, meses[mes], banco, pela_prova, pelo_crm, len(do_mes),
             str(mes) in a_conferir or any(v.apolice in duvidas for v in do_mes),
             max(filter(None, originais), default=None), conferida,
-            cancelados.get(mes, _Cancelado()), sem_lista,
+            cancelados.get(mes, _Cancelado()), sem_lista, mes in instaveis,
         )  # fmt: skip
     no_extrato = {li.apolice for m in meses.values() for li in m.lancamentos}
-    return resultados, None if ruins else no_extrato
+    return resultados, None if ruins else no_extrato, instaveis
 
 
 def _gravar(
@@ -1388,7 +1487,8 @@ def conferir(
     transação e com a trava da coleta. `conferida` é falso quando a coleta não conferiu os
     cancelamentos; `ativas` dá os códigos das anuais ativas na lista do portal, se ela foi lida;
     `a_conferir` são os meses com mensal fora das Metas à espera de prova (spec 046, regra 15).
-    Nunca derruba a coleta: em falha os meses ficam sem prova, e volta só o código."""
+    Nunca derruba a coleta: em falha os meses ficam sem prova, e volta só o código. O outro código
+    que volta é o de estorno instável, com os meses que não podem fechar."""
     try:
         with db.begin_nested():
             titular, payload = db.execute(
@@ -1401,7 +1501,7 @@ def conferir(
             publicar = payload["months"]
         try:
             with db.begin_nested():
-                resultados, no_extrato = _calcular(
+                resultados, no_extrato, instaveis = _calcular(
                     db, tenant, titular, publicar, agora, conferida, a_conferir
                 )
                 _gravar(db, tenant, importacao, agora, resultados)
@@ -1409,7 +1509,8 @@ def conferir(
                 da_lista = ativas()
                 if da_lista is not None and no_extrato is not None:
                     _gravar_faltas(db, tenant, agora, da_lista - no_extrato)
-            return []
+            meses = " ".join(f"{mes:%Y-%m}" for mes in sorted(instaveis))
+            return [f"{ESTORNO_INSTAVEL} {meses}"] if meses else []
         except Exception:  # noqa: BLE001 — a mensagem pode trazer valor: só o código
             sem_prova = [
                 Resultado(date.fromisoformat(m["month"]), medida, "sem_prova", "conferencia_falhou")

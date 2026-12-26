@@ -32,6 +32,7 @@ from tests.test_metas_c1 import Time, time_a  # noqa: F401
 
 FIM = date(2026, 12, 31)
 PARCIAL = ("parcial", "historico_incompleto")
+INSTAVEL = ("parcial", "estorno_instavel")
 
 
 def retido(centavos: int) -> tuple[Any, ...]:
@@ -128,7 +129,11 @@ def test_parte_sem_prova_com_o_mes_fechado_nao_muda_nada(vazio: Cenario, caso: s
     for n in (8, 9):  # a prova volta: nada desconta duas vezes
         cancelar(c, jan(n), com)
         assert descontos(c) == {FIM: antes} and motivo(c) is None
-        assert (ver(c, DEZ), ver(c, JAN)[0], ver(c, JAN)[2:]) == (certo(antes), "confere", (0, 0))
+        assert (ver(c, DEZ), ver(c, JAN)[2:]) == (certo(antes), (0, 0))
+        if caso == "com_reducao":  # um estorno só
+            assert ver(c, JAN)[0] == "confere"
+        else:  # some e volta com mais de um valor: avisa, mesmo com a conta certa
+            assert ver(c, JAN)[:2] == INSTAVEL
 
 
 @parciais
@@ -143,7 +148,8 @@ def test_prova_parcial_que_some_e_volta(vazio: Cenario, caso: str) -> None:
         cancelar(c, jan(n), com)
         assert descontos(c) == {FIM: resta, jan(6): antes - resta}
         assert ver(c, DEZ) == (*PARCIAL, resta, resta)
-        assert ver(c, JAN) == (*PARCIAL, 0, antes - resta)
+        motivo_jan = PARCIAL if caso == "com_reducao" else INSTAVEL
+        assert ver(c, JAN) == (*motivo_jan, 0, antes - resta)
     cancelar(c, jan(8), sem)  # e some de novo: sai do dia novo, não de dezembro
     assert descontos(c) == {FIM: resta}
 

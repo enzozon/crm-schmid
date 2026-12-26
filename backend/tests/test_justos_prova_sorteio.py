@@ -2,7 +2,7 @@
 arquivos em memória, só dados fictícios."""
 
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import accumulate
@@ -12,7 +12,7 @@ from uuid import UUID
 
 import pytest
 
-from app.justos import apolices, prova
+from app.justos import apolices, conferencia, prova
 from app.justos.coletor import FUSO, Extrato, Linha, apurar, meses_ate
 
 DEZ, JAN = date(2026, 12, 1), date(2027, 1, 1)
@@ -60,12 +60,14 @@ class Portal:
         self.banco, self.arquivos, self.abertura = Banco(), {}, DEZ  # type: ignore[var-annotated]
         mp.setattr(prova, "ler", lambda _, sha256: self.arquivos.get(sha256))
 
-    def coletar(self, dia: date, estornos: Estornos, situacao: Any) -> dict[date, int]:
+    def coletar(
+        self, dia: date, estornos: Estornos, situacao: Any, parcelas: int = PARCELAS
+    ) -> dict[date, int]:
         agora = datetime(dia.year, dia.month, dia.day, 8, tzinfo=FUSO)
         linhas = [
-            Linha("annual", "a", Decimal(x), None, VENDA.date(), VENDA, (n, PARCELAS), None)
+            Linha("annual", "a", Decimal(x), None, VENDA.date(), VENDA, (n, parcelas), None)
             for n, x in [
-                *((n + 1, VALOR) for n in range(PARCELAS)),
+                *((n + 1, VALOR) for n in range(parcelas)),
                 *((n, -x) for n, x in estornos.items()),
             ]
         ]
@@ -203,3 +205,60 @@ def test_sorteio_com_a_virada_estornos_que_somem_e_voltam_sao_iguais_a_conta_sim
                 if de_dezembro and estornos and not antes:
                     viu.add("voltaram")
     assert viu == {"sumiram", "voltaram"}
+
+
+@pytest.mark.parametrize(("parcelas", "minimo"), [(2, 3), (3, 10)])
+def test_sorteio_todo_total_errado_de_janeiro_sai_como_estorno_instavel(
+    parcelas: int, minimo: int
+) -> None:
+    """Estornos que somem e voltam à vontade em volta da virada: o cálculo erra alguns totais, e a
+    conferência tem de avisar em todos eles, no dia do erro. A conta simples não julga a coleta em
+    que some estorno preso em dezembro e entra outro: a sequência para ali."""
+    r = random.Random(7)
+    erradas = 0
+    for _ in range(300):
+        estornos, sequencia = Estornos(), []
+        for _ in range(12):
+            estornos = dict(estornos)
+            for k in r.sample(range(1, parcelas + 1), r.choice([0, 1, 1, 2])):
+                if not estornos.pop(k, 0):
+                    estornos[k] = VALOR
+            sequencia.append(estornos)
+        with pytest.MonkeyPatch.context() as mp:
+            p = Portal(mp)
+            p.coletar(date(2026, 12, 20), {}, "ativa", parcelas)
+            historia: list[tuple[date, Estornos | None]] = []
+            fechado: dict[date, int] = {}
+            presos: set[int] = set()
+            antes, errada = Estornos(), False
+            for n, estornos in enumerate(sequencia):
+                dia = date(2026, 12, 29) + timedelta(n)
+                if n == 6:
+                    p.abertura = JAN
+                    fechado = {d: x for d, x in conta_simples(historia).items() if d < JAN}
+                    desde = [e or {} for d, e in historia if d >= date(2026, 12, 31)]
+                    presos = set.intersection(*(set(e) for e in desde))
+                if presos - estornos.keys() and estornos.keys() - antes.keys() - presos:
+                    break
+                historia.append((dia, estornos))
+                antes = estornos
+                de_janeiro: list[tuple[date, Estornos | None]] = [
+                    (d, {k: x for k, x in (e or {}).items() if k not in presos})
+                    for d, e in historia
+                ]
+                certo = fechado | conta_simples(de_janeiro)
+                saiu = p.coletar(dia, estornos, "cancelada", parcelas)
+                dezembro, janeiro = (
+                    [sum(x for d, x in y.items() if (d >= JAN) is lado) for y in (saiu, certo)]
+                    for lado in (False, True)
+                )
+                assert dezembro[0] == dezembro[1]
+                if janeiro[0] != janeiro[1]:
+                    errada = True
+                    vistos = [
+                        (d, Counter((k, Decimal(-x)) for k, x in (e or {}).items()))
+                        for d, e in historia
+                    ]
+                    assert conferencia._meses_instaveis(vistos, p.banco.dias, p.abertura) == {JAN}
+            erradas += errada
+    assert erradas >= minimo
