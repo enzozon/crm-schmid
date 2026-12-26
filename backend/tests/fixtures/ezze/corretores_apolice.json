@@ -1,1 +1,1 @@
-{"mensagemRetorno": "", "codigoHttp": 200, "objetoRetorno": {"CorretoresApolice": [{"NumeroApolice": 10000000000000001.0, "TipoComissao": "Corretagem", "PeComissao": 20.5, "CorretorLider": "Fulano Corretor Inventado", "CodigoCorretor": 8001, "Nome": "Fulano Corretor Inventado"}]}}
+{"mensagemRetorno": "", "codigoHttp": 200, "objetoRetorno": {"CorretoresApolice": [{"NumeroApolice": 10000000000000001.0, "TipoComissao": "Corretagem", "PeComissao": 20.5, "CorretorLider": "true", "CodigoCorretor": 9001, "Nome": "Fulano Corretor Inventado"}]}}

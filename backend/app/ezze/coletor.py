@@ -15,7 +15,7 @@ from app.cadastros.listas import FalhaLista, _linha
 
 SEM_REGISTRO = "Não existe registro"
 STATUS_CONHECIDOS = frozenset({"Emitida"})
-TIPOS_ENDOSSO_CONHECIDOS: frozenset[str] = frozenset()  # nenhum valor foi visto ainda
+TIPOS_ENDOSSO_CONHECIDOS = frozenset({"Apólice", "Cobrança", "Sem Movimento"})
 
 
 class Falha(Exception):
@@ -108,7 +108,7 @@ Campos = dict[str, Callable[[object], Any]]
 LISTA: Campos = {"NomeProduto": _texto, "NomeRamo": _texto, "DataEmissao": _data}
 DETALHE: Campos = {
     **LISTA,
-    "ValorTotal": _valor,
+    "ValorTotal": _valor,  # sai como valor_detalhe_informativo
     "DescricaoStatus": _texto,
     "DataInicioVigencia": _data,
     "DataFimVigencia": _data,
@@ -127,7 +127,7 @@ PARCELA: Campos = {
     "ValorParcela": _valor,
     "NomeStatusParcela": _texto,
 }
-COMISSAO: Campos = {"CodigoCorretor": _inteiro, "PeComissao": _valor}
+MENORES = ("DataEmissao", "DataInicioVigencia")  # variam por endosso no detalhe
 
 
 def _so(item: Mapping[str, Any], campos: Campos) -> dict[str, Any]:
@@ -214,32 +214,62 @@ def _endosso(
     return endosso
 
 
-def _apolice(numero: str, respostas: RespostasApolice, listada_em: list[str]) -> dict[str, Any]:
-    detalhes, _ = _itens(respostas.detalhe, "DetalheApolice")
-    if len(detalhes) != 1:
+def _detalhe(resposta: Resposta, numero: str) -> dict[str, Any]:
+    """Uma linha por endosso: só as datas de `MENORES` podem variar."""
+    itens, _ = _itens(resposta, "DetalheApolice")
+    for item in itens:
+        _conferir_numero(item, numero)
+    linhas = [_so(i, DETALHE) for i in itens]
+    fixos = [{k: v for k, v in linha.items() if k not in MENORES} for linha in linhas]
+    if not linhas or any(f != fixos[0] for f in fixos):
         raise Falha("formato_novo")
-    _conferir_numero(detalhes[0], numero)
-    apolice = {"NumeroApolice": numero, **_so(detalhes[0], DETALHE)}
+    detalhe = fixos[0]
+    detalhe["valor_detalhe_informativo"] = detalhe.pop("ValorTotal")  # não é o valor da apólice
+    return {**detalhe, **{k: min(linha[k] for linha in linhas) for k in MENORES}}
+
+
+_LIDER: dict[object, bool] = {"true": True, "false": False}
+
+
+def _comissao(item: Mapping[str, Any], codigos: Mapping[str, str]) -> dict[str, Any]:
+    lider = item.get("CorretorLider")
+    if type(lider) is not bool:  # valor estranho vira None: o texto não é guardado
+        lider = _LIDER.get(lider) if isinstance(lider, str) else None
+    return {
+        "CodigoCorretor": codigos.get(str(_inteiro(item.get("CodigoCorretor")))),
+        "PeComissao": _valor(item.get("PeComissao")),
+        "CorretorLider": lider,
+    }
+
+
+def _apolice(
+    numero: str, respostas: RespostasApolice, codigos: Mapping[str, str]
+) -> dict[str, Any]:
+    apolice = {"NumeroApolice": numero, **_detalhe(respostas.detalhe, numero)}
 
     itens, _ = _itens(respostas.endossos, "Endossos")
     apolice["endossos"] = _sem_repetir(
         [_endosso(i, numero, respostas.parcelas) for i in itens], "NumeroEndosso"
     )
 
+    soma = sum((Decimal(e["ValorTotal"]) for e in apolice["endossos"]), Decimal(0))
+    apolice["valor_endossos"] = str(soma)
+
     comissoes, _ = _itens(respostas.corretoras, "CorretoresApolice")
     for item in comissoes:
         _conferir_numero(item, numero)
-    apolice["comissoes"] = [_so(i, COMISSAO) for i in comissoes]
+    apolice["comissoes"] = [_comissao(i, codigos) for i in comissoes]
 
-    # Não provado: valores de CorretorLider nem se CodigoCorretor é o CodigoPessoa. Com mais de
-    # uma corretora, a líder fica a conferir.
-    apolice["corretor_codigo"] = listada_em[0] if len(listada_em) == 1 else None
+    lideres = [c["CodigoCorretor"] for c in apolice["comissoes"] if c["CorretorLider"]]
+    if any(c["CorretorLider"] is None for c in apolice["comissoes"]) or len(lideres) != 1:
+        lideres = [None]
+    apolice["corretor_codigo"] = lideres[0]
     a_conferir = []
     if apolice["DescricaoStatus"] not in STATUS_CONHECIDOS:
         a_conferir.append("status_desconhecido")
     if any(e["NomeTipoEndosso"] not in TIPOS_ENDOSSO_CONHECIDOS for e in apolice["endossos"]):
         a_conferir.append("tipo_endosso_desconhecido")
-    if len(listada_em) > 1 or len(comissoes) > 1:
+    if apolice["corretor_codigo"] is None:
         a_conferir.append("lider")
     apolice["a_conferir"] = a_conferir
     return apolice
@@ -268,8 +298,5 @@ def montar_pacote(
         "corretoras": len(codigos),
         "incompleta": incompleta,
         "listadas": listadas,
-        "apolices": {
-            numero: _apolice(numero, r, listadas.get(numero, {}).get("listada_em", []))
-            for numero, r in apolices.items()
-        },
+        "apolices": {numero: _apolice(numero, r, codigos) for numero, r in apolices.items()},
     }

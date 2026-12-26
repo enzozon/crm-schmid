@@ -62,15 +62,18 @@ def test_pacote_completo() -> None:
         }
     }
     a = pacote["apolices"][NUM]
-    assert a["ValorTotal"] == "300.30"
+    assert a["valor_detalhe_informativo"] == "300.30"
+    assert "ValorTotal" not in a
+    assert a["valor_endossos"] == "300.30"
     assert a["DescricaoStatus"] == "Emitida"
     assert a["corretor_codigo"] == "9001"
-    assert a["comissoes"] == [{"CodigoCorretor": 8001, "PeComissao": "20.5"}]
+    assert a["comissoes"] == [
+        {"CodigoCorretor": "9001", "PeComissao": "20.5", "CorretorLider": True}
+    ]
     [endosso] = a["endossos"]
     assert endosso["diverge"] is False  # 100.10 + 200.20 == 300.30 só em Decimal
     assert [p["ValorParcela"] for p in endosso["parcelas"]] == ["100.10", "200.20"]
-    # nenhum tipo de endosso é conhecido ainda
-    assert a["a_conferir"] == ["tipo_endosso_desconhecido"]
+    assert a["a_conferir"] == ["tipo_endosso_desconhecido"]  # "Tipo Ficticio"
 
 
 def test_pacote_nao_leva_dado_pessoal() -> None:
@@ -90,16 +93,97 @@ def test_pacote_nao_leva_dado_pessoal() -> None:
 
 
 def test_corretora_pf_usa_o_codigo_da_leitura_de_corretoras() -> None:
-    pacote = montar(listas={"9001": [erro(400, VAZIO)], "9002": [ok("lista")]})
+    lider_pf = ok("corretores_apolice", ('"CodigoCorretor": 9001', '"CodigoCorretor": 9002'))
+    pacote = montar(apolices={NUM: apolice(corretoras=lider_pf)})
     assert pacote["apolices"][NUM]["corretor_codigo"].startswith("pf-")
 
 
-def test_apolice_em_duas_corretoras_conta_uma_vez_sem_supor_a_lider() -> None:
+def test_apolice_em_duas_corretoras_conta_uma_vez_na_lider() -> None:
     pacote = montar(listas={"9001": [ok("lista")], "9002": [ok("lista")]})
     a = pacote["apolices"][NUM]
     assert len(pacote["apolices"]) == 1
+    assert a["corretor_codigo"] == "9001"
+    assert "lider" not in a["a_conferir"]
+
+
+def tres_endossos(**trocas: object) -> RespostasApolice:
+    base = {
+        "detalhe": ok("detalhe_3_endossos"),
+        "endossos": ok("endossos_3"),
+        "parcelas": {
+            7001: ok("parcelas"),
+            7002: ok("parcelas_cobranca"),
+            7003: ok("parcelas_sem_movimento"),
+        },
+    }
+    return apolice(**{**base, **trocas})
+
+
+def test_varios_endossos_valor_e_a_soma() -> None:
+    a = montar(apolices={NUM: tres_endossos()})["apolices"][NUM]
+    assert a["valor_endossos"] == "350.35"
+    assert a["valor_detalhe_informativo"] == "50.05"
+    assert a["DataEmissao"] == a["DataInicioVigencia"] == "2026-01-10"
+    assert [e["diverge"] for e in a["endossos"]] == [False, False, False]
+    assert a["a_conferir"] == []
+
+
+@pytest.mark.parametrize(
+    ("antes", "depois"),
+    [('"Emitida"', '"Outro"'), ('"Boleto"', '"Outra"'), ("50.05", "50.06"), (NUM, "1")],
+)
+def test_linhas_do_detalhe_diferentes_recusam(antes: str, depois: str) -> None:
+    corpo = ok("detalhe_3_endossos").corpo.replace(antes, depois, 1)
+    detalhe = Resposta(200, corpo)
+    assert falha(apolices={NUM: tres_endossos(detalhe=detalhe)}) == "formato_novo"
+
+
+def test_detalhe_vazio_recusa() -> None:
+    vazio = Resposta(200, '{"codigoHttp": 200, "objetoRetorno": {"DetalheApolice": []}}')
+    assert falha(apolices={NUM: apolice(detalhe=vazio)}) == "formato_novo"
+
+
+def lideres(*pares: tuple[object, int]) -> Any:
+    itens = [
+        {"NumeroApolice": NUM, "CorretorLider": lider, "CodigoCorretor": c, "PeComissao": 10}
+        for lider, c in pares
+    ]
+    corpo = {"codigoHttp": 200, "objetoRetorno": {"CorretoresApolice": itens}}
+    corretoras = Resposta(200, json.dumps(corpo))
+    return montar(apolices={NUM: tres_endossos(corretoras=corretoras)})["apolices"][NUM]
+
+
+@pytest.mark.parametrize(
+    "pares",
+    [
+        [("true", 9001), ("false", 9002)],
+        [(True, 9001), (False, 8001)],
+    ],
+)
+def test_uma_lider_e_a_corretora(pares: list[tuple[object, int]]) -> None:
+    a = lideres(*pares)
+    assert a["corretor_codigo"] == "9001"
+    assert [c["CorretorLider"] for c in a["comissoes"]] == [True, False]
+    assert a["a_conferir"] == []
+
+
+@pytest.mark.parametrize(
+    "pares",
+    [
+        [],
+        [("false", 9001)],
+        [("true", 9001), ("true", 9002)],
+        [("true", 8001)],
+        [("true", 9001), ("Fulano Corretor Inventado", 9002)],
+        [(1, 9001)],
+        [(None, 9001)],
+    ],
+)
+def test_lider_a_conferir(pares: list[tuple[object, int]]) -> None:
+    a = lideres(*pares)
     assert a["corretor_codigo"] is None
-    assert "lider" in a["a_conferir"]
+    assert a["a_conferir"] == ["lider"]
+    assert "Fulano" not in json.dumps(a)
 
 
 def test_nao_existe_registro_vale_zero() -> None:
@@ -186,5 +270,5 @@ def test_status_desconhecido_e_soma_diferente_nao_recusam() -> None:
     )
     a = pacote["apolices"][NUM]
     assert "status_desconhecido" in a["a_conferir"]
-    assert a["ValorTotal"] == "300.30"
+    assert a["valor_endossos"] == "300.30"
     assert a["endossos"][0]["diverge"] is True
