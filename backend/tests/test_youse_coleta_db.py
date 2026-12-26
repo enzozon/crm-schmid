@@ -52,9 +52,12 @@ try:
     livre = True
 except BlockingIOError:
     livre = False
-(raiz / f"chamada-{{n}}.json").write_text(
+# com outro nome e depois renomeado: o teste não pode ler o arquivo pela metade
+parcial = raiz / f"parcial-{{n}}"
+parcial.write_text(
     json.dumps({{"args": sys.argv[1:], "env": dict(os.environ), "trava_livre": livre,
                 "pid": os.getpid()}}))
+parcial.rename(raiz / f"chamada-{{n}}.json")
 r = json.loads((raiz / "respostas.json").read_text())[n]
 def parar(*_):
     (raiz / "sigterm").touch()
