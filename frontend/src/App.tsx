@@ -75,6 +75,9 @@ const JustosPage = lazyPage(() =>
 const YousePage = lazyPage(() =>
   import('./pages/producao/YousePage').then((m) => m.YousePage),
 );
+const SuhaiPage = lazyPage(() =>
+  import('./pages/producao/SuhaiPage').then((m) => m.SuhaiPage),
+);
 const FechamentoPage = lazyPage(() =>
   import('./pages/producao/FechamentoPage').then((m) => m.FechamentoPage),
 );
@@ -233,6 +236,7 @@ function AppRoutes() {
   }
   if (alertasPath === '/ponto') return <PontoPage />;
   if (alertasPath === '/producao/youse') return <YousePage />;
+  if (alertasPath === '/producao/suhai') return <SuhaiPage />;
   if (alertasPath === '/producao/fechamento') return <FechamentoPage />;
   if (alertasPath === '/producao/justos/corretoras') return <JustosCorretorasPage />;
   const fichaJustos = /^\/producao\/justos\/corretoras\/([^/]+)$/.exec(alertasPath);
