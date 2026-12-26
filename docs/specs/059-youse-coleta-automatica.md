@@ -92,6 +92,8 @@ Telegram, pelo canal dos robôs (`avisar`, robô `youse`), só com código, mês
 | Outra falha (rede, portal fora, Chrome ocupado, banco, assessoria diferente) | `youse_coleta_falha` | 1 por dia |
 | Mês em prévia | `youse_coleta_nao_confere` | 1 por mês e motivo |
 | Mês fechado mudou no portal | `youse_coleta_mes_mudou` | 1 por mudança |
+| Mês antigo pedido e não entregue pela coleta | `youse_coleta_mes_perdido` | 1 por dia e mês |
+| Mês sem versão fechada que saiu da janela do portal | `youse_coleta_mes_fora` | 1 por mês |
 | Primeira boa depois de um aviso de falha | `voltou` | 1 por queda |
 
 21. **/robos.** "Coleta de produção · Youse" passa a mostrar última boa, última tentativa, atraso por dia útil e erro, no lugar de `sem_prazo`. Importação manual também conta como boa. Só gestor, como hoje.

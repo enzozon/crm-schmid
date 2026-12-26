@@ -5,6 +5,7 @@ uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
 uv run python -m app.cli ezze-gravar <pacote.json> --tenant <id> [--conhecidas arquivo] [--dry-run]
     (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
+uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
     cadastro, com ligações aprovadas)
@@ -106,6 +107,7 @@ from app.producao.schemas import (
     ResumoColeta,
 )
 from app.producao.youse import MAX_PACOTE, importar_pacote
+from app.producao.youse_coleta import youse_coleta_cli
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.catalogo import CATALOGO
 from app.robos.conexao import abrir_engine
@@ -1779,6 +1781,11 @@ def main(argv: list[str] | None = None) -> int:
     ezze.add_argument("--tenant", required=True)
     ezze.add_argument("--conhecidas", type=Path, default=CONHECIDAS, help="arquivo para o leitor")
     ezze.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
+    coleta_youse = comandos.add_parser(
+        "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
+    )
+    coleta_youse.add_argument("--tenant", required=True)
+    coleta_youse.add_argument("--dry-run", action="store_true", help="coleta e confere, sem gravar")
     alertas = comandos.add_parser("alertas-gerar", help="recalcula alertas comerciais")
     alertas.add_argument("--tenant", required=True, type=UUID)
     alertas.add_argument("--competencia", metavar="AAAA-MM")
@@ -2129,6 +2136,8 @@ def main(argv: list[str] | None = None) -> int:
             args.conhecidas,
             args.dry_run,
         )
+    if args.comando == "youse-coleta":
+        return youse_coleta_cli(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "alertas-gerar":
         try:
             competencia = date.fromisoformat(f"{args.competencia}-01") if args.competencia else None

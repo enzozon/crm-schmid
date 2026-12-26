@@ -4,9 +4,11 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
 
-from app.robos.rotinas import FUSO, atrasada
+from app.robos.rotinas import FUSO, _youse, atrasada
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
 from tests.test_publico_documentos import interno
@@ -240,3 +242,93 @@ def test_manutencao_nao_e_erro_nem_pede_login_e_some_quando_o_portal_volta(
     )
     assert cartao()["manutencao"] is None
     assert _linhas(a)["coleta_bradesco"]["situacao"] != "manutencao"
+
+
+def _estado_youse(
+    engine: Engine,
+    tenant: uuid.UUID,
+    boa: float | None,
+    tentativa: float | None,
+    falha: str | None = None,
+) -> None:
+    """Horas atrás da última coleta boa e da última tentativa automática."""
+    _sql(
+        engine,
+        "INSERT INTO producao_youse_coleta_estado"
+        " (tenant_id, ultima_coleta_em, ultima_tentativa_em, falha)"
+        " VALUES (:t, now() - make_interval(secs => CAST(:b AS double precision)),"
+        " now() - make_interval(secs => CAST(:v AS double precision)), :f)",
+        t=tenant,
+        b=None if boa is None else boa * 3600,
+        v=None if tentativa is None else tentativa * 3600,
+        f=falha,
+    )
+
+
+def _pacote_youse(engine: Engine, pessoa: Pessoa, horas: float) -> None:
+    _sql(
+        engine,
+        "INSERT INTO producao_youse_coletas (tenant_id, lote_sha256, coletado_em, assessoria,"
+        " importado_por) VALUES (:t, repeat('b', 64),"
+        " now() - make_interval(secs => :seg), 'Assessoria Ficticia', :u)",
+        t=pessoa.tenant,
+        u=pessoa.id,
+        seg=horas * 3600,
+    )
+
+
+@pytest.mark.parametrize(
+    ("boa", "tentativa", "falha", "pacote", "situacao"),
+    [
+        (1, 1, None, None, "em_dia"),
+        (240, 240, None, None, "atrasada"),
+        (240, 240, None, 1, "em_dia"),  # importação manual conta como boa
+        (30, 1, "site_fora", None, "com_erro"),
+        (None, 1, "login_captcha", None, "com_erro"),
+        (None, None, "chrome_ocupado", None, "com_erro"),
+        (None, 3, "site_fora", 1, "em_dia"),  # pacote à mão depois da falha
+        (None, 1, "site_fora", 3, "com_erro"),
+        (3, 3, "mes_antigo_perdido", 1, "com_erro"),  # o pacote à mão não prova o mês antigo
+        (3, 30, "chrome_ocupado", 4, "com_erro"),  # pacote da própria coleta não apaga a falha
+        (None, 0.1, "interrompida", None, "em_andamento"),
+        (None, 2, "interrompida", None, "com_erro"),
+    ],
+)
+def test_coleta_youse_automatica(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    boa: float | None,
+    tentativa: float | None,
+    falha: str | None,
+    pacote: float | None,
+    situacao: str,
+) -> None:
+    a = equipe["gestor"]
+    _estado_youse(owner_engine, a.tenant, boa, tentativa, falha)
+    if pacote is not None:
+        _pacote_youse(owner_engine, a, pacote)
+    x = _linhas(a)["coleta_youse"]
+    assert x["situacao"] == situacao
+    horas = [h for h in (boa, pacote) if h is not None]
+    assert (x["ultima_boa"] is None) == (not horas)
+    if horas:
+        ha = datetime.now(FUSO) - datetime.fromisoformat(x["ultima_boa"])
+        assert abs(ha.total_seconds() / 3600 - min(horas)) < 0.1
+    assert (x["ultima_tentativa"] is None) == (not horas and tentativa is None)
+
+
+def test_coleta_youse_nao_conta_fim_de_semana_nem_feriado(
+    owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    a = equipe["gestor"]
+    sexta = datetime(2026, 12, 24, 14, tzinfo=FUSO)  # 25/12 é feriado; 26 e 27, fim de semana
+    _sql(
+        owner_engine,
+        "INSERT INTO producao_youse_coleta_estado (tenant_id, ultima_coleta_em,"
+        " ultima_tentativa_em) VALUES (:t, :d, :d)",
+        t=a.tenant,
+        d=sexta,
+    )
+    with Session(owner_engine) as db:
+        assert _youse(db, datetime(2026, 12, 28, 9, tzinfo=FUSO)).situacao == "em_dia"
+        assert _youse(db, datetime(2026, 12, 28, 17, tzinfo=FUSO)).situacao == "atrasada"
