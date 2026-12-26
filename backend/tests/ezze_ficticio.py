@@ -6,9 +6,10 @@ Consultar, 15 por página, linhas em ordem diferente da resposta, botão que abr
 aba e aba ENDOSSO, que pede sozinha as parcelas de cada endosso. A tela inicial não chama o host.
 `visiveis` imita o corte visto em 26/12: o paginador termina antes do total que a resposta anuncia;
 `cortes` faz o mesmo numa corretora só.
-Também não visto: quanto a tela demora a se redesenhar depois da resposta (`redesenho`, em ms), o
-que o paginador velho mostra enquanto isso (`reinicia`: já na página 1, com os botões livres ou
-presos) e o paginador sem a página seguinte mas com o avançar ligado (`soLidas`).
+Também não visto: quanto a tela demora a se redesenhar depois da resposta (`redesenho`, em ms); o
+que o paginador velho mostra enquanto isso (`reinicia`: já na página 1, "livre", "presa" ou "morta",
+em que o clique não faz nada, ou "vazia", sem página nenhuma); e o paginador sem a página seguinte,
+mas com o avançar ligado (`soLidas`).
 Não visto no portal: o corpo do pedido da segunda página (o `NumeroPagina` daqui é inventado).
 """
 
@@ -66,24 +67,28 @@ async function apolices() {
   }
   main.querySelector('.vs__dropdown-toggle').onclick = () => { lista.hidden = !lista.hidden; };
   main.querySelector('#ok').onclick = () => {
-    if (reinicia && mostradas) paginar(1, mostradas, reinicia === 'presa');
+    if (reinicia && mostradas) {
+      paginar(1, reinicia === 'vazia' ? 0 : mostradas, reinicia);
+    }
     consultar(1);
   };
   mostradas = 0;
 }
-function paginar(n, total, presa) {
+function paginar(n, total, estado) {
+  const presa = estado === 'presa';
   const pag = main.querySelector('.pagination');
   pag.innerHTML = '';
   mostradas = total;
   const botao = (texto, alvo) => {
     const li = document.createElement('li');
-    li.className = 'page-item' + (alvo < 1 || alvo > total ? ' disabled' : '')
+    li.className = 'page-item' + (presa || alvo < 1 || alvo > total ? ' disabled' : '')
       + (texto === n ? ' active' : '');
     const b = document.createElement(alvo < 1 || alvo > total ? 'span' : 'button');
     b.textContent = texto;
     if (b.tagName === 'BUTTON') {
-      b.onclick = () => consultar(alvo);
-      b.disabled = Boolean(presa);
+      // na página ativa o clique não faz nada
+      b.onclick = () => { if (texto !== n && estado !== 'morta') consultar(alvo); };
+      b.disabled = presa;
     }
     li.append(b);
     pag.append(li);

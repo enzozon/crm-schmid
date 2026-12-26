@@ -51,7 +51,7 @@ TETO = 1500  # chamadas por rodada (regra 7)
 PAUSA_S: float = 2
 PRAZO_S: float = 30
 CORTE_S: float = 5  # paginador parado sem a página seguinte: a tela cortou a lista
-CLIQUE_S: float = 3  # para o botão da página seguinte aceitar o clique, ou some e volta a esperar
+CLIQUE_S: float = 3  # para o botão da página seguinte aceitar o clique e a chamada sair
 # bloco de até 5 min (regra 9): depois de ULTIMO_PASSO_S nada novo começa; em FIM_DO_BLOCO_S o passo
 # é largado e refeito no bloco seguinte
 ULTIMO_PASSO_S: float = 200
@@ -437,7 +437,7 @@ class _Tela:
 
         Provado no portal em 26/12: a resposta anuncia mais páginas do que a tela mostra, e a
         escondida tem apólice. O paginador na tela ainda pode ser o da consulta anterior: o botão só
-        vale com a `lida` ativa, também depois da pausa.
+        vale com a `lida` ativa, também depois da pausa, e o clique só conta se a chamada sair.
         """
         paginador = self.pagina.locator('[class*="pagination" i]')
         botao = paginador.locator("a, button").filter(has_text=re.compile(rf"^\s*{lida + 1}\s*$"))
@@ -449,14 +449,18 @@ class _Tela:
 
         inicio = time.monotonic()
         parado_desde: float | None = None  # a resposta chega antes de a tela se redesenhar
+        clicou: float | None = None
         while True:
             self.conferir()
-            if na_lida() and botao.count():
+            if clicou and any(p.rota == _LISTA for p in self.pedidos):
+                return True
+            esperando = clicou and time.monotonic() - clicou < CLIQUE_S
+            if not esperando and na_lida() and botao.count():
                 self._gesto()
                 if na_lida() and botao.count():
                     with suppress(PlaywrightTimeout):  # sumiu com o clique em curso
                         botao.first.click(timeout=CLIQUE_S * 1000)
-                        return True
+                    clicou = time.monotonic()
             agora = time.monotonic()
             if sem_avancar.count() and not botao.count() and na_lida():
                 parado_desde = parado_desde or agora

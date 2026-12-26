@@ -441,9 +441,11 @@ def tela_lenta(portal: Portal, pagina: Page, tmp_path: Path, js: str) -> str:
     [
         ("", 0.6, 200),  # o velho fica na última página da anterior e some durante a pausa
         ("", 0, 600),
+        ("", 1, 1500),  # ainda na última página depois da pausa: o botão não vale
         ("livre", 0.6, 200),  # o velho volta à página 1 já no Consultar
         ("livre", 0, 600),  # ainda na tela no clique: pede a página da corretora certa
         ("presa", 0, 600),  # some com o clique já em curso
+        ("morta", 0, 600),  # o clique entra, mas nenhuma chamada sai
     ],
 )
 def test_paginador_da_corretora_anterior_nao_derruba_a_rodada(
@@ -458,7 +460,10 @@ def test_paginador_da_corretora_anterior_nao_derruba_a_rodada(
     cortada: bool,
 ) -> None:
     monkeypatch.setattr(leitura, "PAUSA_S", pausa)
-    monkeypatch.setattr(leitura, "CLIQUE_S", 1)
+    monkeypatch.setattr(leitura, "PRAZO_S", 10)
+    pagina.set_default_timeout(15000)  # como no navegador de verdade, maior que o do clique
+    # com a pausa o botão já sumiu: tentar o clique nele gastaria o prazo todo
+    monkeypatch.setattr(leitura, "CLIQUE_S", 12 if pausa else 1)
     monkeypatch.setattr(leitura, "CORTE_S", 1)
     visiveis = 1 if cortada else 2
     js = f"redesenho = {redesenho}; reinicia = '{reinicia}'; cortes = {{9001: {visiveis}}}"
@@ -488,11 +493,19 @@ def test_paginador_de_uma_pagina_ainda_na_tela_nao_e_corte(
 
 
 @pytest.mark.navegador
-def test_paginador_parado_em_outra_pagina_nao_e_corte(
-    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path
+@pytest.mark.parametrize("reinicia", ["", "vazia", "presa"])
+def test_paginador_velho_por_mais_tempo_que_o_do_corte_nao_e_corte(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reinicia: str,
 ) -> None:
-    """O velho fica na página 2 da anterior por mais tempo que o do corte."""
-    arquivo = tela_lenta(portal, pagina, tmp_path, "redesenho = 1200")
+    """Avançar desligado, mas em outra página, em nenhuma, ou com a seguinte ali e presa."""
+    monkeypatch.setattr(leitura, "CLIQUE_S", 0.2)
+    js = f"redesenho = 1500; reinicia = '{reinicia}'"
+    arquivo = tela_lenta(portal, pagina, tmp_path, js)
     resumo, _ = rodar("--conhecidas", arquivo)
     assert (resumo["codigo"], resumo["listadas"]) == ("ok", 6)
     assert len(periodos(portal)) == 1
