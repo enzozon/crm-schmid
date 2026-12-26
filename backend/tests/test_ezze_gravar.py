@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
@@ -163,6 +163,8 @@ def ap(
     em: tuple[int, ...] = (9001,),  # corretoras que listam
     emissao: str = "2026-12-01",
     fim: str = "2027-12-01",
+    na_lista_em: str | None = None,  # data que a lista mostra, se outra
+    parcela_status: str = "Pendente",
     **detalhe: Any,
 ) -> dict[str, Any]:
     fixo = {
@@ -204,7 +206,7 @@ def ap(
                         "NumeroParcela": i,
                         "DataVencimento": "2027-01-10",
                         "ValorParcela": parcela,
-                        "NomeStatusParcela": "Pendente",
+                        "NomeStatusParcela": parcela_status,
                     }
                     for i, parcela in enumerate(parcelas, 1)
                 ],
@@ -224,7 +226,8 @@ def ap(
             ],
         ),
     )
-    return {"numero": numero, "em": em, "lista": fixo, "respostas": respostas}
+    lista = fixo | {"DataEmissao": na_lista_em or emissao}
+    return {"numero": numero, "em": em, "lista": lista, "respostas": respostas}
 
 
 def preencher(
@@ -326,16 +329,18 @@ def recusada(saida: Saida, motivo: str) -> None:
     assert saida == (1, {"resultado": "recusada", "motivo": motivo})
 
 
-def vincular(engine: Engine, tenant: uuid.UUID, codigo: str, base: int) -> uuid.UUID:
+def vincular(
+    engine: Engine, tenant: uuid.UUID, codigo: str, base: int, seguradora: str = "ezze"
+) -> uuid.UUID:
     dono = criar_usuario(engine, tenant, f"dono{base}@exemplo.test")
     with engine.begin() as conn:
         corretor: uuid.UUID = inserir_corretor(conn, tenant, dono, f"{base:09}")
         conn.execute(
             text(
                 "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
-                " codigo_na_seguradora, fonte) VALUES (:t, :c, 'ezze', :cod, 'portal')"
+                " codigo_na_seguradora, fonte) VALUES (:t, :c, :s, :cod, 'portal')"
             ),
-            {"t": tenant, "c": corretor, "cod": codigo},
+            {"t": tenant, "c": corretor, "s": seguradora, "cod": codigo},
         )
     return corretor
 
@@ -414,6 +419,30 @@ def test_endosso_que_sumiu_nao_soma_na_versao_nova(gravar: Any, owner_engine: En
     assert soma == 30030
 
 
+def test_so_o_status_da_parcela_muda(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap()))
+    _, saida = gravar(pacote(ap(parcela_status="Quitado"), dia=depois(1)))
+    assert saida["contagens"]["alteradas"] == 1
+    status = "SELECT DISTINCT status FROM ezze_parcelas WHERE coleta_id = :c"
+    assert linhas(owner_engine, status, c=vigente(owner_engine).coleta_id) == [("Quitado",)]
+
+
+def test_vigente_nao_mistura_endosso_nem_parcela_de_outra_coleta(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    dois = ((0, "Apólice", 300.3, (100.1, 200.2)), (3, "Cobrança", 10, (10,)))
+    um = ((0, "Apólice", 300.3, (300.3,)),)
+    gravar(pacote(ap(endossos=dois), ap(B)))
+    gravar(pacote(ap(endossos=um), ap(B), dia=depois(1)))
+    _, saida = gravar(pacote(ap(endossos=um), ap(B), dia=depois(2)))
+    assert saida["contagens"]["alteradas"] == 0
+    gravar(pacote(ap(B), dia=depois(3)))  # sumiu: a versão é copiada do que o banco tem
+    coleta = vigente(owner_engine).coleta_id
+    for tabela in ("ezze_endossos", "ezze_parcelas"):
+        conta = f"SELECT count(*) FROM {tabela} WHERE coleta_id = :c"
+        assert linhas(owner_engine, conta, c=coleta) == [(1,)]
+
+
 def test_pacote_mais_antigo_nao_vira_o_vigente(gravar: Any, owner_engine: Engine) -> None:
     gravar(pacote(ap()))
     antes = totais(owner_engine)
@@ -480,6 +509,25 @@ def test_fora_do_periodo_so_marca_quem_foi_procurada(gravar: Any, owner_engine: 
     assert [vigente(owner_engine, n).na_lista for n in (A, B, C)] == [True, True, False]
 
 
+def test_periodo_usa_a_data_da_lista_e_nao_a_emissao(
+    gravar: Any, owner_engine: Engine, arquivo: Path
+) -> None:
+    antiga = ap(emissao="2026-10-20", na_lista_em="2026-12-01")
+    gravar(pacote(antiga))
+    assert ler_conhecidas(arquivo).apolices[A].emissao == date(2026, 12, 1)
+    recusada(gravar(pacote(dia=depois(1))), "portal_vazio")
+    gravar(pacote(ap(B), dia=depois(1)))
+    assert vigente(owner_engine).na_lista is False
+
+
+def test_incompleta_tambem_marca_a_que_sumiu(gravar: Any, owner_engine: Engine) -> None:
+    """O teto corta entre apólices: as listas vêm inteiras."""
+    gravar(pacote(ap(), ap(B)))
+    _, saida = gravar(pacote(ap(B), dia=depois(1), so_lista=(B,), incompleta=True))
+    assert (saida["situacao"], saida["contagens"]["sairam_da_lista"]) == ("incompleta", 1)
+    assert vigente(owner_engine).na_lista is False
+
+
 @pytest.fixture
 def sem_relogio(monkeypatch: pytest.MonkeyPatch) -> None:
     """Aceita pacote com data depois de hoje."""
@@ -513,6 +561,20 @@ def test_achada_na_procura_atualiza_quem_a_lista(
         owner_engine, "SELECT verificadas FROM ezze_coletas ORDER BY coletada_em DESC LIMIT 1"
     )
     assert conferidas[0][0] == ([A] if aberta else [])
+
+
+@pytest.mark.usefixtures("sem_relogio")
+@pytest.mark.parametrize("aberta", [True, False])
+def test_marcada_que_volta_fora_do_periodo(gravar: Any, owner_engine: Engine, aberta: bool) -> None:
+    antiga = ap(emissao="2026-11-05")
+    gravar(pacote(antiga, ap(B)))
+    gravar(pacote(ap(B), dia=depois(1)))
+    assert vigente(owner_engine).na_lista is False
+    fechadas = () if aberta else (A,)
+    gravar(
+        pacote(ap(B), achadas=(antiga,), so_achadas=fechadas, incompleta=not aberta, dia=JANEIRO)
+    )
+    assert vigente(owner_engine).na_lista is True
 
 
 @pytest.mark.usefixtures("sem_relogio")
@@ -578,6 +640,20 @@ def test_vinculo_feito_depois_liga_na_coleta_seguinte(
     gravar(pacote(ap(), dia=depois(1), so_lista=(A,)))
     assert vigente(owner_engine).corretor_id == corretor
     assert totais(owner_engine)[1] == 2
+
+
+def test_vinculo_de_outra_seguradora_nao_liga(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    vincular(owner_engine, tenant, "9001", 1, seguradora="mapfre")
+    gravar(pacote(ap()))
+    assert vigente(owner_engine).corretor_id is None
+
+
+def test_pct_e_o_da_lider_e_nao_o_da_primeira(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap(lideres=(("false", 9002, 5), ("true", 9001, 20.5)))))
+    a = vigente(owner_engine)
+    assert (a.corretor_codigo, str(a.comissao_pct)) == ("9001", "20.5")
 
 
 def test_codigo_em_dois_corretores_nao_escolhe(
@@ -667,6 +743,7 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (lambda p: p.update(periodo_ini="2026-12-01"), "pacote_invalido"),
         (lambda p: p.update(periodo_fim="2026-12-11"), "pacote_invalido"),
         (lambda p: p.update(refazer_nao_encontradas=[A]), "pacote_invalido"),
+        (lambda p: p.update(incompleta=True, refazer_nao_encontradas=[B]), "pacote_invalido"),
         (lambda p: p.pop("refazer_encontradas"), "pacote_invalido"),
         (lambda p: p.update(refazer_encontradas=None), "pacote_invalido"),
         (lambda p: p.update(refazer_encontradas={B: 9001}), "pacote_invalido"),
@@ -913,6 +990,49 @@ def test_vencida_ha_60_dias_sai_do_rodizio(gravar: Any, arquivo: Path) -> None:
     gravar(pacote(ap(A, fim=fim_60), ap(B, fim=fim_59)))
     lidas = ler_conhecidas(arquivo)
     assert (lidas.refazer, set(lidas.apolices)) == ([B], {A, B})
+
+
+def test_dois_tenants_nao_se_misturam(
+    gravar: Any, owner_engine: Engine, arquivo: Path, tmp_path: Path
+) -> None:
+    outro = str(criar_inquilino(owner_engine, "Outra assessoria"))
+    do_outro = ("--tenant", outro, "--conhecidas", str(tmp_path / "outro.json"))
+    todas = [ap(str(n)) for n in range(1, 6)]
+    primeiro = pacote(*todas)
+    assert gravar(primeiro)[1]["resultado"] == "gravada"
+    assert gravar(primeiro, *do_outro)[1]["resultado"] == "gravada"  # mesmo sha256
+    # o outro vai adiante: valor novo, uma apólice a mais e todas conferidas
+    valor = ((0, "Apólice", 1, (1,)),)
+    gravar(pacote(ap("1", endossos=valor), *todas[1:], ap("6"), dia=depois(3)), *do_outro)
+    codigo, saida = gravar(pacote(*todas, dia=depois(1), so_lista=("2", "3", "4", "5")))
+    assert (codigo, saida["resultado"]) == (0, "gravada")  # não é antigo neste tenant
+    assert (saida["contagens"]["alteradas"], saida["contagens"]["apolices"]) == (0, 5)
+    assert ler_conhecidas(arquivo).refazer == ["2"]
+
+
+def test_gravacao_e_arquivo_esperam_a_trava_do_tenant(
+    gravar: Any,
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    arquivo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outro = str(criar_inquilino(owner_engine, "Outra assessoria"))
+    monkeypatch.setenv("PGOPTIONS", "-c lock_timeout=300ms")  # vale para o engine do comando
+    engine = create_engine(owner_engine.url)
+    try:
+        with owner_engine.begin() as conn:
+            gravador._travar(conn, tenant)
+            recusada(gravar(pacote(ap())), "falha_banco")
+            with pytest.raises(DBAPIError) as erro:
+                gravador._escrever_conhecidas(engine, tenant, arquivo)
+            assert getattr(erro.value.orig, "sqlstate", None) == "55P03"
+            livre = ("--tenant", outro, "--conhecidas", str(tmp_path / "outro.json"))
+            assert gravar(pacote(ap()), *livre)[0] == 0  # a trava é por tenant
+        assert gravar(pacote(ap()))[0] == 0
+    finally:
+        engine.dispose()
 
 
 def test_sem_conseguir_escrever_conhecidas_avisa_e_mantem_a_gravacao(
