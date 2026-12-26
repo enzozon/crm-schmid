@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import stat
 import time
 from collections.abc import Callable, Iterator
@@ -409,6 +410,18 @@ class Rodada:
     chamadas: int = 0
     blocos: int = 0
     incompleta: bool = False
+    tela: _Tela | None = None  # a do bloco em curso
+    encerrada: bool = False  # daqui em diante um sinal não interrompe: falta gravar o pacote
+
+    def interromper(self, *_: object) -> None:
+        """SIGTERM ou SIGINT. No bloco, só avisa a tela: a aba ainda tem de voltar."""
+        if self.encerrada:
+            return
+        if self.tela:
+            self.tela.erro = self.tela.erro or "interrompida"
+        else:
+            self.encerrada = True
+            raise Falha("interrompida")
 
     def _antigas(self) -> list[str]:
         """A refazer e fora da lista do período."""
@@ -478,7 +491,7 @@ class Rodada:
     def bloco(self, pagina: Page, inicio: float) -> bool:
         """Trabalha até o fim do bloco; True quando a rodada acabou."""
         self.blocos += 1
-        tela = _Tela(pagina, inicio + FIM_DO_BLOCO_S)
+        self.tela = tela = _Tela(pagina, inicio + FIM_DO_BLOCO_S)
         passos, falta = 0, True
         try:
             with tela.ligada():
@@ -495,6 +508,7 @@ class Rodada:
                 raise Falha("tempo_esgotado") from None
         finally:
             self.chamadas += tela.chamadas
+            self.tela = None
         if tela.erro:
             raise Falha(tela.erro)
         return not falta
@@ -558,6 +572,8 @@ def main(argv: list[str] | None = None) -> int:
     rodada = Rodada(periodo, Conhecidas(), args.teto)
     dados: dict[str, Any] = {}
     falha: str | None = None
+    sinais = (signal.SIGTERM, signal.SIGINT)
+    antes = [signal.signal(s, rodada.interromper) for s in sinais]
     try:
         rodada.conhecidas = ler_conhecidas(args.conhecidas)
         rodada.ler()
@@ -566,6 +582,7 @@ def main(argv: list[str] | None = None) -> int:
         falha = str(erro)
     except Exception:  # a mensagem pode ter conteúdo do portal: sai só o código
         falha = "falha_na_coleta"
+    rodada.encerrada = True
     agora = datetime.now(UTC)
     cabecalho = {
         "versao": 1,
@@ -592,6 +609,8 @@ def main(argv: list[str] | None = None) -> int:
         "blocos": rodada.blocos,
     }
     print(json.dumps(resumo))
+    for sinal, anterior in zip(sinais, antes, strict=True):
+        signal.signal(sinal, anterior)
     return 1 if falha else 0
 
 

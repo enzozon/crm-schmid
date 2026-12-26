@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -26,6 +27,11 @@ LISTA = "obter-apolices-por-corretor-ramo"
 DETALHE = "obter-detalhe-apolice"
 PARCELAS = "listar-todas-parcelas-endossos"
 _GRAVAR = f"fetch('{API}Apolice/gravar', {{method: 'POST', body: '{{}}'}}).catch(() => 0)"
+# a tela em que a aba estava faz uma chamada quando volta, e depois dela outra coisa
+_NA_VOLTA = (
+    "() => addEventListener('hashchange', () => {{ if (location.hash === '#/recibos')"
+    " api('Conta/obter-aviso', {{}}).then(() => {}) }})"
+)
 
 
 @pytest.fixture(scope="module")
@@ -585,6 +591,71 @@ def test_tela_que_some_por_causa_da_guarda_diz_formato_novo(
     portal.ganchos["obter-corretores-assessoria"] = cair
     assert rodar()[0]["codigo"] == "formato_novo"
     assert portal.outros == []
+
+
+# 7b. sinal
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("sinal", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("vezes", [1, 2])
+def test_sinal_no_bloco_devolve_a_aba_e_gera_pacote(
+    rodar: Rodar, portal: Portal, pagina: Page, sinal: signal.Signals, vezes: int
+) -> None:
+    antes = signal.getsignal(sinal)
+
+    def parar(corpo: dict[str, Any]) -> None:
+        for _ in range(vezes):
+            os.kill(os.getpid(), sinal)
+
+    portal.ganchos[DETALHE] = parar
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "interrompida"
+    assert set(pacote) == {"versao", "falha", "coletada_em", "periodo_ini", "periodo_fim"}
+    assert len(portal.abertas()) == 1
+    assert pagina.url == f"{BASE}#/recibos"
+    pagina.evaluate(f"() => {_GRAVAR}")
+    assert portal.outros == [("POST", "gravar")]  # a guarda saiu
+    assert signal.getsignal(sinal) == antes
+
+
+@pytest.mark.navegador
+def test_sinal_na_volta_da_aba_nao_a_interrompe(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    portal.apolices = {}
+
+    def parar(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return 200, {}
+
+    portal.ganchos["obter-aviso"] = parar
+    pagina.evaluate(_NA_VOLTA.format("0"))
+    assert rodar()[0]["codigo"] == "interrompida"
+    assert pagina.url == f"{BASE}#/recibos"
+
+
+@pytest.mark.parametrize("onde", ["trava", "entre_blocos"])
+def test_sinal_na_espera_para_na_hora(
+    rodar: Rodar, travas: Travas, monkeypatch: pytest.MonkeyPatch, onde: str
+) -> None:
+    def esperar(*_: object) -> bool:
+        signal.setitimer(signal.ITIMER_REAL, 0.2)
+        time.sleep(5)
+        return True
+
+    # o alarme cai no meio do sleep, como o sinal do systemd
+    antes = signal.signal(signal.SIGALRM, lambda *_: os.kill(os.getpid(), signal.SIGTERM))
+    if onde == "trava":
+        monkeypatch.setattr(listas, "ler_na_aba", esperar)
+    else:
+        monkeypatch.setattr(leitura, "ENTRE_BLOCOS_S", 5)
+        monkeypatch.setattr(listas, "ler_na_aba", lambda *_: False)
+        travas.entre = lambda: signal.setitimer(signal.ITIMER_REAL, 0.2) and None
+    inicio = time.monotonic()
+    try:
+        assert rodar()[0]["codigo"] == "interrompida"
+    finally:
+        signal.signal(signal.SIGALRM, antes)
+    assert time.monotonic() - inicio < 3
 
 
 # 8. pacote
