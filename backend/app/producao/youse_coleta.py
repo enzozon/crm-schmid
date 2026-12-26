@@ -1,0 +1,326 @@
+"""Gravador da coleta da Youse (spec 059, parte 3): uv run python -m app.cli youse-coleta
+
+Sem navegador e com o papel crm_owner: pega a trava do Chrome dos robôs, chama o coletor
+(`app.producao.youse_coletor`) sem credencial nenhuma, compara o pacote com o banco e importa em
+nome de um gestor. A saída e o estado levam só códigos, meses e situações.
+"""
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from bot_youse_renda.contrato_crm import CARDS, LoteYouse
+from bot_youse_renda.rodada import meses_da_rodada, ultimo_dia
+from fastapi import HTTPException
+from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.cadastros import listas
+from app.cadastros.listas import FalhaLista
+from app.cadastros.vistoria import FalhaVistoria, _tenant
+from app.db import sqlalchemy_url
+from app.producao.revincular import abrir_sessao, fechar_sessao
+from app.producao.youse import MAX_PACOTE, _abrir, importar_pacote
+from app.producao.youse_coletor import PASTA, PRAZO_S
+from app.settings import get_settings
+
+COMANDO = [sys.executable, "-m", "app.producao.youse_coletor"]
+RAIZ = Path(__file__).resolve().parents[2]
+# Só isto passa ao coletor: lista do que entra, para um segredo novo nunca ir junto.
+# WSL_*: o coletor abre o Chrome do Windows quando ele está fechado
+AMBIENTE = (
+    "PATH", "HOME", "LANG", "LC_ALL", "TZ", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE",
+    "WSL_INTEROP", "WSL_DISTRO_NAME", "CRM_YOUSE_DL", "CRM_YOUSE_DL_WIN",
+)  # fmt: skip
+PRAZO_COLETOR_S = PRAZO_S + 5 * 60  # o coletor para sozinho antes; isto pega o que travou
+ENCERRAR_S = 60  # do SIGTERM ao SIGKILL: tempo de fechar a aba
+ESPERA_CHROME_S = 600
+TENTATIVAS_DIA = 2
+MESES_NO_PORTAL = 6  # inteiros, contando o corrente
+_CODIGO = re.compile(r"[A-Za-z_]+(:[A-Za-z_]+)*")  # o mesmo formato que o banco aceita
+_HOJE = "(now() AT TIME ZONE 'America/Sao_Paulo')::date"
+
+
+class FalhaGravador(RuntimeError):
+    """A mensagem é só um código."""
+
+
+def _codigo(valor: object) -> str:
+    """O que veio do coletor só segue adiante se tiver cara de código."""
+    if isinstance(valor, str) and len(valor) <= 80 and _CODIGO.fullmatch(valor):
+        return valor
+    return "coletor_sem_codigo"
+
+
+# --- meses ---
+
+
+def meses_a_pedir(ref: date, fechados: set[date]) -> list[str]:
+    """Anterior e corrente sempre; depois os antigos que faltam, do que sai primeiro do portal."""
+    principais = [m[0] for m in meses_da_rodada(ref)]
+    total = ref.year * 12 + ref.month - 1 - (MESES_NO_PORTAL - 1)
+    janela = meses_da_rodada(ref, date(total // 12, total % 12 + 1, 1))
+    antigos = [m[0] for m in janela if m[0] not in principais and m[0] not in fechados]
+    return [f"{m:%Y-%m}" for m in principais + antigos]
+
+
+def _fechados(engine: Engine, tenant: UUID) -> set[date]:
+    with engine.begin() as conn:
+        return set(
+            conn.execute(
+                text(
+                    "SELECT competencia FROM producao_youse_mensal"
+                    " WHERE tenant_id = :t AND situacao = 'ativo' AND fechado"
+                ),
+                {"t": tenant},
+            ).scalars()
+        )
+
+
+# --- coletor ---
+
+
+def _chamar(meses: list[str], pode_entrar: bool) -> dict[str, Any]:
+    ambiente = {k: os.environ[k] for k in AMBIENTE if k in os.environ}
+    ambiente["APP_ENV"] = get_settings().app_env
+    comando = [*COMANDO, "--meses", ",".join(meses), *(["--pode-entrar"] if pode_entrar else [])]
+    try:
+        processo = subprocess.Popen(
+            comando,
+            cwd=RAIZ,
+            env=ambiente,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,  # pode citar conteúdo da tela
+            start_new_session=True,  # Ctrl-C chega só aqui; o coletor recebe um SIGTERM
+        )
+    except OSError:
+        raise FalhaGravador("coletor_nao_abriu") from None
+    try:
+        saida, _ = processo.communicate(timeout=PRAZO_COLETOR_S)
+    except subprocess.TimeoutExpired:
+        raise FalhaGravador("prazo_esgotado") from None
+    finally:  # também quando este processo é interrompido
+        if processo.poll() is None:
+            processo.terminate()
+            try:
+                processo.communicate(timeout=ENCERRAR_S)
+            except subprocess.TimeoutExpired:
+                processo.kill()
+                processo.communicate()
+    try:
+        resposta = json.loads(saida)
+    except ValueError:
+        resposta = None
+    if not isinstance(resposta, dict):
+        raise FalhaGravador("coletor_sem_resposta")
+    return resposta
+
+
+def _coletar(engine: Engine, tenant: UUID, meses: list[str]) -> tuple[bytes, dict[str, str]]:
+    """(pacote, meses antigos perdidos). Quem chama segura a trava do Chrome."""
+    antes = set(PASTA.glob("*.zip"))
+    resposta = _chamar(meses, pode_entrar=False)
+    if resposta.get("codigo") == "login_necessario":
+        listas._reservar_login(engine, tenant, "youse")
+        resposta = _chamar(meses, pode_entrar=True)
+    if resposta.get("codigo") != "ok":
+        raise FalhaGravador(_codigo(resposta.get("codigo")))
+    novos = set(PASTA.glob("*.zip")) - antes
+    if len(novos) != 1:
+        raise FalhaGravador("pacote_ausente")
+    try:
+        with novos.pop().open("rb") as arquivo:
+            dados = arquivo.read(MAX_PACOTE + 1)
+    except OSError:
+        raise FalhaGravador("pacote_ausente") from None
+    perdidos = resposta.get("perdidos")
+    return dados, {
+        mes: _codigo(motivo)
+        for mes, motivo in (perdidos.items() if isinstance(perdidos, dict) else ())
+        if mes in meses
+    }
+
+
+# --- banco ---
+
+
+def _pular(conn: Connection, tenant: UUID) -> str | None:
+    linha = conn.execute(
+        text(f"""
+        SELECT tentativas_dia,
+               (ultima_coleta_em AT TIME ZONE 'America/Sao_Paulo')::date = {_HOJE} AS coletou,
+               (ultima_tentativa_em AT TIME ZONE 'America/Sao_Paulo')::date = {_HOJE} AS tentou
+          FROM producao_youse_coleta_estado WHERE tenant_id = :t"""),
+        {"t": tenant},
+    ).first()
+    if linha and linha.coletou:
+        return "ja_coletada_hoje"
+    if linha and linha.tentou and linha.tentativas_dia >= TENTATIVAS_DIA:
+        return "tentativas_esgotadas"
+    return None
+
+
+def _iniciar(engine: Engine, tenant: UUID) -> str | None:
+    """Motivo para não coletar. A tentativa já conta aqui: queda no meio não repete sem limite."""
+    with engine.begin() as conn:
+        if motivo := _pular(conn, tenant):
+            return motivo
+        conn.execute(
+            text(f"""
+            INSERT INTO producao_youse_coleta_estado AS e
+                   (tenant_id, ultima_tentativa_em, tentativas_dia, falha)
+            VALUES (:t, now(), 1, 'interrompida')
+            ON CONFLICT (tenant_id) DO UPDATE SET ultima_tentativa_em = now(),
+                falha = 'interrompida',
+                tentativas_dia = CASE WHEN (e.ultima_tentativa_em
+                    AT TIME ZONE 'America/Sao_Paulo')::date = {_HOJE}
+                    THEN e.tentativas_dia + 1 ELSE 1 END"""),
+            {"t": tenant},
+        )
+    return None
+
+
+def _registrar_falha(engine: Engine, tenant: UUID, codigo: str) -> None:
+    """Não apaga a coleta boa do dia: outra rodada pode ter concluído enquanto esta esperava."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(f"""
+            INSERT INTO producao_youse_coleta_estado AS e (tenant_id, falha) VALUES (:t, :f)
+            ON CONFLICT (tenant_id) DO UPDATE SET falha = EXCLUDED.falha
+             WHERE (e.ultima_coleta_em AT TIME ZONE 'America/Sao_Paulo')::date
+                   IS DISTINCT FROM {_HOJE}"""),
+            {"t": tenant, "f": codigo},
+        )
+
+
+def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
+    """Regra 17. Vale o registro mais novo de cada mês, ativo ou prévia: um mês igual ao ativo
+    ainda é novidade se há uma prévia depois dele a resolver, e vice-versa."""
+    atuais = {
+        r["competencia"]: dict(r)
+        for r in db.execute(
+            text(f"""
+            SELECT DISTINCT ON (m.competencia) m.competencia, m.periodo_fim, m.fechado,
+                   m.regras_falhas, c.assessoria, {", ".join(f"m.{c}" for c in CARDS)}
+              FROM producao_youse_mensal m
+              JOIN producao_youse_coletas c ON (c.tenant_id, c.id) = (m.tenant_id, m.coleta_id)
+             WHERE m.tenant_id = :t AND m.situacao IN ('ativo', 'previa')
+             ORDER BY m.competencia, m.coletado_em DESC, m.situacao"""),
+            {"t": tenant},
+        ).mappings()
+    }
+    return all(
+        atuais.get(m.competencia)
+        == {
+            "competencia": m.competencia,
+            "periodo_fim": m.periodo_fim,
+            "fechado": m.fechado,
+            "regras_falhas": m.regras_falhas,
+            "assessoria": lote.assessoria,
+            **m.cards(),
+        }
+        for m in lote.meses
+    )
+
+
+def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse) -> str:
+    """Números e estado na mesma transação."""
+    with Session(engine) as db, db.begin():
+        novidade = not _sem_novidade(db, tenant, lote)
+        if novidade:
+            sessao = abrir_sessao(db, tenant, ("gestor",))
+            if sessao is None:
+                raise FalhaGravador("sem_gestor")
+            importar_pacote(db, tenant, dados)
+            fechar_sessao(db, sessao)
+        db.execute(
+            text(
+                "UPDATE producao_youse_coleta_estado SET ultima_coleta_em = now(), falha = NULL"
+                " WHERE tenant_id = :t"
+            ),
+            {"t": tenant},
+        )
+    return "importada" if novidade else "sem_novidade"
+
+
+# --- rodada ---
+
+
+def _rodada(engine: Engine, tenant: UUID, dry_run: bool) -> dict[str, Any]:
+    if not dry_run:
+        with engine.begin() as conn:
+            if motivo := _pular(conn, tenant):  # nem espera o Chrome
+                return {"resultado": "pulada", "motivo": motivo}
+    # O coletor não pega a trava. A gravação fica dentro dela: uma rodada por vez até o fim
+    with listas.trava_chrome(espera=ESPERA_CHROME_S):
+        if not dry_run and (motivo := _iniciar(engine, tenant)):
+            return {"resultado": "pulada", "motivo": motivo}
+        meses = meses_a_pedir(ultimo_dia(), _fechados(engine, tenant))
+        dados, perdidos = _coletar(engine, tenant, meses)
+        lote = _abrir(dados).lote  # confere os hashes e refaz a conferência
+        resultado = "ensaio" if dry_run else _gravar(engine, tenant, dados, lote)
+    return {
+        "resultado": resultado,
+        "meses": [
+            {
+                "mes": f"{m.competencia:%Y-%m}",
+                "fechado": m.fechado,
+                "confere": not m.regras_falhas,
+                "motivos": m.regras_falhas,
+            }
+            for m in lote.meses
+        ],
+        "perdidos": perdidos,
+    }
+
+
+def _motivo(erro: Exception) -> str:
+    if isinstance(erro, HTTPException):
+        return "outra_assessoria" if erro.status_code == 409 else "pacote_recusado"
+    if isinstance(erro, SQLAlchemyError):
+        return "falha_banco"
+    return _codigo(str(erro))  # FalhaGravador e FalhaLista: só código
+
+
+def _interromper(*_: object) -> None:
+    raise SystemExit(1)  # passa pelos `finally`: o coletor é encerrado e o estado diz interrompida
+
+
+def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
+    """Sai 0 com a coleta boa, sem novidade ou pulada; 1 em falha; 2 sem configuração."""
+    if not url:
+        print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    anterior = signal.signal(signal.SIGTERM, _interromper)
+    try:
+        try:
+            with engine.begin() as conn:
+                tenant_id = _tenant(conn, tenant)
+        except (FalhaVistoria, SQLAlchemyError) as erro:
+            banco = isinstance(erro, SQLAlchemyError)
+            print("falha_banco" if banco else str(erro), file=sys.stderr)
+            return 1 if banco else 2
+        try:
+            saida = _rodada(engine, tenant_id, dry_run)
+        except (FalhaGravador, FalhaLista, HTTPException, SQLAlchemyError) as erro:
+            saida = {"resultado": "falha", "motivo": _motivo(erro)}
+            if not dry_run:
+                try:
+                    _registrar_falha(engine, tenant_id, saida["motivo"])
+                except SQLAlchemyError:
+                    print("estado_nao_gravado", file=sys.stderr)
+        print(json.dumps(saida))
+        return 1 if saida["resultado"] == "falha" else 0
+    finally:
+        signal.signal(signal.SIGTERM, anterior)
+        engine.dispose()
