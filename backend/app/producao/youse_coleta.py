@@ -45,6 +45,7 @@ ENCERRAR_S = 60  # do SIGTERM ao SIGKILL: tempo de fechar a aba
 ESPERA_CHROME_S = 600
 TENTATIVAS_DIA = 2
 MESES_NO_PORTAL = 6  # inteiros, contando o corrente
+PERDIDO = "mes_antigo_perdido"  # coleta publicada, mas incompleta: a segunda rodada tenta de novo
 _CODIGO = re.compile(r"[A-Za-z_]+(:[A-Za-z_]+)*")  # o mesmo formato que o banco aceita
 _HOJE = "(now() AT TIME ZONE 'America/Sao_Paulo')::date"
 
@@ -110,12 +111,7 @@ def _chamar(meses: list[str], pode_entrar: bool) -> dict[str, Any]:
         raise FalhaGravador("prazo_esgotado") from None
     finally:  # também quando este processo é interrompido
         if processo.poll() is None:
-            processo.terminate()
-            try:
-                processo.communicate(timeout=ENCERRAR_S)
-            except subprocess.TimeoutExpired:
-                processo.kill()
-                processo.communicate()
+            _encerrar(processo)
     try:
         resposta = json.loads(saida)
     except ValueError:
@@ -123,6 +119,21 @@ def _chamar(meses: list[str], pode_entrar: bool) -> dict[str, Any]:
     if not isinstance(resposta, dict):
         raise FalhaGravador("coletor_sem_resposta")
     return resposta
+
+
+def _encerrar(processo: subprocess.Popen[bytes]) -> None:
+    # outro sinal agora soltaria a trava do Chrome com o coletor vivo
+    anteriores = {s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        processo.terminate()
+        try:
+            processo.communicate(timeout=ENCERRAR_S)
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            processo.communicate()
+    finally:
+        for sinal, tratador in anteriores.items():
+            signal.signal(sinal, tratador)
 
 
 def _coletar(engine: Engine, tenant: UUID, meses: list[str]) -> tuple[bytes, dict[str, str]]:
@@ -156,16 +167,19 @@ def _coletar(engine: Engine, tenant: UUID, meses: list[str]) -> tuple[bytes, dic
 def _pular(conn: Connection, tenant: UUID) -> str | None:
     linha = conn.execute(
         text(f"""
-        SELECT tentativas_dia,
+        SELECT tentativas_dia, falha,
                (ultima_coleta_em AT TIME ZONE 'America/Sao_Paulo')::date = {_HOJE} AS coletou,
                (ultima_tentativa_em AT TIME ZONE 'America/Sao_Paulo')::date = {_HOJE} AS tentou
           FROM producao_youse_coleta_estado WHERE tenant_id = :t"""),
         {"t": tenant},
     ).first()
-    if linha and linha.coletou:
+    if not linha:
+        return None
+    incompleta = linha.coletou and linha.falha == PERDIDO
+    if linha.coletou and not incompleta:
         return "ja_coletada_hoje"
-    if linha and linha.tentou and linha.tentativas_dia >= TENTATIVAS_DIA:
-        return "tentativas_esgotadas"
+    if linha.tentou and linha.tentativas_dia >= TENTATIVAS_DIA:
+        return PERDIDO if incompleta else "tentativas_esgotadas"
     return None
 
 
@@ -180,7 +194,8 @@ def _iniciar(engine: Engine, tenant: UUID) -> str | None:
                    (tenant_id, ultima_tentativa_em, tentativas_dia, falha)
             VALUES (:t, now(), 1, 'interrompida')
             ON CONFLICT (tenant_id) DO UPDATE SET ultima_tentativa_em = now(),
-                falha = 'interrompida',
+                falha = CASE WHEN (e.ultima_coleta_em AT TIME ZONE 'America/Sao_Paulo')::date
+                    = {_HOJE} THEN e.falha ELSE 'interrompida' END,
                 tentativas_dia = CASE WHEN (e.ultima_tentativa_em
                     AT TIME ZONE 'America/Sao_Paulo')::date = {_HOJE}
                     THEN e.tentativas_dia + 1 ELSE 1 END"""),
@@ -232,7 +247,7 @@ def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
     )
 
 
-def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse) -> str:
+def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse, falha: str | None) -> str:
     """Números e estado na mesma transação."""
     with Session(engine) as db, db.begin():
         novidade = not _sem_novidade(db, tenant, lote)
@@ -244,10 +259,10 @@ def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse) -> str:
             fechar_sessao(db, sessao)
         db.execute(
             text(
-                "UPDATE producao_youse_coleta_estado SET ultima_coleta_em = now(), falha = NULL"
+                "UPDATE producao_youse_coleta_estado SET ultima_coleta_em = now(), falha = :f"
                 " WHERE tenant_id = :t"
             ),
-            {"t": tenant},
+            {"t": tenant, "f": falha},
         )
     return "importada" if novidade else "sem_novidade"
 
@@ -267,7 +282,8 @@ def _rodada(engine: Engine, tenant: UUID, dry_run: bool) -> dict[str, Any]:
         meses = meses_a_pedir(ultimo_dia(), _fechados(engine, tenant))
         dados, perdidos = _coletar(engine, tenant, meses)
         lote = _abrir(dados).lote  # confere os hashes e refaz a conferência
-        resultado = "ensaio" if dry_run else _gravar(engine, tenant, dados, lote)
+        falha = PERDIDO if perdidos else None  # o coletor só deixa passar perda de mês antigo
+        resultado = "ensaio" if dry_run else _gravar(engine, tenant, dados, lote, falha)
     return {
         "resultado": resultado,
         "meses": [
@@ -288,6 +304,8 @@ def _motivo(erro: Exception) -> str:
         return "outra_assessoria" if erro.status_code == 409 else "pacote_recusado"
     if isinstance(erro, SQLAlchemyError):
         return "falha_banco"
+    if isinstance(erro, OSError):
+        return "falha_arquivo"  # o texto do erro cita caminho
     return _codigo(str(erro))  # FalhaGravador e FalhaLista: só código
 
 
@@ -296,7 +314,8 @@ def _interromper(*_: object) -> None:
 
 
 def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
-    """Sai 0 com a coleta boa, sem novidade ou pulada; 1 em falha; 2 sem configuração."""
+    """Sai 0 com a coleta boa, sem novidade ou pulada; 1 em falha ou enquanto faltar mês antigo;
+    2 sem configuração."""
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
         return 2
@@ -312,7 +331,7 @@ def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
             return 1 if banco else 2
         try:
             saida = _rodada(engine, tenant_id, dry_run)
-        except (FalhaGravador, FalhaLista, HTTPException, SQLAlchemyError) as erro:
+        except (FalhaGravador, FalhaLista, HTTPException, SQLAlchemyError, OSError) as erro:
             saida = {"resultado": "falha", "motivo": _motivo(erro)}
             if not dry_run:
                 try:
@@ -320,7 +339,8 @@ def youse_coleta_cli(url: str | None, tenant: str, dry_run: bool) -> int:
                 except SQLAlchemyError:
                     print("estado_nao_gravado", file=sys.stderr)
         print(json.dumps(saida))
-        return 1 if saida["resultado"] == "falha" else 0
+        incompleta = saida.get("perdidos") or saida.get("motivo") == PERDIDO
+        return 1 if saida["resultado"] == "falha" or incompleta else 0
     finally:
         signal.signal(signal.SIGTERM, anterior)
         engine.dispose()

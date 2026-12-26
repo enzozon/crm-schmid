@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import date, timedelta
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
@@ -51,12 +52,13 @@ try:
 except BlockingIOError:
     livre = False
 (raiz / f"chamada-{{n}}.json").write_text(
-    json.dumps({{"args": sys.argv[1:], "env": dict(os.environ), "trava_livre": livre}}))
+    json.dumps({{"args": sys.argv[1:], "env": dict(os.environ), "trava_livre": livre,
+                "pid": os.getpid()}}))
 r = json.loads((raiz / "respostas.json").read_text())[n]
 def parar(*_):
+    (raiz / "sigterm").touch()
     if r.get("teimoso"):
         return
-    (raiz / "sigterm").touch()
     print(json.dumps({{"codigo": "interrompido"}}))
     sys.exit(1)
 signal.signal(signal.SIGTERM, parar)
@@ -312,9 +314,12 @@ def test_coletor_que_ignora_sigterm_e_morto(
     monkeypatch.setattr(gravador, "PRAZO_COLETOR_S", 1)
     monkeypatch.setattr(gravador, "ENCERRAR_S", 1)
     coletor.responde(pacote(mes(NOV)), dorme=30, teimoso=True)
+    sinais = (signal.SIGTERM, signal.SIGINT)
+    antes = [signal.getsignal(s) for s in sinais]
     inicio = time.monotonic()
     assert rodar()[1]["motivo"] == "prazo_esgotado"
     assert time.monotonic() - inicio < 20
+    assert [signal.getsignal(s) for s in sinais] == antes
 
 
 def test_sigterm_no_gravador_encerra_o_coletor(
@@ -345,6 +350,74 @@ sys.exit(cli.main(["youse-coleta", "--tenant", {str(time_a.tenant)!r}]))
         processo.kill()
     assert (tmp_path / "sigterm").exists()
     assert estado(owner_engine, time_a.tenant).falha == "interrompida"
+    assert coletas(owner_engine) == 0
+
+
+@pytest.mark.parametrize("segundo", [signal.SIGTERM, signal.SIGINT])
+def test_segundo_sinal_nao_solta_a_trava_com_o_coletor_vivo(
+    coletor: Coletor, time_a: Time, tmp_path: Path, segundo: signal.Signals
+) -> None:
+    coletor.responde(pacote(mes(NOV)), dorme=30, teimoso=True)
+    codigo = f"""
+import sys
+from pathlib import Path
+from app import cli
+from app.cadastros import listas
+from app.producao import youse_coleta as g
+g.COMANDO = {gravador.COMANDO!r}
+g.PASTA = Path({str(tmp_path / "pacotes")!r})
+g.ENCERRAR_S = 3
+listas._TRAVA_CHROME = Path({str(tmp_path / "chrome.trava")!r})
+sys.exit(cli.main(["youse-coleta", "--tenant", {str(time_a.tenant)!r}]))
+"""
+    processo = subprocess.Popen(
+        [sys.executable, "-c", codigo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    pid = None
+    try:
+        for _ in range(300):
+            if coletor.chamadas:
+                break
+            time.sleep(0.1)
+        pid = coletor.chamadas[0]["pid"]
+        time.sleep(0.5)
+        processo.send_signal(signal.SIGTERM)
+        for _ in range(100):
+            if (tmp_path / "sigterm").exists():
+                break
+            time.sleep(0.05)
+        processo.send_signal(segundo)
+        assert processo.wait(20) == 1
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    finally:
+        processo.kill()
+        if pid:
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("onde", ["trava", "gravacao"])
+def test_erro_de_arquivo_vira_codigo_sem_caminho(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    onde: str,
+) -> None:
+    coletor.responde(pacote(mes(NOV)))
+    if onde == "trava":
+        monkeypatch.setattr(listas, "_TRAVA_CHROME", tmp_path)  # uma pasta: não abre
+    else:
+
+        def sem_disco(*_: Any) -> None:
+            raise OSError(28, "sem espaço", "/caminho/ficticio")
+
+        monkeypatch.setattr(gravador, "importar_pacote", sem_disco)
+    assert rodar() == (1, {"resultado": "falha", "motivo": "falha_arquivo"})
+    assert estado(owner_engine, time_a.tenant).falha == "falha_arquivo"
     assert coletas(owner_engine) == 0
 
 
@@ -462,7 +535,10 @@ def test_mes_antigo_fechado_e_ativo_nao_e_pedido(
     ]
 
 
-def test_mes_antigo_perdido_aparece_na_saida(rodar: Any, coletor: Coletor) -> None:
+def test_mes_antigo_perdido_aparece_na_saida(
+    rodar: Any, coletor: Coletor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 12, 20))
     coletor.responde(
         {
             "saida": {
@@ -473,8 +549,66 @@ def test_mes_antigo_perdido_aparece_na_saida(rodar: Any, coletor: Coletor) -> No
         }
     )
     codigo, saida = rodar()
-    assert codigo == 0
+    assert (codigo, saida["resultado"]) == (1, "importada")
     assert saida["perdidos"] == {"2026-07": "fora_da_janela", "2026-08": "coletor_sem_codigo"}
+
+
+def _sem_julho(idade: int) -> dict[str, Any]:
+    return {
+        "saida": {"codigo": "ok", "perdidos": {"2026-07": "tela_lenta"}},
+        "zip": pacote(mes(NOV), idade=idade).hex(),
+    }
+
+
+def test_segunda_rodada_traz_o_mes_antigo_perdido(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 12, 20))
+    coletor.responde(_sem_julho(60), pacote(mes(date(2026, 7, 1)), mes(NOV), idade=30))
+    assert rodar()[0] == 1
+    assert situacoes(owner_engine) == [("2026-11", "ativo")]  # os principais saem já
+    e = estado(owner_engine, time_a.tenant)
+    assert e.falha == "mes_antigo_perdido" and e.ultima_coleta_em is not None
+    codigo, saida = rodar()
+    assert (codigo, saida["resultado"], saida["perdidos"]) == (0, "importada", {})
+    e = estado(owner_engine, time_a.tenant)
+    assert (e.falha, e.tentativas_dia) == (None, 2)
+    assert rodar() == (0, {"resultado": "pulada", "motivo": "ja_coletada_hoje"})
+
+
+@pytest.mark.parametrize("segunda", ["sem_julho", "site_fora", "chrome_ocupado", "interrompida"])
+def test_mes_antigo_segue_perdido(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    segunda: str,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 12, 20))
+    coletor.responde(_sem_julho(60), _sem_julho(30) if segunda == "sem_julho" else "site_fora")
+    rodar()
+    if segunda == "chrome_ocupado":
+        with (tmp_path / "chrome.trava").open("a") as trava:
+            flock(trava, LOCK_EX | LOCK_NB)
+            assert rodar()[0] == 1
+    elif segunda == "interrompida":  # queda no meio: só a tentativa fica registrada
+        assert gravador._iniciar(owner_engine, time_a.tenant) is None
+    else:
+        codigo, saida = rodar()
+        assert codigo == 1
+        if segunda == "sem_julho":
+            assert (saida["resultado"], list(saida["perdidos"])) == ("sem_novidade", ["2026-07"])
+    assert coletas(owner_engine) == 1
+    assert estado(owner_engine, time_a.tenant).falha == "mes_antigo_perdido"
+    if segunda != "chrome_ocupado":  # as duas do dia foram gastas: continua sem sair 0
+        assert rodar() == (1, {"resultado": "pulada", "motivo": "mes_antigo_perdido"})
+        assert len(coletor.chamadas) == (1 if segunda == "interrompida" else 2)
 
 
 # --- ensaio ---
@@ -571,6 +705,36 @@ def test_app_nao_escreve_o_estado(
     with pytest.raises(DBAPIError, match="permission denied"), app_engine.begin() as conn:
         contexto(conn, time_a.tenant, token)
         conn.execute(text(comando))
+
+
+def test_auth_e_publico_nao_leem_o_estado(owner_engine: Engine) -> None:
+    """Pelo catálogo: vale mesmo onde esses papéis não existem."""
+    with owner_engine.begin() as conn:
+        concedidos = conn.execute(
+            text(
+                "SELECT coalesce(r.rolname, 'PUBLIC'), a.privilege_type FROM pg_class c"
+                " CROSS JOIN LATERAL aclexplode(c.relacl) a"
+                " LEFT JOIN pg_roles r ON r.oid = a.grantee"
+                " WHERE c.oid = CAST(:t AS regclass) AND a.grantee <> c.relowner"
+            ),
+            {"t": ESTADO},
+        ).all()
+        por_coluna = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_attribute"
+                " WHERE attrelid = CAST(:t AS regclass) AND attacl IS NOT NULL"
+            ),
+            {"t": ESTADO},
+        ).scalar_one()
+        herdado = conn.execute(
+            text(
+                "SELECT rolname FROM pg_roles WHERE rolname IN ('crm_auth', 'crm_publico')"
+                " AND has_table_privilege(oid, :t, 'SELECT')"
+            ),
+            {"t": ESTADO},
+        ).all()
+    assert [tuple(c) for c in concedidos] == [("crm_app", "SELECT")]
+    assert (por_coluna, herdado) == (0, [])
 
 
 def test_banco_recusa_falha_que_nao_e_codigo(time_a: Time, owner_engine: Engine) -> None:
