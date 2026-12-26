@@ -1,4 +1,4 @@
-"""Gravador da produção da Suhai (spec 061, parte 4): PostgreSQL com RLS, sem navegador.
+"""Gravador da produção da Suhai (spec 061, partes 4 e 5): PostgreSQL com RLS, sem navegador.
 
 Só dado fictício.
 """
@@ -18,14 +18,16 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app import cli
+from app.base_corretores.leitura_portal import pf_codigo
 from app.suhai_producao import gravar as gravador
 from app.suhai_producao.gravar import Falha, PacoteCanario, PacoteColeta, PacoteFalha
-from tests.conftest import criar_inquilino
+from tests.conftest import criar_inquilino, criar_usuario
 
 A, B, C = "990001", "990002", "990003"
 CNPJ, CPF, PF = "11222333000181", "52998224725", "pf-0123456789ab"
 NOV, DEZ = "2026-11", "2026-12"
-RESERVADOS = (A, B, C, CNPJ, CPF, PF, "pf-")
+CNPJ_2, CPF_2, PF_CPF = "11444777000161", "11144477735", pf_codigo("52998224725")
+RESERVADOS = (A, B, C, CNPJ, CNPJ_2, CPF, CPF_2, PF, "pf-")
 Saida = tuple[int, dict[str, Any]]
 Total = tuple[str, str, str, int, int]  # mês, documento, código, quantidade, centavos
 
@@ -236,6 +238,7 @@ def test_grava_totais_e_pf_sem_ligar_corretora(gravar: Any, owner_engine: Engine
             "tipo": "coleta",
             "contagens": {
                 "linhas": 4, "corretores": 3, "novas": 4, "alteradas": 0, "zeradas": 0,
+                "sem_corretora": 2,
             },
         },
     )  # fmt: skip
@@ -249,7 +252,10 @@ def test_grava_totais_e_pf_sem_ligar_corretora(gravar: Any, owner_engine: Engine
     ) == [
         (
             "ok", date(2026, 11, 1), date(2026, 12, 31),
-            {"linhas": 4, "corretores": 3, "novas": 4, "alteradas": 0, "zeradas": 0},
+            {
+                "linhas": 4, "corretores": 3, "novas": 4, "alteradas": 0, "zeradas": 0,
+                "sem_corretora": 2,
+            },
         )
     ]  # fmt: skip
 
@@ -312,6 +318,220 @@ def test_mes_fora_do_pacote_nao_e_zerado(gravar: Any, owner_engine: Engine) -> N
     gravar(pacote(*BASE))
     gravar(pacote(BASE[3], quando=em(29), meses=[DEZ]))
     assert versoes(owner_engine) == sorted(BASE)
+
+
+# --- vínculo com o CRM (regras 7 e 8) ---
+
+
+@pytest.fixture
+def corretor(owner_engine: Engine, tenant: uuid.UUID) -> Callable[..., uuid.UUID]:
+    """Cria a corretora e, se pedido, o código dela no vínculo ou no alias."""
+    donos: dict[uuid.UUID, uuid.UUID] = {}
+
+    def criar(
+        documento: str,
+        vinculo: str | None = None,
+        alias: str | None = None,
+        *,
+        revisao: str = "auto",
+        seguradora: str = "suhai",
+        dono: uuid.UUID = tenant,
+    ) -> uuid.UUID:
+        if dono not in donos:
+            donos[dono] = criar_usuario(owner_engine, dono, f"{dono}@teste.local")
+        p = {"t": dono, "s": seguradora, "v": vinculo, "a": alias, "r": revisao}
+        with owner_engine.begin() as conn:
+            novo: uuid.UUID = conn.execute(
+                text(
+                    "INSERT INTO corretores (tenant_id, tipo, nome, documento, responsavel_id)"
+                    " VALUES (:t, CAST(:tipo AS tipo_pessoa), 'Corretora Inventada', :d, :u)"
+                    " RETURNING id"
+                ),
+                p | {"tipo": "pf" if len(documento) == 11 else "pj", "d": documento}
+                | {"u": donos[dono]},
+            ).scalar_one()  # fmt: skip
+            if vinculo:
+                conn.execute(
+                    text(
+                        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora,"
+                        " codigo_na_seguradora, fonte) VALUES (:t, :c, :s, :v, 'portal')"
+                    ),
+                    p | {"c": novo},
+                )
+            if alias:
+                conn.execute(
+                    text(
+                        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo,"
+                        " corretor_id, status_revisao)"
+                        " VALUES (:t, :s, :a, :c, CAST(:r AS status_alias))"
+                    ),
+                    p | {"c": novo},
+                )
+        return novo
+
+    return criar
+
+
+def anonimizar(engine: Engine, corretor_id: uuid.UUID) -> None:
+    """Só a marca: prova que o gravador a olha, mesmo com documento e códigos ainda no lugar."""
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corretores SET anonimizado_em = now() WHERE id = :c"), {"c": corretor_id}
+        )
+
+
+def um(codigo: str = A, quando: str = "", **documento: str) -> dict[str, Any]:
+    """Pacote com uma corretora só, com o documento que a lista do portal trouxe."""
+    return pacote(
+        (DEZ, "apolice", codigo, 1, 100),
+        quando=quando,
+        corretores=[{"codigo": codigo, **documento}],
+    )
+
+
+def ligadas(engine: Engine) -> list[uuid.UUID | None]:
+    """A corretora de cada linha de total, da mais antiga para a mais nova."""
+    return [
+        r[0]
+        for r in linhas(
+            engine,
+            "SELECT t.corretor_id FROM suhai_totais t JOIN suhai_coletas c ON c.id = t.coleta_id"
+            " ORDER BY c.coletada_em, t.mes, t.documento, t.corretor_codigo",
+        )
+    ]
+
+
+def sem_corretora(saida: Saida) -> int:
+    assert saida[1]["resultado"] == "gravada"
+    return int(saida[1]["contagens"]["sem_corretora"])
+
+
+@pytest.mark.parametrize(
+    ("cadastro", "documento"),
+    [
+        ({"documento": CNPJ_2, "vinculo": A}, {}),
+        ({"documento": CPF, "vinculo": PF_CPF}, {"pf": PF_CPF}),
+        ({"documento": CNPJ_2, "alias": A}, {}),
+        ({"documento": CNPJ_2, "alias": A, "revisao": "aprovado"}, {}),
+        # o alias aponta para outro documento: prova que não foi o passo 3 que ligou
+        ({"documento": CPF_2, "alias": PF}, {"pf": PF}),
+        ({"documento": CNPJ}, {"cnpj": CNPJ}),
+        ({"documento": CPF}, {"pf": PF_CPF}),
+    ],
+    ids=["vinculo", "vinculo_pf", "alias", "alias_aprovado", "alias_pf", "cnpj", "cpf"],
+)
+def test_liga_por_cada_passo_e_ignora_anonimizado(
+    gravar: Any, corretor: Any, owner_engine: Engine, cadastro: Any, documento: Any
+) -> None:
+    dona = corretor(**cadastro)
+    assert sem_corretora(gravar(um(**documento))) == 0
+    assert ligadas(owner_engine) == [dona]
+    anonimizar(owner_engine, dona)
+    assert sem_corretora(gravar(um(quando=em(29), **documento))) == 1
+    assert ligadas(owner_engine) == [dona, None]
+
+
+@pytest.mark.parametrize("revisao", ["pendente", "rejeitado"])
+def test_alias_sem_aprovacao_nao_liga(
+    gravar: Any, corretor: Any, owner_engine: Engine, revisao: str
+) -> None:
+    corretor(CNPJ_2, alias=A, revisao=revisao)
+    assert sem_corretora(gravar(um())) == 1
+    assert ligadas(owner_engine) == [None]
+
+
+def test_passos_na_ordem(gravar: Any, corretor: Any, owner_engine: Engine) -> None:
+    por_documento = corretor(CNPJ)
+    gravar(um(cnpj=CNPJ))
+    por_alias = corretor(CNPJ_2, alias=A)
+    gravar(um(cnpj=CNPJ, quando=em(29)))
+    por_vinculo = corretor(CPF_2, vinculo=A)
+    gravar(um(cnpj=CNPJ, quando=em(30)))
+    assert ligadas(owner_engine) == [por_documento, por_alias, por_vinculo]
+    # anonimizado não ocupa o passo: a busca segue para o seguinte
+    anonimizar(owner_engine, por_vinculo)
+    gravar(um(cnpj=CNPJ, quando=em(31)))
+    assert ligadas(owner_engine)[-1] == por_alias
+
+
+@pytest.mark.parametrize("campo", ["vinculo", "alias"])
+def test_dois_candidatos_no_passo_ficam_sem_corretora(
+    gravar: Any, corretor: Any, owner_engine: Engine, campo: str
+) -> None:
+    corretor(CNPJ_2, **{campo: A})
+    outra = corretor(CPF, **{campo: PF_CPF})  # o documento só casa com esta, mas o passo já parou
+    assert sem_corretora(gravar(um(pf=PF_CPF))) == 1
+    assert ligadas(owner_engine) == [None]
+    # sem um dos dois, deixa de haver dúvida
+    anonimizar(owner_engine, outra)
+    assert sem_corretora(gravar(um(pf=PF_CPF, quando=em(29)))) == 0
+
+
+def test_mesmo_codigo_em_dois_vinculos_fica_sem_corretora(
+    gravar: Any, corretor: Any, owner_engine: Engine
+) -> None:
+    corretor(CNPJ, vinculo=A)
+    corretor(CNPJ_2, vinculo=A)
+    assert sem_corretora(gravar(um(cnpj=CNPJ))) == 1
+    assert ligadas(owner_engine) == [None]
+
+
+def test_dois_documentos_com_o_mesmo_pf_ficam_sem_corretora(
+    gravar: Any, corretor: Any, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corretor(CPF)
+    corretor(CPF_2)
+    monkeypatch.setattr(gravador, "pf_codigo", lambda _: PF)
+    assert sem_corretora(gravar(um(pf=PF))) == 1
+    assert ligadas(owner_engine) == [None]
+
+
+def test_outro_tenant_ou_seguradora_nunca_e_candidato(
+    gravar: Any, corretor: Any, owner_engine: Engine
+) -> None:
+    outro = criar_inquilino(owner_engine, "Outra assessoria")
+    corretor(CNPJ, vinculo=A, alias=A, dono=outro)
+    corretor(CPF, vinculo=PF_CPF, alias=PF_CPF, dono=outro)
+    corretor(CNPJ_2, vinculo=A, alias=A, seguradora="ezze")
+    dois = pacote(
+        (DEZ, "apolice", A, 1, 100),
+        (DEZ, "apolice", B, 1, 100),
+        corretores=[{"codigo": A, "cnpj": CNPJ}, {"codigo": B, "pf": PF_CPF}],
+    )
+    assert sem_corretora(gravar(dois)) == 2
+    assert ligadas(owner_engine) == [None, None]
+
+
+def test_ligacao_refeita_vira_linha_nova_e_nada_mais_e_gravado(
+    gravar: Any, corretor: Any, owner_engine: Engine
+) -> None:
+    contar = (
+        "SELECT (SELECT count(*) FROM corretores), (SELECT count(*) FROM vinculos_seguradora),"
+        " (SELECT count(*) FROM aliases_seguradora)"
+    )
+    assert sem_corretora(gravar(pacote(*BASE))) == 2  # corretoras, não linhas
+    assert linhas(owner_engine, contar) == [(0, 0, 0)]
+    dona = corretor(CNPJ_2, vinculo=A)
+    contagens = gravar(pacote(*BASE, quando=em(29)))[1]["contagens"]
+    assert (contagens["alteradas"], contagens["sem_corretora"]) == (3, 1)
+    # os números se repetem nas linhas de A; as antigas continuam como estavam
+    so_a = sorted(t for t in BASE if t[2] == A)
+    assert versoes(owner_engine) == sorted(BASE) + so_a
+    assert ligadas(owner_engine) == [None] * 4 + [dona] * 3
+    assert linhas(owner_engine, contar) == [(1, 1, 0)]
+    # sem mudança nenhuma, nem de vínculo, não há linha nova
+    assert sem_corretora(gravar(pacote(*BASE, quando=em(30)))) == 1
+    assert len(ligadas(owner_engine)) == 7
+
+
+def test_fora_da_lista_liga_pelo_codigo_ou_pelo_pf_guardado(
+    gravar: Any, corretor: Any, owner_engine: Engine
+) -> None:
+    por_codigo, por_pf = corretor(CNPJ_2, vinculo=A), corretor(CPF)
+    totais = ((DEZ, "apolice", A, 1, 100), (DEZ, "apolice", B, 1, 100))
+    gravar(pacote(*totais, corretores=[{"codigo": B, "pf": PF_CPF}]))
+    assert sem_corretora(gravar(pacote(*totais, quando=em(29), corretores=[]))) == 0
+    assert ligadas(owner_engine) == [por_codigo, por_pf]
 
 
 # --- conferência (regras 17 a 19) ---

@@ -1,4 +1,4 @@
-"""Gravador da produção da Suhai (spec 061, parte 4): python -m app.cli suhai-gravar <pacote>
+"""Gravador da produção da Suhai (spec 061, partes 4 e 5): python -m app.cli suhai-gravar <pacote>
 
 Sem navegador e com o papel crm_owner. Confere de novo o pacote do leitor e grava numa transação só.
 Só insere: cada mudança é uma linha nova, ligada à coleta que a viu. A saída leva só códigos de
@@ -28,6 +28,7 @@ from pydantic import (
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.base_corretores.leitura_portal import pf_codigo
 from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.corretores.schemas import cnpj_valido
 from app.db import sqlalchemy_url
@@ -222,6 +223,28 @@ class Valor(NamedTuple):
     quantidade: int
     valor_centavos: int
     pf_codigo: str | None
+    corretor_id: UUID | None
+
+
+class Candidatos(NamedTuple):
+    """Regra 7, na ordem: em cada passo, valor (código, `pf-…` ou CNPJ) → corretores do CRM."""
+
+    vinculos: dict[str, set[UUID]]
+    aliases: dict[str, set[UUID]]
+    documentos: dict[str, set[UUID]]
+
+
+def _ligar(candidatos: Candidatos, codigo: str, pf: str | None, cnpj: str | None) -> UUID | None:
+    """O primeiro passo com candidato decide; com mais de um corretor nele, "sem corretora"."""
+    for passo, valores in (
+        (candidatos.vinculos, (codigo, pf)),
+        (candidatos.aliases, (codigo, pf)),
+        (candidatos.documentos, (cnpj, pf)),
+    ):
+        achados = {c for v in valores if v for c in passo.get(v, ())}
+        if achados:
+            return achados.pop() if len(achados) == 1 else None
+    return None
 
 
 def _conferir_somas(pacote: PacoteColeta) -> None:
@@ -235,14 +258,22 @@ def _conferir_somas(pacote: PacoteColeta) -> None:
             raise Falha("painel_nao_fecha")
 
 
-def _mudancas(pacote: PacoteColeta, atuais: dict[Chave, Valor]) -> dict[Chave, Valor]:
-    """Só o que mudou (regra 22). `atuais` tem só os meses do pacote."""
+def _mudancas(
+    pacote: PacoteColeta, atuais: dict[Chave, Valor], candidatos: Candidatos
+) -> dict[Chave, Valor]:
+    """Só o que mudou, inclusive só o vínculo (regra 22). `atuais` tem só os meses do pacote."""
     pfs = {c.codigo: c.pf for c in pacote.corretores}
+    cnpjs = {c.codigo: c.cnpj for c in pacote.corretores}
 
     def pf(chave: Chave) -> str | None:
         # quem não veio na lista de corretores mantém o pseudônimo que já tinha
         antes = atuais.get(chave)
         return pfs.get(chave[2], antes.pf_codigo if antes else None)
+
+    def valor(chave: Chave) -> Valor:
+        # quem sumiu do painel fica com zero
+        ligada = _ligar(candidatos, chave[2], pf(chave), cnpjs.get(chave[2]))
+        return Valor(*lidos.get(chave, (0, 0)), pf(chave), ligada)
 
     lidos: dict[Chave, tuple[int, int]] = {
         (t.mes, t.documento, t.codigo): (t.quantidade, t.valor_centavos) for t in pacote.totais
@@ -252,8 +283,7 @@ def _mudancas(pacote: PacoteColeta, atuais: dict[Chave, Valor]) -> dict[Chave, V
         (a.quantidade or a.valor_centavos) and c[:2] not in com_valor for c, a in atuais.items()
     ):
         raise Falha("portal_vazio")  # regra 18
-    # quem sumiu do painel fica com zero
-    depois = {c: Valor(*lidos.get(c, (0, 0)), pf(c)) for c in atuais.keys() | lidos.keys()}
+    depois = {c: valor(c) for c in atuais.keys() | lidos.keys()}
     return {c: v for c, v in sorted(depois.items()) if v != atuais.get(c)}
 
 
@@ -261,6 +291,7 @@ def _contar(
     pacote: PacoteColeta, atuais: dict[Chave, Valor], novas: dict[Chave, Valor]
 ) -> dict[str, int]:
     lidas = {(t.mes, t.documento, t.codigo) for t in pacote.totais}
+    valem = atuais | novas
     return {
         "linhas": len(lidas),
         "corretores": len(pacote.corretores),
@@ -269,6 +300,8 @@ def _contar(
         "zeradas": sum(
             1 for c in novas.keys() - lidas if atuais[c].quantidade or atuais[c].valor_centavos
         ),
+        # corretoras do painel, não linhas
+        "sem_corretora": len({c[2] for c in lidas if valem[c].corretor_id is None}),
     }
 
 
@@ -286,7 +319,7 @@ def _atuais(conn: Connection, tenant: UUID, periodo: tuple[date, date]) -> dict[
     """A versão que vale de cada linha: a da coleta mais recente que a gravou."""
     return {
         (f"{r.mes:%Y-%m}", r.documento, r.corretor_codigo): Valor(
-            r.quantidade, r.valor_centavos, r.pf_codigo
+            r.quantidade, r.valor_centavos, r.pf_codigo, r.corretor_id
         )
         for r in conn.execute(
             text(
@@ -301,6 +334,33 @@ def _atuais(conn: Connection, tenant: UUID, periodo: tuple[date, date]) -> dict[
     }
 
 
+def _candidatos(conn: Connection, tenant: UUID) -> Candidatos:
+    """Só corretores deste tenant e não anonimizados. O `pf-…` do CPF é calculado em memória."""
+    achados = Candidatos({}, {}, {})
+    for passo, valor, corretor in conn.execute(
+        text(
+            "WITH vivos AS (SELECT id, tipo, documento FROM corretores"
+            " WHERE tenant_id = :t AND anonimizado_em IS NULL)"
+            " SELECT 'vinculos', v.codigo_na_seguradora, c.id FROM vinculos_seguradora v"
+            " JOIN vivos c ON c.id = v.corretor_id WHERE v.tenant_id = :t"
+            " AND v.seguradora = 'suhai' AND v.codigo_na_seguradora IS NOT NULL"
+            " UNION ALL SELECT 'aliases', a.codigo, c.id FROM aliases_seguradora a"
+            " JOIN vivos c ON c.id = a.corretor_id WHERE a.tenant_id = :t"
+            " AND a.seguradora = 'suhai' AND a.status_revisao IN ('auto', 'aprovado')"
+            " UNION ALL SELECT tipo::text, documento, id FROM vivos WHERE documento IS NOT NULL"
+        ),
+        {"t": tenant},
+    ):
+        if passo == "vinculos":
+            achados.vinculos.setdefault(valor, set()).add(corretor)
+        elif passo == "aliases":
+            achados.aliases.setdefault(valor, set()).add(corretor)
+        else:
+            chave = pf_codigo(valor) if passo == "pf" else valor
+            achados.documentos.setdefault(chave, set()).add(corretor)
+    return achados
+
+
 def _inserir_totais(
     conn: Connection, tenant: UUID, coleta: UUID, novas: dict[Chave, Valor]
 ) -> None:
@@ -308,8 +368,8 @@ def _inserir_totais(
         conn.execute(
             text(
                 "INSERT INTO suhai_totais (tenant_id, coleta_id, mes, documento, corretor_codigo,"
-                " quantidade, valor_centavos, pf_codigo) VALUES (:t, :coleta, :mes, :documento,"
-                " :codigo, :quantidade, :valor_centavos, :pf_codigo)"
+                " quantidade, valor_centavos, pf_codigo, corretor_id) VALUES (:t, :coleta, :mes,"
+                " :documento, :codigo, :quantidade, :valor_centavos, :pf_codigo, :corretor_id)"
             ),
             [
                 {
@@ -360,7 +420,7 @@ def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict
                 # sem linha: não é falha da coleta, e como coleta boa mudaria o número fechado
                 return {"resultado": "recusada", "motivo": "pacote_antigo"}
             atuais = _atuais(conn, tenant, periodo)
-            novas = _mudancas(pacote, atuais)
+            novas = _mudancas(pacote, atuais, _candidatos(conn, tenant))
             contagens = _contar(pacote, atuais, novas)
         except Falha as erro:
             falha = erro.codigo
