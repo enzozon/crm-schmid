@@ -3,7 +3,7 @@
 Canário do robô Excelsior: abre a página (fora de APP_ENV=production, só a página falsa local) e
 confere se os seletores que o robô usa existem. Não digita nada, não clica em nada e aborta
 qualquer requisição que não seja GET: nunca prepara de verdade e nunca finaliza.
-Grava o resultado (robo_registrar_canario). Em falha, o banco cancela a fila sem intenção de
+Grava o resultado (robo_svc_canario_gravar). Em falha, o banco cancela a fila sem intenção de
 clique e o servidor e o worker passam a recusar disparos até um canário verde.
 
 D-F4b-2: dias úteis às 08:00 (timer), pulando os feriados de dias_uteis.
@@ -104,11 +104,10 @@ def _verificar(db: Session, verificar: Verificar, tenant: uuid.UUID, seguradora:
     fixtures_ok = not any(s in faltando for s in ETAPAS_2_3)
     situacao = "ok" if etapa1_ok and fixtures_ok else "falha"
     db.execute(
-        text("SELECT robo_registrar_canario(:t, :seg, :sit, :e1, :fx, :falhos, :erro)"),
+        text("SELECT robo_svc_canario_gravar(:t, :seg, :e1, :fx, CAST(:falhos AS text[]), :erro)"),
         {
             "t": tenant,
             "seg": seguradora,
-            "sit": situacao,
             "e1": etapa1_ok,
             "fx": fixtures_ok,
             "falhos": faltando,
@@ -152,40 +151,21 @@ def consumir_pedido(engine: Engine, verificar: Verificar) -> bool:
     inicio = datetime.now(UTC)
     # O lock cobre a verificação de leitura. Se o processo cair, o pedido volta à fila.
     with Session(engine) as db, db.begin():
-        db.execute(
-            text("""
-            UPDATE robo_pedidos SET situacao='expirado', resultado='pedido_expirado',
-                concluido_em=criado_em+interval '15 minutes'
-            WHERE situacao='pendente' AND criado_em < now()-interval '15 minutes'
-        """)
-        )
         pedido = db.execute(
-            text("""
-            SELECT id,tenant_id FROM robo_pedidos WHERE situacao='pendente'
-            ORDER BY criado_em,id LIMIT 1 FOR UPDATE SKIP LOCKED
-        """)
+            text("SELECT id, tenant_id FROM robo_svc_pedido_canario_pegar()")
         ).one_or_none()
         if pedido is None:
             return False
-        db.execute(
-            text("UPDATE robo_pedidos SET situacao='rodando', iniciado_em=now() WHERE id=:id"),
-            {"id": pedido.id},
-        )
         resultado = _verificar(db, verificar, pedido.tenant_id, "excelsior")
         db.execute(
-            text(
-                "UPDATE robo_pedidos SET situacao=:situacao, resultado=:resultado, "
-                "concluido_em=clock_timestamp() WHERE id=:id"
-            ),
-            {
-                "id": pedido.id,
-                "situacao": "concluido" if resultado == "ok" else "erro",
-                "resultado": "ok" if resultado == "ok" else "erro",
-            },
+            text("SELECT robo_svc_pedido_canario_concluir(:id, :ok)"),
+            {"id": pedido.id, "ok": resultado == "ok"},
         )
         db.execute(
-            text("""SELECT robo_bater('canario',:resultado,
-            (SELECT proxima_em FROM robo_batimentos WHERE robo='canario'), 'ciclo', :versao)"""),
+            text(
+                "SELECT robo_svc_bater('canario', :resultado,"
+                " (SELECT proxima_em FROM robo_svc_ultima_batida('canario')), 'ciclo', :versao)"
+            ),
             {"resultado": "ok" if resultado == "ok" else "erro", "versao": VERSAO},
         )
     registrar(engine, inicio, [resultado], pedido.tenant_id)
@@ -196,7 +176,7 @@ def tenants_habilitados(engine: Engine, seguradora: str = "excelsior") -> list[u
     with Session(engine) as s:
         return list(
             s.execute(
-                text("SELECT tenant_id FROM seguradora_config WHERE seguradora = :s ORDER BY 1"),
+                text("SELECT tenant_id FROM robo_svc_config(:s) ORDER BY 1"),
                 {"s": seguradora},
             ).scalars()
         )

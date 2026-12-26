@@ -960,6 +960,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/fechamento": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar
+         * @description O mês pedido, ou o anterior. Só as seguradoras e as linhas que a pessoa pode ver.
+         */
+        get: operations["consultar_producao_fechamento_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/fechamento/marcas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marcar */
+        post: operations["marcar_producao_fechamento_marcas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -2889,6 +2926,28 @@ export interface paths {
          * @description Série mensal do prêmio emitido da Justos para uma corretora da carteira visível.
          */
         get: operations["ficha_justos_corretoras__corretor_id__meses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/justos/cotacoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cotacoes
+         * @description Cotações, apólices emitidas e conversão no mês, na carteira de quem consulta. Traz as
+         *     corretoras ativas e as que cotaram ou emitiram no mês. Cada corretora é julgada por si: a falha
+         *     de uma não tira as outras das listas.
+         */
+        get: operations["cotacoes_justos_cotacoes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5836,6 +5895,79 @@ export interface components {
              */
             origem: "manual" | "mapa";
         };
+        /** CotacoesCorretoraJustos */
+        CotacoesCorretoraJustos: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Cotacoes */
+            cotacoes: number | null;
+            /** Emitidas */
+            emitidas: number | null;
+            /** Conversao Bp */
+            conversao_bp: number | null;
+            /** Lida Em */
+            lida_em: string | null;
+        };
+        /** CotacoesJustos */
+        CotacoesJustos: {
+            /**
+             * Competencia
+             * Format: date
+             */
+            competencia: string;
+            /** Completo */
+            completo: boolean;
+            /** Leitura Incompleta */
+            leitura_incompleta: boolean | null;
+            /** Producao Parcial */
+            producao_parcial: boolean | null;
+            /** Regra */
+            regra: string;
+            /** Itens */
+            itens: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Cotam E Nao Vendem */
+            cotam_e_nao_vendem: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Sem Cotacao */
+            sem_cotacao: components["schemas"]["CotacoesCorretoraJustos"][];
+            /** Sem Dado */
+            sem_dado: components["schemas"]["CotacoesSemDadoJustos"][];
+            /** Sem Ligacao */
+            sem_ligacao: number | null;
+            /** Tem Sem Ligacao */
+            tem_sem_ligacao: boolean | null;
+            /** Sem Cadastro */
+            sem_cadastro: number | null;
+            /** Pessoas Fisicas */
+            pessoas_fisicas: number | null;
+        };
+        /** CotacoesSemDadoJustos */
+        CotacoesSemDadoJustos: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Cotacoes */
+            cotacoes: number | null;
+            /** Emitidas */
+            emitidas: number | null;
+            /** Conversao Bp */
+            conversao_bp: number | null;
+            /** Lida Em */
+            lida_em: string | null;
+            /**
+             * Motivo
+             * @enum {string}
+             */
+            motivo: "sem_cadastro_na_justos" | "sem_ligacao" | "leitura_falhou" | "lida_antes_do_fim";
+        };
         /** CriarPedidoEquipe */
         CriarPedidoEquipe: {
             /**
@@ -6935,6 +7067,18 @@ export interface components {
             reaberto_em: string | null;
             /** Vigente */
             vigente: boolean;
+        };
+        /** FechamentoMensal */
+        FechamentoMensal: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Pode Marcar */
+            pode_marcar: boolean;
+            /** Seguradoras */
+            seguradoras: components["schemas"]["SeguradoraFechamento"][];
         };
         /** FechamentoPendenteJustos */
         FechamentoPendenteJustos: {
@@ -8159,6 +8303,20 @@ export interface components {
             /** Erros */
             erros: components["schemas"]["ErroLote"][];
         };
+        /** MarcaFechamento */
+        MarcaFechamento: {
+            /** Por */
+            por: string | null;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /** Mudou */
+            mudou: boolean;
+            /** Coleta Nova */
+            coleta_nova?: ("depois_da_marca" | "antes_da_marca") | null;
+        };
         /** Marcacao */
         Marcacao: {
             /**
@@ -8253,6 +8411,39 @@ export interface components {
             guardado?: string | null;
             /** Diferenca Guardado */
             diferenca_guardado?: string | null;
+        };
+        /** MedidaFechamento */
+        MedidaFechamento: {
+            /** Medida */
+            medida: string;
+            /** Periodo */
+            periodo?: ("mes" | "ano") | null;
+            /** Produto */
+            produto?: string | null;
+            /**
+             * Unidade
+             * @enum {string}
+             */
+            unidade: "reais" | "quantidade";
+            /** Portal */
+            portal?: string | null;
+            /** Crm */
+            crm?: string | null;
+            /** Metas */
+            metas?: string | null;
+            /** Segundo Calculo */
+            segundo_calculo?: string | null;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "confere" | "diverge" | "parcial" | "sem_prova";
+            /** Motivo */
+            motivo?: string | null;
+            /** Motivo Conferencia */
+            motivo_conferencia?: string | null;
+            /** Dados De */
+            dados_de?: string | null;
         };
         /** MesAConferirJustos */
         MesAConferirJustos: {
@@ -8544,6 +8735,21 @@ export interface components {
             motivo: string;
             /** Candidatos */
             candidatos: components["schemas"]["CandidatoVinculo"][];
+        };
+        /** NovaMarca */
+        NovaMarca: {
+            /**
+             * Seguradora
+             * @enum {string}
+             */
+            seguradora: "justos" | "bradesco" | "youse";
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Versao */
+            versao: string;
         };
         /** NovaVersao */
         NovaVersao: {
@@ -10339,6 +10545,21 @@ export interface components {
             nome: string;
             /** Ordem */
             ordem: number | null;
+        };
+        /** SeguradoraFechamento */
+        SeguradoraFechamento: {
+            /**
+             * Seguradora
+             * @enum {string}
+             */
+            seguradora: "justos" | "bradesco" | "youse";
+            /** Dados Ate */
+            dados_ate?: string | null;
+            /** Medidas */
+            medidas: components["schemas"]["MedidaFechamento"][];
+            marca?: components["schemas"]["MarcaFechamento"] | null;
+            /** Versao */
+            versao: string;
         };
         /** SeguradoraMetas */
         SeguradoraMetas: {
@@ -14363,6 +14584,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    consultar_producao_fechamento_get: {
+        parameters: {
+            query?: {
+                mes?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FechamentoMensal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    marcar_producao_fechamento_marcas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NovaMarca"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeguradoraFechamento"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -19676,6 +19996,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MesCorretoraJustos"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cotacoes_justos_cotacoes_get: {
+        parameters: {
+            query: {
+                competencia: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CotacoesJustos"];
                 };
             };
             /** @description Validation Error */

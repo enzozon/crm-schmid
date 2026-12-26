@@ -826,7 +826,7 @@ def test_queda_antes_e_depois_da_intencao(
     # antes da intenção: o worker some; a lease vence e nada saiu
     assert fin.reivindicar(owner_engine, uuid.uuid4(), 1, seguradora="suhai") is not None
     _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
-    assert fin.recuperar(owner_engine) == 0
+    assert fin.reivindicar(owner_engine, uuid.uuid4(), seguradora="suhai") is None
     exe = execucao(owner_engine, "finalizar")
     assert (exe["situacao"], exe["motivo"]) == ("abortada", "lease_vencida")
     assert status_par(owner_engine, disparado)[0] == "pronto_para_envio"
@@ -837,7 +837,7 @@ def test_queda_antes_e_depois_da_intencao(
     assert final is not None
     fin.registrar_intencao(owner_engine, final, dono, final.aprovada_hash)
     _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
-    assert fin.recuperar(owner_engine) == 1
+    assert fin.reivindicar(owner_engine, uuid.uuid4(), seguradora="suhai") is None
     assert execucao(owner_engine, "finalizar")["situacao"] == "envio_indeterminado"
     assert status_par(owner_engine, disparado)[0] == "envio_indeterminado"
     assert robo.enviar_um(owner_engine, lambda _e: pytest.fail("reenviou")) is None
