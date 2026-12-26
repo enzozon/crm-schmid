@@ -240,6 +240,25 @@ def test_corretora_sem_resposta_ou_pagina_faltando() -> None:
     )
 
 
+def test_pagina_vazia_so_vale_no_fim() -> None:
+    """O portal conta uma linha por endosso e mostra cada apólice uma vez: sobram páginas vazias."""
+
+    def pagina(total: int, vazia: bool) -> Resposta:
+        dados = json.loads(ok("lista").corpo)
+        dados["objetoRetorno"]["Paginacao"][0]["NumeroTotalPaginas"] = total
+        if vazia:
+            dados["objetoRetorno"]["Apolices"] = []
+        return Resposta(200, json.dumps(dados))
+
+    def com(*vazias: bool) -> dict[str, Any]:
+        paginas = [pagina(len(vazias), v) for v in vazias]
+        return {"9001": paginas, "9002": [erro(400, VAZIO)]}
+
+    assert list(montar(listas=com(False, True, True))["listadas"]) == [NUM]
+    for recusada in ((True,), (True, False), (False, True, False)):
+        assert falha(listas=com(*recusada)) == "formato_novo"
+
+
 def test_apolice_nova_sem_detalhe() -> None:
     assert falha(apolices={}) == "resposta_faltando"
     assert montar(apolices={}, conhecidas={NUM})["apolices"] == {}

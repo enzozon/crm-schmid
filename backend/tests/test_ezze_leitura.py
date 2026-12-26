@@ -658,6 +658,10 @@ def test_service_worker_e_recusado(
         ("GET", f"{BASE}app.js", True),
         ("POST", f"{API}Apolice/obter-detalhe-apolice", True),
         ("POST", f"{API}Endosso/listar-endossos?x=1", True),
+        ("POST", f"{API}Ramo/consultar-ramo", True),
+        ("POST", f"{API}Ramo/consultar-ramo-x", False),
+        ("POST", f"{API}Ramo/consultar-x", False),
+        ("PUT", f"{API}Ramo/consultar-ramo", False),
         ("POST", f"{API}Apolice/gravar", False),
         ("POST", f"{API}obter-x/gravar", False),
         ("POST", f"{API}Apolice/gravar?x=/obter-x", False),
@@ -881,7 +885,7 @@ def test_antigas_da_mesma_corretora_sao_procuradas_de_uma_ponta_a_outra(
 
 
 @pytest.mark.navegador
-@pytest.mark.parametrize("teto", [1500, 8])
+@pytest.mark.parametrize("teto", [1500, 10])
 def test_antiga_achada_leva_a_corretora_onde_foi_achada(
     rodar: Rodar, portal: Portal, tmp_path: Path, teto: int
 ) -> None:

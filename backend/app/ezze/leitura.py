@@ -119,9 +119,14 @@ def ler_conhecidas(arquivo: Path | None) -> Conhecidas:
 
 
 def so_leitura(metodo: str, url: str) -> bool:
-    """GET, ou POST cujo último trecho do caminho é `obter-*` ou `listar-*`."""
+    """GET, ou POST cujo último trecho do caminho é `obter-*`, `listar-*` ou `consultar-ramo`.
+
+    `consultar-ramo` é a lista de ramos do filtro, que a página pede ao montar a tela.
+    """
     rota = urlsplit(url).path.rsplit("/", 1)[-1]
-    return metodo == "GET" or (metodo == "POST" and rota.startswith(("obter-", "listar-")))
+    return metodo == "GET" or (
+        metodo == "POST" and (rota.startswith(("obter-", "listar-")) or rota == "consultar-ramo")
+    )
 
 
 def _corpo(pedido: Request) -> Corpo:

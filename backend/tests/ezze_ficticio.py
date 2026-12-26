@@ -45,6 +45,7 @@ async function apolices() {
     <ul hidden></ul></div><input id="search-from"><input id="search-from">
     <button id="ok">Consultar</button><table><tbody></tbody></table>
     <ul class="pagination b-pagination"></ul>`;
+  api('Ramo/consultar-ramo', {});  // o portal pede sozinho, para o filtro de ramo
   const [, r] = await api('Corretor/obter-corretores-assessoria', {});
   const lista = main.querySelector('.corretor-autocomplete ul');
   if (!lista) return;
@@ -176,7 +177,9 @@ class Portal:
             route.fulfill(content_type="text/html", body=PAGINA)
             return
         rota = partes.path.rsplit("/", 1)[-1]
-        if partes.hostname != "bus.ezzeseguros.com.br" or not rota.startswith(("obter", "listar")):
+        if partes.hostname != "bus.ezzeseguros.com.br" or not rota.startswith(
+            ("obter", "listar", "consultar")
+        ):
             self.outros.append((pedido.method, rota))
             route.fulfill(headers={"access-control-allow-origin": "*"}, body="{}")
             return
@@ -198,6 +201,8 @@ class Portal:
         def ok(**objeto: Any) -> tuple[int, dict[str, Any]]:
             return 200, {"mensagemRetorno": "", "codigoHttp": 200, "objetoRetorno": objeto}
 
+        if rota == "consultar-ramo":
+            return ok(Ramos=[])
         if rota == "obter-corretores-assessoria":
             return ok(
                 ConsultaCorretoresAssessoria=[
