@@ -389,6 +389,125 @@ def test_procura_das_antigas_tambem_divide(
     assert set(pacote["apolices"]) == set(feitas)
 
 
+@pytest.mark.navegador
+@pytest.mark.parametrize("teto", [8, 11])  # depois do corte e depois da primeira metade
+def test_teto_no_meio_da_procura_das_antigas_nao_conclui_nada(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    teto: int,
+) -> None:
+    """As listas do período estão inteiras; da procura cortada, só vale depois de ler tudo."""
+    antigas = {1: "2026-02-10", 2: "2026-03-11", 3: "2026-04-12", 4: "2026-05-13"}
+    cortar(portal, pagina, antigas)
+    feitas = {numero(n): dia for n, dia in antigas.items()}
+    rodadas: list[leitura.Rodada] = []
+    original = leitura.Rodada.pacote
+
+    def pacote_de(rodada: leitura.Rodada) -> dict[str, Any]:
+        rodadas.append(rodada)
+        return original(rodada)
+
+    monkeypatch.setattr(leitura.Rodada, "pacote", pacote_de)
+    arquivo = conhecidas(tmp_path, feitas, list(feitas))
+    resumo, pacote = rodar("--conhecidas", arquivo, "--teto", str(teto))
+    assert resumo["codigo"] == "incompleta" and pacote["apolices"] == {}
+    [rodada] = rodadas
+    assert rodada.consulta is not None and rodada.consulta.faltam  # parou no meio da divisão
+    assert pacote["listas_cortadas"] is False
+    assert rodada.procuradas == set() and pacote["refazer_nao_encontradas"] == []
+
+
+# 1c. a resposta chega antes de a tela se redesenhar
+
+DUAS = {numero(n): f"2026-12-0{n}" for n in (4, 5, 6)}  # duas páginas de duas
+
+
+def tela_lenta(portal: Portal, pagina: Page, tmp_path: Path, js: str) -> str:
+    """A 9003 vem antes, com duas páginas; a 9001 também anuncia duas. Nada para abrir."""
+    portal.por_pagina = 2
+    anterior = {numero(n): f"2026-12-0{n}" for n in (1, 2, 3)}
+    portal.apolices = {9003: list(anterior.items()), 9001: list(DUAS.items())}
+    pagina.evaluate(f"() => {{ {js} }}")
+    return conhecidas(tmp_path, anterior | DUAS, [])
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("cortada", [True, False])
+@pytest.mark.parametrize(
+    ("reinicia", "pausa", "redesenho"),
+    [
+        ("", 0.6, 200),  # o velho fica na última página da anterior e some durante a pausa
+        ("", 0, 600),
+        ("livre", 0.6, 200),  # o velho volta à página 1 já no Consultar
+        ("livre", 0, 600),  # ainda na tela no clique: pede a página da corretora certa
+        ("presa", 0, 600),  # some com o clique já em curso
+    ],
+)
+def test_paginador_da_corretora_anterior_nao_derruba_a_rodada(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reinicia: str,
+    pausa: float,
+    redesenho: int,
+    cortada: bool,
+) -> None:
+    monkeypatch.setattr(leitura, "PAUSA_S", pausa)
+    monkeypatch.setattr(leitura, "CLIQUE_S", 1)
+    monkeypatch.setattr(leitura, "CORTE_S", 1)
+    visiveis = 1 if cortada else 2
+    js = f"redesenho = {redesenho}; reinicia = '{reinicia}'; cortes = {{9001: {visiveis}}}"
+    resumo, _ = rodar("--conhecidas", tela_lenta(portal, pagina, tmp_path, js))
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 6)
+    if not cortada:
+        assert len(periodos(portal)) == 1
+        paginas = [
+            c.get("NumeroPagina", 1)
+            for r, c in portal.pedidos
+            if r == LISTA and c["CodigoPessoaCorretor"] == 9001
+        ]
+        assert paginas == [1, 2]
+
+
+@pytest.mark.navegador
+def test_paginador_de_uma_pagina_ainda_na_tela_nao_e_corte(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O velho mostra só a página 1, com o avançar desligado: igual ao corte, até o redesenho."""
+    monkeypatch.setattr(leitura, "CORTE_S", 3)
+    arquivo = tela_lenta(portal, pagina, tmp_path, "redesenho = 800")
+    portal.apolices[9003] = portal.apolices[9003][:2]
+    resumo, _ = rodar("--conhecidas", arquivo)
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 5)
+    assert len(periodos(portal)) == 1
+
+
+@pytest.mark.navegador
+def test_paginador_parado_em_outra_pagina_nao_e_corte(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path
+) -> None:
+    """O velho fica na página 2 da anterior por mais tempo que o do corte."""
+    arquivo = tela_lenta(portal, pagina, tmp_path, "redesenho = 1200")
+    resumo, _ = rodar("--conhecidas", arquivo)
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 6)
+    assert len(periodos(portal)) == 1
+
+
+@pytest.mark.navegador
+def test_sem_a_pagina_seguinte_mas_com_o_avancar_ligado_nao_e_corte(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 2)
+    resumo, _ = rodar("--conhecidas", tela_lenta(portal, pagina, tmp_path, "soLidas = true"))
+    assert resumo["codigo"] == "tempo_esgotado"
+    assert len(periodos(portal, 9003)) == 1
+
+
 # 2. a resposta é a do que foi pedido
 
 

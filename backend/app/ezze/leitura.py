@@ -25,8 +25,9 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from playwright.sync_api import CDPSession, Locator, Page, Request, Response, Route
+from playwright.sync_api import CDPSession, Page, Request, Response, Route
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 from app.cadastros import listas
@@ -50,6 +51,7 @@ TETO = 1500  # chamadas por rodada (regra 7)
 PAUSA_S: float = 2
 PRAZO_S: float = 30
 CORTE_S: float = 5  # paginador parado sem a página seguinte: a tela cortou a lista
+CLIQUE_S: float = 3  # para o botão da página seguinte aceitar o clique, ou some e volta a esperar
 # bloco de até 5 min (regra 9): depois de ULTIMO_PASSO_S nada novo começa; em FIM_DO_BLOCO_S o passo
 # é largado e refeito no bloco seguinte
 ULTIMO_PASSO_S: float = 200
@@ -424,36 +426,42 @@ class _Tela:
             return pessoa, paginas, False
         total = _total_paginas(resposta)
         while len(paginas) < total and not (ate and _tem(paginas[-1], ate)):
-            botao = self._pagina_seguinte(len(paginas))
-            if botao is None:
+            if not self._pagina_seguinte(len(paginas)):
                 return pessoa, paginas, True
-            self._gesto()
-            botao.click()
             paginas.append(self._esperar(_LISTA, confere)[1])
             _total_paginas(paginas[-1])
         return pessoa, paginas, False
 
-    def _pagina_seguinte(self, lida: int) -> Locator | None:
-        """Botão da página depois da `lida`; None se o paginador termina nela.
+    def _pagina_seguinte(self, lida: int) -> bool:
+        """Clica na página depois da `lida`; False se o paginador termina nela.
 
         Provado no portal em 26/12: a resposta anuncia mais páginas do que a tela mostra, e a
-        escondida tem apólice.
+        escondida tem apólice. O paginador na tela ainda pode ser o da consulta anterior: o botão só
+        vale com a `lida` ativa, também depois da pausa.
         """
         paginador = self.pagina.locator('[class*="pagination" i]')
         botao = paginador.locator("a, button").filter(has_text=re.compile(rf"^\s*{lida + 1}\s*$"))
         ativa = paginador.locator(".page-item.active")
         sem_avancar = paginador.locator(".page-item.disabled").filter(has_text="›")
+
+        def na_lida() -> bool:
+            return [t.strip() for t in ativa.all_inner_texts()] == [str(lida)]
+
         inicio = time.monotonic()
         parado_desde: float | None = None  # a resposta chega antes de a tela se redesenhar
         while True:
             self.conferir()
-            if botao.count():
-                return botao.first
+            if na_lida() and botao.count():
+                self._gesto()
+                if na_lida() and botao.count():
+                    with suppress(PlaywrightTimeout):  # sumiu com o clique em curso
+                        botao.first.click(timeout=CLIQUE_S * 1000)
+                        return True
             agora = time.monotonic()
-            if sem_avancar.count() and [t.strip() for t in ativa.all_inner_texts()] == [str(lida)]:
+            if sem_avancar.count() and not botao.count() and na_lida():
                 parado_desde = parado_desde or agora
                 if agora - parado_desde >= CORTE_S:
-                    return None
+                    return False
             else:
                 parado_desde = None
             if agora - inicio >= PRAZO_S:

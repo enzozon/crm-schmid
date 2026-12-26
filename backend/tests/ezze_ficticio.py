@@ -4,7 +4,11 @@
 sondas: rotas por hash, vue-select de corretora, duas datas (no corpo, meia-noite daqui em UTC),
 Consultar, 15 por página, linhas em ordem diferente da resposta, botão que abre a apólice na mesma
 aba e aba ENDOSSO, que pede sozinha as parcelas de cada endosso. A tela inicial não chama o host.
-`visiveis` imita o corte visto em 26/12: o paginador termina antes do total que a resposta anuncia.
+`visiveis` imita o corte visto em 26/12: o paginador termina antes do total que a resposta anuncia;
+`cortes` faz o mesmo numa corretora só.
+Também não visto: quanto a tela demora a se redesenhar depois da resposta (`redesenho`, em ms), o
+que o paginador velho mostra enquanto isso (`reinicia`: já na página 1, com os botões livres ou
+presos) e o paginador sem a página seguinte mas com o avançar ligado (`soLidas`).
 Não visto no portal: o corpo do pedido da segunda página (o `NumeroPagina` daqui é inventado).
 """
 
@@ -39,7 +43,8 @@ const api = async (rota, corpo) => {
   return [r.status, await r.json()];
 };
 const iso = d => d.split('/').reverse().join('-') + 'T03:00:00.000Z';
-let escolhida = null, visiveis = Infinity;
+let escolhida = null, visiveis = Infinity, cortes = {};
+let redesenho = 0, reinicia = '', soLidas = false, mostradas = 0;
 async function apolices() {
   main.innerHTML = `<label>Nome corretor(a)</label><div class="corretor-autocomplete">
     <div class="vs__dropdown-toggle" style="width:200px;height:20px">escolha</div>
@@ -60,7 +65,33 @@ async function apolices() {
     lista.append(li);
   }
   main.querySelector('.vs__dropdown-toggle').onclick = () => { lista.hidden = !lista.hidden; };
-  main.querySelector('#ok').onclick = () => consultar(1);
+  main.querySelector('#ok').onclick = () => {
+    if (reinicia && mostradas) paginar(1, mostradas, reinicia === 'presa');
+    consultar(1);
+  };
+  mostradas = 0;
+}
+function paginar(n, total, presa) {
+  const pag = main.querySelector('.pagination');
+  pag.innerHTML = '';
+  mostradas = total;
+  const botao = (texto, alvo) => {
+    const li = document.createElement('li');
+    li.className = 'page-item' + (alvo < 1 || alvo > total ? ' disabled' : '')
+      + (texto === n ? ' active' : '');
+    const b = document.createElement(alvo < 1 || alvo > total ? 'span' : 'button');
+    b.textContent = texto;
+    if (b.tagName === 'BUTTON') {
+      b.onclick = () => consultar(alvo);
+      b.disabled = Boolean(presa);
+    }
+    li.append(b);
+    pag.append(li);
+  };
+  botao('«', n > 1 ? 1 : 0);
+  botao('‹', n - 1);
+  for (let i = 1; i <= (soLidas ? n : total); i++) botao(i, i);
+  botao('›', n + 1);
 }
 async function consultar(n) {
   const [de, ate] = [...main.querySelectorAll('input')].map(e => iso(e.value));
@@ -68,9 +99,11 @@ async function consultar(n) {
   const [status, r] = await api('Apolice/obter-apolices-por-corretor-ramo',
     {CodigoPessoaCorretor: pessoa, DataInicio: de, DataFim: ate, NumeroLinhas: 15,
       ...(n > 1 && {NumeroPagina: n})});
+  if (redesenho) await new Promise(ok => setTimeout(ok, redesenho));
   const corpo = main.querySelector('tbody'), pag = main.querySelector('.pagination');
   if (!corpo) return;
   corpo.innerHTML = pag.innerHTML = '';
+  mostradas = 0;
   if (status !== 200) return;
   for (const a of r.objetoRetorno.Apolices.reverse()) {
     const tr = document.createElement('tr');
@@ -81,21 +114,7 @@ async function consultar(n) {
     };
     corpo.append(tr);
   }
-  const total = Math.min(r.objetoRetorno.Paginacao[0].NumeroTotalPaginas, visiveis);
-  const botao = (texto, alvo) => {
-    const li = document.createElement('li');
-    li.className = 'page-item' + (alvo < 1 || alvo > total ? ' disabled' : '')
-      + (texto === n ? ' active' : '');
-    const b = document.createElement(alvo < 1 || alvo > total ? 'span' : 'button');
-    b.textContent = texto;
-    if (b.tagName === 'BUTTON') b.onclick = () => consultar(alvo);
-    li.append(b);
-    pag.append(li);
-  };
-  botao('«', n > 1 ? 1 : 0);
-  botao('‹', n - 1);
-  for (let i = 1; i <= total; i++) botao(i, i);
-  botao('›', n + 1);
+  paginar(n, Math.min(r.objetoRetorno.Paginacao[0].NumeroTotalPaginas, cortes[pessoa] ?? visiveis));
 }
 async function apolice(id) {
   const [pessoa, numero] = id.split('-');
