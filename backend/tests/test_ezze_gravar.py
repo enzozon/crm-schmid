@@ -52,8 +52,8 @@ def semear(engine: Engine, tenant: uuid.UUID) -> None:
             "INSERT INTO ezze_apolices (tenant_id, numero, coleta_id, produto, ramo, emissao,"
             " emissao_lista, vigencia_ini, vigencia_fim, status, forma_pagamento,"
             " valor_total_centavos, valor_detalhe_informativo_centavos, listada_em, na_lista,"
-            " a_conferir) VALUES (:t, '1', :c, 'P', 'R', '2026-12-01', '2026-12-01',"
-            " '2026-12-01', '2027-12-01', 'Emitida', 'Boleto', -1, -1, '{9001}', true, '{}')",
+            " a_conferir, comissoes) VALUES (:t, '1', :c, 'P', 'R', '2026-12-01', '2026-12-01',"
+            " '2026-12-01', '2027-12-01', 'Emitida', 'Boleto', -1, -1, '{9001}', true, '{}', '[]')",
             "INSERT INTO ezze_endossos (tenant_id, numero_apolice, endosso, coleta_id, tipo,"
             " emissao, valor_total_centavos, diverge)"
             " VALUES (:t, '1', '0', :c, 'Apólice', '2026-12-01', -1, false)",
@@ -159,7 +159,7 @@ def resposta(chave: str, itens: list[dict[str, Any]], **extra: Any) -> Resposta:
 def ap(
     numero: str = A,
     endossos: tuple[tuple[Any, ...], ...] = ((0, "Apólice", 300.3, (100.1, 200.2)),),
-    lideres: tuple[tuple[str, int], ...] = (("true", 9001),),
+    lideres: tuple[tuple[Any, ...], ...] = (("true", 9001),),  # líder, código e %
     em: tuple[int, ...] = (9001,),  # corretoras que listam
     emissao: str = "2026-12-01",
     fim: str = "2027-12-01",
@@ -217,10 +217,10 @@ def ap(
                 {
                     "NumeroApolice": int(numero),
                     "CodigoCorretor": codigo,
-                    "PeComissao": 20.5,
+                    "PeComissao": pct[0] if pct else 20.5,
                     "CorretorLider": lider,
                 }
-                for lider, codigo in lideres
+                for lider, codigo, *pct in lideres
             ],
         ),
     )
@@ -597,6 +597,40 @@ def test_lider_a_conferir(
     a = vigente(owner_engine)
     assert (a.corretor_codigo, a.corretor_id, a.comissao_pct) == (None, None, None)
     assert (a.a_conferir, a.sem_corretora) == (["lider"], False)
+
+
+DUAS = (("true", 9001, 20.5), ("false", 9002, 5))
+
+
+def test_guarda_so_codigo_lider_e_pct_de_cada_corretora(gravar: Any, owner_engine: Engine) -> None:
+    gravar(pacote(ap(lideres=(*DUAS, ("talvez", 8001, 1.25)))))
+    a = vigente(owner_engine)
+    assert sorted(a.comissoes, key=lambda c: c["pct"]) == [
+        {"codigo": None, "lider": None, "pct": "1.25"},  # fora da assessoria: sem o código
+        {"codigo": "9001", "lider": True, "pct": "20.5"},
+        {"codigo": "9002", "lider": False, "pct": "5"},
+    ]
+    assert a.a_conferir == ["lider"]
+
+
+@pytest.mark.parametrize(
+    ("lideres", "muda"),
+    [
+        (DUAS[:1], True),  # a segunda saiu
+        ((DUAS[0], ("false", 9002, 5.5)), True),
+        ((DUAS[0], ("talvez", 9002, 5)), True),
+        ((DUAS[0], ("false", 8001, 5)), True),
+        (DUAS[::-1], False),  # só a ordem do portal
+        ((("true", 9001, 20.5), ("false", 9002, 5.0)), False),
+    ],
+)
+def test_mudanca_em_qualquer_corretora_e_versao_nova(
+    gravar: Any, owner_engine: Engine, lideres: Any, muda: bool
+) -> None:
+    gravar(pacote(ap(lideres=DUAS)))
+    _, saida = gravar(pacote(ap(lideres=lideres), dia=depois(1)))
+    assert saida["contagens"]["alteradas"] == int(muda)
+    assert totais(owner_engine)[1] == 1 + muda
 
 
 # --- recusa ---

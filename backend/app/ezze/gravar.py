@@ -19,6 +19,7 @@ from tempfile import NamedTemporaryFile
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -182,6 +183,21 @@ def _centavos(valor: str) -> int:
 Versao = dict[str, Any]
 
 
+def _comissoes(a: Apolice) -> list[dict[str, Any]]:
+    """Código, líder e % de cada corretora; nem a ordem do portal nem 5 contra 5.0 é mudança."""
+    return sorted(
+        (
+            {
+                "codigo": c.CodigoCorretor,
+                "lider": c.CorretorLider,
+                "pct": f"{(_decimal(c.PeComissao) + 0).normalize():f}",
+            }
+            for c in a.comissoes
+        ),
+        key=str,
+    )
+
+
 def _endosso(e: Endosso) -> Versao:
     parcelas: dict[int, Versao] = {
         p.NumeroParcela: {
@@ -238,6 +254,7 @@ def _lida(a: Apolice) -> Versao:
         "valor_detalhe_informativo_centavos": _centavos(a.valor_detalhe_informativo),
         "corretor_codigo": codigo,
         "comissao_pct": _decimal(lider.PeComissao) if lider else None,
+        "comissoes": _comissoes(a),
         "a_conferir": [motivo for motivo, vale in a_conferir.items() if vale],
         "endossos": endossos,
     }
@@ -286,7 +303,8 @@ def _versoes(
 _APOLICE = (
     "produto", "ramo", "emissao", "emissao_lista", "vigencia_ini", "vigencia_fim", "status",
     "forma_pagamento", "valor_total_centavos", "valor_detalhe_informativo_centavos",
-    "corretor_codigo", "corretor_id", "comissao_pct", "listada_em", "na_lista", "a_conferir",
+    "corretor_codigo", "corretor_id", "comissao_pct", "comissoes", "listada_em", "na_lista",
+    "a_conferir",
 )  # fmt: skip
 _ENDOSSO = ("tipo", "emissao", "valor_total_centavos", "situacao_parcela", "diverge")
 _PARCELA = ("vencimento", "valor_centavos", "status")
@@ -365,7 +383,8 @@ def _inserir_versoes(
     base = {"tenant_id": tenant, "coleta_id": coleta}
     apolices, endossos, parcelas = [], [], []
     for numero, versao in versoes.items():
-        apolices.append({**base, "numero": numero, **{c: versao[c] for c in _APOLICE}})
+        valores = {c: versao[c] for c in _APOLICE} | {"comissoes": Jsonb(versao["comissoes"])}
+        apolices.append({**base, "numero": numero, **valores})
         for endosso, e in versao["endossos"].items():
             chave = {**base, "numero_apolice": numero, "endosso": endosso}
             endossos.append({**chave, **{c: e[c] for c in _ENDOSSO}})

@@ -61,9 +61,11 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 | Tabela | Campo | Tipo | Nulo? | Observação (FK, índice, RLS) |
 |---|---|---|---|---|
 | `ezze_coletas` | id, sha256, coletada_em, periodo_ini, periodo_fim, situacao, falha, contagens | uuid, text, timestamptz, date, jsonb | falha sim | sha256 único por tenant |
-| `ezze_apolices` | numero, coleta_id, produto, ramo, emissao, vigencia_ini, vigencia_fim, status, forma_pagamento, valor_total_centavos, corretor_codigo, corretor_id, comissao_pct, na_lista | text, date, bigint, numeric | corretor_id sim | PK (tenant, numero, coleta_id); FK corretor |
+| `ezze_apolices` | numero, coleta_id, produto, ramo, emissao, vigencia_ini, vigencia_fim, status, forma_pagamento, valor_total_centavos, corretor_codigo, corretor_id, comissao_pct, comissoes, na_lista | text, date, bigint, numeric, jsonb | corretor_id sim; corretor_codigo e comissao_pct sem líder | PK (tenant, numero, coleta_id); FK corretor |
 | `ezze_endossos` | numero_apolice, endosso, coleta_id, tipo, emissao, valor_total_centavos, situacao_parcela | text, date, bigint | situação sim | PK (tenant, apólice, endosso, coleta_id) |
 | `ezze_parcelas` | numero_apolice, endosso, parcela, coleta_id, vencimento, valor_centavos, status | text, int, date, bigint | não | PK (tenant, apólice, endosso, parcela, coleta_id) |
+
+`comissoes` é uma lista com um item por corretora da apólice, só com `codigo` (o do vínculo; nulo se ela não é da assessoria), `lider` (nulo se o portal mandou outro valor) e `pct` (texto decimal). Mudança em qualquer um é versão nova; a ordem não conta. `corretor_codigo` e `comissao_pct` são os da líder.
 
 Todas com `tenant_id`, `ENABLE` e `FORCE` RLS. Valores negativos são aceitos (estorno).
 

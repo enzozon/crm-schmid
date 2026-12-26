@@ -9,6 +9,8 @@ Create Date: 2026-12-26
 - ezze_apolices, ezze_endossos e ezze_parcelas: cada mudança é uma versão inteira da apólice (com
   todos os endossos e parcelas) na coleta que a viu; vale a da coleta mais recente.
 - corretor_codigo nulo é líder a conferir; código sem corretor_id é "sem corretora".
+- `comissoes` traz de cada corretora da apólice só código, líder e %; corretor_codigo e
+  comissao_pct são os da líder.
 - O crm_app só lê, e só o gestor do próprio tenant. Grava o gravador, que roda como crm_owner.
 - `falha` é aceita em ezze_coletas pelo modelo da spec; o gravador da parte 4 não grava rodada
   recusada.
@@ -64,6 +66,7 @@ CREATE TABLE ezze_apolices (
     corretor_codigo text CHECK (corretor_codigo <> ''),
     corretor_id uuid,
     comissao_pct numeric,
+    comissoes jsonb NOT NULL CHECK (jsonb_typeof(comissoes) = 'array'),
     sem_corretora boolean NOT NULL
         GENERATED ALWAYS AS (corretor_codigo IS NOT NULL AND corretor_id IS NULL) STORED,
     listada_em text[] NOT NULL CHECK (cardinality(listada_em) > 0),
@@ -77,6 +80,8 @@ CREATE TABLE ezze_apolices (
 COMMENT ON COLUMN ezze_apolices.valor_total_centavos IS 'soma dos endossos (spec 060, Valor)';
 COMMENT ON COLUMN ezze_apolices.emissao_lista IS
     'data que a lista do portal mostrou: é por ela que a apólice é procurada';
+COMMENT ON COLUMN ezze_apolices.comissoes IS
+    'de cada corretora: {"codigo", "lider", "pct"}; código nulo é corretora fora da assessoria';
 CREATE INDEX ezze_apolices_coleta ON ezze_apolices (tenant_id, coleta_id);
 CREATE INDEX ezze_apolices_corretor ON ezze_apolices (tenant_id, corretor_id);
 CREATE TABLE ezze_endossos (
