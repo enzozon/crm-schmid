@@ -15,6 +15,7 @@ from app.producao import indicadores as i
 from app.producao import schemas as s
 from app.producao.importadores.normalizacao import normalizar
 
+from .localizacao import endereco
 from .municipios import Municipio, carregar_municipios, normalizar_cidade
 
 
@@ -33,13 +34,6 @@ DOCUMENTO = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{2}\.?\d{3}\.?\d{3}/?\d{
 
 def seguro(nome: str) -> str:
     return DOCUMENTO.sub("[oculto]", nome)
-
-
-def endereco(c: q.Row) -> tuple[str, str]:
-    cidade, uf = (c["municipio_receita"] or "").strip(), (c["uf_receita"] or "").strip()
-    if not cidade or not uf:
-        cidade, uf = (c["cidade"] or "").strip(), (c["uf"] or "").strip()
-    return cidade, uf.upper()
 
 
 def carteira(db: Session, ref: date | None, f: FiltrosRegioes) -> dict[UUID, q.Row]:

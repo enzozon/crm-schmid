@@ -1630,7 +1630,8 @@ def regioes_cobertura(tenant: UUID) -> int:
     """O dono abre a sessão temporária. As contagens usam crm_app sob RLS."""
     from app.db import tenant_session
     from app.producao import consultas as q
-    from app.producao.regioes.calculo import FiltrosRegioes, carteira, endereco
+    from app.producao.regioes.calculo import FiltrosRegioes, carteira
+    from app.producao.regioes.localizacao import endereco
     from app.producao.regioes.municipios import carregar_municipios, normalizar_cidade
 
     url = get_settings().migration_database_url
