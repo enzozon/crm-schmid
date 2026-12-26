@@ -41,6 +41,7 @@ for unit in crm-postgres.service crm-api.service crm-caddy.service crm-cloudflar
   crm-expurgo.service crm-expurgo.timer \
   crm-leitura-portais.service crm-leitura-portais.timer \
   crm-youse-coleta.service crm-youse-coleta.timer \
+  crm-ezze-coleta.service crm-ezze-coleta.timer crm-ezze-gravar.service \
   crm-receita-semanal.service crm-receita-semanal.timer \
   crm-teste-restauracao.service crm-teste-restauracao.timer \
   crm-bradesco.service crm-bradesco.timer crm-bradesco-pedidos.service crm-bradesco-pedidos.timer \

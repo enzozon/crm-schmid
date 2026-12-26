@@ -539,6 +539,29 @@ O `instalar.sh` copia `crm-youse-coleta.timer`, mas não habilita. O `crm-robo.e
 Roda em dias úteis às 11:45, com segunda chance às 15:45. Horário perdido com o notebook desligado
 não é recuperado.
 
+## Coleta da produção da Ezze (spec 060)
+
+O `instalar.sh` copia as units e não habilita o timer. O gravador (`crm-ezze-gravar.service`) roda
+sozinho depois do leitor e usa o `crm-robo.env` (`CRM_TENANT`, `MIGRATION_DATABASE_URL`, Telegram).
+
+- Ensaiar (lê o portal e não grava nem avisa), com a sessão da Ezze aberta no Chrome dos robôs:
+  ```bash
+  cd ~/.local/state/crm/current/backend
+  .venv/bin/python -m app.ezze.leitura --teto 60
+  set -a; . ~/.config/secrets/crm-robo.env; set +a
+  APP_ENV=production .venv/bin/python -m app.cli ezze-gravar --dry-run --tenant "$CRM_TENANT" \
+    "$(ls -t ~/.local/state/crm/ezze-coleta/ezze_*.json | head -1)"
+  ```
+- Ligar, só depois de conferir o ensaio com o portal:
+  `systemctl --user enable --now crm-ezze-coleta.timer`
+- Desligar: `systemctl --user disable --now crm-ezze-coleta.timer`
+- Rodar à mão (lê e grava): `systemctl --user start crm-ezze-coleta.service`. Conta como rodada
+  agendada: avisa se falhar e, com o timer desligado, o /robos passa a mostrar atraso.
+- Última execução: `journalctl --user -u crm-ezze-coleta -u crm-ezze-gravar` (só códigos e
+  contagens).
+
+Roda em dias úteis às 12:30. Horário perdido com o notebook desligado não é recuperado.
+
 ## Conferência semanal na Receita
 
 Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora

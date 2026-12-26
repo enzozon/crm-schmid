@@ -3,7 +3,7 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
-uv run python -m app.cli ezze-gravar <pacote.json> --tenant <id> [--conhecidas arquivo] [--dry-run]
+uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run]
     (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
@@ -1777,7 +1777,9 @@ def main(argv: list[str] | None = None) -> int:
     youse.add_argument("arquivo", type=Path)
     youse.add_argument("--tenant", required=True, type=UUID)
     ezze = comandos.add_parser("ezze-gravar", help="grava um pacote da produção da Ezze (spec 060)")
-    ezze.add_argument("arquivo", type=Path)
+    origem = ezze.add_mutually_exclusive_group(required=True)
+    origem.add_argument("arquivo", type=Path, nargs="?")
+    origem.add_argument("--rodada", action="store_true", help="o pacote da rodada agendada")
     ezze.add_argument("--tenant", required=True)
     ezze.add_argument("--conhecidas", type=Path, default=CONHECIDAS, help="arquivo para o leitor")
     ezze.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
