@@ -166,3 +166,40 @@ def test_sorteio_com_a_virada_nunca_muda_mes_fechado() -> None:
                     preso = sum(x for d, x in dias.items() if d < p.abertura)
                     assert provado <= total <= provado + (0 if reativada else preso)
                 antes = dias
+
+
+def test_sorteio_com_a_virada_estornos_que_somem_e_voltam_sao_iguais_a_conta_simples() -> None:
+    """Até a virada só entra estorno. Depois os de dezembro somem e voltam juntos, e os de janeiro
+    vêm e vão. Fora daqui: os de dezembro sumindo em parte, ou estorno que já sumia antes."""
+    r = random.Random(559)
+    viu: set[str] = set()
+    for _ in range(200):
+        with pytest.MonkeyPatch.context() as mp:
+            p, estornos = Portal(mp), Estornos()
+            historia: list[tuple[date, Estornos | None]] = []
+            de_dezembro: set[int] = set()
+            fechado: dict[date, int] = {}
+            p.coletar(date(2026, 12, 20), {}, "ativa")
+            for n in range(12):
+                dia, antes = date(2026, 12, 29) + timedelta(n), estornos
+                if dia == date(2027, 1, 4):
+                    p.abertura = JAN
+                    fechado = {d: x for d, x in conta_simples(historia).items() if d < JAN}
+                    de_dezembro = {k for d, e in historia if d < JAN for k in e or ()}
+                chance = 0.12 if p.abertura == DEZ else 0.6
+                ficam = antes.keys() if p.abertura == DEZ else de_dezembro
+                sorteados = [k for k in range(1, PARCELAS + 1) if k in ficam or r.random() < chance]
+                somem = p.abertura == JAN and r.random() < 0.3
+                estornos = {} if somem else dict.fromkeys(sorteados, VALOR)
+                historia.append((dia, estornos))
+                de_janeiro: list[tuple[date, Estornos | None]] = [
+                    (d, {k: x for k, x in (e or {}).items() if k not in de_dezembro})
+                    for d, e in historia
+                ]
+                certo = fechado | conta_simples(de_janeiro)
+                assert p.coletar(dia, estornos, "cancelada") == certo, historia
+                if de_dezembro and antes and not estornos:
+                    viu.add("sumiram")
+                if de_dezembro and estornos and not antes:
+                    viu.add("voltaram")
+    assert viu == {"sumiram", "voltaram"}
