@@ -384,19 +384,29 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(aberturas).toBe(1);
   });
 
-  it('o calor esconde o nome de bairro do Google, ao trocar de modo e de tema', async () => {
+  it('o calor de perto esconde o nome de bairro do Google, ao trocar de modo, de tema e de zoom', async () => {
     const esconde = () =>
       (setOptions.mock.lastCall![0].styles as google.maps.MapTypeStyle[]).some(
-        (r) => r.featureType === 'administrative.neighborhood' && r.elementType === 'labels',
+        (r) => r.featureType === 'administrative.locality' && r.elementType === 'labels',
       );
     const tema = async (nome: string) =>
       act(async () => {
         document.documentElement.dataset.theme = nome;
       });
+    const aproximar = (novo: number) =>
+      act(() => {
+        zoom = novo;
+        ampliou();
+      });
     await abrirGoogle();
-    expect(esconde()).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    // De longe os nomes de cidade ficam.
+    expect(esconde()).toBe(false);
+    aproximar(12);
     expect(esconde()).toBe(true);
+    aproximar(11);
+    expect(esconde()).toBe(false);
+    aproximar(13);
     await tema('dark');
     expect(esconde()).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Áreas por bairro' }));

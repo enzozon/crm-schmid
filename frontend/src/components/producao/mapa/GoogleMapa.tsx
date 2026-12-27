@@ -34,9 +34,11 @@ const CLARO: google.maps.MapTypeStyle[] = [
   { featureType: 'poi', stylers: [{ visibility: 'off' }] },
 ];
 
-// No calor, o nome de bairro do Google ficaria atrás do nosso rótulo.
+// No calor, o nome de bairro do Google ficaria atrás do nosso rótulo. No Brasil o Google põe os bairros
+// em `locality`, junto com as cidades: só de perto, para a visão do estado manter o nome das cidades.
+const ZOOM_NOME_BAIRRO = 12;
 const SEM_BAIRRO: google.maps.MapTypeStyle = {
-  featureType: 'administrative.neighborhood',
+  featureType: 'administrative.locality',
   elementType: 'labels',
   stylers: [{ visibility: 'off' }],
 };
@@ -104,10 +106,11 @@ export default function GoogleMapa({
   const calor = useMemo(() => porBairro(ranking), [ranking]);
   const limite = ENCOSTA_AREA[modo === 'bairros' ? 'bairros' : 'mancha'];
   const areas = useMemo(() => agrupar(calor.areas, zoom, limite), [calor, zoom, limite]);
+  const semBairro = modo !== 'pinos' && zoom >= ZOOM_NOME_BAIRRO;
   const falhar = useEffectEvent(falhou);
   const estilizar = useEffectEvent((mapa: google.maps.Map) => {
     const base = temaEscuro() ? ESCURO : CLARO;
-    mapa.setOptions({ styles: modo === 'pinos' ? base : [...base, SEM_BAIRRO] });
+    mapa.setOptions({ styles: semBairro ? [...base, SEM_BAIRRO] : base });
   });
 
   useEffect(() => {
@@ -191,7 +194,7 @@ export default function GoogleMapa({
 
   useEffect(() => {
     if (pronto) estilizar(pronto.mapa);
-  }, [pronto, modo]);
+  }, [pronto, semBairro]);
 
   /** Leva o ponto ao meio da área que o cartão deixa livre; no CSS estreito ele não cobre nada. */
   function centrarNoLivre(mapa: google.maps.Map, lat: number, lng: number) {
