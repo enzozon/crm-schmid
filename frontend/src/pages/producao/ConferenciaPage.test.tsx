@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
-import { repartir } from '../../components/producao/conferencia/BarraValor';
+import { repartir } from '../../components/comum/BarraValor';
 import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type PreviaMetas, type Seguradora } from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
