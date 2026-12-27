@@ -68,6 +68,7 @@ const corretora = {
   lat: -20.31,
   lng: -40.31,
   precisao: 1,
+  trecho: false,
   endereco: null,
   bairro: null,
   falta: null,

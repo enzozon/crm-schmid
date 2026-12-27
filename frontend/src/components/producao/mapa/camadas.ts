@@ -2,6 +2,7 @@ import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { formatarCurto } from '../../../utils/producaoFormat';
 import {
+  doTrecho,
   peso,
   RAIO_CALOR,
   rotular,
@@ -165,8 +166,12 @@ export function camadasPinos({
 }) {
   const maximo = Math.max(0, ...pinos.flatMap((p) => p.itens.map((c) => c.realizado ?? 0)));
   const ativo = (p: Pino) => p.itens.some((c) => c.id === selecionada);
+  // Vazado: só o contorno, na cor do responsável. O grupo continua cheio, com o número.
+  const vazado = (p: Pino) => p.itens.length === 1 && doTrecho(p.itens[0]!);
+  const cor = (p: Pino, alfa: number) => rgba(cores.get(p.itens[0]!.responsavel_id), alfa);
   const tamanho = (p: Pino) =>
-    (p.itens.length > 1 ? 13 : Math.max(7, raio(p.realizado, maximo))) + (ativo(p) ? 3 : 0);
+    (p.itens.length > 1 ? 13 : Math.max(vazado(p) ? 9 : 7, raio(p.realizado, maximo))) +
+    (ativo(p) ? 3 : 0);
   // O nome da escolhida tem a vez antes dos outros.
   const ordem = [...pinos].sort((a, b) => Number(ativo(b)) - Number(ativo(a)));
   return [
@@ -178,10 +183,15 @@ export function camadasPinos({
       lineWidthUnits: 'pixels',
       stroked: true,
       getRadius: tamanho,
-      getFillColor: (p) =>
-        p.itens.length > 1 ? rgba('#182231', 245) : rgba(cores.get(p.itens[0]!.responsavel_id), 245),
-      getLineColor: (p) => (ativo(p) ? [232, 182, 46, 255] : [255, 255, 255, 255]),
-      getLineWidth: (p) => (ativo(p) ? 4 : 2),
+      getFillColor: (p) => {
+        if (p.itens.length > 1) return rgba('#182231', 245);
+        // Véu quase transparente: o mapa aparece e o miolo continua clicável.
+        if (vazado(p)) return escuro ? [35, 41, 51, 90] : [251, 252, 251, 90];
+        return cor(p, 245);
+      },
+      getLineColor: (p) =>
+        ativo(p) ? [232, 182, 46, 255] : vazado(p) ? cor(p, 255) : [255, 255, 255, 255],
+      getLineWidth: (p) => (ativo(p) ? 4 : vazado(p) ? 3 : 2),
       pickable: true,
       onClick: ({ object }) => {
         if (object) clicar(object as Pino);
@@ -189,6 +199,7 @@ export function camadasPinos({
       },
       updateTriggers: {
         getRadius: selecionada,
+        getFillColor: escuro,
         getLineColor: selecionada,
         getLineWidth: selecionada,
       },

@@ -424,12 +424,12 @@ def gravar(db: Session, tenant: UUID, posicoes: list[Posicao]) -> int:
         gravada = db.execute(
             text(f"""
  INSERT INTO corretor_localizacao
- (corretor_id, tenant_id, latitude, longitude, precisao, endereco_hash)
- SELECT c.id, c.tenant_id, :lat, :lng, :precisao, :hash FROM corretores c
+ (corretor_id, tenant_id, latitude, longitude, precisao, trecho, endereco_hash)
+ SELECT c.id, c.tenant_id, :lat, :lng, :precisao, :trecho, :hash FROM corretores c
  WHERE c.tenant_id = :t AND c.id = :id AND c.anonimizado_em IS NULL AND {HASH} = :hash
  FOR SHARE
  ON CONFLICT (corretor_id) DO UPDATE SET latitude = excluded.latitude,
- longitude = excluded.longitude, precisao = excluded.precisao,
+ longitude = excluded.longitude, precisao = excluded.precisao, trecho = excluded.trecho,
  endereco_hash = excluded.endereco_hash, calculado_em = now()
  RETURNING 1"""),
             {
@@ -438,6 +438,7 @@ def gravar(db: Session, tenant: UUID, posicoes: list[Posicao]) -> int:
                 "lat": p.lat,
                 "lng": p.lng,
                 "precisao": p.precisao,
+                "trecho": p.trecho,
                 "hash": p.alvo.hash,
             },
         ).first()
@@ -474,15 +475,16 @@ def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[s
     posicoes = [p for a in alvos if (p := posicionar(a, pontos))]
     with Session(dono) as db:
         antes = {
-            r["corretor_id"]: (r["precisao"], r["lat"], r["lng"])
+            r["corretor_id"]: (r["precisao"], r["lat"], r["lng"], r["trecho"])
             for r in linhas(
                 db,
-                "SELECT corretor_id, precisao, latitude::float AS lat, longitude::float AS lng"
+                "SELECT corretor_id, precisao, trecho, latitude::float AS lat,"
+                " longitude::float AS lng"
                 " FROM corretor_localizacao WHERE tenant_id = :t",
                 t=tenant,
             )
         }
-    depois = {p.alvo.id: (p.precisao, round(p.lat, 6), round(p.lng, 6)) for p in posicoes}
+    depois = {p.alvo.id: (p.precisao, round(p.lat, 6), round(p.lng, 6), p.trecho) for p in posicoes}
     mudariam = sum(antes.get(i) != depois.get(i) for i in antes.keys() | depois.keys())
     mudaram = 0
     if salvar:

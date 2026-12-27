@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
 
 from app import cli
 from app.cli import main
@@ -652,3 +653,27 @@ def test_leitura_em_fluxo_guarda_so_o_procurado(tmp_path: Path) -> None:
     pontos.ler(arquivo())
     assert (pontos.lidas, pontos.ignoradas) == (20_000, 0)
     assert list(pontos.achados) == [chave] and len(pontos.achados[chave][0]) == 10_000
+
+
+def test_gravacao_marca_so_quem_esta_no_trecho(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tenant = equipe["gestor"].tenant
+    with Session(owner_engine) as db:
+        alvos = [a for a in loc.carregar(db, tenant) if a.origem]  # CPF: nunca na rua
+    with Session(owner_engine) as db, db.begin():
+        loc.gravar(
+            db, tenant, [loc.Posicao(a, -20.3, -40.3, 3, i == 0) for i, a in enumerate(alvos)]
+        )
+    marcadas = text("SELECT corretor_id FROM corretor_localizacao WHERE trecho")
+    with owner_engine.connect() as c:
+        assert list(c.scalars(marcadas)) == [alvos[0].id]
+    # gravar de novo sem o trecho desmarca
+    with Session(owner_engine) as db, db.begin():
+        loc.gravar(db, tenant, [loc.Posicao(a, -20.3, -40.3, 3) for a in alvos])
+    with owner_engine.connect() as c:
+        assert list(c.scalars(marcadas)) == []
