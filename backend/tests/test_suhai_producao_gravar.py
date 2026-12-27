@@ -624,6 +624,16 @@ def test_status_novo_junto_de_emitida_recusa_mesmo_com_a_soma_batendo(
     assert versoes(owner_engine) == []
 
 
+@pytest.mark.parametrize("nome", ["Pré-emitida", "Cancelada/Recusada", "Em ana\u0301lise"])
+def test_nome_com_sinal_segue_a_regra_do_status(gravar: Any, nome: str) -> None:
+    p = pacote(*BASE)
+    p["status"].append(linha_status(NOV, "apolice", 0, 0, nome))
+    assert gravar(p)[0] == 0
+    p = pacote(*BASE, quando=em(29))
+    p["status"].append(linha_status(NOV, "apolice", 1, 1, nome))
+    recusada(gravar(p), "status_desconhecido")
+
+
 def test_status_desconhecido_vem_antes_de_portal_vazio(gravar: Any) -> None:
     gravar(pacote(*BASE))
     vazio = pacote(quando=em(29))
@@ -631,7 +641,7 @@ def test_status_desconhecido_vem_antes_de_portal_vazio(gravar: Any) -> None:
     recusada(gravar(vazio), "status_desconhecido")
 
 
-@pytest.mark.parametrize("emitida", ["Emitida", " EMITIDA ", "emitida"])
+@pytest.mark.parametrize("emitida", ["Emitida", " EMITIDA ", "emitida", "Emitida\u00a0"])
 def test_status_novo_zerado_passa_e_soma_das_linhas_fecha(
     gravar: Any, owner_engine: Engine, emitida: str
 ) -> None:
