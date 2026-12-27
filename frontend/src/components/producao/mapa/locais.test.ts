@@ -176,4 +176,14 @@ describe('calor por bairro', () => {
     expect(pico(pontos, [-40.3, -20.3], 15)).toBeCloseTo(300);
     expect(pico([], [-40.3, -20.3], 8)).toBe(0);
   });
+
+  it('a legenda da mancha não dá R$ quando o peso arredondado não representa o valor', () => {
+    const pontos = [
+      um('a', { realizado: 1_000_000, lng: -30 }),
+      um('b', { realizado: 100 }),
+      um('c', { realizado: 1_000, lng: -40.29 }),
+    ];
+    expect(pico(pontos, [-40.3, -20.3], 15)).toBeNull();
+    expect(pico(pontos, [-30, -20.3], 15)).toBeCloseTo(1_000_000);
+  });
 });

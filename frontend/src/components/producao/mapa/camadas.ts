@@ -2,8 +2,10 @@ import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { formatarCurto } from '../../../utils/producaoFormat';
 import {
+  peso,
   RAIO_CALOR,
   rotular,
+  somaPositiva,
   type Area,
   type Grupo,
   type Localizada,
@@ -19,11 +21,6 @@ export type Pino = Grupo<Localizada>;
 const ZOOM_NOMES = 14;
 /** A mesma de .google-area em google.css. */
 const COR_AREA = '#e76624';
-
-/** Peso inteiro que soma perto de 255: o Safari do iPhone acumula o calor em 8 bits. */
-export function peso(valor: number, total: number) {
-  return total > 0 && valor > 0 ? Math.max(1, Math.round((255 * valor) / total)) : 0;
-}
 
 function rgba(hex: string | undefined, alfa: number): Cor {
   const n = Number.parseInt((hex ?? '#64748b').slice(1), 16);
@@ -97,7 +94,7 @@ export function camadasCalor({
   const maximo = Math.max(0, ...areas.map((g) => g.realizado));
   const ativa = (g: Grupo<Area>) => g.itens.some((a) => a.chave === aberta);
   const tamanho = (g: Grupo<Area>) => (versao === 'mancha' ? 4 : raioArea(g.realizado, maximo));
-  const total = pontos.reduce((s, c) => s + Math.max(0, c.realizado ?? 0), 0);
+  const total = somaPositiva(pontos);
   return [
     versao === 'mancha' &&
       new HeatmapLayer<Localizada>({

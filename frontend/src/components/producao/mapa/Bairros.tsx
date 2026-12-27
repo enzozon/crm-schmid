@@ -49,7 +49,7 @@ export function LegendaCalor({
   maximo,
 }: {
   versao: 'mancha' | 'bairros';
-  pico: number;
+  pico: number | null;
   maximo: number;
 }) {
   if (versao === 'mancha')
@@ -57,7 +57,8 @@ export function LegendaCalor({
       <div className="mapa-legenda">
         <span>Produção somada em cada mancha</span>
         <span>
-          R$ 0 <i className="google-escala" /> cerca de {formatarCurto(pico)}
+          {pico === null ? 'Menos' : 'R$ 0'} <i className="google-escala" />{' '}
+          {pico === null ? 'Mais' : `cerca de ${formatarCurto(pico)}`}
         </span>
       </div>
     );

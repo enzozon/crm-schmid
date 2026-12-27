@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { peso } from './camadas';
+import { peso } from './locais';
 
 describe('camadas do mapa', () => {
   it('normaliza o peso do calor a partir de R$ em até 255', () => {

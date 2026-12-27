@@ -284,20 +284,36 @@ export const RAIO_CALOR = 46;
 // A deck.gl acha a cor mais forte numa área deste tamanho em volta do centro da tela.
 const ALCANCE = 2048;
 
-/** R$ que a cor mais forte da mancha representa: a mesma curva de peso da deck.gl. */
+/** Peso inteiro que soma perto de 255: o Safari do iPhone acumula o calor em 8 bits. */
+export function peso(valor: number, total: number) {
+  return total > 0 && valor > 0 ? Math.max(1, Math.round((255 * valor) / total)) : 0;
+}
+
+export const somaPositiva = (pontos: Ponto[]) =>
+  pontos.reduce((s, p) => s + Math.max(0, p.realizado ?? 0), 0);
+
+/**
+ * R$ que a cor mais forte da mancha representa: a mesma curva de peso da deck.gl.
+ * Nulo quando o arredondamento do peso afasta a cor do valor em mais de 10%.
+ */
 export function pico(pontos: Ponto[], centro: [number, number], zoom: number) {
   const [cx, cy] = pixel(...centro, zoom);
+  const total = somaPositiva(pontos);
   const perto = pontos
     .filter((p) => (p.realizado ?? 0) > 0)
     .map((p) => ({ em: pixel(p.lng, p.lat, zoom), valor: p.realizado! }))
     .filter(({ em: [x, y] }) => Math.abs(x - cx) < ALCANCE && Math.abs(y - cy) < ALCANCE);
-  return Math.max(
-    0,
-    ...perto.map(({ em: [x, y] }) =>
-      perto.reduce((s, { em: [px, py], valor }) => {
-        const u = Math.hypot(px - x, py - y) / RAIO_CALOR;
-        return u < 1 ? s + valor * Math.exp((-u * u) / 0.05555) : s;
-      }, 0),
-    ),
-  );
+  const maior = (medida: (valor: number) => number) =>
+    Math.max(
+      0,
+      ...perto.map(({ em: [x, y] }) =>
+        perto.reduce((s, { em: [px, py], valor }) => {
+          const u = Math.hypot(px - x, py - y) / RAIO_CALOR;
+          return u < 1 ? s + medida(valor) * Math.exp((-u * u) / 0.05555) : s;
+        }, 0),
+      ),
+    );
+  const real = maior((valor) => valor);
+  const pintado = maior((valor) => (peso(valor, total) * total) / 255);
+  return Math.abs(pintado - real) <= real * 0.1 ? real : null;
 }
