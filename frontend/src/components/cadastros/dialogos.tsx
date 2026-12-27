@@ -509,3 +509,131 @@ export function BancariosCard({
     </section>
   );
 }
+
+const RECUSA_DESCARTE: Record<string, string> = {
+  marca_mudou:
+    'A marca mudou enquanto você decidia. Nada foi descartado. Recarregamos o pedido; feche e confira a marca atual.',
+  execucao_em_andamento:
+    'Há um robô em execução neste par. Nada foi descartado; tente quando ele terminar.',
+  sem_marca_ja_cadastrado: 'Este par não tem mais a marca “já cadastrado”. Recarregamos o pedido.',
+};
+
+/** #550: descarta só a marca que estava na tela quando o diálogo abriu. */
+export function DescartarMarcaDialog({
+  par,
+  seguradoraNome,
+  onClose,
+  onRecarregar,
+  onUnauthorized,
+}: ParDialogProps) {
+  const [marca] = useState(par.marca_ja_cadastrado ?? '');
+  const [motivo, setMotivo] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [erroMotivo, setErroMotivo] = useState(false);
+  // Recusado: repetir o envio não muda nada; só resta fechar e olhar a tela recarregada.
+  const [recusado, setRecusado] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const motivoId = useId();
+  const erroId = useId();
+  const formId = useId();
+  const motivoRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const motivoInvalido = () => {
+    setErro('Escreva o motivo com 5 a 300 caracteres.');
+    setErroMotivo(true);
+    motivoRef.current?.focus();
+  };
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const texto = motivo.trim();
+    if (texto.length < 5 || texto.length > 300) {
+      motivoInvalido();
+      return;
+    }
+    setEnviando(true);
+    setErro(null);
+    setErroMotivo(false);
+    try {
+      await apiFetch(`/cadastros/pares/${encodeURIComponent(par.id)}/ja-cadastrado/descartar`, {
+        method: 'POST',
+        body: { motivo: texto, marca },
+      });
+      onRecarregar();
+      onClose();
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (error instanceof ApiError && error.status === 422) {
+        motivoInvalido();
+        return;
+      }
+      const recusa =
+        error instanceof ApiError && error.status === 409
+          ? RECUSA_DESCARTE[String(error.detail)]
+          : undefined;
+      setErro(recusa ?? mensagemErro(error, 'descartar a marca'));
+      if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
+        setRecusado(true);
+        onRecarregar();
+      }
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open
+      title={`Descartar marca “já cadastrado” — ${seguradoraNome}`}
+      description="Use só depois de conferir na seguradora que a corretora não está cadastrada. Um resultado novo do robô ou da sondagem volta a marcar."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={enviando}>
+            {recusado ? 'Fechar' : 'Cancelar'}
+          </button>
+          {recusado ? null : (
+            <button
+              type="submit"
+              form={formId}
+              className="btn btn-primary"
+              disabled={enviando}
+              aria-busy={enviando}
+            >
+              {enviando ? 'Descartando…' : 'Descartar marca'}
+            </button>
+          )}
+        </>
+      }
+    >
+      <form id={formId} className="form-stack" onSubmit={onSubmit} noValidate>
+        {erro ? (
+          <div className="alert alert-error" role="alert" id={erroId}>
+            {IconAlert}
+            <span>{erro}</span>
+          </div>
+        ) : null}
+        <div className="field">
+          <label htmlFor={motivoId} className="field-label">
+            Motivo (5 a 300 caracteres)
+          </label>
+          <textarea
+            id={motivoId}
+            ref={motivoRef}
+            className="textarea"
+            rows={3}
+            maxLength={300}
+            required
+            value={motivo}
+            aria-invalid={erroMotivo}
+            aria-describedby={erroMotivo ? erroId : undefined}
+            onChange={(e) => setMotivo(e.target.value)}
+          />
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
