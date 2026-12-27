@@ -373,7 +373,7 @@ Para trocar a produção por um backup, siga esta ordem:
 - Uma vez: abra o Chrome do Bradesco com depuração (perfil `chrome-bradesco`, porta 9223), entre no portal e deixe o gerenciador de senhas do Chrome salvar o login. O coletor nunca lê nem digita senha; ele só clica para o Chrome preencher.
 - Crie `~/.config/crm/bradesco.env` (fora do git, `chmod 600`) com `CRM_BRADESCO_EMPRESA=<código da empresa no Prêmio Aceito>` e `CRM_BRADESCO_VINCULO=<nome da corretora em "Lista de vínculos">` (o coletor clica em Acessar nela quando a sessão volta sem vínculo). Com mais de um inquilino, acrescente `CRM_TENANT=<uuid>`.
 - O `instalar.sh` instala `bradesco.sh`, o coletor, o atalho `~/.local/bin/crm-bradesco-atualizar` e os timers:
-  - `crm-bradesco.timer`: dias úteis às 09:00 e 14:00.
+  - `crm-bradesco.timer`: dias úteis às 09:00 e 14:00; do dia 28 ao dia 5, também no fim de semana (09:00 e 14:00) e todo dia às 18:30.
   - `crm-bradesco-pedidos.timer`: a cada 2 min atende o botão "Atualizar do Bradesco agora" e, se a sessão caiu, tenta de novo a cada 15 min até 18h.
   - `crm-bradesco-sessao.timer` (spec 022): a cada 10 min (minuto 5), 24h por dia, roda `bradesco.sh manter`. Ele abre a home da área logada no mesmo Chrome, não baixa nada e bate o batimento do robô `bradesco`.
 - Robustez (spec 022):
@@ -521,12 +521,24 @@ crm-leitura-portais.timer`.
 ## Coleta da produção da Youse (spec 059)
 
 O `instalar.sh` copia `crm-youse-coleta.timer`, mas não habilita. O `crm-robo.env` precisa de
-`CRM_TENANT` e `MIGRATION_DATABASE_URL`.
+`MIGRATION_DATABASE_URL`; o `CRM_TENANT` vem do `tenant.conf` abaixo.
+
+O `crm-robo.env` não tem `CRM_TENANT`. Antes de ligar, crie o complemento de cada serviço que usa
+`--tenant` (`crm-youse-coleta`, `crm-ezze-gravar` e `crm-receita-semanal`), com o mesmo valor da
+leitura dos portais, e rode `systemctl --user daemon-reload`:
+
+```ini
+# ~/.config/systemd/user/<serviço>.service.d/tenant.conf
+[Service]
+Environment=CRM_TENANT=<uuid>
+```
+
+Nos ensaios à mão, defina antes `export CRM_TENANT=<uuid>` no mesmo terminal.
 
 - Ensaiar (não grava número nem conta tentativa; se a sessão caiu, gasta o login do dia):
   ```bash
   systemd-run --user --wait --pipe -p KillMode=mixed -p TimeoutStopSec=2min \
-    -p EnvironmentFile=$HOME/.config/secrets/crm-robo.env -E APP_ENV=production -E PATH="$PATH" \
+    -p EnvironmentFile=$HOME/.config/secrets/crm-robo.env -E APP_ENV=production -E CRM_TENANT -E PATH="$PATH" \
     -p WorkingDirectory=$HOME/.local/state/crm/current/backend \
     /bin/sh -c 'exec .venv/bin/python -m app.cli youse-coleta --tenant "$CRM_TENANT" --dry-run'
   ```
@@ -542,7 +554,8 @@ não é recuperado.
 ## Coleta da produção da Ezze (spec 060)
 
 O `instalar.sh` copia as units e não habilita o timer. O gravador (`crm-ezze-gravar.service`) roda
-sozinho depois do leitor e usa o `crm-robo.env` (`CRM_TENANT`, `MIGRATION_DATABASE_URL`, Telegram).
+sozinho depois do leitor e usa o `crm-robo.env` (`MIGRATION_DATABASE_URL`, Telegram) e o
+`tenant.conf` com o `CRM_TENANT` (ver a coleta da Youse).
 
 - Ensaiar (lê o portal e não grava nem avisa), com a sessão da Ezze aberta no Chrome dos robôs:
   ```bash
@@ -566,13 +579,18 @@ Roda em dias úteis às 12:30. Horário perdido com o notebook desligado não é
 
 Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora
 baixada, inapta, suspensa ou nula vira item na fila de revisão; o CRM não a inativa sozinho.
-O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa de `CRM_TENANT` e
-`MIGRATION_DATABASE_URL`.
+O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa de
+`MIGRATION_DATABASE_URL`, e o `CRM_TENANT` vem do `tenant.conf` (ver a coleta da Youse).
 
 - Ligar: `systemctl --user enable --now crm-receita-semanal.timer`
 - Desligar: `systemctl --user disable --now crm-receita-semanal.timer`
 - Última execução: `systemctl --user status crm-receita-semanal.service` e
   `journalctl --user -u crm-receita-semanal` (só contagens).
+- Posições do mapa (spec 049): com `CNEFE_ARQUIVO=<caminho do CSV do IBGE>` no `crm-robo.env`, a
+  conferência recalcula no fim, se houver corretora do ES sem posição ou com endereço mudado. Sem
+  a variável, não recalcula. Se o arquivo não existe no caminho, avisa e termina sem falha. Se existe
+  mas é inválido ou está incompleto (outro formato, vazio, cortado, sem os 78 municípios), termina
+  com falha: a consulta à Receita já foi gravada e as posições antigas ficam.
 
 Se nenhuma consulta der certo, o serviço termina com falha e mantém as situações anteriores.
 `nao_consultado` junto de `consultado` é falha parcial: essas ficam para a semana seguinte.

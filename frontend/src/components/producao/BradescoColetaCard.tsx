@@ -317,7 +317,7 @@ export function BradescoColetaCard({
         </div>
       ) : !coleta ? (
         <p className="chart-note">
-          Nenhuma coleta registrada ainda. A rotina automática roda em dias úteis às 09:00 e 14:00.
+          Nenhuma coleta registrada ainda. A rotina automática roda em dias úteis às 09:00 e 14:00 e, do dia 28 ao dia 5, também no fim de semana e às 18:30.
         </p>
       ) : (
         <>

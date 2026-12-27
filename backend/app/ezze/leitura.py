@@ -27,12 +27,14 @@ from zoneinfo import ZoneInfo
 
 from playwright.sync_api import CDPSession, Page, Request, Response, Route
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 from app.cadastros import listas
 from app.cadastros.listas import FalhaLista
 from app.ezze.coletor import (
     Falha,
+    Periodo,
     Resposta,
     RespostasApolice,
     _apolice,
@@ -40,6 +42,7 @@ from app.ezze.coletor import (
     _inteiro,
     _itens,
     _lista,
+    _paginas,
     montar_pacote,
 )
 
@@ -47,6 +50,8 @@ PASTA = Path.home() / ".local/state/crm/ezze-coleta"
 TETO = 1500  # chamadas por rodada (regra 7)
 PAUSA_S: float = 2
 PRAZO_S: float = 30
+CORTE_S: float = 5  # paginador parado sem a página seguinte: a tela cortou a lista
+CLIQUE_S: float = 3  # para o botão da página seguinte aceitar o clique e a chamada sair
 # bloco de até 5 min (regra 9): depois de ULTIMO_PASSO_S nada novo começa; em FIM_DO_BLOCO_S o passo
 # é largado e refeito no bloco seguinte
 ULTIMO_PASSO_S: float = 200
@@ -68,7 +73,6 @@ _PARCELAS = "listar-todas-parcelas-endossos"
 _LIDERES = "obter-corretores-apolice"
 _ROTAS = {_CORRETORAS, _LISTA, _DETALHE, _ENDOSSOS, _PARCELAS, _LIDERES}
 
-Periodo = tuple[date, date]
 Corpo = dict[str, Any]
 _Numero = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,40}$")]
 
@@ -390,8 +394,11 @@ class _Tela:
         periodo: Periodo,
         da_corretora: Callable[[str], bool],
         ate: str | None = None,
-    ) -> tuple[str, list[Resposta]]:
-        """CodigoPessoa e páginas de uma corretora; com `ate`, para na página dessa apólice."""
+    ) -> tuple[str, list[Resposta], bool]:
+        """CodigoPessoa, páginas de uma corretora e se a tela cortou a lista.
+
+        Com `ate`, para na página dessa apólice.
+        """
         pagina = self.pagina
         if self.periodo != periodo:
             self.abrir_consulta(periodo)
@@ -416,17 +423,54 @@ class _Tela:
         paginas = [resposta]
         if resposta.status == 400:
             _lista(paginas)  # recusa o 400 que não é "Não existe registro"
-            return pessoa, paginas
+            return pessoa, paginas, False
         total = _total_paginas(resposta)
         while len(paginas) < total and not (ate and _tem(paginas[-1], ate)):
-            botao = pagina.locator('[class*="pagination" i] :is(a, button)').filter(
-                has_text=re.compile(rf"^\s*{len(paginas) + 1}\s*$")
-            )
-            self._gesto()
-            botao.first.click()
+            if not self._pagina_seguinte(len(paginas)):
+                return pessoa, paginas, True
             paginas.append(self._esperar(_LISTA, confere)[1])
             _total_paginas(paginas[-1])
-        return pessoa, paginas
+        return pessoa, paginas, False
+
+    def _pagina_seguinte(self, lida: int) -> bool:
+        """Clica na página depois da `lida`; False se o paginador termina nela.
+
+        Provado no portal em 26/12: a resposta anuncia mais páginas do que a tela mostra, e a
+        escondida tem apólice. O paginador na tela ainda pode ser o da consulta anterior: o botão só
+        vale com a `lida` ativa, também depois da pausa, e o clique só conta se a chamada sair.
+        """
+        paginador = self.pagina.locator('[class*="pagination" i]')
+        botao = paginador.locator("a, button").filter(has_text=re.compile(rf"^\s*{lida + 1}\s*$"))
+        ativa = paginador.locator(".page-item.active")
+        sem_avancar = paginador.locator(".page-item.disabled").filter(has_text="›")
+
+        def na_lida() -> bool:
+            return [t.strip() for t in ativa.all_inner_texts()] == [str(lida)]
+
+        inicio = time.monotonic()
+        parado_desde: float | None = None  # a resposta chega antes de a tela se redesenhar
+        clicou: float | None = None
+        while True:
+            self.conferir()
+            if clicou and any(p.rota == _LISTA for p in self.pedidos):
+                return True
+            esperando = clicou and time.monotonic() - clicou < CLIQUE_S
+            if not esperando and na_lida() and botao.count():
+                self._gesto()
+                if na_lida() and botao.count():
+                    with suppress(PlaywrightTimeout):  # sumiu com o clique em curso
+                        botao.first.click(timeout=CLIQUE_S * 1000)
+                    clicou = time.monotonic()
+            agora = time.monotonic()
+            if sem_avancar.count() and not botao.count() and na_lida():
+                parado_desde = parado_desde or agora
+                if agora - parado_desde >= CORTE_S:
+                    return False
+            else:
+                parado_desde = None
+            if agora - inicio >= PRAZO_S:
+                raise Falha("tempo_esgotado")
+            self.pagina.wait_for_timeout(100)
 
     def abrir_apolice(self, pessoa: str, numero: str) -> RespostasApolice:
         """As respostas da apólice, a partir da linha dela na lista já aberta."""
@@ -470,6 +514,29 @@ def _do_endosso(id_endosso: int) -> Callable[[Corpo], bool]:
 
 
 @dataclass
+class _Consulta:
+    """Lista em andamento de uma corretora: cada parte cortada pela tela vira duas metades."""
+
+    periodo: Periodo
+    pessoa: str | None = None  # na lista do período, só a primeira resposta diz
+    antigas: list[str] | None = None  # as procuradas; None: é a lista do período
+    faltam: list[Periodo] = field(default_factory=list)  # a próxima é a última
+    partes: dict[Periodo, list[Resposta]] = field(default_factory=dict)
+    mostradas: set[str] = field(default_factory=set)  # vistas nas listas cortadas
+
+    def __post_init__(self) -> None:
+        self.faltam.append(self.periodo)
+
+    def dividir(self, paginas: list[Resposta]) -> None:
+        ini, fim = self.faltam[-1]
+        if ini == fim:
+            raise Falha("paginacao_incompleta")
+        self.mostradas.update(_paginas(paginas, _total_paginas(paginas[0])))
+        meio = ini + (fim - ini) // 2
+        self.faltam[-1:] = [(meio + timedelta(days=1), fim), (ini, meio)]
+
+
+@dataclass
 class Rodada:
     """O que já foi lido. Só muda com um passo inteiro: o bloco seguinte retoma daqui."""
 
@@ -478,7 +545,9 @@ class Rodada:
     teto: int = TETO
     corretoras: Resposta | None = None
     codigos: dict[str, str] = field(default_factory=dict)
-    listas: dict[str, list[Resposta]] = field(default_factory=dict)  # na ordem das opções da tela
+    # na ordem das opções da tela; cada uma pode vir em partes do período
+    listas: dict[str, dict[Periodo, list[Resposta]]] = field(default_factory=dict)
+    consulta: _Consulta | None = None  # dividida e ainda sem todas as partes
     onde: dict[str, tuple[str, Periodo]] = field(default_factory=dict)  # apólice → onde aparece
     # (corretora, apólice) das antigas a refazer que já foram procuradas
     procuradas: set[tuple[str, str]] = field(default_factory=set)
@@ -531,39 +600,36 @@ class Rodada:
         return next((n for n in fila if n not in self.apolices), None)
 
     def _falta(self, chamadas: int) -> bool:
-        """Ainda há passo a dar? O teto só corta aqui, entre apólices, com as listas inteiras."""
-        if self.corretoras is None or len(self.listas) < len(self.codigos):
-            return True
-        if self._a_abrir() is None and self._a_procurar() is None:
-            return False
+        """Ainda há passo a dar? O teto só corta aqui: entre apólices ou partes de uma lista."""
+        if self.consulta is None:
+            if self.corretoras is None or len(self.listas) < len(self.codigos):
+                return True
+            if self._a_abrir() is None and self._a_procurar() is None:
+                return False
         self.incompleta = chamadas >= self.teto
         return not self.incompleta
 
     def _passo(self, tela: _Tela) -> None:
-        """Uma corretora ou uma apólice."""
+        """Uma lista (ou parte dela) ou uma apólice."""
         if self.corretoras is None:
             corretoras = tela.abrir_consulta(self.periodo)
             self.codigos, self.corretoras = _corretoras(corretoras), corretoras
-        opcoes = len(self.codigos)
-        if len(self.listas) < opcoes:
-            # qual corretora é cada opção da tela, quem diz é o corpo da chamada
-            pessoa, paginas = tela.consultar(
-                len(self.listas),
-                opcoes,
-                self.periodo,
-                lambda p: p in self.codigos and p not in self.listas,
-            )
-            for listada in _lista(paginas):
-                self.onde.setdefault(listada, (pessoa, self.periodo))
-            self.listas[pessoa] = paginas
+        if self.consulta is not None:
+            self._ler_parte(tela, self.consulta)
+            return
+        if len(self.listas) < len(self.codigos):
+            self._ler_parte(tela, _Consulta(self.periodo))
             return
 
         numero = self._a_abrir()
-        pessoas = list(self.listas)
         if numero is not None:
             pessoa, periodo = self.onde[numero]
-            _, paginas = tela.consultar(
-                pessoas.index(pessoa), opcoes, periodo, lambda p: p == pessoa, ate=numero
+            _, paginas, _ = tela.consultar(
+                list(self.listas).index(pessoa),
+                len(self.codigos),
+                periodo,
+                lambda p: p == pessoa,
+                ate=numero,
             )
             if paginas[-1].status != 200 or not _tem(paginas[-1], numero):
                 raise Falha("resposta_faltando")
@@ -577,11 +643,50 @@ class Rodada:
             return
         pessoa, alvo = procura
         dias = [self.conhecidas.apolices[n].emissao for n in alvo]
-        periodo = (min(dias), max(dias))
-        _, paginas = tela.consultar(pessoas.index(pessoa), opcoes, periodo, lambda p: p == pessoa)
-        for achada in _lista(paginas).keys() & set(self._antigas()):
-            self.onde[achada] = (pessoa, periodo)
-        self.procuradas.update((pessoa, n) for n in alvo)
+        self._ler_parte(tela, _Consulta((min(dias), max(dias)), pessoa, alvo))
+
+    def _ler_parte(self, tela: _Tela, consulta: _Consulta) -> None:
+        """Lê a próxima parte da lista; com a última, a lista está completa."""
+        pessoas = list(self.listas)
+
+        def da_corretora(pessoa: str) -> bool:
+            # qual corretora é cada opção da tela, quem diz é o corpo da chamada
+            if consulta.pessoa is None:
+                return pessoa in self.codigos and pessoa not in self.listas
+            return pessoa == consulta.pessoa
+
+        parte = consulta.faltam[-1]
+        pessoa, paginas, cortada = tela.consultar(
+            pessoas.index(consulta.pessoa) if consulta.pessoa in self.listas else len(pessoas),
+            len(self.codigos),
+            parte,
+            da_corretora,
+        )
+        consulta.pessoa = pessoa
+        if cortada:
+            consulta.dividir(paginas)
+            self.consulta = consulta
+            return
+        lidas = _lista(paginas)
+        partes = {**consulta.partes, parte: paginas}
+        if (
+            len(consulta.faltam) == 1
+            and consulta.mostradas - _lista(partes, consulta.periodo).keys()
+        ):
+            raise Falha("paginacao_incompleta")  # as metades perderam apólice
+        consulta.partes = partes
+        consulta.faltam.pop()
+        antigas = None if consulta.antigas is None else set(self._antigas())
+        for listada in lidas:
+            if antigas is None or listada in antigas:
+                self.onde.setdefault(listada, (pessoa, parte))
+        self.consulta = consulta if consulta.faltam else None
+        if consulta.faltam:
+            return
+        if consulta.antigas is None:
+            self.listas[pessoa] = partes
+        else:
+            self.procuradas.update((pessoa, n) for n in consulta.antigas)
 
     def bloco(self, pagina: Page, inicio: float) -> bool:
         """Trabalha até o fim do bloco; True quando a rodada acabou."""
@@ -621,13 +726,18 @@ class Rodada:
     def pacote(self) -> dict[str, Any]:
         assert self.corretoras is not None
         ini, fim = self.periodo
+        listas_lidas, cortada = dict(self.listas), self.consulta
+        if cortada and cortada.pessoa and cortada.antigas is None:
+            listas_lidas[cortada.pessoa] = cortada.partes  # o teto parou a divisão
         pacote = montar_pacote(
             self.corretoras,
-            self.listas,
+            listas_lidas,
             self.apolices,
             conhecidas=self.conhecidas.apolices.keys(),
             crm_tem_apolice=any(ini <= c.emissao <= fim for c in self.conhecidas.apolices.values()),
             incompleta=self.incompleta,
+            periodo=self.periodo,
+            listas_cortadas=cortada is not None and cortada.antigas is None,
         )
         return {
             **pacote,

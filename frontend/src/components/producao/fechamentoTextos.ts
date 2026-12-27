@@ -100,6 +100,7 @@ const MOTIVO: Record<string, string> = {
   // Bradesco
   guardado_diferente: 'O valor do CRM é diferente do total do arquivo.',
   dentro_da_tolerancia_da_importacao: 'As corretoras não somam o total, por uma diferença que a importação aceitou.',
+  arredondamento_possivel: 'As corretoras não somam o total. O arquivo não traz centavos, e a diferença cabe no arredondamento, mas isso não prova a causa.',
   // Youse
   diferente: 'A soma refeita é diferente do valor do CRM.',
   linhas_fora_do_indicador: 'O portal não contou vendas ou cancelamentos que estão no relatório.',

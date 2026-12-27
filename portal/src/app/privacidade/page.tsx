@@ -71,6 +71,15 @@ export default function PrivacidadePage() {
         </div>
 
         <div>
+          <h2 className="t-h3 text-ink">Google Maps no sistema interno</h2>
+          <p className="mt-3">
+            A equipe da Schmid vê as corretoras parceiras em um mapa que usa o Google Maps, no sistema interno (CRM). O nome, o documento, o endereço e a produção das corretoras não são enviados ao Google. O Google recebe o endereço IP e dados técnicos do navegador de quem usa o mapa e a área visualizada, conforme a{" "}
+            <a className="link" href="https://policies.google.com/privacy">Política de Privacidade do Google</a> e os{" "}
+            <a className="link" href="https://maps.google.com/help/terms_maps/">Termos Adicionais do Google Maps</a>. Este portal não usa o Google Maps.
+          </p>
+        </div>
+
+        <div>
           <h2 className="t-h3 text-ink">Por quanto tempo guardamos os dados</h2>
           <p className="mt-3">
             Mantemos os dados pelo tempo necessário para concluir o credenciamento nas seguradoras escolhidas, sustentar o relacionamento comercial ativo com a corretora parceira e cumprir prazos legais, regulatórios ou de exercício regular de direitos.

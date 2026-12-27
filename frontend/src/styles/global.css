@@ -1810,6 +1810,12 @@ dialog.crm-dialog:not([open]) {
 }
 
 @media (max-width: 640px) {
+  /* No celular não cabe o caminho inteiro: fica o nome da página, e o link da página de cima quando há. */
+  .crumb-muted,
+  .crumb-muted + .crumb-sep {
+    display: none;
+  }
+
   .form-grid-2,
   .form-grid-3 {
     grid-template-columns: minmax(0, 1fr);
@@ -6844,4 +6850,21 @@ dialog.crm-dialog:not([open]) {
   .data-table.just-compacta tbody th {
     padding-inline: 6px;
   }
+}
+
+/* Termos de uso e privacidade (/termos) */
+.termos {
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 48px 20px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.termos h2 {
+  margin: 32px 0 8px;
+  font-size: 20px;
+}
+.termos a {
+  color: inherit;
+  text-decoration: underline;
 }
