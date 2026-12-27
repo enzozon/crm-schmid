@@ -355,3 +355,41 @@ def test_status_desconhecido_e_soma_diferente_nao_recusam() -> None:
     assert "status_desconhecido" in a["a_conferir"]
     assert a["valor_endossos"] == "300.30"
     assert a["endossos"][0]["diverge"] is True
+
+
+SEM_PARCELAS = "Não existem parcelas para serem listadas."
+
+
+@pytest.mark.parametrize("valor, diverge", [("300.30", True), ("0", False)])
+def test_endosso_sem_parcela_tem_lista_vazia_e_mantem_o_valor(valor: str, diverge: bool) -> None:
+    lidas = apolice(
+        endossos=ok("endossos", ('"ValorTotal": 300.30', f'"ValorTotal": {valor}')),
+        parcelas={7001: erro(400, SEM_PARCELAS)},
+    )
+    [endosso] = montar(apolices={NUM: lidas})["apolices"][NUM]["endossos"]
+    assert (endosso["parcelas"], endosso["ValorTotal"], endosso["diverge"]) == ([], valor, diverge)
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        erro(400),
+        erro(400, VAZIO),
+        erro(400, "Outro motivo"),
+        Resposta(400, "<html>Não existem parcelas para serem listadas.</html>"),
+        erro(500, SEM_PARCELAS),
+    ],
+)
+def test_outro_erro_nas_parcelas_continua_falha(resposta: Resposta) -> None:
+    assert falha(apolices={NUM: apolice(parcelas={7001: resposta})}) == "erro_portal"
+
+
+@pytest.mark.parametrize("campo", ["detalhe", "endossos", "corretoras"])
+def test_mensagem_das_parcelas_nas_outras_chamadas_e_falha(campo: str) -> None:
+    lidas = apolice(**{campo: erro(400, SEM_PARCELAS)})
+    assert falha(apolices={NUM: lidas}) == "erro_portal"
+
+
+def test_mensagem_das_parcelas_na_lista_e_falha() -> None:
+    listas = {"9001": [erro(400, SEM_PARCELAS)], "9002": [erro(400, VAZIO)]}
+    assert falha(listas=listas) == "erro_portal"

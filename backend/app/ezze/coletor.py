@@ -14,6 +14,7 @@ from typing import Any
 from app.cadastros.listas import FalhaLista, _linha
 
 SEM_REGISTRO = "Não existe registro"
+SEM_PARCELAS = "Não existem parcelas para serem listadas."
 STATUS_CONHECIDOS = frozenset({"Emitida"})
 TIPOS_ENDOSSO_CONHECIDOS = frozenset({"Apólice", "Cobrança", "Sem Movimento"})
 
@@ -199,9 +200,7 @@ def _paginas(paginas: Sequence[Resposta], total: int | None = None) -> dict[str,
         raise Falha("resposta_faltando")
     primeira = paginas[0]
     if primeira.status == 400 and len(paginas) == 1:
-        dados = _json(primeira.corpo)
-        mensagem = dados.get("mensagemRetorno") if isinstance(dados, dict) else None
-        if isinstance(mensagem, str) and SEM_REGISTRO in mensagem:
+        if SEM_REGISTRO in _mensagem_400(primeira):
             return {}
     apolices: dict[str, dict[str, Any]] = {}
     anterior = True  # a página anterior tinha apólice
@@ -234,6 +233,12 @@ def _paginas(paginas: Sequence[Resposta], total: int | None = None) -> dict[str,
     return apolices
 
 
+def _mensagem_400(resposta: Resposta) -> str:
+    dados = _json(resposta.corpo) if resposta.status == 400 else None
+    mensagem = dados.get("mensagemRetorno") if isinstance(dados, dict) else None
+    return mensagem if isinstance(mensagem, str) else ""
+
+
 def _sem_repetir(itens: list[dict[str, Any]], chave: str) -> list[dict[str, Any]]:
     if len({i[chave] for i in itens}) != len(itens):
         raise Falha("formato_novo")
@@ -248,7 +253,8 @@ def _endosso(
     resposta = parcelas.get(_inteiro(item.get("IdEndosso")))
     if resposta is None:
         raise Falha("resposta_faltando")
-    itens, _ = _itens(resposta, "Parcelas")
+    # endosso sem parcela: o portal responde 400, só nesta chamada (spec 060, regra 12)
+    itens = [] if _mensagem_400(resposta) == SEM_PARCELAS else _itens(resposta, "Parcelas")[0]
     if any(i.get("NumeroEndosso") != endosso["NumeroEndosso"] for i in itens):
         raise Falha("formato_novo")
     endosso["parcelas"] = _sem_repetir([_so(i, PARCELA) for i in itens], "NumeroParcela")
