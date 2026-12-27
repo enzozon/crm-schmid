@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Feito } from './Decisoes';
+import { Feito } from '../../comum/Decisoes';
 import type { Seguradora } from './textos';
 
 const ROTULO = { atualizar_metas: 'Atualizar as Metas', ler_portal: 'Ler o portal de novo' } as const;

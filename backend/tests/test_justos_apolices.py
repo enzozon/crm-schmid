@@ -2,14 +2,18 @@
 
 from dataclasses import replace
 from datetime import date
+from itertools import combinations_with_replacement
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from playwright.sync_api import Page
 
 from app.cadastros.listas import FalhaLista
+from app.justos import conferencia
 from app.justos.apolices import (
     Guardada,
+    devolvido,
     interpretar,
     ler_lista,
     pago_comprovado,
@@ -209,6 +213,80 @@ def test_estorno_depois_do_mes_fechado_respeita_o_emitido(
         assert (comparada.cancelado, comparada.a_conferir) == (cancelado, None)
 
 
+@pytest.mark.parametrize(
+    ("premios", "cancelado", "motivo"),
+    [
+        (["1000.00", "-1000.00"], 100000, None),
+        (["1000.00", "-600.00"], 60000, None),
+        (["1000.00", "-600.00", "-400.00"], 100000, None),
+        (["1000.00"], 0, "a_vista"),  # sem estorno
+        (["-600.00"], 0, "a_vista"),  # estorno sem a cobrança
+        (["1000.00", "-400.00", "-400.00"], 0, "a_vista"),  # o mesmo estorno repetido
+        (["1000.00", "-1000.00", "-1000.00"], 0, "a_vista"),
+        (["1000.00", "-1000.00", "1000.00"], 0, "a_vista"),  # devolvida e cobrada de novo
+    ],
+)
+def test_a_vista_cancelada_desconta_o_que_o_extrato_prova_que_voltou(
+    premios: list[str], cancelado: int, motivo: str | None
+) -> None:
+    a_vista = replace(DEZ, parcelas=1)
+    linhas = [_linha(linha("a", v, "2026-03-02", (1, 1))) for v in premios]
+    antes = Guardada(1, 100000, 0, None)
+    pago, voltou = pago_comprovado(linhas, 1), devolvido(linhas)
+    esperado = Guardada(1, 100000, cancelado, motivo)
+    assert situar(a_vista, "cancelada", True, antes, pago, voltou) == esperado
+    # com a apólice ativa, a parcela devolvida não desconta
+    assert situar(a_vista, "ativa", True, antes, pago, voltou) == antes
+
+
+@pytest.mark.parametrize(
+    ("premios", "cancelado", "motivo"),
+    [
+        ([(1, "100.00"), (2, "100.00"), (2, "-100.00")], 10000, None),
+        ([(1, "100.00"), (1, "-100.00"), (2, "100.00"), (2, "-100.00")], 20000, None),
+        ([(1, "100.00"), (2, "80.00"), (1, "-100.00"), (2, "-80.00")], 18000, None),  # só o pago
+        ([(1, "100.00"), (2, "150.00"), (1, "-100.00"), (2, "-150.00")], 20000, None),  # o emitido
+        ([(1, "100.00"), (2, "150.00"), (2, "-50.00")], 0, None),  # o pago ainda cobre o emitido
+        ([(1, "100.00"), (2, "100.00")], 0, "sem_reducao"),
+        ([(1, "100.00"), (1, "-100.00")], 0, "sem_reducao"),  # a 2 nunca foi cobrada
+    ],
+)
+def test_cancelada_sem_reducao_nunca_desconta_mais_que_o_pago_nem_o_emitido(
+    premios: list[tuple[int, str]], cancelado: int, motivo: str | None
+) -> None:
+    duas = replace(DEZ, centavos=20000, parcelas=2)
+    linhas = [_linha(linha("a", v, "2026-03-02", (n, 2))) for n, v in premios]
+    nova = situar(
+        duas, "cancelada", True, Guardada(2, 20000, 0, None),
+        pago_comprovado(linhas, 2), devolvido(linhas),
+    )  # fmt: skip
+    assert nova == Guardada(2, 20000, cancelado, motivo)
+
+
+def test_os_dois_calculos_leem_o_mesmo_pago_e_o_mesmo_estorno() -> None:
+    """Toda combinação de até 4 linhas em duas parcelas, com estorno repetido e cobrança dobrada."""
+    opcoes = [(n, v) for n in (1, 2) for v in ("100.00", "80.00", "-100.00", "-30.00")]
+    for tamanho in range(5):
+        for caso in combinations_with_replacement(opcoes, tamanho):
+            linhas = [_linha(linha("a", v, "2026-03-02", (n, 2))) for n, v in caso]
+            lancamentos = [
+                conferencia._Lancamento("a", True, n, 2, li.movido_em, li.premio, None)
+                for (n, _), li in zip(caso, linhas, strict=True)
+            ]
+            pago = pago_comprovado(linhas, 2)
+            assert conferencia._pago(lancamentos, 2) == pago, caso
+            if pago is not None:
+                assert conferencia._devolvido(lancamentos) == devolvido(linhas), caso
+
+
+def test_a_vista_descontada_em_mes_fechado_fica_sem_a_prova_e_soma_o_estorno_novo() -> None:
+    a_vista = replace(DEZ, parcelas=1)
+    antes = Guardada(1, 100000, 60000, None, 0, True)
+    sem_prova = situar(a_vista, "cancelada", True, antes, None)
+    assert sem_prova == Guardada(1, 100000, 60000, "a_vista")
+    assert situar(a_vista, "cancelada", True, antes, 0, 100000).cancelado == 100000
+
+
 def test_sem_lista_mantem_o_que_ja_se_sabia() -> None:
     cancelada = Guardada(10, 100000, 70000, None)
     assert situar(TRES, None, False, cancelada, None) == cancelada
@@ -237,6 +315,18 @@ def test_mensal_so_desconta_a_primeira_cobranca_devolvida(
         por_mes.setdefault(dia[:7], []).append(linha("m", premio, dia))
     [e] = calcular(por_mes).emissoes
     assert situar(e, None, True, None, None) == Guardada(1, 8000, cancelado, motivo)
+
+
+@pytest.mark.parametrize("fim", ["0001-01-01T00:00:00Z", "9999-12-31T23:59:59-12:00"])
+def test_data_fora_do_calendario_e_formato_novo_e_nao_derruba_a_coleta(
+    fim: str, capsys: Any
+) -> None:
+    bruto = {"linhas": [item(fim=fim)]}
+    with pytest.raises(FalhaLista, match="^formato_novo vigencia$"):
+        interpretar(bruto)
+    tela: Any = SimpleNamespace(evaluate=lambda *_: bruto)
+    assert ler_lista(tela, date(2026, 6, 15)) is None
+    assert "formato_novo vigencia" in capsys.readouterr().out
 
 
 def test_segredo_curto_vale_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -451,6 +451,21 @@ describe('Mapa das corretoras com Google Maps', () => {
     css.remove();
   });
 
+  it('escolher no ranking antes de o Google abrir mostra o mapa, e o pino vem depois', async () => {
+    const rolar = vi.fn();
+    Element.prototype.scrollIntoView = rolar;
+    await abrir(pode);
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    rolar.mockClear(); // As abas da página também rolam ao abrir.
+    fireEvent.click(screen.getByRole('button', { name: /Beta Fictícia/ }));
+    expect(rolar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Alfa Fictícia/ }));
+    expect(rolar.mock.contexts.at(-1)).toHaveClass('google-vista');
+    expect(panTo).not.toHaveBeenCalled();
+    await act(async () => responderScript());
+    await waitFor(() => expect(panTo).toHaveBeenCalledWith({ lat: -20.31, lng: -40.31 }));
+  });
+
   it('clicar de novo na corretora já selecionada leva o mapa até ela', async () => {
     await abrirGoogle();
     const linha = screen.getByRole('button', { name: /Alfa Fictícia/ });

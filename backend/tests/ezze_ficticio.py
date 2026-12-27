@@ -192,6 +192,7 @@ class Portal:
         self.pedidos: list[tuple[str, dict[str, Any]]] = []
         self.outros: list[tuple[str, str]] = []  # método e fim do caminho do que não é leitura
         self.ganchos: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        self.presas: list[Route] = []  # as sem resposta: o teste pode responder atrasado
 
     def contar(self) -> Counter[str]:
         return Counter(rota for rota, _ in self.pedidos)
@@ -217,6 +218,7 @@ class Portal:
         gancho = self.ganchos.get(rota)
         saida = gancho(corpo) if gancho else None
         if saida == "sem_resposta":
+            self.presas.append(route)
             return
         status, dados = saida or self._normal(rota, corpo)
         route.fulfill(

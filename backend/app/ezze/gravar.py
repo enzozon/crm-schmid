@@ -27,7 +27,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.base_corretores.dias_uteis import proxima_visita
 from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.db import sqlalchemy_url
-from app.ezze.coletor import STATUS_CONHECIDOS, TIPOS_ENDOSSO_CONHECIDOS, Falha
+from app.ezze.coletor import RESTITUICAO, STATUS_CONHECIDOS, TIPOS_ENDOSSO_CONHECIDOS, Falha
 from app.ezze.leitura import FUSO, PASTA, Conhecida, Conhecidas, _hoje
 from app.robos import avisos
 
@@ -225,7 +225,8 @@ def _endosso(e: Endosso) -> Versao:
     }
     valor = _centavos(e.ValorTotal)
     diverge = sum(p["valor_centavos"] for p in parcelas.values()) != valor  # regra 16
-    if len(parcelas) != len(e.parcelas) or diverge != e.diverge:
+    somada = e.NomeTipoEndosso == RESTITUICAO and valor > 0  # pacote de antes do desconto
+    if len(parcelas) != len(e.parcelas) or diverge != e.diverge or somada:
         raise Falha("conferencia_diferente")
     return {
         "tipo": e.NomeTipoEndosso,

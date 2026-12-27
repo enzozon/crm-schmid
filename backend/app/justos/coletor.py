@@ -261,8 +261,8 @@ def _centavos(valor: Decimal) -> int:
 
 
 def _estornada(premios: list[Decimal]) -> bool:
-    """Uma cobrança e a devolução dela: o mesmo valor com sinal trocado, uma vez só."""
-    return len(premios) == 2 and max(premios) > 0 and sum(premios) == 0
+    """Uma cobrança e a devolução dela, inteira ou em parte, uma vez só."""
+    return len(premios) == 2 and min(premios) < 0 <= sum(premios)
 
 
 def _instante(li: Linha) -> tuple[datetime, Decimal]:
@@ -394,7 +394,14 @@ def apurar(
                 )
                 devolvidas, sem_par = _estornos(movimentos)
                 estornos_sem_cobranca += sum(mes >= METAS_DESDE for mes, _ in sem_par)
-                if len(primeiras) > 1 and not (len(primeiras) == 2 and primeiras[1] in devolvidas):
+                # Depois da única cobrança só pode haver devolução, inteira ou em parte. Quanto dela
+                # vale como desconto é a spec 052 que diz.
+                if any(
+                    li.premio >= 0
+                    or mes < primeiras[0][0]
+                    or li.movido_em < primeiras[0][1].movido_em
+                    for mes, li in primeiras[1:]
+                ):
                     raise FalhaLista("parcela_1_repetida")
                 # Só o estorno, e a cobrança pode estar em um mês que não foi lido inteiro.
                 orfa = bool(primeiras) and (

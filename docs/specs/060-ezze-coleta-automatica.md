@@ -27,6 +27,7 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 
 ### Valor
 - O valor da apólice é a **soma do `ValorTotal` dos endossos** (`valor_endossos`). O `ValorTotal` do detalhe não é o valor da apólice: fica só como informação (`valor_detalhe_informativo`) e não gera divergência.
+- O endosso "Restituição" **desconta**: o portal o manda com valor positivo, e o leitor troca o sinal dele e das parcelas (endosso que já vier negativo fica como veio). O gravador recusa pacote com Restituição positiva. O tipo continua "a conferir", porque o desconto é leitura do nome, com um caso visto em 2026. "Cancelamento" só foi visto com valor zero: não muda de sinal e fica "a conferir".
 - Cada endosso entra no mês da **sua** emissão, não no da emissão da apólice.
 - O detalhe traz uma linha por endosso. As linhas têm de ser iguais nos campos guardados, menos emissão e início da vigência (vale o menor). Outra diferença ou lista vazia: `formato_novo`.
 
@@ -34,14 +35,14 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 4. Cada rodada faz **uma lista por corretora** (o número vem de `obter-corretores-assessoria`, inativas incluídas), com o período do dia 1º do mês anterior até hoje, sem escolher ramo, com todas as páginas (15 por página). A tela pode mostrar menos páginas do que a resposta anuncia, e a escondida tem apólice (provado em 26/12): nesse caso o período é dividido ao meio até a tela mostrar tudo. Lista cortada num dia só, ou metades que perdem apólice já mostrada: `paginacao_incompleta`.
 5. **Apólice nova** recebe as quatro chamadas de apólice.
 6. **A lista não mostra alteração** (só apólice, produto, ramo, segurado e data). Por isso cada apólice conhecida e ainda vigente, ou vencida há menos de 60 dias, tem `listar-endossos` refeito **uma vez por semana**, em rodízio de um quinto por dia útil. Entra também toda apólice cujo prazo de 7 dias corridos, contado da última conferência, venceria antes da rodada seguinte: é o que recupera teto, feriado e falha. O teto da regra 7 não muda. Mudou o conjunto de endossos ou a situação: refaz detalhe e parcelas.
-7. Uma chamada por vez, com 2 s de intervalo. Erro 429 ou 5xx: para a rodada. Teto de 1.500 chamadas por rodada; o que sobrar entra na próxima. A primeira carga segue o mesmo teto. Se o teto chegar no meio de uma divisão (regra 4), o pacote sai com `listas_cortadas`: faltam apólices na lista, então o gravador não marca nenhuma como sumida, não tira corretora de `listada_em` e não acusa `portal_vazio`.
+7. Uma chamada por vez, com 2 s de intervalo. Erro 429 ou 5xx: para a rodada. Passo (lista, parte dela ou apólice) em que o portal não responde, ou a tela não aparece no prazo, é refeito inteiro desde a tela remontada: até 3 tentativas seguidas do mesmo passo e 20 repetições na rodada; a consulta perdida conta no teto e o resumo diz quantas foram (`repetidas`). Nada mais é repetido. Teto de 1.500 chamadas por rodada; o que sobrar entra na próxima. A primeira carga segue o mesmo teto. Se o teto chegar no meio de uma divisão (regra 4), o pacote sai com `listas_cortadas`: faltam apólices na lista, então o gravador não marca nenhuma como sumida, não tira corretora de `listada_em` e não acusa `portal_vazio`.
 8. **Horário:** dias úteis, 12:30, depois das leituras das 07:30 e 10:30 e entre as coletas do Bradesco (09:00 e 14:00).
 9. **Aba:** usa `trava_chrome` em blocos de no máximo 5 minutos (os outros esperam até 10) e solta entre eles. Ao retomar, confere a sessão. Ao terminar cada bloco, devolve a aba à tela em que estava, para a leitura de listas (`ler_ezze`).
 10. **O coletor não faz login.** Usa a sessão aberta (a leitura das 07:30 é quem pode entrar, spec 043). Sessão caída ou captcha: para, registra e avisa; espera a leitura das 07:30 (decisão do Enzo).
 
 ### "Não existe registro"
 11. HTTP 400 **com** a mensagem "Não existe registro" na consulta de lista é corretora sem apólice no período: zero linhas, sem erro.
-12. HTTP 400 **com** a mensagem "Não existem parcelas para serem listadas." na consulta de parcelas é endosso sem parcela: lista vazia. O valor continua o `ValorTotal` do endosso; diferente de zero, sai "diverge" (regra 16). Qualquer outro 400, corpo ilegível, 401/403, 5xx ou tempo esgotado é falha. Nunca vira zero.
+12. HTTP 400 **com** a mensagem "Não existem parcelas para serem listadas." na consulta de parcelas é endosso sem parcela: lista vazia. O valor continua o `ValorTotal` do endosso; diferente de zero, sai "diverge" (regra 16). Qualquer outro 400, corpo ilegível, 401/403 ou 5xx é falha na hora; tempo esgotado só é falha depois das tentativas da regra 7. Nunca vira zero.
 13. Se todas as corretoras voltarem vazias num período em que o CRM já tem apólice, a rodada é recusada (`portal_vazio`).
 
 ### Conferência antes de gravar
@@ -114,7 +115,7 @@ Migração: nova, no próximo número livre na hora de implementar; inclui `ezze
 A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, imprimindo só nomes de campo, contagens e razões entre valores.
 
 1. **`ValorTotal` é prêmio líquido ou com IOF?** Pegar 5 apólices de ramos e formas de pagamento diferentes. Listar os campos do detalhe e das parcelas (há prêmio líquido ou IOF separado?). Calcular soma das parcelas ÷ `ValorTotal`, e comissão bruta do recibo (`/recibos`) ÷ % de comissão ÷ `ValorTotal`. Razão 1 no recibo indica líquido; cerca de 1 ÷ (1 + IOF do ramo) indica com IOF. Outra razão: continua em aberto, perguntar à Ezze.
-2. **Como o cancelamento aparece?** Listar 6 meses de algumas corretoras e rodar `listar-endossos` até achar tipo ou status de cancelamento. Registrar tipo, sinal do valor, `DescricaoStatus`, situação das parcelas e se a apólice continua na lista. Não achou: o código desconhecido vai para "a conferir", sem descontar.
+2. **Como o cancelamento aparece?** Listar 6 meses de algumas corretoras e rodar `listar-endossos` até achar tipo ou status de cancelamento. Registrar tipo, sinal do valor, `DescricaoStatus`, situação das parcelas e se a apólice continua na lista. Não achou: o código desconhecido vai para "a conferir", sem descontar (exceção: "Restituição", ver Valor).
 3. O filtro de período usa a emissão da apólice ou também a do endosso?
 4. Consultar sem ramo traz todos os ramos?
 5. Existe total no portal (widget de prêmio, exportação)?
@@ -132,7 +133,7 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 
 **Não provado**
 - Se `ValorTotal` é líquido ou com IOF (provável com IOF, por ser o que o cliente paga).
-- Como o cancelamento aparece (nenhum visto).
+- Como o cancelamento com valor aparece (até 27/12, um só visto, de valor zero).
 - Se o período usa a emissão do endosso; se a consulta sem ramo traz todos; total no portal.
 - Se a consulta pode ser repetida de dentro da página; duração da sessão e da rodada.
 - Os valores de `NomeTipoEndosso`, `NomeStatusParcela` e `CorretorLider`, e se `CodigoCorretor` é o mesmo código de `CodigoPessoa`.
@@ -146,7 +147,7 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 - `CorretorLider` vem como texto "true"; `CodigoCorretor` é o `CodigoPessoa` da corretora.
 - A página não expõe cliente HTTP próprio: **o leitor usa só a tela**, sem copiar cabeçalho nem token.
 
-**Não provado:** cancelamento, IOF e mais de uma corretora na mesma apólice.
+**Não provado:** cancelamento com valor, IOF e mais de uma corretora na mesma apólice.
 
 **Efeito na parte 2** (`app.ezze.coletor`)
 - Os três tipos vistos são conhecidos; outro vai para "a conferir".

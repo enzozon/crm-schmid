@@ -63,6 +63,10 @@ MOTIVOS = {
     "leitura_freio": "freio: novos demais, todos foram à revisão",
     "leitura_cadastros": "cadastros novos criados",
     "chrome_ocupado": "o Chrome dos robôs ficou ocupado e a leitura não rodou",
+    # o mesmo Chrome visto pelo robô da Youse, que espera sem falhar (#586)
+    "chrome_preso": "o Chrome dos robôs está ocupado por outro comando há mais de 90 minutos "
+    "e os cadastros da Youse estão esperando. Confira se um comando de vistoria, listas, "
+    "Drive, leitura dos portais ou coleta da Justos ficou aberto ou travado",
     # spec 046: só o motivo e contagens
     "justos_login": "a coleta da renda Justos precisa de login no portal",
     "justos_falha": "a coleta da renda Justos falhou e nada foi gravado",
