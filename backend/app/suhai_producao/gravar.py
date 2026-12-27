@@ -85,7 +85,8 @@ Quantidade = Annotated[int, Field(ge=-(2**31), lt=2**31)]
 Centavos = Annotated[int, Field(ge=-(2**63), lt=2**63)]
 NomeContagem = Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,40}$")]
 Contagem = Annotated[int, Field(ge=0, le=1_000_000)]  # o teto não deixa passar documento
-NomeStatus = Annotated[str, StringConstraints(pattern=r"^[\p{L} ]{1,40}$")]
+# sem dígito, para não deixar passar documento; hífen e barra passam e a regra 17a decide
+NomeStatus = Annotated[str, StringConstraints(pattern=r"^[^0-9]{1,40}$")]
 
 
 class _Modelo(BaseModel):
