@@ -9,6 +9,7 @@ import hashlib
 import json
 import sys
 from calendar import monthrange
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, Self
@@ -84,20 +85,31 @@ Quantidade = Annotated[int, Field(ge=-(2**31), lt=2**31)]
 Centavos = Annotated[int, Field(ge=-(2**63), lt=2**63)]
 NomeContagem = Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,40}$")]
 Contagem = Annotated[int, Field(ge=0, le=1_000_000)]  # o teto não deixa passar documento
+NomeStatus = Annotated[str, StringConstraints(pattern=r"^[\p{L} ]{1,40}$")]
 
 
 class _Modelo(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 
-class Status(_Modelo):
+class _Linha(_Modelo):
     mes: Mes
     documento: Documento
     quantidade: Quantidade
     valor_centavos: Centavos
 
 
-class Total(Status):
+class Status(_Linha):
+    nome: NomeStatus | None  # rótulo do portal; não vai para saída nem log
+
+    @model_validator(mode="after")
+    def _nulo_so_vazio(self) -> Self:
+        if self.nome is None and (self.quantidade or self.valor_centavos):
+            raise ValueError("produção sem status")
+        return self
+
+
+class Total(_Linha):
     codigo: Codigo
 
 
@@ -145,9 +157,12 @@ class PacoteColeta(_Cabecalho):
 
     @model_validator(mode="after")
     def _sem_repetir_nem_faltar(self) -> Self:
-        pedidos = sorted((m, d) for m in self.meses for d in ("apolice", "endosso"))
+        pedidos = {(m, d) for m in self.meses for d in ("apolice", "endosso")}
+        pares = [(s.mes, s.documento) for s in self.status]
         if (
-            sorted((s.mes, s.documento) for s in self.status) != pedidos
+            set(pares) != pedidos
+            or len({(s.mes, s.documento, s.nome) for s in self.status}) != len(self.status)
+            or any(s.nome is None and pares.count((s.mes, s.documento)) > 1 for s in self.status)
             or any(t.mes not in self.meses for t in self.totais)
             or len({(t.mes, t.documento, t.codigo) for t in self.totais}) != len(self.totais)
             or len({c.codigo for c in self.corretores}) != len(self.corretores)
@@ -247,14 +262,22 @@ def _ligar(candidatos: Candidatos, codigo: str, pf: str | None, cnpj: str | None
     return None
 
 
+def _conferir_status(pacote: PacoteColeta) -> None:
+    """Regra 17a: só "Emitida" pode ter produção."""
+    for s in pacote.status:
+        if (s.quantidade or s.valor_centavos) and (s.nome or "").strip().casefold() != "emitida":
+            raise Falha("status_desconhecido")
+
+
+def _somar(linhas: Sequence[_Linha], par: tuple[str, str]) -> tuple[int, int]:
+    do_par = [x for x in linhas if (x.mes, x.documento) == par]
+    return sum(x.quantidade for x in do_par), sum(x.valor_centavos for x in do_par)
+
+
 def _conferir_somas(pacote: PacoteColeta) -> None:
     """Regra 17: por mês e documento, a soma por Corretor é igual à soma por Status."""
-    for s in pacote.status:
-        do_painel = [t for t in pacote.totais if (t.mes, t.documento) == (s.mes, s.documento)]
-        if (s.quantidade, s.valor_centavos) != (
-            sum(t.quantidade for t in do_painel),
-            sum(t.valor_centavos for t in do_painel),
-        ):
+    for par in {(s.mes, s.documento) for s in pacote.status}:
+        if _somar(pacote.totais, par) != _somar(pacote.status, par):
             raise Falha("painel_nao_fecha")
 
 
@@ -424,6 +447,7 @@ def _gravar(conn: Connection, tenant: UUID, dados: bytes, dry_run: bool) -> dict
         contagens = pacote.contagens
     else:
         try:
+            _conferir_status(pacote)
             _conferir_somas(pacote)
             if conn.scalar(
                 text(
