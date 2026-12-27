@@ -473,8 +473,9 @@ def _renova_no_cognito(request: Request) -> bool:
         len(chaves) == len(corpo) + len(parametros)
         and corpo["AuthFlow"] == "REFRESH_TOKEN_AUTH"
         and isinstance(corpo["ClientId"], str)
-        and "REFRESH_TOKEN" in parametros
-        and all(isinstance(v, str) for v in parametros.values())
+        and isinstance(parametros.get("REFRESH_TOKEN"), str)
+        # o portal manda DEVICE_KEY null quando o aparelho não está registrado
+        and isinstance(parametros.get("DEVICE_KEY"), str | None)
     )
 
 
@@ -1437,7 +1438,7 @@ def _enviar(engine: Engine, enviar: Enviar, dono: uuid.UUID, execucao: fin.Final
     if motivo is not None:
         return fim("abortada", motivo)
     snap, dados_sha256, status = base.snapshot(
-        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id)
+        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id, dono)
     )
     aprovada = _previa_aprovada(engine, execucao)
     anexos: list[Anexo] = []

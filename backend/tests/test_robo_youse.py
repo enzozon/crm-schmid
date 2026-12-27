@@ -993,7 +993,7 @@ def _cair_depois_de_criar(owner_engine: Engine, gestor: Pessoa, par_id: str) -> 
         c=CRIADA,
         id=final.id,
     )
-    assert fin.recuperar(owner_engine) == 1
+    assert fin.reivindicar(owner_engine, uuid.uuid4(), seguradora="youse") is None
 
 
 def test_queda_depois_de_criar_vira_faltam_documentos(
@@ -1270,6 +1270,9 @@ class _Rota:
     [
         (_cognito(), True),
         (_cognito(RENOVA | {"AuthParameters": SO_TOKEN}), True),
+        # o portal manda null quando o aparelho não está registrado
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"DEVICE_KEY": None}}), True),
+        (_cognito(RENOVA | {"AuthParameters": {"REFRESH_TOKEN": None}}), False),
         # endereço
         (_cognito(url=COGNITO.replace("https", "http")), False),
         (_cognito(url=COGNITO.replace("sa-east-1", "us-east-1")), False),

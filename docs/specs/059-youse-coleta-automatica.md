@@ -28,10 +28,11 @@ As regras da spec 055 continuam valendo: total da assessoria, número do indicad
 1. **Sessão.** O coletor abre uma aba própria no Chrome 9224, onde a Youse já está logada, e fecha só essa aba. Nunca lê nem digita senha ou código.
 2. **Sessão caída.** Vale o que a spec 043, regra 4, já decidiu: um envio do formulário preenchido pelo próprio Chrome (`entrar_youse`), no máximo um por dia somando leitura, vistoria e coleta (`_reservar_login`). Captcha, código por e-mail, senha recusada ou campo vazio: avisa e para, sem nova tentativa de login no dia.
 3. **Só leitura.** `mutation`, envio de arquivo e outros destinos ficam barrados pela guarda. Passa a renovação de sessão que a guarda do cadastro já libera.
-4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. **A provar no ensaio.**
+4. **Downloads.** O Chrome 9224 roda no Windows. O CSV desce numa pasta própria do Windows, vista pelo WSL em `/mnt/c`, como no coletor do Bradesco. O portal pede o endereço do arquivo (`GET /v1/portal/reports/sales/download`, resposta `data.urlFile`) e o abre com `window.open(url, "_self")`: isso segue na própria aba, sob a guarda de leitura, que só deixa sair `GET` (visto no portal real em 26/12). Provado em 26/12: seis meses baixados e conferidos com uma leitura independente, sem diferença.
 
 **Proteções do coletor:**
-- Nada abre aba nova (a guarda da aba não vale para popup): `window.open` e `target=_blank` são anulados; se um popup escapar, é fechado e a rodada para com `popup_bloqueado`.
+- Ao abrir, o portal consulta sozinho o mês corrente. Filtro clicado durante o "Carregando..." se perde: a tela mostra o período novo com os números do anterior (visto em 26/12). O coletor espera a carga terminar e, se a consulta do período não saiu, falha com `consulta_nao_saiu` e tenta de novo.
+- Nada abre aba nova (a guarda da aba não vale para popup): `window.open` para outra aba e `target=_blank` são anulados; se um popup escapar, é fechado e a rodada para com `popup_bloqueado`.
 - No login, envio (`POST`) só para `youse.com.br` e para o Cognito `sa-east-1`; `mutation` e arquivo continuam barrados. Service worker na tela para antes do envio.
 - Portal fora no login: `site_fora`; tela lenta: `tela_lenta`.
 - Prazo da rodada: 25 minutos. Vencido, nada mais é baixado: com os dois principais lidos, publica e os demais contam como perdidos; sem eles, `prazo_esgotado`.
@@ -92,6 +93,8 @@ Telegram, pelo canal dos robôs (`avisar`, robô `youse`), só com código, mês
 | Outra falha (rede, portal fora, Chrome ocupado, banco, assessoria diferente) | `youse_coleta_falha` | 1 por dia |
 | Mês em prévia | `youse_coleta_nao_confere` | 1 por mês e motivo |
 | Mês fechado mudou no portal | `youse_coleta_mes_mudou` | 1 por mudança |
+| Mês antigo pedido e não entregue pela coleta | `youse_coleta_mes_perdido` | 1 por dia e mês |
+| Mês sem versão fechada que saiu da janela do portal | `youse_coleta_mes_fora` | 1 por mês |
 | Primeira boa depois de um aviso de falha | `voltou` | 1 por queda |
 
 21. **/robos.** "Coleta de produção · Youse" passa a mostrar última boa, última tentativa, atraso por dia útil e erro, no lugar de `sem_prazo`. Importação manual também conta como boa. Só gestor, como hoje.

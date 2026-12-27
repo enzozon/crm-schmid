@@ -24,6 +24,7 @@ TIPOS_DE_DADO = {
     "str", "int", "float", "bool", "bytes", "None", "object", "dict", "tuple", "list", "Decimal",
     "uuid", "UUID", "Literal", "Annotated", "Falha", "Diagnostico", "ElementoProvavel", "Causa",
     "TipoElemento", "Tabela", "Engine", "httpx", "Client", "BeforeValidator", "_cortar", "_seletor",
+    "date", "gasto_ia", "Reserva", "ReservaExecucao",  # reservas do gasto: só id, mês e valor
 }  # fmt: skip
 
 

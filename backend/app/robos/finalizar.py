@@ -1,14 +1,14 @@
 """Etapa 'finalizar' do robô Excelsior (spec 017j, F4b). Roda no mesmo worker da F4a.
 
 Para cada execução 'finalizar' (criada por "Confirmar envio" do gestor):
-1. recuperador: lease vencida com intenção gravada vira envio_indeterminado (nunca reenvia);
+1. ao reivindicar, lease vencida com intenção gravada vira envio_indeterminado (nunca reenvia);
    sem intenção, 'abortada' e o par fica em pronto_para_envio;
 2. reivindica a pendente (uma tentativa só: finalizar nunca é refeita sozinha);
 3. recheca no banco, ANTES de abrir o navegador: status, envio real, canário, prazo, hash e
    pausa (pausado: volta à fila com a mesma confirmação, nunca vira falha);
 4. refaz as 3 etapas (rotina da F4a, que confere o modo "cadastro novo");
 5. barreira: recalcula o hash com a prévia lida da página e grava a intenção de clique em
-   COMMIT próprio (robo_registrar_intencao_clique); recusa = não clica;
+   COMMIT próprio (robo_svc_intencao); recusa = não clica;
 6. clica em "Finalizar" e lê o protocolo (regex configurável); sem protocolo claro, o par
    vai para envio_indeterminado e espera a reconciliação humana.
 
@@ -19,7 +19,7 @@ import logging
 import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,7 +31,8 @@ from sqlalchemy.orm import Session
 
 from app.robos import batimento, historico
 from app.robos import excelsior as base
-from app.robos.campos import diagnostico_campos, ler_campos
+from app.robos.batimento import codigo_sql, sem_acesso
+from app.robos.campos import CampoComErro, diagnostico_campos, ler_campos
 from app.robos.diagnostico import Falha
 from app.robos.previa import previa_sha256, validar_url
 
@@ -61,54 +62,18 @@ class Finalizacao:
     par_id: uuid.UUID
     previa_execucao_id: uuid.UUID
     aprovada_hash: bytes
+    # quem reivindicou: as funções robo_svc_* só atendem o dono da trava viva
+    dono: uuid.UUID | None = field(default=None, compare=False)
+    pedido_id: uuid.UUID | None = field(default=None, compare=False)
 
 
 Barreira = Callable[[list[dict[str, Any]]], None]
 Finalizar = Callable[[dict[str, Any], Barreira], str]
 
-_RECUPERAR = """
-    WITH vencidas AS (
-        SELECT id FROM robo_execucoes
-         WHERE etapa = 'finalizar' AND situacao = 'rodando' AND trava_ate < now()
-           FOR UPDATE SKIP LOCKED
-    ), sem_intencao AS (
-        UPDATE robo_execucoes e
-           SET situacao = 'abortada', motivo = 'lease_vencida', trava_dono = NULL,
-               trava_ate = NULL, concluido_em = now()
-          FROM vencidas v
-         WHERE e.id = v.id AND e.intencao_clique_em IS NULL
-        RETURNING e.id
-    )
-    SELECT v.id FROM vencidas v WHERE v.id NOT IN (SELECT id FROM sem_intencao)
-"""
 _REIVINDICAR = """
-    UPDATE robo_execucoes
-       SET situacao = 'rodando', trava_dono = :dono,
-           trava_ate = now() + make_interval(secs => :lease),
-           tentativas = tentativas + 1, iniciado_em = now()
-     WHERE id = (SELECT e.id FROM robo_execucoes e
-                   JOIN pedido_seguradoras s ON (s.tenant_id, s.id) = (e.tenant_id, e.par_id)
-                  WHERE e.etapa = 'finalizar' AND e.situacao = 'pendente'
-                    AND s.seguradora = :seguradora
-                    AND NOT robo_em_pausa(s.tenant_id, s.seguradora)
-                  ORDER BY e.criado_em, e.id
-                  LIMIT 1
-                    FOR UPDATE OF e SKIP LOCKED)
-    RETURNING id, tenant_id, par_id, previa_execucao_id, aprovada_hash
+    SELECT id, tenant_id, par_id, previa_execucao_id, aprovada_hash, pedido_id
+      FROM robo_svc_reivindicar(:seguradora, 'finalizar', :dono, :lease)
 """
-
-
-def recuperar(engine: Engine) -> int:
-    """Leases vencidas; devolve quantas viraram envio_indeterminado."""
-    with Session(engine) as s, s.begin():
-        clicadas = list(s.execute(text(_RECUPERAR)).scalars())
-        for execucao in clicadas:
-            s.execute(
-                text("SELECT robo_marcar_indeterminado(:id, 'lease_vencida')"), {"id": execucao}
-            )
-    for execucao in clicadas:
-        log.warning("robô %s: lease vencida depois do clique: envio_indeterminado", execucao)
-    return len(clicadas)
 
 
 def reivindicar(
@@ -117,7 +82,7 @@ def reivindicar(
     lease: int = base.LEASE_SEGUNDOS,
     seguradora: str = "excelsior",
 ) -> Finalizacao | None:
-    recuperar(engine)
+    """Também encerra as vencidas: com intenção gravada, envio_indeterminado; sem, abortada."""
     with Session(engine) as s, s.begin():
         linha = s.execute(
             text(_REIVINDICAR), {"dono": dono, "lease": lease, "seguradora": seguradora}
@@ -130,18 +95,16 @@ def reivindicar(
         linha.par_id,
         linha.previa_execucao_id,
         bytes(linha.aprovada_hash),
+        dono,
+        linha.pedido_id,
     )
 
 
 def motivo_recusa(engine: Engine, execucao: Finalizacao) -> str | None:
     with Session(engine) as s:
         motivo: str | None = s.execute(
-            text("SELECT robo_motivo_finalizar(:t, :p, :h)"),
-            {
-                "t": execucao.tenant_id,
-                "p": execucao.previa_execucao_id,
-                "h": execucao.aprovada_hash,
-            },
+            text("SELECT robo_svc_motivo_finalizar(:id, :dono)"),
+            {"id": execucao.id, "dono": execucao.dono},
         ).scalar_one()
     return motivo
 
@@ -155,19 +118,22 @@ def abortar(
     *,
     diagnostico: str | None = None,
 ) -> bool:
-    """Fim antes do clique (o par fica como está). False = lease perdida."""
-    with Session(engine) as s, s.begin():
-        linha = s.execute(
-            text(
-                "UPDATE robo_execucoes SET situacao = :s, motivo = :m, trava_dono = NULL,"
-                " trava_ate = NULL, concluido_em = now(),"
-                " diagnostico = coalesce(CAST(:diag AS jsonb), diagnostico)"
-                " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
-                " AND intencao_clique_em IS NULL RETURNING 1"
-            ),
-            {"id": execucao.id, "dono": dono, "s": situacao, "m": motivo, "diag": diagnostico},
-        ).first()
-    return linha is not None
+    """Fim antes do clique (o par fica como está). False = lease perdida ou intenção gravada."""
+
+    def gravar(diag: str | None) -> None:
+        with Session(engine) as s, s.begin():
+            s.execute(
+                text("SELECT robo_svc_abortar(:id, :dono, :s, :m, CAST(:diag AS jsonb))"),
+                {"id": execucao.id, "dono": dono, "s": situacao, "m": motivo, "diag": diag},
+            )
+
+    try:
+        base.com_diagnostico(gravar, diagnostico, execucao.id)
+    except DBAPIError as erro:
+        if codigo_sql(erro) not in ("lease_perdida", "intencao_registrada"):
+            raise
+        return False
+    return True
 
 
 def devolver_a_fila(engine: Engine, execucao: Finalizacao, dono: uuid.UUID) -> bool:
@@ -175,6 +141,19 @@ def devolver_a_fila(engine: Engine, execucao: Finalizacao, dono: uuid.UUID) -> b
 
     Só a Youse passa com a intenção já gravada: o cadastro existe lá e falta anexar.
     """
+    try:
+        with Session(engine) as s, s.begin():
+            s.execute(
+                text("SELECT robo_svc_devolver(:id, :dono)"), {"id": execucao.id, "dono": dono}
+            )
+        return True
+    except DBAPIError as erro:
+        codigo = codigo_sql(erro)
+        if codigo not in ("lease_perdida", "intencao_registrada"):
+            raise
+    if codigo == "lease_perdida":
+        return False
+    # shortcut: só o crm_owner passa daqui; a parte 11 da spec 057 (Youse) precisa resolver isto
     with Session(engine) as s, s.begin():
         linha = s.execute(
             text(
@@ -182,8 +161,7 @@ def devolver_a_fila(engine: Engine, execucao: Finalizacao, dono: uuid.UUID) -> b
                 " trava_dono = NULL, trava_ate = NULL, iniciado_em = NULL,"
                 " tentativas = greatest(tentativas - 1, 0)"
                 " WHERE id = :id AND trava_dono = :dono AND situacao = 'rodando'"
-                " AND (intencao_clique_em IS NULL OR provedor_rascunho_id IS NOT NULL)"
-                " RETURNING 1"
+                " AND provedor_rascunho_id IS NOT NULL RETURNING 1"
             ),
             {"id": execucao.id, "dono": dono},
         ).first()
@@ -201,21 +179,24 @@ def _codigo(erro: DBAPIError) -> str:
 def registrar_intencao(
     engine: Engine, execucao: Finalizacao, dono: uuid.UUID, hash_previa: bytes
 ) -> None:
-    """COMMIT próprio antes do clique. Qualquer recusa ou erro de banco = não clica."""
+    """COMMIT próprio antes do clique. Qualquer recusa ou erro de banco = não clica. Falta de
+    permissão sobe como erro: o defeito é do banco, não do pedido."""
     try:
         with Session(engine) as s, s.begin():
             s.execute(
-                text("SELECT robo_registrar_intencao_clique(:id, :dono, :h)"),
+                text("SELECT robo_svc_intencao(:id, :dono, :h)"),
                 {"id": execucao.id, "dono": dono, "h": hash_previa},
             )
     except DBAPIError as erro:
+        if sem_acesso(erro):
+            raise
         raise base.Parada("abortada", _codigo(erro)) from None
 
 
 def concluir(engine: Engine, execucao: Finalizacao, dono: uuid.UUID, protocolo: str) -> None:
     with Session(engine) as s, s.begin():
         s.execute(
-            text("SELECT robo_concluir_finalizacao(:id, :dono, :p)"),
+            text("SELECT robo_svc_concluir_envio(:id, :dono, :p)"),
             {"id": execucao.id, "dono": dono, "p": protocolo},
         )
 
@@ -223,7 +204,8 @@ def concluir(engine: Engine, execucao: Finalizacao, dono: uuid.UUID, protocolo: 
 def indeterminado(engine: Engine, execucao: Finalizacao, motivo: str) -> None:
     with Session(engine) as s, s.begin():
         s.execute(
-            text("SELECT robo_marcar_indeterminado(:id, :m)"), {"id": execucao.id, "m": motivo}
+            text("SELECT robo_svc_indeterminado(:id, :dono, :m)"),
+            {"id": execucao.id, "dono": execucao.dono, "m": motivo},
         )
 
 
@@ -314,21 +296,29 @@ def processar_um(engine: Engine, finalizar: Finalizar, dono: uuid.UUID | None = 
     falhas: list[Falha] = []
     marca = base._FALHAS.set(falhas)
     try:
-        situacao = _processar(engine, finalizar, dono, execucao)
+        situacao, motivo, campos = _processar(engine, finalizar, dono, execucao)
     finally:
         base._FALHAS.reset(marca)
-    registrar_rodada_envio(engine, execucao, "excelsior", inicio, situacao)
+    registrar_rodada_envio(
+        engine, execucao, "excelsior", inicio, situacao, desfecho=(motivo, campos)
+    )
     if situacao not in SEM_FALHA:
         base.diagnosticar_falhas(engine, execucao.id, falhas)
     return situacao
 
 
-def _processar(engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: Finalizacao) -> str:
+Desfecho = tuple[str | None, list[CampoComErro]]
+
+
+def _processar(
+    engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: Finalizacao
+) -> tuple[str, str | None, list[CampoComErro]]:
+    """(situação, motivo, campos com erro)."""
     motivo = motivo_recusa(engine, execucao)  # antes de abrir o navegador
     if motivo is not None:
-        return _fim_antes(engine, execucao, dono, "abortada", motivo)
+        return _fim_antes(engine, execucao, dono, "abortada", motivo), motivo, []
     snap, dados_sha256, status = base.snapshot(
-        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id)
+        engine, base.Execucao(execucao.id, execucao.tenant_id, execucao.par_id, dono)
     )
     clicou = False
 
@@ -344,21 +334,27 @@ def _processar(engine: Engine, finalizar: Finalizar, dono: uuid.UUID, execucao: 
         protocolo = finalizar(snap, barreira)
     except base.Parada as parada:
         if clicou:
-            return _indeterminado(engine, execucao, parada.motivo)
+            return _indeterminado(engine, execucao, parada.motivo), parada.motivo, []
         situacao = "abortada" if parada.situacao == "bloqueado" else parada.situacao
-        return _fim_antes(engine, execucao, dono, situacao, parada.motivo, parada=parada)
+        return (
+            _fim_antes(engine, execucao, dono, situacao, parada.motivo, parada=parada),
+            parada.motivo,
+            parada.campos_com_erro("excelsior"),
+        )
     except Indeterminado as erro:
-        return _indeterminado(engine, execucao, erro.motivo)
+        return _indeterminado(engine, execucao, erro.motivo), erro.motivo, []
     except Exception as erro:  # noqa: BLE001 — depois do clique nada pode virar "não enviado"
-        log.warning("robô %s: falha na finalização (%s)", execucao.id, type(erro).__name__)
+        log.warning("robô %s: falha na finalização (%s)", execucao.id, codigo_sql(erro))
         if clicou:
-            return _indeterminado(engine, execucao, "erro_pos_clique")
+            return _indeterminado(engine, execucao, "erro_pos_clique"), "erro_pos_clique", []
+        if sem_acesso(erro):
+            raise  # sem intenção gravada: a trava vence e a execução vira 'abortada'
         motivo = base._motivo_pagina(erro) if isinstance(erro, PlaywrightError) else "tela"
-        return _fim_antes(engine, execucao, dono, "abortada", motivo)
+        return _fim_antes(engine, execucao, dono, "abortada", motivo), motivo, []
     # se a gravação falhar aqui, a lease vence e o recuperador marca envio_indeterminado
     concluir(engine, execucao, dono, protocolo)
     log.info("robô %s: enviado", execucao.id)
-    return "enviado"
+    return "enviado", None, []
 
 
 def _fim_antes(
@@ -386,7 +382,14 @@ def _fim_antes(
 
 
 def _indeterminado(engine: Engine, execucao: Finalizacao, motivo: str) -> str:
-    indeterminado(engine, execucao, motivo)
+    try:
+        indeterminado(engine, execucao, motivo)
+    except DBAPIError as erro:
+        if codigo_sql(erro) != "lease_perdida":
+            raise
+        # a próxima busca na fila marca envio_indeterminado; nunca volta para envio
+        log.warning("robô %s: lease perdida depois da intenção (%s)", execucao.id, motivo)
+        return "lease_perdida"
     log.warning("robô %s: envio_indeterminado (%s)", execucao.id, motivo)
     return "envio_indeterminado"
 
@@ -397,12 +400,18 @@ def registrar_rodada_envio(
     robo: str,
     inicio: datetime,
     situacao: str,
+    *,
+    desfecho: Desfecho | None = None,
 ) -> None:
+    """Sem `desfecho`, lê motivo e campos da execução: SQL direto, só do crm_owner, até a troca de
+    cada robô (spec 057, partes 8 a 12)."""
     if situacao == "pendente":
         return  # robô pausado: nada aconteceu, a execução voltou à fila
     motivo = None
-    campos = []
-    if situacao not in SEM_FALHA:
+    campos: list[CampoComErro] = []
+    if situacao not in SEM_FALHA and desfecho is not None:
+        motivo, campos = desfecho
+    elif situacao not in SEM_FALHA:
         try:
             with Session(engine) as db:
                 linha = db.execute(
@@ -424,4 +433,7 @@ def registrar_rodada_envio(
         motivo,
         campos,
         par_id=execucao.par_id,
+        pedido_id=execucao.pedido_id,
+        execucao=execucao.id,
+        dono=execucao.dono,
     )

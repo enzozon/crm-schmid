@@ -825,7 +825,8 @@ def test_migracao_desce_sobe_e_nao_reabre(time_a: Time, owner_engine: Engine) ->
         alembic("downgrade", "0090")
         antigas = sql(owner_engine, FUNCOES)
         assert sql(owner_engine, "SELECT to_regclass('justos_fechamentos')")[0][0] is None
-        assert len(novas) - len(antigas) == 4
+        assert "justos_conferencia_antiga" in {f[0] for f in novas} - {f[0] for f in antigas}
+        assert len(novas) - len(antigas) == 5
         usa = "SELECT 1 FROM pg_proc WHERE proname LIKE 'justos%' AND prosrc ~ 'justos_abertura'"
         assert sql(owner_engine, usa) == []
     finally:

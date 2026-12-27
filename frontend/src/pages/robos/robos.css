@@ -77,46 +77,144 @@
   color: var(--text-secondary);
 }
 
+.saude-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.saude-grupo-titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.robos-tela .saude-cartoes,
 .robos-tela .saude-lista {
   list-style: none;
   margin: 0;
-  padding: 4px 16px;
+  padding: 0;
+}
+
+.robos-tela .saude-cartoes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.saude-cartao {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 14px;
+  align-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+}
+
+.saude-cartao-erro {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+
+.saude-cartao-aviso {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.saude-cartao-neutro {
+  background: var(--bg-surface-subtle);
+}
+
+.saude-corpo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.saude-corpo p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.saude-corpo .saude-nome {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.saude-situacao {
+  font-weight: 700;
+}
+
+.saude-botao {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.saude-quando {
+  font-variant-numeric: tabular-nums;
+}
+
+.robos-tela .saude-lista {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 24px;
+  padding: 6px 16px;
 }
 
 .saude-linha {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
   align-items: center;
   padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
   font-size: 14px;
 }
 
-.saude-linha + .saude-linha {
-  border-top: 1px solid var(--border-hairline);
-}
-
-.saude-chip {
-  max-width: 11rem; /* texto longo (manutenção) quebra em vez de espremer o nome no celular */
-}
-
-.saude-nome {
-  font-weight: 700;
-}
-
-.saude-quando {
-  grid-column: 1 / -1;
+.saude-linha .robo-icone {
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
+}
+
+.saude-linha .robo-icone-ok {
+  color: var(--success-text);
+}
+
+.saude-linha-nome {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.saude-linha-nome .saude-situacao {
+  display: block;
+  font-size: 13px;
+}
+
+.saude-linha .saude-quando {
+  color: var(--text-secondary);
+}
+
+/* "Última boa: …" é longa: vai para baixo do nome em vez de espremê-lo no celular. */
+.saude-linha-outra .saude-quando {
+  grid-column: 2 / -1;
+}
+
+@media (min-width: 600px) {
+  .saude-cartao {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .saude-botao {
+    grid-column: 3;
+    grid-row: 1;
+  }
 }
 
 @media (min-width: 900px) {
-  .saude-linha {
-    grid-template-columns: minmax(0, 1fr) 11rem minmax(0, 1.2fr);
-  }
-
-  .saude-quando {
-    grid-column: auto;
+  .robos-tela .saude-lista {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

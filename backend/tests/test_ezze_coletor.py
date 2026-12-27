@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -240,6 +241,83 @@ def test_corretora_sem_resposta_ou_pagina_faltando() -> None:
     )
 
 
+NOV, DEZ = date(2026, 11, 1), date(2026, 12, 26)
+MEIO, SEGUINTE = date(2026, 11, 28), date(2026, 11, 29)
+
+
+def em_partes(*partes: tuple[date, date, Resposta], **trocas: Any) -> dict[str, Any]:
+    lista = {(ini, fim): [resposta] for ini, fim, resposta in partes}
+    return {
+        "listas": {"9001": lista, "9002": {(NOV, DEZ): [erro(400, VAZIO)]}},
+        "periodo": (NOV, DEZ),
+        **trocas,
+    }
+
+
+def test_apolice_em_duas_partes_conta_uma_vez() -> None:
+    pacote = montar(**em_partes((NOV, MEIO, ok("lista")), (SEGUINTE, DEZ, ok("lista"))))
+    assert pacote["listadas"] == montar()["listadas"]
+    assert pacote["listadas"][NUM]["listada_em"] == ["9001"]
+    outra = ok("lista", ("2026-01-10", "2026-01-11"))
+    diferente = em_partes((NOV, MEIO, ok("lista")), (SEGUINTE, DEZ, outra))
+    assert falha(**diferente) == "apolice_repetida"
+
+
+@pytest.mark.parametrize(
+    "periodos",
+    [
+        [],
+        [(NOV, MEIO)],  # falta o fim
+        [(SEGUINTE, DEZ)],  # falta o começo
+        [(NOV, MEIO), (date(2026, 11, 30), DEZ)],  # buraco de um dia
+        [(NOV, SEGUINTE), (SEGUINTE, DEZ)],  # sobreposição
+        [(NOV, date(2026, 12, 27))],  # passa do período
+    ],
+)
+def test_partes_que_nao_cobrem_o_periodo_recusam(periodos: list[tuple[date, date]]) -> None:
+    partes = [(ini, fim, erro(400, VAZIO)) for ini, fim in periodos]
+    assert falha(**em_partes(*partes, apolices={})) == "resposta_faltando"
+
+
+def test_cada_parte_exige_todas_as_paginas() -> None:
+    duas = ok("lista", ('"NumeroTotalPaginas": 1', '"NumeroTotalPaginas": 2'))
+    partes = em_partes((NOV, MEIO, duas), (SEGUINTE, DEZ, erro(400, VAZIO)))
+    assert falha(**partes) == "paginacao_incompleta"
+
+
+def test_teto_no_meio_das_listas_aceita_parte_faltando_e_avisa() -> None:
+    cortado = em_partes((NOV, MEIO, ok("lista")), incompleta=True, listas_cortadas=True)
+    del cortado["listas"]["9002"]
+    pacote = montar(**cortado)
+    assert pacote["listas_cortadas"] is True and list(pacote["listadas"]) == [NUM]
+
+
+def test_pagina_vazia_so_vale_no_fim() -> None:
+    """O portal conta uma linha por endosso e mostra cada apólice uma vez: sobram páginas vazias."""
+
+    def pagina(total: int, vazia: bool, mensagem: str = "Consulta feita") -> Resposta:
+        dados = json.loads(ok("lista").corpo)
+        dados["mensagemRetorno"] = mensagem
+        dados["objetoRetorno"]["Paginacao"][0]["NumeroTotalPaginas"] = total
+        if vazia:
+            dados["objetoRetorno"]["Apolices"] = []
+        return Resposta(200, json.dumps(dados))
+
+    def com(*vazias: bool) -> dict[str, Any]:
+        paginas = [pagina(len(vazias), v) for v in vazias]
+        return {"9001": paginas, "9002": [erro(400, VAZIO)]}
+
+    assert list(montar(listas=com(False, True, True))["listadas"]) == [NUM]
+    for recusada in ((True,), (True, False), (False, True, False)):
+        assert falha(listas=com(*recusada)) == "formato_novo"
+    for ultima, codigo in (
+        (pagina(2, True, "Erro interno ao consultar"), "erro_portal"),
+        (pagina(3, True), "paginacao_incompleta"),
+    ):
+        listas = {"9001": [pagina(2, False), ultima], "9002": [erro(400, VAZIO)]}
+        assert falha(listas=listas) == codigo
+
+
 def test_apolice_nova_sem_detalhe() -> None:
     assert falha(apolices={}) == "resposta_faltando"
     assert montar(apolices={}, conhecidas={NUM})["apolices"] == {}
@@ -277,3 +355,41 @@ def test_status_desconhecido_e_soma_diferente_nao_recusam() -> None:
     assert "status_desconhecido" in a["a_conferir"]
     assert a["valor_endossos"] == "300.30"
     assert a["endossos"][0]["diverge"] is True
+
+
+SEM_PARCELAS = "Não existem parcelas para serem listadas."
+
+
+@pytest.mark.parametrize("valor, diverge", [("300.30", True), ("0", False)])
+def test_endosso_sem_parcela_tem_lista_vazia_e_mantem_o_valor(valor: str, diverge: bool) -> None:
+    lidas = apolice(
+        endossos=ok("endossos", ('"ValorTotal": 300.30', f'"ValorTotal": {valor}')),
+        parcelas={7001: erro(400, SEM_PARCELAS)},
+    )
+    [endosso] = montar(apolices={NUM: lidas})["apolices"][NUM]["endossos"]
+    assert (endosso["parcelas"], endosso["ValorTotal"], endosso["diverge"]) == ([], valor, diverge)
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        erro(400),
+        erro(400, VAZIO),
+        erro(400, "Outro motivo"),
+        Resposta(400, "<html>Não existem parcelas para serem listadas.</html>"),
+        erro(500, SEM_PARCELAS),
+    ],
+)
+def test_outro_erro_nas_parcelas_continua_falha(resposta: Resposta) -> None:
+    assert falha(apolices={NUM: apolice(parcelas={7001: resposta})}) == "erro_portal"
+
+
+@pytest.mark.parametrize("campo", ["detalhe", "endossos", "corretoras"])
+def test_mensagem_das_parcelas_nas_outras_chamadas_e_falha(campo: str) -> None:
+    lidas = apolice(**{campo: erro(400, SEM_PARCELAS)})
+    assert falha(apolices={NUM: lidas}) == "erro_portal"
+
+
+def test_mensagem_das_parcelas_na_lista_e_falha() -> None:
+    listas = {"9001": [erro(400, SEM_PARCELAS)], "9002": [erro(400, VAZIO)]}
+    assert falha(listas=listas) == "erro_portal"
