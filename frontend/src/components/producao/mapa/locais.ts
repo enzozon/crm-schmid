@@ -1,13 +1,7 @@
 import type { RegioesProducao } from '../../../api/producao';
 import { normalizar } from './modelo';
 
-/** O contrato novo do ranking (#619). Opcionais até a API publicar os campos. */
-export type Corretora = RegioesProducao['ranking'][number] & {
-  /** Só de CNPJ. */
-  endereco?: string | null;
-  bairro?: string | null;
-  falta?: 'cidade' | 'rua' | 'numero' | 'rua_nao_achada' | 'cpf' | null;
-};
+export type Corretora = RegioesProducao['ranking'][number];
 
 export interface Ponto {
   lat: number;

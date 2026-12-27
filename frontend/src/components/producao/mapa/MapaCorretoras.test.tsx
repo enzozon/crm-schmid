@@ -41,7 +41,7 @@ const base = {
   lat: -20.31,
   lng: -40.31,
   precisao: 1,
-  endereco: null,
+  endereco: null as string | null,
   bairro: null,
   falta: null,
 };
@@ -398,7 +398,7 @@ describe('Mapa das corretoras com Google Maps', () => {
   it('o grupo se abre ao clicar, e o pino mostra os dados sem mover o mapa', async () => {
     const endereco = 'Rua Fictícia, 10 · Centro';
     dados.ranking = [
-      { ...base, endereco } as typeof base,
+      { ...base, endereco },
       { ...base, id: 'c3', nome: 'Gama Fictícia', lng: -40.312 },
       { ...base, id: 'c4', nome: 'Delta Fictícia', lat: -19.5, precisao: 5 },
     ];
