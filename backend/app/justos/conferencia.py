@@ -1115,9 +1115,23 @@ def _meses_instaveis(
     }
 
 
+def _devolvidos(descontos: dict[date, int], a_mao: set[date], abertura: date) -> set[date]:
+    """Os meses abertos em que volta às Metas (reativação) um desconto que pode não ser o que uma
+    pessoa lançou. `a_mao` são os meses instáveis lançados à mão: só importa o que veio depois da
+    última vez que o desconto zerou."""
+    meses, saldo, zerou = set(), 0, date.min
+    for dia, centavos in sorted(descontos.items()):
+        if centavos < 0 and dia >= abertura and any(zerou.replace(day=1) <= m for m in a_mao):
+            meses.add(dia.replace(day=1))
+        saldo += centavos
+        zerou = zerou if saldo else dia
+    return meses
+
+
 def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
-    """Os meses abertos com `_meses_instaveis` em alguma apólice. O mês lançado à mão já foi
-    conferido por uma pessoa e fica fora."""
+    """Os meses abertos com `_meses_instaveis` em alguma apólice, ou em que uma delas é reativada
+    depois de ter mês instável lançado à mão. O mês lançado à mão já foi conferido por uma pessoa e
+    fica fora."""
     com_desconto = set(crm.descontos)
     coletas: dict[datetime, dict[date, str]] = defaultdict(dict)
     if com_desconto:
@@ -1184,13 +1198,21 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
     mudaram = {a for a, v in recentes.items() if any(x != v[0][1] for _, x, _ in v)}
     # A que não aparece cancelada na coleta de antes pode ter mudado sem que se veja aqui.
     mudaram |= {a for a, v in recentes.items() if v[0][0] >= crm.abertura}
+    # A reativada: o desconto dela volta com o mês aberto.
+    mudaram |= {
+        a
+        for a, dias in crm.descontos.items()
+        if crm.manuais and any(x < 0 and d >= crm.abertura for d, x in dias.items())
+    }
     if not mudaram:
         return set()
-    return {
-        mes
-        for a, vistos in ver(ordem, mudaram).items()
-        for mes in _meses_instaveis(vistos, crm.descontos[a], crm.abertura)
-    } - crm.manuais
+    meses: set[date] = set()
+    for a, vistos in ver(ordem, mudaram).items():
+        dias = crm.descontos[a]
+        meses |= _meses_instaveis(vistos, dias, crm.abertura)
+        a_mao = {m for m in crm.manuais if m in _meses_instaveis(vistos, dias, m)}
+        meses |= _devolvidos(dias, a_mao, crm.abertura)
+    return meses - crm.manuais
 
 
 def _ler_crm(db: Session, tenant: UUID, titular: UUID) -> _Crm:

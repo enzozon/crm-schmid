@@ -55,6 +55,7 @@ CASOS: dict[str, Any] = {
 }  # fmt: skip
 UTIL_FEV = date(2027, 2, 2)
 FEV_10, UTIL_MAR = date(2027, 2, 10), date(2027, 3, 2)
+MAR = date(2027, 3, 1)
 
 
 def instaveis(c: Cenario) -> list[str]:
@@ -65,9 +66,10 @@ def lancar(c: Cenario, mes: date) -> None:
     sql(
         c.engine,
         "INSERT INTO metas_vendas(tenant_id,usuario_id,seguradora_codigo,id_venda,data,valor)"
-        " VALUES(:t,:u,'justos','ficticia',:m,1000)",
+        " VALUES(:t,:u,'justos',:v,:m,1000)",
         t=c.time.tenant,
         u=c.time.ids["davi"],
+        v=f"ficticia-{mes}",
         m=mes,
     )
 
@@ -110,6 +112,59 @@ def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
     assert ver(c, FEV)[1] == "estorno_instavel"
     cancelar(c, UTIL_MAR, tres(20, 50) if caso == "troca" else AMBOS)
     assert c.aberta == FEV
+
+
+@pytest.mark.parametrize("reativada", [date(2027, 2, 4), FEV_10])
+@pytest.mark.parametrize(("caso", "devolvido"), [("a", 10000), ("outro_valor", 7000)])
+def test_reativada_depois_do_mes_lancado_a_mao_segura_o_mes(
+    vazio: Cenario, caso: str, devolvido: int, reativada: date
+) -> None:
+    """A reativação devolve o que o CRM guardou, e não o que a pessoa lançou: o certo é 5000."""
+    c = vazio
+    vender(c, DUAS)
+    for dia, linhas in [*CASOS[caso], (UTIL_FEV, CASOS[caso][-1][1])]:
+        cancelar(c, dia, linhas)
+    despublicar(c, JAN)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    if reativada == FEV_10:  # janeiro fecha antes; no outro caso, na coleta que vê a reativação
+        cancelar(c, date(2027, 2, 4), linhas)
+        assert ver(c, FEV)[1] != "estorno_instavel"
+    ativar(c, reativada)
+    assert c.aberta == FEV and c.nas_metas(FEV) == devolvido
+    assert ver(c, FEV)[1] == "estorno_instavel"
+    ativar(c, UTIL_MAR)
+    assert c.aberta == FEV
+    avisos = instaveis(c)
+    assert len(avisos) == 2 and avisos[-1].endswith("em 2027-02.")
+    pendente = na_tela(c, UTIL_MAR)["fechamento_pendente"]
+    assert "02/2027" in pendente["motivo"] and "lance o valor certo" in pendente["motivo"]
+    despublicar(c, FEV)
+    lancar(c, FEV)
+    assert c.publicar() == 200
+    ativar(c, date(2027, 3, 3))
+    assert c.aberta == MAR and ver(c, MAR)[1] != "estorno_instavel"
+    # o desconto zerou: a próxima reativação já não devolve o valor antigo
+    cancelar(c, date(2027, 3, 4), linhas)
+    ativar(c, date(2027, 3, 5))
+    assert ver(c, MAR)[1] != "estorno_instavel" and len(instaveis(c)) == 2
+
+
+def test_reativada_sem_mes_instavel_nao_e_segurada_pelo_lancamento_a_mao(vazio: Cenario) -> None:
+    c = vazio
+    vender(c, DUAS)
+    for dia, linhas in ((FIM, [*DUAS, E1]), (UTIL, [*DUAS, E1]), (jan(5), AMBOS)):
+        cancelar(c, dia, linhas)
+    despublicar(c, JAN)  # suspende a automática: a coleta de 01/02 não fecha janeiro
+    cancelar(c, FEV, AMBOS)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    cancelar(c, UTIL_FEV, AMBOS)
+    assert c.aberta == FEV
+    ativar(c, FEV_10)
+    assert ver(c, FEV)[1] != "estorno_instavel"
+    ativar(c, UTIL_MAR)
+    assert c.aberta == MAR and instaveis(c) == []
 
 
 NORMAIS: dict[str, Any] = {
