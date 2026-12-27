@@ -76,6 +76,66 @@ def test_mudanca_apaga_coordenada(owner_engine: Engine, corretores: dict[str, UU
             assert c.scalar(quantos) == 2
 
 
+RECEITA = ("Rua Ficticia", "9", "29000001")
+LER_RECEITA = "SELECT logradouro_receita, numero_receita, cep_receita FROM corretores WHERE id = :c"
+
+
+def com_receita(conn: Connection, equipe: dict[str, d.Pessoa]) -> UUID:
+    return inserir_corretor(
+        conn,
+        equipe["gestor"].tenant,
+        equipe["comercial"].id,
+        "",
+        tipo="pj",
+        documento=gerar_cnpj("440000000001"),
+        etapa="encerrado",
+        **dict(zip(("logradouro_receita", "numero_receita", "cep_receita"), RECEITA, strict=True)),
+    )
+
+
+def test_endereco_da_receita_so_para_o_mesmo_cnpj(
+    owner_engine: Engine, equipe: dict[str, d.Pessoa]
+) -> None:
+    cnpj = {"cnpj": gerar_cnpj("450000000001")}
+    quantos = text("SELECT count(*) FROM corretor_localizacao")
+    with owner_engine.begin() as c:
+        id = com_receita(c, equipe)
+        localizar(c, id, 1)
+        # regravar o mesmo, como a conferência semanal faz, não apaga a posição
+        c.execute(text("UPDATE corretores SET cep_receita = cep_receita, documento = documento"))
+        assert tuple(c.execute(text(LER_RECEITA), {"c": id}).one()) == RECEITA
+        assert c.scalar(quantos) == 1
+        for mudanca, sobra in (
+            ("logradouro_receita = 'Rua Outra'", ("Rua Outra", *RECEITA[1:])),
+            ("numero_receita = '10'", (RECEITA[0], "10", RECEITA[2])),
+            ("cep_receita = '29000002'", (*RECEITA[:2], "29000002")),
+            ("documento = :cnpj", (None, None, None)),
+            (f"tipo = 'pf', documento = '{d.DOC_X}'", (None, None, None)),
+            ("anonimizado_em = now()", (None, None, None)),
+        ):
+            ponto = c.begin_nested()
+            c.execute(
+                text(f"UPDATE corretores SET {mudanca} WHERE id = :c"),
+                {"c": id, **(cnpj if ":cnpj" in mudanca else {})},
+            )
+            assert tuple(c.execute(text(LER_RECEITA), {"c": id}).one()) == sobra, mudanca
+            assert c.scalar(quantos) == 0, mudanca
+            ponto.rollback()
+        c.execute(text("UPDATE corretores SET fim_parceria_em = current_date - 3000"))
+        assert c.scalar(text("SELECT corretores_anonimizar_vencidos()")) == 1
+        assert tuple(c.execute(text(LER_RECEITA), {"c": id}).one()) == (None, None, None)
+        assert c.scalar(quantos) == 0
+
+
+def test_app_nao_grava_endereco_da_receita(
+    app_engine: Engine, equipe: dict[str, d.Pessoa], corretores: dict[str, UUID]
+) -> None:
+    with app_engine.begin() as c:
+        d.entrar(c, equipe["gestor"])
+        for coluna in ("logradouro_receita", "numero_receita", "cep_receita"):
+            assert d.erro_sql(c, f"UPDATE corretores SET {coluna} = NULL") == "42501"
+
+
 def test_anonimizacao_apaga_e_impede_nova(
     owner_engine: Engine, corretores: dict[str, UUID]
 ) -> None:
@@ -329,14 +389,34 @@ def test_contador_recomeca_no_dia_seguinte(
         assert list(totais) == [300, 1]
 
 
+def alembic(*args: str) -> None:
+    raiz = Path(__file__).resolve().parents[2]
+    r = subprocess.run(["alembic", *args], cwd=raiz, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_endereco_da_receita_desce_e_sobe(
+    owner_engine: Engine, equipe: dict[str, d.Pessoa], volta_ao_head: None
+) -> None:
+    with owner_engine.begin() as c:
+        id = com_receita(c, equipe)
+        localizar(c, id, 1)
+    owner_engine.dispose()
+    alembic("downgrade", "0121")
+    with owner_engine.begin() as c:
+        assert d.erro_sql(c, LER_RECEITA, {"c": id}) == "42703"
+        assert total(owner_engine) == 1
+        c.execute(text("UPDATE corretores SET bairro = 'Livre'"))  # o gatilho da 0097 voltou
+        assert c.scalar(text("SELECT count(*) FROM corretor_localizacao")) == 0
+    owner_engine.dispose()
+    alembic("upgrade", "head")
+    with owner_engine.begin() as c:
+        assert tuple(c.execute(text(LER_RECEITA), {"c": id}).one()) == (None, None, None)
+
+
 def test_desce_e_sobe_com_dados(
     owner_engine: Engine, corretores: dict[str, UUID], volta_ao_head: None
 ) -> None:
-    def alembic(*args: str) -> None:
-        raiz = Path(__file__).resolve().parents[2]
-        r = subprocess.run(["alembic", *args], cwd=raiz, capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
-
     with owner_engine.begin() as c:
         localizar(c, corretores["x"])
     owner_engine.dispose()

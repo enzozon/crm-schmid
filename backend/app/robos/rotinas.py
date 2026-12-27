@@ -142,13 +142,63 @@ def _coletas(db: Session, agora: datetime, papel: str) -> list[Rotina]:
             )
         )
     if papel == "gestor":
-        em = db.execute(text("SELECT max(coletado_em) FROM producao_youse_coletas")).scalar_one()
-        youse = _rotina(agora, "coleta_youse", "Coleta de produção · Youse", em, em, False)
-        # Pacote importado à mão (spec 055): não há agenda, então não há atraso a medir.
-        if em is not None:
-            youse.situacao = "sem_prazo"
-        saida.append(youse)
+        saida.append(_youse(db, agora))
+        saida.append(_ezze(db, agora))
     return saida
+
+
+def _ezze(db: Session, agora: datetime) -> Rotina:
+    r: Any = db.execute(
+        text("""
+        SELECT max(coletada_em) FILTER (WHERE situacao <> 'falha') AS boa,
+               max(coletada_em) AS tentativa,
+               (array_agg(situacao = 'falha'
+                          ORDER BY coletada_em DESC, gravada_em DESC))[1] AS erro,
+               bool_or(contagens ? 'automatica') AS agendada
+          FROM ezze_coletas
+    """)
+    ).one()
+    linha = _rotina(
+        agora, "coleta_ezze", "Coleta de produção · Ezze", r.boa, r.tentativa, bool(r.erro)
+    )
+    # Só gravação à mão: a agenda está desligada, não há atraso a medir.
+    if not r.agendada and r.boa is not None:
+        linha.situacao = "sem_prazo"
+    return linha
+
+
+def _youse(db: Session, agora: datetime) -> Rotina:
+    e = db.execute(
+        text(
+            "SELECT falha, ultima_coleta_em, ultima_tentativa_em FROM producao_youse_coleta_estado"
+        )
+    ).one_or_none()
+    pacote = db.execute(text("SELECT max(coletado_em) FROM producao_youse_coletas")).scalar_one()
+    automatica = e.ultima_coleta_em if e else None
+    tentativa = e.ultima_tentativa_em if e else None
+    # A importação manual (spec 055) conta como boa.
+    boa = max((d for d in (automatica, pacote) if d), default=None)
+    # A coleta grava "interrompida" ao começar e troca o código ao terminar.
+    rodando = bool(
+        e and e.falha == "interrompida" and tentativa and agora - tentativa < timedelta(minutes=30)
+    )
+    # Pacote mais novo que tudo o que a coleta registrou é importação à mão: supera a falha,
+    # menos a do mês antigo, que ele pode não trazer.
+    a_mao = pacote and all(pacote > d for d in (automatica, tentativa) if d)
+    erro = bool(e and e.falha and not rodando and (e.falha == "mes_antigo_perdido" or not a_mao))
+    r = _rotina(
+        agora,
+        "coleta_youse",
+        "Coleta de produção · Youse",
+        boa,
+        tentativa or boa,
+        erro,
+        em_curso=rodando,
+    )
+    # Sem tentativa automática a agenda está desligada: não há atraso a medir.
+    if e is None and boa is not None:
+        r.situacao = "sem_prazo"
+    return r
 
 
 def _leituras(db: Session, agora: datetime) -> list[Rotina]:

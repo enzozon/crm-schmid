@@ -857,7 +857,7 @@ def test_falha_ao_gravar_o_envio_fica_com_o_recuperador(
     preparo = execucao(owner_engine, "preparar")
     assert robo.pasta_anexos(preparo["id"]).exists()  # nada apagado sem o registro
     _owner(owner_engine, "UPDATE robo_execucoes SET trava_ate = now() - interval '1 second'")
-    assert finalizar.recuperar(owner_engine) == 1
+    assert finalizar.reivindicar(owner_engine, uuid.uuid4(), seguradora="mapfre") is None
     assert execucao(owner_engine, "finalizar")["situacao"] == "envio_indeterminado"
     assert robo.enviar_um(owner_engine, caixa) is None and len(caixa.enviados) == 1
 

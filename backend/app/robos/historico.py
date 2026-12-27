@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from app.robos.batimento import codigo_sql
 from app.robos.campos import CampoComErro, citar_campos
 from app.robos.catalogo import CATALOGO
 from app.robos.previa import raiz_estado
@@ -128,6 +129,18 @@ def fotografar_final(page: "Page") -> None:
     guardar_print_final(capturar_png(lambda: page.screenshot(full_page=True)))
 
 
+_RODADA = """
+    SELECT robo, id FROM robo_registrar_rodada(:id, :tenant, :robo, :ini, :res, :resumo, :motivo,
+                                               CAST(:detalhe AS jsonb), :prints)
+"""
+# o crm_robo só grava a rodada da execução que reivindicou, ou a do canário (spec 057, seção 3)
+_RODADA_CRM_ROBO = """
+    SELECT robo, id FROM robo_svc_registrar_rodada(:id, :execucao, :dono, :tenant, :robo, :ini,
+                                                   :res, :resumo, :motivo,
+                                                   CAST(:detalhe AS jsonb), :prints)
+"""
+
+
 def _sem_dado_pessoal(texto: str) -> str:
     texto = re.sub(r"[\w.%+-]+@[\w.-]+", "<e-mail>", texto)
     return re.sub(r"\d[\d ./()-]{4,}\d", "<número>", texto)[:300]
@@ -144,9 +157,12 @@ def registrar_rodada(
     prints: Sequence[Path | bytes] = (),
     *,
     tenant: uuid.UUID | None,
+    execucao: uuid.UUID | None = None,
+    dono: uuid.UUID | None = None,
 ) -> uuid.UUID | None:
     """Copia os PNGs (arquivo ou bytes; os 21 últimos), grava e poda; nunca levanta.
-    tenant None é rodada global (backup, canário): todos os tenants veem, então vai sem print."""
+    tenant None é rodada global (backup, canário): todos os tenants veem, então vai sem print.
+    execucao e dono (de quem a reivindicou) são para o crm_robo: sem eles, ele só grava canário."""
     if tenant is None:
         prints = ()
     rodada = uuid.uuid4()
@@ -168,25 +184,24 @@ def registrar_rodada(
         nomes = []
     try:
         with Session(engine) as db, db.begin():
-            podadas = db.execute(
-                text(
-                    "SELECT robo, id FROM robo_registrar_rodada(:id, :tenant, :robo, :ini, :res,"
-                    " :resumo, :motivo, CAST(:detalhe AS jsonb), :prints)"
-                ),
-                {
-                    "id": rodada,
-                    "tenant": tenant,
-                    "robo": robo,
-                    "ini": iniciada_em,
-                    "res": resultado,
-                    "resumo": _sem_dado_pessoal(resumo),
-                    "motivo": motivo,
-                    "detalhe": json.dumps(detalhe or {}),
-                    "prints": nomes,
-                },
-            ).all()
+            valores = {
+                "id": rodada,
+                "tenant": tenant,
+                "robo": robo,
+                "ini": iniciada_em,
+                "res": resultado,
+                "resumo": _sem_dado_pessoal(resumo),
+                "motivo": motivo,
+                "detalhe": json.dumps(detalhe or {}),
+                "prints": nomes,
+            }
+            sql = _RODADA
+            if db.scalar(text("SELECT current_user")) == "crm_robo":
+                sql = _RODADA_CRM_ROBO
+                valores |= {"execucao": execucao, "dono": dono}
+            podadas = db.execute(text(sql), valores).all()
     except Exception as erro:  # noqa: BLE001 — histórico nunca derruba o robô
-        log.warning("histórico %s: rodada não registrada (%s)", robo, type(erro).__name__)
+        log.warning("histórico %s: rodada não registrada (%s)", robo, codigo_sql(erro))
         shutil.rmtree(pasta, ignore_errors=True)
         return None
     for velho, ident in podadas:
@@ -205,6 +220,9 @@ def registrar_execucao(
     campos: Sequence[CampoComErro] = (),
     *,
     par_id: uuid.UUID | None = None,
+    pedido_id: uuid.UUID | None = None,
+    execucao: uuid.UUID | None = None,
+    dono: uuid.UUID | None = None,
     previa: Sequence[Path] = (),
 ) -> None:
     """Registra os prints da prévia e a página final (ou uma imagem com a situação da rodada)."""
@@ -231,7 +249,10 @@ def registrar_execucao(
         "campos": [campo.model_dump() for campo in campos],
         "o_que_aconteceu": citar_campos(explicacao, campos),
     }
-    if par_id is not None:
+    # o crm_robo não lê pedido_seguradoras: o núcleo passa o pedido que a reivindicação devolveu
+    if pedido_id is not None:
+        detalhe["pedido_id"] = str(pedido_id)
+    elif par_id is not None:
         try:
             with Session(engine) as db:
                 pedido_id = db.scalar(
@@ -252,6 +273,8 @@ def registrar_execucao(
         detalhe,
         [*previa, *([png] if png is not None else [])],
         tenant=tenant,
+        execucao=execucao,
+        dono=dono,
     )
 
 

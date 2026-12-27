@@ -35,6 +35,7 @@ NOMES = {
     "zurich": "Zurich",
     "metlife": "MetLife",
     "youse": "Youse",
+    "ezze": "Ezze",
     "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
     "leitura_portais": "Leitura dos portais",
 }
@@ -45,6 +46,7 @@ MOTIVOS = {
     "envio_indeterminado": "envio indeterminado",
     "parcial": "a última coleta foi parcial",
     "mes_preso": "o mês passado ainda não fechou",
+    "mes_sem_final": "um mês ficou sem a posição final",  # o texto é o de texto_mes_sem_final
     "sem_mapa": "sem Mapa novo há mais de um dia útil",
     "sem_coleta": "sem coleta concluída há mais de um dia útil",
     "filtros_bi": "os filtros do Power BI mudaram. Revise a prévia em Produção → Importar",
@@ -75,6 +77,19 @@ MOTIVOS = {
     # spec 048, regra 9: um por mês
     "ia_gasto": "a IA dos robôs já usou 80% do limite de gasto do mês",
     "ia_excedente": "uma chamada da IA dos robôs passou do custo previsto; confira o gasto",
+    # spec 059, parte 5: o código leva só códigos, meses e contagens
+    "youse_coleta_login": "Entre no portal da Youse no Chrome dos robôs",
+    "youse_coleta_portal_mudou": "o portal mudou e a coleta não leu a tela",
+    "youse_coleta_falha": "a coleta de produção falhou",
+    "youse_coleta_nao_confere": "um mês não conferiu e ficou em prévia",
+    "youse_coleta_mes_mudou": "um mês fechado mudou no portal",
+    "youse_coleta_mes_perdido": "um mês antigo não veio na coleta",
+    "youse_coleta_mes_fora": "um mês saiu da janela do portal sem versão fechada e não dá mais "
+    "para baixar",
+    # spec 060, parte 5: o código leva só o código
+    "ezze_coleta_login": "entre no portal da Ezze no Chrome dos robôs",
+    "ezze_coleta_portal_mudou": "o portal mudou e a coleta está parada até o ajuste",
+    "ezze_coleta_falha": "a coleta de produção falhou",
 }
 
 RECENTES = text("""
@@ -283,6 +298,16 @@ FILTROS_BI = text("""
      )
 """)
 
+# Último corte publicado antes deste mês, de quem já tem corte deste mês. O Prêmio Aceito fica
+# fora: a referência dele é o dia 1º da competência, não um corte.
+CORTES_ANTERIORES = text("""
+    SELECT tenant_id, max(referencia) FILTER (WHERE referencia < :mes) AS ultimo
+      FROM importacoes_producao
+     WHERE seguradora = 'bradesco' AND situacao = 'ativo' AND fonte IN ('mapa_pdf', 'bi_xlsx')
+     GROUP BY tenant_id
+    HAVING max(referencia) >= :mes AND min(referencia) < :mes
+""")
+
 TRAVA_AVISOS = text("SELECT pg_advisory_xact_lock(hashtext('robo_avisos'))")
 
 
@@ -326,6 +351,39 @@ def _avisar_pendencias(engine: Engine, cliente: httpx.Client | None) -> int:
                 """),
                 {"tenant": tenant, "coleta": coleta, "total": total},
             )
+    return enviados
+
+
+def texto_mes_sem_final(mes: str, ultimo: str) -> str:
+    return (
+        f"Robô Bradesco: {date.fromisoformat(mes):%m/%Y} ficou sem a posição final. A última "
+        f"posição publicada é de {date.fromisoformat(ultimo):%d/%m/%Y}, e o mês teve dia útil "
+        f"depois dela.\nO CRM não completou nenhum valor.\n{LINK}"
+    )
+
+
+def _avisar_mes_sem_final(engine: Engine, cliente: httpx.Client | None, hoje: date) -> int:
+    """Uma vez por mês: o mês passado terminou sem corte no último dia útil. Só avisa."""
+    novo = hoje.replace(day=1)
+    passado = (novo - timedelta(days=1)).replace(day=1)
+    with Session(engine) as db:
+        cortes = db.execute(CORTES_ANTERIORES, {"mes": novo}).all()
+    enviados = 0
+    for tenant, ultimo in cortes:
+        # o dia útil seguinte ao último corte já cai no mês novo: o mês fechou completo
+        seguinte = proxima_visita(ultimo, 1)
+        if seguinte is None or seguinte >= novo:
+            continue
+        enviados += avisar(
+            engine,
+            tenant,
+            "bradesco",
+            "mes_sem_final",
+            ultimo.isoformat(),
+            cliente,
+            chave=passado.isoformat(),
+            desde=datetime.min.replace(tzinfo=FUSO),
+        )
     return enviados
 
 
@@ -378,14 +436,18 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
     """Texto do aviso: só robô, motivo, título do catálogo e link (nunca dados do pedido)."""
     if motivo == "manutencao":  # código = data de fim (ou vazio)
         return f"{texto_manutencao(codigo or None)}\n{LINK}"
+    if motivo == "mes_sem_final":  # chave = mês; código = último corte
+        return texto_mes_sem_final(chave, codigo)
     descricao = MOTIVOS[motivo]
     if robo == "youse" and motivo == "precisa_login":
         descricao = "precisa de login"
     seguradora = f" ({NOMES.get(chave, chave)})" if robo == "canario" and chave else ""
     linhas = [f"Robô {NOMES.get(robo, robo)}{seguradora}: {descricao}."]
-    if robo == "leitura_portais":  # código = seguradoras e contagens (leitura_portais._avisar)
+    coleta = motivo.startswith(("youse_coleta_", "ezze_coleta_"))
+    # código = seguradoras e contagens (leitura_portais._avisar) ou código da coleta (e mês)
+    if robo == "leitura_portais" or coleta:
         linhas.append(codigo)
-    explicacao = titulo(robo, codigo)
+    explicacao = None if coleta else titulo(robo, codigo)  # o catálogo é do cadastro
     if explicacao:
         linhas.append(explicacao)
     linhas.append(LINK)
@@ -537,6 +599,7 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
                     )
         for tenant in filtros:
             enviados += avisar(engine, tenant, "bradesco", "filtros_bi", "", cliente, desde=hoje)
+        enviados += _avisar_mes_sem_final(engine, cliente, agora.date())
         enviados += _avisar_pendencias(engine, cliente)
         # por último: falha no lembrete não segura os avisos dos robôs
         return enviados + _lembrar_justos(engine, cliente, agora)

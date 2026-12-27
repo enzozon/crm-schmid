@@ -54,6 +54,27 @@ def versao_do_release(arquivo: Path) -> str | None:
 
 VERSAO = versao_do_release(Path(__file__))
 
+# Os robôs que passam ao crm_robo (spec 057). Os outros serviços seguem com o dono do banco.
+ROBOS_SVC = frozenset(
+    "excelsior canario mapfre suhai bradesco_cadastro zurich youse metlife".split()
+)
+
+
+def codigo_sql(erro: BaseException) -> str:
+    """Código curto para log e decisão: o da função robo_svc_*, o SQLSTATE ou o tipo do erro.
+    Nunca a mensagem inteira, que pode citar valores."""
+    origem = getattr(erro, "orig", None)
+    estado = getattr(origem, "sqlstate", None)
+    mensagem = getattr(getattr(origem, "diag", None), "message_primary", None)
+    if estado == "P0001" and re.fullmatch(r"[a-z0-9_]{1,60}", mensagem or ""):
+        return str(mensagem)
+    return str(estado or type(erro).__name__)
+
+
+def sem_acesso(erro: BaseException) -> bool:
+    """Permissão negada ou função que não existe: tentar de novo não resolve."""
+    return codigo_sql(erro) in ("42501", "42883")
+
 
 def proxima_do_timer(timer: str) -> datetime | None:
     try:
@@ -90,8 +111,9 @@ def registrar_batimento(
     proxima: datetime | None = None,
     etapa: str = "ciclo",
 ) -> None:
+    funcao = "robo_svc_bater" if robo in ROBOS_SVC else "robo_bater"
     db.execute(
-        text("SELECT robo_bater(:robo,:resultado,:proxima,:etapa,:versao)"),
+        text(f"SELECT {funcao}(:robo,:resultado,:proxima,:etapa,:versao)"),
         {
             "robo": robo,
             "resultado": resultado,
@@ -122,7 +144,7 @@ def _conexao_curta(engine: Engine) -> Engine:
 
 
 def presenca(engine: Engine, robo: str) -> None:
-    """Diz que o robô está vivo sem mexer no resultado do ciclo (robo_bater troca o resultado)."""
+    """Diz que o robô está vivo sem mexer no resultado do ciclo (só a batida do ciclo o troca)."""
     with _conexao_curta(engine).begin() as conn:
         conn.execute(
             text(
@@ -132,11 +154,7 @@ def presenca(engine: Engine, robo: str) -> None:
             {"trava": str(PRAZO_TRAVA_MS), "sql": str(PRAZO_SQL_MS)},
         )
         conn.execute(
-            text(
-                "INSERT INTO robo_batimentos (robo, resultado, versao, resultado_desde)"
-                " VALUES (:robo, 'ok', :versao, now())"
-                " ON CONFLICT (robo, etapa) DO UPDATE SET ultimo_em = now(), versao = :versao"
-            ),
+            text("SELECT robo_svc_bater(:robo, NULL, NULL, 'ciclo', :versao)"),
             {"robo": robo, "versao": VERSAO},
         )
 
@@ -174,7 +192,7 @@ def durante[**P, R](robo: Robo) -> Callable[[Callable[P, R]], Callable[P, R]]:
                 try:
                     presenca(cast(Engine, args[0] if args else kwargs["engine"]), robo)
                 except Exception as erro:  # noqa: BLE001 — o ponto nunca muda o preparo nem o envio
-                    log.warning("robô %s: batimento falhou (%s)", robo, type(erro).__name__)
+                    log.warning("robô %s: batimento falhou (%s)", robo, codigo_sql(erro))
 
             marca = _BATER.set(f)
             try:

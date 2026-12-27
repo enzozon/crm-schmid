@@ -13,6 +13,7 @@ import {
   IconCheck,
   IconChevronDown,
   IconClock,
+  IconCompare,
   IconDashboard,
   IconDocument,
   IconHome,
@@ -187,8 +188,10 @@ export function AppShell({ sectionTitle, sectionParent, wide = false, children }
   const isCarteiraRoute =
     !isCorretorVindoDaBase &&
     (location.pathname === '/corretores' || location.pathname.startsWith('/corretores/'));
+  const isConferenciaRoute = /^\/producao\/conferencia\/?$/.test(location.pathname);
   const isProducaoRoute =
-    location.pathname === '/producao' || location.pathname.startsWith('/producao/');
+    !isConferenciaRoute &&
+    (location.pathname === '/producao' || location.pathname.startsWith('/producao/'));
   const isCadastrosRoute =
     location.pathname === '/cadastros' || location.pathname.startsWith('/cadastros/');
   const isPainelRoute = location.pathname === '/painel' || location.pathname === '/painel/';
@@ -322,6 +325,19 @@ export function AppShell({ sectionTitle, sectionParent, wide = false, children }
                         <span className="nav-label">Produção</span>
                       </Link>
                     </li>
+                    {canViewApis || acessoMetas.editor ? (
+                      <li>
+                        <Link
+                          to="/producao/conferencia"
+                          className="nav-item"
+                          aria-current={isConferenciaRoute ? 'page' : undefined}
+                          onClick={() => setMobileMenuOpen(false)}
+                        >
+                          {IconCompare}
+                          <span className="nav-label">Conferência</span>
+                        </Link>
+                      </li>
+                    ) : null}
                     <li>
                       <Link
                         to="/cadastros"

@@ -25,3 +25,8 @@ export function filtrosJustos(search: string, competencias: string[]): Required<
     periodo: params.get('periodo') === 'ano' ? 'ano' : 'mes',
   };
 }
+
+export const linkFicha = (corretorId: string, filtros: FiltrosJustos): string =>
+  `${CAMINHO_CORRETORAS_JUSTOS}/${encodeURIComponent(corretorId)}?${new URLSearchParams(filtros)}`;
+
+export const normalizar = (texto: string): string => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

@@ -481,6 +481,80 @@ def test_bi_segmento_oficial_do_grupo_prevalece_sobre_a_soma() -> None:
     assert len(lote.grupo) == 8
 
 
+def _alfa(
+    produto: str | None, mes: float | None, ano: float | None, nome: str = "Ficticia Alfa"
+) -> tuple[object, ...]:
+    return ("Grupo", nome, produto, mes, 50, 1, ano, 50, 1)
+
+
+CABECALHO_BI = (
+    "Grupo ou Assessoria", "IPSSOA", "DESC_SGMTO_PROD",
+    "Realizado", "% Real Obj", "Itens", "Realizado", "% Real Obj", "Itens",
+)  # fmt: skip
+GRUPO_BI = ("Grupo", "Total", None, 100, 90, 1, 1000, 80, 1)
+BLOCO_BI = [
+    _alfa("Total", 100, 1000),
+    _alfa("Auto", 60, 600),
+    _alfa("Residencial", 30, 300),
+    _alfa("Demais RE", 10, 100),
+]
+# corretora zerada: sem ela, o segmento vazio da Alfa deixaria a estrutura incompleta
+GAMA_BI = [_alfa(p, 0, 0, "Ficticia Gama") for p in ("Total", "Auto", "Residencial", "Demais RE")]
+
+
+@pytest.mark.parametrize(
+    ("linhas", "avisos"),
+    [
+        ([*BLOCO_BI, ("Total", None, None, 100, 90, 1, 1000, 80, 1)], []),
+        (
+            [*BLOCO_BI, _alfa(None, 7, None, "Ficticia Beta")],
+            ["Linha 11: produto vazio com valor, lido como Total."],
+        ),
+        ([*BLOCO_BI, _alfa(None, 0, None, "Ficticia Beta")], []),
+        (
+            [*BLOCO_BI[:2], _alfa("Residencial", None, 300), BLOCO_BI[3]],
+            [
+                "Linha 9: segmento vazio, e os produtos da corretora não somam"
+                " o Total dela (mês)."
+            ],
+        ),
+        # vazio que fecha a menos de R$ 1,00 do Total é só ausência de produção
+        ([BLOCO_BI[0], _alfa("Auto", 90, 600), _alfa("Residencial", None, 300),
+          BLOCO_BI[3]], []),
+        (
+            [*BLOCO_BI, ("Filtros aplicados:\nx",), (), _alfa("Total", 5, 5)],
+            ["Linha 13: valor depois do rodapé não foi lido."],
+        ),
+        (
+            [*BLOCO_BI, ("Filtros Ficticia", "Beta", "Total", 5, 1, 1, 5, 1, 1)],
+            ["Linha 11: valor depois do rodapé não foi lido."],
+        ),
+        (
+            [*BLOCO_BI, ("Total", None, None, 100, 90, 1, 1020, 80, 1)],
+            ["Linha 11: o total geral e o total do grupo são diferentes (ano)."],
+        ),
+    ],
+)  # fmt: skip
+def test_bi_avisa_o_que_nao_fecha_com_a_linha_e_nao_muda_valor(
+    linhas: list[tuple[object, ...]], avisos: list[str]
+) -> None:
+    from app.producao.importadores.bi_xlsx import _ler_linhas
+
+    lote = _ler_linhas(iter([CABECALHO_BI, GRUPO_BI, *GAMA_BI, *linhas]), nome="bi_2026-12-02.xlsx")
+    assert [a for a in lote.avisos if a.startswith("Linha ")] == avisos
+    # aviso não bloqueia: a publicação automática olha só estas duas respostas
+    assert lote.estrutura_completa
+    assert isinstance(lote.total_confere, dict)
+    assert lote.total_confere["ano", "total"]
+    lidos = [r for r in linhas if len(r) == 9 and r[1] == "Ficticia Alfa"]
+    if any(r and str(r[0]).startswith("Filtros") for r in linhas):
+        lidos = BLOCO_BI  # nada depois do rodapé entra
+    assert [x.realizado for x in lote.producao if x.nome_origem == "Ficticia Alfa"] == [
+        None if v is None else Decimal(str(v)) for r in lidos for v in (r[3], r[6])
+    ]
+    assert {g.realizado for g in lote.grupo if g.produto == "total"} == {100, 1000}
+
+
 def test_bi_recusa_xlsx_que_cresce_demais_antes_de_abrir(monkeypatch: pytest.MonkeyPatch) -> None:
     from zipfile import ZIP_DEFLATED, ZipFile
 

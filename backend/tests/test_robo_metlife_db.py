@@ -491,7 +491,7 @@ def test_congelamento_vale_para_o_papel_comercial(
 def test_lease_vencida_encerra_execucao_metlife(
     portal: TestClient, tenant: UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
 ) -> None:
-    from app.robos.finalizar import recuperar
+    from app.robos.finalizar import reivindicar
 
     par = criar_metlife(portal, tenant, owner_engine)
     bater(owner_engine, "metlife", "ok")
@@ -529,7 +529,7 @@ def test_lease_vencida_encerra_execucao_metlife(
             {"p": par},
         )
 
-    assert recuperar(owner_engine) == 1
+    assert reivindicar(owner_engine, uuid4(), seguradora="metlife") is None
 
     with owner_engine.connect() as conn:
         assert conn.execute(
