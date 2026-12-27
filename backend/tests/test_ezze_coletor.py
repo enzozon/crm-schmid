@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -238,6 +239,57 @@ def test_corretora_sem_resposta_ou_pagina_faltando() -> None:
         falha(listas={"9001": [duas, erro(400, VAZIO)], "9002": [erro(400, VAZIO)]})
         == "erro_portal"
     )
+
+
+NOV, DEZ = date(2026, 11, 1), date(2026, 12, 26)
+MEIO, SEGUINTE = date(2026, 11, 28), date(2026, 11, 29)
+
+
+def em_partes(*partes: tuple[date, date, Resposta], **trocas: Any) -> dict[str, Any]:
+    lista = {(ini, fim): [resposta] for ini, fim, resposta in partes}
+    return {
+        "listas": {"9001": lista, "9002": {(NOV, DEZ): [erro(400, VAZIO)]}},
+        "periodo": (NOV, DEZ),
+        **trocas,
+    }
+
+
+def test_apolice_em_duas_partes_conta_uma_vez() -> None:
+    pacote = montar(**em_partes((NOV, MEIO, ok("lista")), (SEGUINTE, DEZ, ok("lista"))))
+    assert pacote["listadas"] == montar()["listadas"]
+    assert pacote["listadas"][NUM]["listada_em"] == ["9001"]
+    outra = ok("lista", ("2026-01-10", "2026-01-11"))
+    diferente = em_partes((NOV, MEIO, ok("lista")), (SEGUINTE, DEZ, outra))
+    assert falha(**diferente) == "apolice_repetida"
+
+
+@pytest.mark.parametrize(
+    "periodos",
+    [
+        [],
+        [(NOV, MEIO)],  # falta o fim
+        [(SEGUINTE, DEZ)],  # falta o começo
+        [(NOV, MEIO), (date(2026, 11, 30), DEZ)],  # buraco de um dia
+        [(NOV, SEGUINTE), (SEGUINTE, DEZ)],  # sobreposição
+        [(NOV, date(2026, 12, 27))],  # passa do período
+    ],
+)
+def test_partes_que_nao_cobrem_o_periodo_recusam(periodos: list[tuple[date, date]]) -> None:
+    partes = [(ini, fim, erro(400, VAZIO)) for ini, fim in periodos]
+    assert falha(**em_partes(*partes, apolices={})) == "resposta_faltando"
+
+
+def test_cada_parte_exige_todas_as_paginas() -> None:
+    duas = ok("lista", ('"NumeroTotalPaginas": 1', '"NumeroTotalPaginas": 2'))
+    partes = em_partes((NOV, MEIO, duas), (SEGUINTE, DEZ, erro(400, VAZIO)))
+    assert falha(**partes) == "paginacao_incompleta"
+
+
+def test_teto_no_meio_das_listas_aceita_parte_faltando_e_avisa() -> None:
+    cortado = em_partes((NOV, MEIO, ok("lista")), incompleta=True, listas_cortadas=True)
+    del cortado["listas"]["9002"]
+    pacote = montar(**cortado)
+    assert pacote["listas_cortadas"] is True and list(pacote["listadas"]) == [NUM]
 
 
 def test_pagina_vazia_so_vale_no_fim() -> None:
