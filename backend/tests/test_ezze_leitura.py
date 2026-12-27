@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import date
@@ -232,6 +233,182 @@ def test_sem_resposta_e_tempo_esgotado(
     portal.ganchos[rota] = lambda corpo: "sem_resposta"
     resumo, pacote = rodar()
     assert resumo["codigo"] == pacote["falha"] == "tempo_esgotado"
+    por_tentativa = 2 if rota == PARCELAS else 1  # a tela pede as dos dois endossos juntas
+    assert (resumo["repetidas"], portal.contar()[rota]) == (2, 3 * por_tentativa)
+
+
+def sem_resposta(
+    quando: Callable[[dict[str, Any]], bool] = lambda corpo: True, vezes: int = 1
+) -> Callable[[dict[str, Any]], str | None]:
+    """Gancho: as primeiras `vezes` chamadas que `quando` aceita ficam sem resposta."""
+    feitas: list[int] = []
+
+    def gancho(corpo: dict[str, Any]) -> str | None:
+        if len(feitas) < vezes and quando(corpo):
+            feitas.append(1)
+            return "sem_resposta"
+        return None
+
+    return gancho
+
+
+def de_novo(rodar: Rodar, *args: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Outra rodada no mesmo teste; o pacote sai sem a hora, para comparar."""
+    for arquivo in leitura.PASTA.glob("*.json"):
+        arquivo.unlink()
+    resumo, pacote = rodar(*args)
+    del pacote["coletada_em"]
+    return resumo, pacote
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize(
+    ("rota", "quando", "cortada"),
+    [
+        (LISTA, lambda c: True, False),
+        (LISTA, lambda c: c.get("NumeroPagina") == 2, False),
+        (LISTA, lambda c: c["DataInicio"][:10] > "2026-11-01", True),  # metade da divisão
+        (DETALHE, lambda c: c["NumeroApolice"] == numero(2), False),
+        (ENDOSSOS, lambda c: c["NumeroApolice"] == numero(2), False),
+        (PARCELAS, lambda c: c["IdEndosso"] == 21, False),  # o segundo endosso da apólice
+    ],
+    ids=["lista", "pagina_seguinte", "divisao", "apolice", "endossos", "parcelas"],
+)
+def test_sem_resposta_uma_vez_repete_o_passo_e_o_pacote_e_o_mesmo(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    monkeypatch: pytest.MonkeyPatch,
+    rota: str,
+    quando: Callable[[dict[str, Any]], bool],
+    cortada: bool,
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 1.5)
+    portal.por_pagina = 2
+    if cortada:
+        pagina.evaluate("() => { visiveis = 1 }")
+    _, inteiro = de_novo(rodar)
+    if cortada:  # a volta à tela não recarrega a página: o corte continua
+        portal.pedidos.clear()
+    portal.ganchos[rota] = sem_resposta(quando)
+    resumo, pacote = de_novo(rodar)
+    assert (resumo["codigo"], resumo["repetidas"]) == ("ok", 1)
+    assert len(portal.presas) == 1
+    assert pacote == inteiro
+
+
+@pytest.mark.navegador
+def test_tela_que_nao_aparece_uma_vez_tambem_repete(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    pagina.set_default_timeout(1000)
+    vezes: list[int] = []
+
+    def sem_aba(corpo: dict[str, Any]) -> None:
+        if not vezes:
+            pagina.evaluate("() => document.querySelector('#aba').remove()")
+        vezes.append(1)
+
+    portal.ganchos[DETALHE] = sem_aba
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["apolices"], resumo["repetidas"]) == ("ok", 4, 1)
+
+
+@pytest.mark.navegador
+def test_limite_de_repeticoes_na_rodada(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Onze apólices, cada uma respondendo só na terceira vez: a 21ª repetição não sai."""
+    monkeypatch.setattr(leitura, "PRAZO_S", 0.8)
+    portal.apolices = {9001: [(numero(n), "2026-12-01") for n in range(1, 12)]}
+    vezes: Counter[str] = Counter()
+
+    def na_terceira(corpo: dict[str, Any]) -> str | None:
+        vezes[corpo["NumeroApolice"]] += 1
+        return "sem_resposta" if vezes[corpo["NumeroApolice"]] < 3 else None
+
+    portal.ganchos[DETALHE] = na_terceira
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "tempo_esgotado"
+    assert resumo["repetidas"] == 20
+    assert sum(vezes.values()) == 10 * 3 + 1
+
+
+@pytest.mark.navegador
+def test_consulta_perdida_conta_no_teto(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 0.8)
+    portal.ganchos[DETALHE] = sem_resposta()
+    resumo, _ = rodar("--teto", "7")
+    assert (resumo["codigo"], resumo["apolices"]) == ("incompleta", 0)
+    assert portal.contar()[DETALHE] == 1
+
+
+@pytest.mark.navegador
+def test_tentativas_do_mesmo_passo_contam_entre_blocos(
+    rodar: Rodar, portal: Portal, travas: Travas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 2)
+    monkeypatch.setattr(leitura, "ULTIMO_PASSO_S", 0)  # um passo por bloco
+    monkeypatch.setattr(leitura, "FIM_DO_BLOCO_S", 3)  # a repetição não cabe no mesmo bloco
+    portal.apolices = {9001: [(numero(1), "2026-12-01")]}
+    portal.ganchos[DETALHE] = lambda corpo: "sem_resposta"
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["repetidas"]) == ("tempo_esgotado", 2)
+    assert travas.blocos == 3 + 3  # as três listas e um bloco por tentativa
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("quando_chega", ["na_repeticao", "em_outra_apolice"])
+@pytest.mark.parametrize("rota", [LISTA, DETALHE])
+def test_resposta_atrasada_nao_entra(
+    rodar: Rodar,
+    portal: Portal,
+    monkeypatch: pytest.MonkeyPatch,
+    rota: str,
+    quando_chega: str,
+) -> None:
+    """A resposta da tentativa perdida chega, com outro conteúdo, antes da que vale."""
+    monkeypatch.setattr(leitura, "PRAZO_S", 1.5)
+    _, inteiro = de_novo(rodar)
+    portal.pedidos.clear()
+    errada = {"NumeroApolice": numero(99), "NomeProduto": "Outro", "NomeRamo": "Outro"}
+    errada |= {"DataEmissao": "2026-12-25", "NomeSegurado": SEGURADO}
+    objeto = {"Apolices": [errada], "Paginacao": [{"NumeroTotalPaginas": 1}]}
+    objeto |= {"DetalheApolice": [errada]}
+    chegou: list[int] = []
+
+    def chegar() -> None:
+        if not chegou:
+            chegou.append(1)
+            portal.presas[0].fulfill(
+                headers={"access-control-allow-origin": "*"},
+                content_type="application/json",
+                body=json.dumps({"codigoHttp": 200, "objetoRetorno": objeto}),
+            )
+
+    def perder_e_entregar(corpo: dict[str, Any]) -> str | None:
+        if not portal.presas:
+            return "sem_resposta"
+        if quando_chega == "na_repeticao":
+            chegar()
+        return None
+
+    def em_outra(corpo: dict[str, Any]) -> str | None:
+        # a apólice seguinte à primeira pedida; a lista perdida chega já com as apólices abertas
+        if portal.presas and corpo["NumeroApolice"] != portal.abertas()[0]:
+            chegar()
+        return None
+
+    portal.ganchos[rota] = perder_e_entregar
+    if quando_chega == "em_outra_apolice":
+        portal.ganchos[DETALHE] = em_outra
+        if rota == DETALHE:
+            portal.ganchos[DETALHE] = lambda c: perder_e_entregar(c) or em_outra(c)
+    resumo, pacote = de_novo(rodar)
+    assert chegou and (resumo["codigo"], resumo["repetidas"]) == ("ok", 1)
+    assert pacote == inteiro
 
 
 def test_prazo_da_resposta_e_30_segundos() -> None:
@@ -316,6 +493,7 @@ def test_corte_num_dia_so_e_falha(rodar: Rodar, portal: Portal, pagina: Page) ->
     cortar(portal, pagina, {n: "2026-12-01" for n in (1, 2, 3)})
     resumo, pacote = rodar()
     assert resumo["codigo"] == pacote["falha"] == "paginacao_incompleta"
+    assert resumo["repetidas"] == 0
     assert periodos(portal)[-1] == ("2026-12-01", "2026-12-01")
 
 
@@ -573,7 +751,7 @@ def test_detalhe_pedido_para_outra_corretora_nao_vale(
                 ? {...o, body: o.body.replace(/("CodigoPessoaCorretor":)\\d+/, '$19002')} : o) }"""
     )
     assert rodar()[0]["codigo"] == "tempo_esgotado"
-    assert len(portal.abertas()) == 1
+    assert len(portal.abertas()) == 3 and len(set(portal.abertas())) == 1
 
 
 @pytest.mark.navegador
@@ -582,6 +760,7 @@ def test_400_sem_mensagem_e_erro_nunca_zero(rodar: Rodar, portal: Portal, rota: 
     portal.ganchos[rota] = lambda corpo: (400, {"mensagemRetorno": "", "codigoHttp": 400})
     resumo, pacote = rodar()
     assert resumo["codigo"] == pacote["falha"] == "erro_portal"
+    assert (resumo["repetidas"], portal.contar()[rota]) == (0, 1)
     assert "listadas" not in pacote
 
 
@@ -993,7 +1172,7 @@ def test_uma_consulta_por_vez_com_pausa(
 def test_429_e_5xx_param_na_hora(rodar: Rodar, portal: Portal, status: int) -> None:
     portal.ganchos[LISTA] = lambda corpo: (status, {})
     resumo, pacote = rodar()
-    assert resumo["codigo"] == "erro_portal"
+    assert (resumo["codigo"], resumo["repetidas"]) == ("erro_portal", 0)
     assert portal.contar()[LISTA] == 1
     assert set(pacote) == {"versao", "falha", "coletada_em", "periodo_ini", "periodo_fim"}
 
@@ -1273,14 +1452,16 @@ def test_sessao_caida_no_meio_encerra_sem_login(
         return "sem_resposta"
 
     portal.ganchos[DETALHE] = cair
-    assert rodar()[0]["codigo"] == codigo
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["repetidas"]) == (codigo, 0)
     assert portal.outros == []
 
 
 @pytest.mark.navegador
 def test_401_e_sessao_caida(rodar: Rodar, portal: Portal) -> None:
     portal.ganchos[LISTA] = lambda corpo: (401, {})
-    assert rodar()[0]["codigo"] == "navegador_sem_login"
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["repetidas"]) == ("navegador_sem_login", 0)
 
 
 @pytest.mark.navegador
@@ -1299,7 +1480,8 @@ def test_tela_que_some_por_causa_da_guarda_diz_formato_novo(
         )
 
     portal.ganchos["obter-corretores-assessoria"] = cair
-    assert rodar()[0]["codigo"] == "formato_novo"
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["repetidas"]) == ("formato_novo", 0)
     assert portal.outros == []
 
 
@@ -1343,6 +1525,7 @@ def test_sinal_no_bloco_devolve_a_aba_e_gera_pacote(
     portal.ganchos[DETALHE] = parar
     resumo, pacote = rodar()
     assert resumo["codigo"] == pacote["falha"] == "interrompida"
+    assert resumo["repetidas"] == 0
     assert set(pacote) == {"versao", "falha", "coletada_em", "periodo_ini", "periodo_fim"}
     assert len(portal.abertas()) == 1
     assert pagina.url == f"{BASE}#/recibos"
@@ -1376,6 +1559,7 @@ def test_sinal_que_mata_o_driver_sai_como_interrompida(
         monkeypatch.setattr(listas, "ler_na_aba", soltar)
     resumo, pacote = rodar()
     assert resumo["codigo"] == pacote["falha"] == "interrompida"
+    assert resumo["repetidas"] == 0
 
 
 @pytest.mark.navegador

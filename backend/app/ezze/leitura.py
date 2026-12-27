@@ -50,6 +50,8 @@ PASTA = Path.home() / ".local/state/crm/ezze-coleta"
 TETO = 1500  # chamadas por rodada (regra 7)
 PAUSA_S: float = 2
 PRAZO_S: float = 30
+TENTATIVAS = 3  # do mesmo passo, quando o portal não responde (regra 7)
+REPETICOES = 20  # por rodada
 CORTE_S: float = 5  # paginador parado sem a página seguinte: a tela cortou a lista
 CLIQUE_S: float = 3  # para o botão da página seguinte aceitar o clique e a chamada sair
 # bloco de até 5 min (regra 9): depois de ULTIMO_PASSO_S nada novo começa; em FIM_DO_BLOCO_S o passo
@@ -555,6 +557,8 @@ class Rodada:
     chamadas: int = 0
     blocos: int = 0
     incompleta: bool = False
+    seguidas: int = 0  # tentativas perdidas do passo em curso, também entre blocos
+    repetidas: int = 0
     tela: _Tela | None = None  # a do bloco em curso
     erro: str | None = None  # causa já sabida, se soltar o Chrome também falhar
     encerrada: bool = False  # daqui em diante um sinal não interrompe: falta gravar o pacote
@@ -688,16 +692,35 @@ class Rodada:
         else:
             self.procuradas.update((pessoa, n) for n in consulta.antigas)
 
+    def _repetir(self, tela: _Tela, erro: Exception) -> None:
+        """Conta a tentativa perdida e manda remontar a tela; levanta o que não se repete."""
+        if tela.erro or (isinstance(erro, Falha) and str(erro) != "tempo_esgotado"):
+            raise erro
+        self.seguidas += 1
+        if self.seguidas >= TENTATIVAS or self.repetidas >= REPETICOES:
+            raise Falha("tempo_esgotado") from None
+        self.repetidas += 1
+        # sem a tela remontada, o que ficou da tentativa perdida poderia valer
+        tela.periodo = None
+
     def bloco(self, pagina: Page, inicio: float) -> bool:
         """Trabalha até o fim do bloco; True quando a rodada acabou."""
         self.blocos += 1
         self.tela = tela = _Tela(pagina, inicio + FIM_DO_BLOCO_S)
-        passos, falta = 0, True
+        passos, perdidas, falta = 0, 0, True
         try:
             with tela.ligada():
                 while falta and (not passos or time.monotonic() - inicio < ULTIMO_PASSO_S):
-                    self._passo(tela)
-                    passos += 1
+                    try:
+                        self._passo(tela)
+                    except (Falha, PlaywrightTimeout) as erro:
+                        self._repetir(tela, erro)
+                        perdidas += 1
+                        if self.corretoras is None:
+                            continue
+                    else:
+                        self.seguidas = 0
+                        passos += 1
                     falta = self._falta(self.chamadas + tela.chamadas)
         except Exception as erro:
             # a tela pode ter sumido por causa da guarda, ou o driver pelo sinal: a causa vem antes
@@ -705,7 +728,7 @@ class Rodada:
                 raise Falha(tela.erro) from None
             if not isinstance(erro, _FimDoBloco):
                 raise
-            if not passos:  # repetir daria no mesmo
+            if not passos and not perdidas:  # repetir daria no mesmo
                 raise Falha("tempo_esgotado") from None
         finally:
             self.erro = tela.erro
@@ -821,6 +844,7 @@ def main(argv: list[str] | None = None) -> int:
         "nao_encontradas": len(dados.get("refazer_nao_encontradas", [])),
         "chamadas": rodada.chamadas,
         "blocos": rodada.blocos,
+        "repetidas": rodada.repetidas,
     }
     print(json.dumps(resumo))
     for sinal, anterior in zip(sinais, antes, strict=True):
