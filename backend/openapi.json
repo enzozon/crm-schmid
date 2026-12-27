@@ -8554,7 +8554,7 @@
           "cadastros"
         ],
         "summary": "Descartar Ja Cadastrado",
-        "description": "Vale s\u00f3 para a marca atual: execu\u00e7\u00e3o ou sondagem posterior volta a bloquear o disparo.",
+        "description": "Vale s\u00f3 para a marca que o usu\u00e1rio viu: se ela mudou, nada \u00e9 descartado. Execu\u00e7\u00e3o ou\nsondagem posterior volta a bloquear o disparo.",
         "operationId": "descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post",
         "parameters": [
           {
@@ -22118,6 +22118,11 @@
       },
       "DescartarJaCadastrado": {
         "properties": {
+          "marca": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Marca"
+          },
           "motivo": {
             "type": "string",
             "maxLength": 300,
@@ -22129,6 +22134,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "marca",
           "motivo"
         ],
         "title": "DescartarJaCadastrado"
@@ -22139,7 +22145,8 @@
             "type": "string",
             "enum": [
               "sem_marca_ja_cadastrado",
-              "execucao_em_andamento"
+              "execucao_em_andamento",
+              "marca_mudou"
             ],
             "title": "Detail"
           }
@@ -31539,6 +31546,27 @@
             },
             "type": "array",
             "title": "Historico"
+          },
+          "marca_ja_cadastrado": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marca Ja Cadastrado"
+          },
+          "sondagem_descartada": {
+            "type": "boolean",
+            "title": "Sondagem Descartada",
+            "default": false
+          },
+          "robo_sem_marca": {
+            "type": "boolean",
+            "title": "Robo Sem Marca",
+            "default": false
           }
         },
         "type": "object",

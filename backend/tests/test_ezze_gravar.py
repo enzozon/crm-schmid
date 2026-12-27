@@ -25,10 +25,17 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 from app import cli
 from app.ezze import gravar as gravador
 from app.ezze import leitura as leitor
+from app.ezze import rotas
 from app.ezze.coletor import Resposta, RespostasApolice, _corretoras
 from app.ezze.leitura import Conhecida, Conhecidas, Rodada, ler_conhecidas
 from app.robos import avisos
-from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
+from tests.conftest import (
+    criar_inquilino,
+    criar_sessao,
+    criar_usuario,
+    logar,
+    novo_cliente,
+)
 from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, inserir_corretor
 
@@ -1257,3 +1264,34 @@ def test_migracao_0121_aceita_ezze_nos_avisos(owner_engine: Engine, tenant: uuid
         sobe = _alembic("upgrade", "head")
     assert sobe.returncode == 0, sobe.stderr
     inserir()
+
+
+def sem_parcelas(*ids: int) -> dict[str, Any]:
+    """Apólice de dois endossos em que as parcelas de `ids` respondem como o portal: 400."""
+    a = ap(endossos=((0, "Apólice", 300.3, (300.3,)), (3, "Cobrança", 10, (10,))))
+    corpo = {"mensagemRetorno": "Não existem parcelas para serem listadas.", "codigoHttp": 400}
+    for i in ids:
+        a["respostas"].parcelas[i] = Resposta(400, json.dumps(corpo))
+    return a
+
+
+def test_endosso_sem_parcela_grava_e_a_rota_devolve(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codigo, saida = gravar(pacote(sem_parcelas(7003)))
+    assert (codigo, saida["contagens"]["endossos_divergentes"]) == (0, 1)
+
+    monkeypatch.setattr(rotas, "_hoje", lambda: DIA)
+    criar_usuario(owner_engine, tenant, "gestora@exemplo.test", "gestor")
+    cliente = logar(novo_cliente(), "gestora@exemplo.test")
+    r = cliente.get("/producao/ezze/apolices?mes=2026-12")
+    assert r.status_code == 200, r.text
+    [a] = r.json()["apolices"]
+    assert [(len(e["parcelas"]), e["diverge"]) for e in a["endossos"]] == [(1, False), (0, True)]
+
+
+def test_endosso_sem_parcela_so_cria_versao_quando_muda(gravar: Any) -> None:
+    gravar(pacote(sem_parcelas(7003)))
+    for dia, ids, alteradas in ((1, (7003,), 0), (2, (), 1), (3, (7003,), 1), (4, (7003,), 0)):
+        _, saida = gravar(pacote(sem_parcelas(*ids), dia=depois(dia)))
+        assert saida["contagens"]["alteradas"] == alteradas

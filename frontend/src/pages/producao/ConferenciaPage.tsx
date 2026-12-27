@@ -9,9 +9,9 @@ import '../../components/producao/conferencia/conferencia.css';
 import { ConfirmarMetas } from '../../components/producao/conferencia/ConfirmarMetas';
 import { Decisoes } from '../../components/producao/conferencia/Decisoes';
 import { Detalhe, Linha } from '../../components/producao/conferencia/Detalhe';
-import { Folha } from '../../components/producao/conferencia/Folha';
-import { Numero } from '../../components/producao/conferencia/Numero';
-import { Sanfona, type ItemSanfona } from '../../components/producao/conferencia/Sanfona';
+import { Folha } from '../../components/comum/Folha';
+import { Numero } from '../../components/comum/Numero';
+import { Sanfona, type ItemSanfona } from '../../components/comum/Sanfona';
 import {
   centavos,
   comPonto,
@@ -157,7 +157,7 @@ export function ConferenciaPage() {
     andar(s, { feito: 'Metas atualizadas' });
     // O botão que abriu a confirmação some: o foco vai para a folha, se aberta, ou para o resultado.
     requestAnimationFrame(() => {
-      const naFolha = document.querySelector<HTMLElement>('.conf-folha[open] .conf-fechar');
+      const naFolha = document.querySelector<HTMLElement>('.peca-folha[open] .conf-fechar');
       (naFolha ?? resultado.current)?.focus({ preventScroll: true });
     });
     try {
@@ -183,9 +183,9 @@ export function ConferenciaPage() {
     </Linha>;
   });
   const itens: ItemSanfona[] = [
-    { id: 'batem', estado: 'bate', titulo: `${batem.length} ${batem.length === 1 ? 'bate' : 'batem'}`, lista: batem },
-    { id: 'faltam', estado: 'falta_conferir', titulo: `${faltam.length} ${faltam.length === 1 ? 'falta' : 'faltam'} conferir`, lista: faltam },
-    { id: 'fora', estado: 'fora', titulo: `${fora.length} fora da conta`, lista: fora },
+    { id: 'batem', estado: 'ok' as const, titulo: `${batem.length} ${batem.length === 1 ? 'bate' : 'batem'}`, lista: batem },
+    { id: 'faltam', estado: 'espera' as const, titulo: `${faltam.length} ${faltam.length === 1 ? 'falta' : 'faltam'} conferir`, lista: faltam },
+    { id: 'fora', estado: 'fora' as const, titulo: `${fora.length} fora da conta`, lista: fora },
   ].filter((i) => i.lista.length > 0).map(({ lista, ...i }) => ({ ...i, conteudo: linhas(lista) }));
 
   // No computador o painel ao lado nunca fica vazio: sem escolha, mostra o primeiro problema da lista.
