@@ -1,26 +1,23 @@
 import { useEffect, useState } from 'react';
 import { getHealth } from '../api/client';
-import { PAPEL_LABEL } from '../api/types';
+import { isPapelInterno, PAPEL_LABEL } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { useResumoAlertas } from '../components/alertas/alertas';
 import { AppShell } from '../components/AppShell';
-import { IconAlert } from '../components/Icons';
+import { Decisoes, type ItemDecisao } from '../components/comum/Decisoes';
+import { IconAlert, IconBarChart, IconBriefcase, IconUsers } from '../components/Icons';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useInativacoesPendentes } from '../hooks/useInativacoesPendentes';
 import { useLembreteJustos } from '../hooks/useLembreteJustos';
 import { Link } from '../router';
+import './HomePage.css';
 
 type ApiStatus = 'loading' | 'ok' | 'error';
 
 const STATUS_LABEL: Record<ApiStatus, string> = {
-  loading: 'Verificando…',
-  ok: 'API: ok',
-  error: 'API indisponível',
-};
-
-const STATUS_BADGE_CLASS: Record<ApiStatus, string> = {
-  loading: 'badge badge-neutral',
-  ok: 'badge badge-success',
-  error: 'badge badge-error',
+  loading: 'Verificando o sistema…',
+  ok: 'Sistema funcionando',
+  error: 'Sistema fora do ar',
 };
 
 export function HomePage() {
@@ -30,6 +27,7 @@ export function HomePage() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>('loading');
   const inativacoesPendentes = useInativacoesPendentes();
   const justosPendentes = useLembreteJustos();
+  const alertas = useResumoAlertas(isPapelInterno(user?.papel));
 
   useEffect(() => {
     let active = true;
@@ -55,125 +53,104 @@ export function HomePage() {
     return null;
   }
 
+  const avisos: ItemDecisao[] = [];
+  if (inativacoesPendentes > 0) {
+    avisos.push({
+      id: 'inativacoes',
+      titulo: `${inativacoesPendentes} ${inativacoesPendentes === 1 ? 'corretora' : 'corretoras'} com situação irregular na Receita para conferir`,
+      texto: 'Veja cada uma e decida se ela sai da base ativa.',
+      acoes: (
+        <Link to="/base-corretores/inativacoes" className="btn btn-primary">
+          Conferir
+        </Link>
+      ),
+    });
+  }
+  if (justosPendentes > 0) {
+    avisos.push({
+      id: 'justos',
+      titulo: 'A produção da Justos ainda não foi publicada nas Metas',
+      texto: 'O mês está acabando.',
+      acoes: (
+        <Link to="/producao/justos" className="btn btn-primary">
+          Abrir a Justos
+        </Link>
+      ),
+    });
+  }
+  if (alertas && alertas.abertos > 0) {
+    const { abertos, urgentes } = alertas;
+    avisos.push({
+      id: 'alertas',
+      titulo: `${abertos} ${abertos === 1 ? 'alerta aberto' : 'alertas abertos'}`,
+      texto:
+        urgentes > 0
+          ? `${urgentes} ${urgentes === 1 ? 'é urgente' : 'são urgentes'}.`
+          : 'Nenhum deles é urgente.',
+      acoes: (
+        <Link to="/alertas" className="btn btn-secondary">
+          Ver alertas
+        </Link>
+      ),
+    });
+  }
+
+  const atalhos = [
+    { to: '/corretores', icone: IconBriefcase, nome: 'Carteira de corretores', texto: 'Parceiros, etapas, conversas e cadastro.' },
+    { to: '/producao', icone: IconBarChart, nome: 'Produção', texto: 'Vendas e metas por seguradora.' },
+    ...(user.papel === 'gestor'
+      ? [{ to: '/usuarios', icone: IconUsers, nome: 'Usuários', texto: 'Convites, acessos e papéis da equipe.' }]
+      : []),
+  ];
+
   return (
     <AppShell sectionTitle="Início">
-      <section className="hero-banner" aria-labelledby="home-heading">
-        <div className="hero-inner">
-          <div>
-            <div className="hero-eyebrow">
-              <span className="hero-eyebrow-dot" aria-hidden="true" />
-              <span>Schmid Corretora · {PAPEL_LABEL[user.papel]}</span>
-            </div>
-            <h1 id="home-heading" className="hero-title">
-              Olá, {user.nome}
-            </h1>
-            <p className="hero-subtitle">
-              Bem-vindo ao CRM Schmid. Use a navegação lateral para acessar os módulos
-              liberados para o seu perfil.
-            </p>
+      <div className="inicio">
+        <header className="inicio-topo">
+          <h1>Olá, {user.nome}</h1>
+          <p>Schmid Corretora · {PAPEL_LABEL[user.papel]}</p>
+        </header>
+
+        {apiStatus === 'error' ? (
+          <div className="alert alert-error" role="alert">
+            {IconAlert}
+            <span>Não consegui falar com o sistema. Recarregue a página em alguns minutos.</span>
           </div>
-        </div>
-      </section>
-
-      {inativacoesPendentes > 0 ? (
-        <div
-          className="alert alert-warn"
-          role="status"
-          style={{ marginBottom: '18px', alignItems: 'center' }}
-        >
-          {IconAlert}
-          <span style={{ flex: 1, minWidth: 0 }}>
-            {inativacoesPendentes}{' '}
-            {inativacoesPendentes === 1 ? 'corretora' : 'corretoras'} com situação irregular na
-            Receita para conferir
-          </span>
-          <Link to="/base-corretores/inativacoes" className="btn btn-secondary btn-sm">
-            Conferir
-          </Link>
-        </div>
-      ) : null}
-
-      {justosPendentes > 0 ? (
-        <div
-          className="alert alert-warn"
-          role="status"
-          style={{ marginBottom: '18px', alignItems: 'center' }}
-        >
-          {IconAlert}
-          <span style={{ flex: 1, minWidth: 0 }}>
-            O mês está acabando e a produção da Justos ainda não foi publicada nas Metas
-          </span>
-          <Link to="/producao/justos" className="btn btn-secondary btn-sm">
-            Abrir a Justos
-          </Link>
-        </div>
-      ) : null}
-
-      <div className="home-cards">
-        <section className="surface-card" aria-labelledby="atalho-carteira-titulo">
-          <h2 id="atalho-carteira-titulo" className="surface-card-title">
-            Carteira de corretores
-          </h2>
-          <p className="surface-card-desc">
-            Acompanhe corretores parceiros, etapas do pipeline, interações e dados cadastrais.
-          </p>
-          <div>
-            <Link to="/corretores" className="btn btn-primary btn-sm">
-              Abrir carteira
-            </Link>
-          </div>
-        </section>
-
-        <section className="surface-card" aria-labelledby="atalho-producao-titulo">
-          <h2 id="atalho-producao-titulo" className="surface-card-title">
-            Produção
-          </h2>
-          <p className="surface-card-desc">
-            Escolha a seguradora (Bradesco ou Justos) para consultar realizado, metas e
-            indicadores de produção.
-          </p>
-          <div>
-            <Link to="/producao" className="btn btn-primary btn-sm">
-              Abrir produção
-            </Link>
-          </div>
-        </section>
-
-        {user.papel === 'gestor' ? (
-          <section className="surface-card" aria-labelledby="atalho-usuarios-titulo">
-            <h2 id="atalho-usuarios-titulo" className="surface-card-title">
-              Gestão de usuários
-            </h2>
-            <p className="surface-card-desc">
-              Convide novos integrantes, reemita links pendentes, redefina acessos e
-              ajuste papéis da equipe interna.
-            </p>
-            <div>
-              <Link to="/usuarios" className="btn btn-primary btn-sm">
-                Abrir usuários
-              </Link>
-            </div>
-          </section>
         ) : null}
 
-        <section className="surface-card" aria-labelledby="status-api-titulo">
-          <h2 id="status-api-titulo" className="surface-card-title">
-            Status da integração
-          </h2>
-          <p className="surface-card-desc">
-            Conectividade atual com o serviço interno do CRM.
-          </p>
-          <div>
-            <span
-              role="status"
-              aria-live="polite"
-              className={STATUS_BADGE_CLASS[apiStatus]}
-            >
-              <span className="badge-dot" aria-hidden="true" />
-              <span>{STATUS_LABEL[apiStatus]}</span>
-            </span>
-          </div>
-        </section>
+        <div className={avisos.length > 0 ? 'inicio-colunas' : undefined}>
+          {/* Sem item o bloco some: os avisos não distinguem "nada" de "não consegui ler". */}
+          {avisos.length > 0 ? (
+            <Decisoes
+              rotulo="Avisos"
+              titulo={avisos.length === 1 ? '1 aviso para você' : `${avisos.length} avisos para você`}
+              vazio=""
+              itens={avisos}
+            />
+          ) : null}
+
+          <nav className="inicio-atalhos" aria-labelledby="atalhos-titulo">
+            <h2 id="atalhos-titulo">Ir para</h2>
+            <ul>
+              {atalhos.map((a) => (
+                <li key={a.to}>
+                  <Link to={a.to}>
+                    {a.icone}
+                    <span>
+                      <strong>{a.nome}</strong>
+                      <small>{a.texto}</small>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+
+        <p className="inicio-estado" data-estado={apiStatus} role="status">
+          <i aria-hidden="true" />
+          {STATUS_LABEL[apiStatus]}
+        </p>
       </div>
     </AppShell>
   );
