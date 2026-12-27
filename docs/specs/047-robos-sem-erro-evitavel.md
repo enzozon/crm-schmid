@@ -50,12 +50,19 @@ O descarte da marca "já cadastrado" (#546, migração 0107) fica em
 `cadastro_marcas_descartadas`, preso à execução ou à sondagem que gerou a marca. Só
 `cadastro_pares_ja_cadastrado()` decide se há marca ativa; um resultado posterior volta a bloquear.
 
+Na tela do pedido (#550), gestor e administrativo descartam a marca que viram: o pedido traz
+`marca_ja_cadastrado` (texto opaco) e o POST a devolve. A rota toma a trava de CNPJ e lê, compara
+e descarta num só retrato (REPEATABLE READ); marca diferente ou par alterado no meio responde 409
+`marca_mudou`. Sem marca ativa, o selo da sondagem, o do robô e o contador "Em revisão" deixam de
+mostrá-la. Limite: em par concluído, recusado ou cancelado a função não lista marcas, e o que foi
+descartado volta a aparecer como antes; o comercial continua vendo o selo da sondagem.
+
 ## Contrato da API
 | Método | Rota | Permissão | Response | Erros |
 |---|---|---|---|---|
 | GET | `/cadastros/pares/{id}/robo/conferencia` | a mesma do disparo | `{pronto, faltas: [{codigo, rotulo, onde}]}` | 404 fora do RLS, 403 sem permissão, 503 conferência indisponível |
 | POST | disparo atual, individual e em lote | a atual | acrescenta `faltas` nos ignorados com motivo `falta_dado` | os atuais |
-| POST | `/cadastros/pares/{id}/ja-cadastrado/descartar` | gestor e administrativo | 204, corpo `{motivo}` | 404, 403, 422, 409 `sem_marca_ja_cadastrado` ou `execucao_em_andamento` |
+| POST | `/cadastros/pares/{id}/ja-cadastrado/descartar` | gestor e administrativo | 204, corpo `{motivo, marca}` | 404, 403, 422, 409 `sem_marca_ja_cadastrado`, `execucao_em_andamento` ou `marca_mudou` |
 
 As faltas nunca trazem o valor do campo. `onde` indica a seção e, quando
 disponível, o campo ou tipo de documento, como `pedido.cep` ou

@@ -13,9 +13,18 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.auth.deps import DbDep, UsuarioAtual, exige_papel, token_do_cookie, usuario_atual
+from app.auth.deps import (
+    DbDep,
+    UsuarioAtual,
+    exige_papel,
+    fixar_identidade,
+    token_do_cookie,
+    usuario_atual,
+)
+from app.auth.seguranca import hash_token
 from app.cadastros import consultas as q
 from app.cadastros import dashboard, equipe, funil
 from app.cadastros import schemas as s
@@ -23,6 +32,7 @@ from app.cadastros.disparo import enfileirar, recusa_robo
 from app.cadastros.documentos import LINKS
 from app.cadastros.leitura_pdf import TIPOS as TIPOS_LEGIVEIS
 from app.cadastros.leitura_pdf import Ilegivel, Ocupado, SemTexto
+from app.db import get_engine
 from app.publico import cep as consulta_cep
 from app.publico import documentos as docs
 from app.publico.config import get_publico_settings
@@ -501,6 +511,47 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
             return JSONResponse(status_code=409, content={"detail": codigo})
 
 
+def _sessao_retrato(
+    id: UUID, request: Request, db: DbDep, usuario: InternoDep
+) -> Iterator[Session]:
+    """Transação REPEATABLE READ (#550): a marca comparada é a mesma que a função descarta.
+
+    A trava de CNPJ (a mesma do disparo e da função) é tomada na própria conexão e antes do
+    retrato: sem isso um disparo ou outro descarte confirmado durante a espera ficaria invisível.
+    """
+    token = token_do_cookie(request)
+    assert token is not None  # InternoDep já validou a sessão
+    chave = db.execute(
+        text(
+            "SELECT format('cadastro:%s:%s', tenant_id, cnpj) FROM pedido_seguradoras"
+            " WHERE id = :id"
+        ),
+        {"id": id},
+    ).scalar_one_or_none()
+    engine = get_engine().execution_options(isolation_level="REPEATABLE READ")
+    with engine.connect() as conn:
+        if chave is not None:
+            conn.execute(text("SELECT pg_advisory_lock(hashtextextended(:c, 0))"), {"c": chave})
+            conn.commit()
+        try:
+            with Session(bind=conn) as sessao:
+                fixar_identidade(
+                    sessao, usuario.tenant_id, usuario.id, hash_token(token), usuario.papel
+                )
+                yield sessao
+                sessao.commit()
+        finally:
+            if chave is not None:
+                conn.rollback()
+                conn.execute(
+                    text("SELECT pg_advisory_unlock(hashtextextended(:c, 0))"), {"c": chave}
+                )
+                conn.commit()
+
+
+RetratoDep = Annotated[Session, Depends(_sessao_retrato, scope="function")]
+
+
 @router.post(
     "/pares/{id}/ja-cadastrado/descartar",
     dependencies=[Depends(_edita_par)],
@@ -509,16 +560,32 @@ def disparar_robo(id: UUID, db: DbDep) -> s.RoboDisparado | JSONResponse:
     responses={404: {}, 409: {"model": s.DescarteRecusado}},
 )
 def descartar_ja_cadastrado(
-    id: UUID, dados: s.DescartarJaCadastrado, db: DbDep
+    id: UUID, dados: s.DescartarJaCadastrado, db: RetratoDep
 ) -> JSONResponse | None:
-    """Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo."""
+    """Vale só para a marca que o usuário viu: se ela mudou, nada é descartado. Execução ou
+    sondagem posterior volta a bloquear o disparo."""
+    mudou = JSONResponse(status_code=409, content={"detail": "marca_mudou"})
     with erros_cadastro(campo="motivo"):
         try:
+            atual = db.execute(
+                text(
+                    f"SELECT {q.MARCA_JA_CADASTRADO} FROM cadastro_pares_ja_cadastrado()"
+                    " WHERE par_id = :id"
+                ),
+                {"id": id},
+            ).scalar_one_or_none()
+            # sem marca: a função dá a recusa certa (sem marca, em andamento, 404)
+            if atual is not None and atual != dados.marca:
+                db.rollback()
+                return mudou
             db.execute(
                 text("SELECT cadastro_descartar_ja_cadastrado(:id, :motivo)"),
                 {"id": id, "motivo": dados.motivo},
             )
         except DBAPIError as erro:
+            if getattr(erro.orig, "sqlstate", None) == "40001":  # o par mudou depois do retrato
+                db.rollback()
+                return mudou
             codigo = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
             if codigo not in get_args(s.DescarteRecusado.model_fields["detail"].annotation):
                 raise
