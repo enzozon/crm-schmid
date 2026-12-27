@@ -41,7 +41,7 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 
 ### "Não existe registro"
 11. HTTP 400 **com** a mensagem "Não existe registro" na consulta de lista é corretora sem apólice no período: zero linhas, sem erro.
-12. Qualquer outro 400, corpo ilegível, 401/403, 5xx ou tempo esgotado é falha. Nunca vira zero.
+12. HTTP 400 **com** a mensagem "Não existem parcelas para serem listadas." na consulta de parcelas é endosso sem parcela: lista vazia. O valor continua o `ValorTotal` do endosso; diferente de zero, sai "diverge" (regra 16). Qualquer outro 400, corpo ilegível, 401/403, 5xx ou tempo esgotado é falha. Nunca vira zero.
 13. Se todas as corretoras voltarem vazias num período em que o CRM já tem apólice, a rodada é recusada (`portal_vazio`).
 
 ### Conferência antes de gravar
@@ -125,7 +125,7 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 - Todas as chamadas são POST com JSON; a resposta é `{mensagemRetorno, objetoRetorno, codigoHttp}`. Datas são texto `AAAA-MM-DD`; valores são número JSON.
 - `NumeroApolice` vem como texto na lista e como número em `obter-corretores-apolice`.
 - As parcelas são pedidas por `IdEndosso`: uma chamada por endosso.
-- HTTP 400 "Não existe registro para ser apresentado pelo filtro informado!" é lista sem apólice. `listar-endossos` também deu 400 sem mensagem quando a tela foi trocada no meio: é falha.
+- HTTP 400 "Não existe registro para ser apresentado pelo filtro informado!" é lista sem apólice. `listar-todas-parcelas-endossos` devolve 400 "Não existem parcelas para serem listadas." em endosso sem parcela (visto em 27/12). `listar-endossos` também deu 400 sem mensagem quando a tela foi trocada no meio: é falha.
 - Vistos: `DescricaoStatus` "Emitida", `SituacaoParcela` "Pendente", `TipoComissao` "Corretagem".
 - Nas apólices abertas, a soma das parcelas foi igual ao `ValorTotal` do endosso, e este ao da apólice.
 - A consulta foi feita só pela tela, com a sessão aberta. O detalhe pode demorar: usar espera de 15 s.

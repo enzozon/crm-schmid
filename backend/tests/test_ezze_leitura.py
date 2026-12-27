@@ -1546,3 +1546,14 @@ def test_roda_sem_credencial_de_banco() -> None:
     )
     assert saida.returncode == 0, saida.stderr
     assert "--conhecidas" in saida.stdout
+
+
+@pytest.mark.navegador
+def test_endosso_sem_parcela_no_meio_nao_derruba_a_rodada(rodar: Rodar, portal: Portal) -> None:
+    sem = 21  # endosso 1 da apólice 2
+    corpo_400 = {"mensagemRetorno": "Não existem parcelas para serem listadas.", "codigoHttp": 400}
+    portal.ganchos[PARCELAS] = lambda c: (400, corpo_400) if c["IdEndosso"] == sem else None
+    resumo, pacote = rodar()
+    assert (resumo["codigo"], resumo["apolices"], resumo["endossos"]) == ("ok", 4, 8)
+    endossos = pacote["apolices"][numero(2)]["endossos"]
+    assert [(len(e["parcelas"]), e["diverge"]) for e in endossos] == [(1, False), (0, True)]
