@@ -48,6 +48,7 @@
 .peca-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 @keyframes peca-surge { from { opacity: 0; transform: scale(0.6); } }
 
+/* Sanfona e folha: a partir do comportamento do beUI (MIT, ver LICENCAS.md) */
 .peca-sanfona-item { overflow: hidden; background: var(--bg-surface); }
 .peca-sanfona-item h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
 .peca-sanfona-item h2 button {

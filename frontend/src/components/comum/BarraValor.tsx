@@ -30,7 +30,7 @@ export function repartir(valores: number[], barras = BARRAS): number[] {
 
 /** `estados` dá a ordem das barras e a legenda; `titulo` e `coluna` nomeiam a tabela do leitor de tela. */
 export function BarraValor({ itens, estados, titulo, coluna }: {
-  itens: ItemBarra[]; estados: readonly { id: Estado; rotulo: string }[]; titulo: string; coluna: string;
+  itens: ItemBarra[]; estados: readonly { id: Exclude<Estado, 'fora'>; rotulo: string }[]; titulo: string; coluna: string;
 }) {
   const [foco, setFoco] = useState<string | null>(null);
   const contam = estados.flatMap((e) =>

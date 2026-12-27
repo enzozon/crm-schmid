@@ -1,6 +1,6 @@
 # Licenças de terceiros desta pasta
 
-`Decisoes.tsx` e os estilos `peca-decisoes`, `peca-decisao`, `peca-glifo` e `peca-corte` de `comum.css` são adaptados do componente Decision Inbox (clean) do affectUI, https://github.com/flohoeller/affectui.
+`Decisoes.tsx` e os estilos `peca-decisoes`, `peca-decisao`, `peca-glifo`, `peca-corte`, `peca-acoes` e a animação `peca-surge` de `comum.css` são adaptados do componente Decision Inbox (clean) do affectUI, https://github.com/flohoeller/affectui.
 
 MIT License
 

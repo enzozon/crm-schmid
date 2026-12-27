@@ -15,9 +15,10 @@ A tradução do domínio para rótulo, tom e texto fica na pasta da tela (ex.: `
   <BarraValor titulo="Horas por projeto" coluna="Projeto" estados={[{ id: 'ok', rotulo: 'Entregue' }]}
     itens={[{ id: 'a', nome: 'Projeto Alfa', estado: 'ok', valor: 3, texto: '3 h' }]} />
   ```
-- `valor` é inteiro (centavos, minutos); `estados` dá a ordem das barras e a legenda.
+- `valor` é inteiro (centavos, minutos); `estados` dá a ordem das barras e a legenda, e não aceita `fora` (a barra não desenha esse tom).
 - Acessibilidade: a barra é escondida do leitor de tela, que recebe uma tabela com nome, situação e valor.
-  A situação aparece escrita na legenda, não só na cor.
+  Na tela, cada trecho só se liga à legenda pela cor, e o nome do item só aparece com mouse ou toque: mostre a
+  mesma informação em texto visível ao lado (na conferência, as decisões e a sanfona).
 
 ## Decisoes: o que espera a pessoa
 - Use quando cada item pede uma ação ou uma olhada. Não use como lista informativa nem histórico.
