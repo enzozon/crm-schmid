@@ -82,7 +82,7 @@ def _interpretar(d: dict[str, Any]) -> DadosReceita:
         situacao = d.get("situacao")
     a, b, c, e, f = (_texto(d.get(k)) for k in chaves)
     logradouro, tipo = _texto(d.get("logradouro")), _texto(d.get("descricao_tipo_de_logradouro"))
-    if tipo and logradouro and not logradouro.upper().startswith(tipo.upper()):
+    if tipo and logradouro and not f"{logradouro} ".upper().startswith(f"{tipo} ".upper()):
         logradouro = f"{tipo} {logradouro}"  # a BrasilAPI separa o tipo; a ReceitaWS não
     cep = re.sub(r"\D", "", _texto(d.get("cep")) or "")
     return DadosReceita(

@@ -70,6 +70,10 @@ def test_grava_cache_e_normaliza_situacao(tmp_path: Path) -> None:
             ("RUA FICTICIA", None, "29050100"),
         ),
         (
+            {**BRASIL, "descricao_tipo_de_logradouro": "RUA", "logradouro": "RUANDA"},
+            ("RUA RUANDA", None, None),
+        ),
+        (
             {**BRASIL, "descricao_tipo_de_logradouro": "RUA", "logradouro": "", "cep": "290"},
             (None, None, None),
         ),
