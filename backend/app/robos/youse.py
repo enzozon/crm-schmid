@@ -473,8 +473,9 @@ def _renova_no_cognito(request: Request) -> bool:
         len(chaves) == len(corpo) + len(parametros)
         and corpo["AuthFlow"] == "REFRESH_TOKEN_AUTH"
         and isinstance(corpo["ClientId"], str)
-        and "REFRESH_TOKEN" in parametros
-        and all(isinstance(v, str) for v in parametros.values())
+        and isinstance(parametros.get("REFRESH_TOKEN"), str)
+        # o portal manda DEVICE_KEY null quando o aparelho não está registrado
+        and isinstance(parametros.get("DEVICE_KEY"), str | None)
     )
 
 

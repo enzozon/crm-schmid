@@ -1268,6 +1268,9 @@ class _Rota:
     [
         (_cognito(), True),
         (_cognito(RENOVA | {"AuthParameters": SO_TOKEN}), True),
+        # o portal manda null quando o aparelho não está registrado
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"DEVICE_KEY": None}}), True),
+        (_cognito(RENOVA | {"AuthParameters": {"REFRESH_TOKEN": None}}), False),
         # endereço
         (_cognito(url=COGNITO.replace("https", "http")), False),
         (_cognito(url=COGNITO.replace("sa-east-1", "us-east-1")), False),
