@@ -27,6 +27,7 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 
 ### Valor
 - O valor da apólice é a **soma do `ValorTotal` dos endossos** (`valor_endossos`). O `ValorTotal` do detalhe não é o valor da apólice: fica só como informação (`valor_detalhe_informativo`) e não gera divergência.
+- O endosso "Restituição" **desconta**: o portal o manda com valor positivo, e o leitor troca o sinal dele e das parcelas (o que já vier negativo fica como veio). O gravador recusa pacote com Restituição positiva. O tipo continua "a conferir", porque o desconto é leitura do nome, com um caso visto em 2026. "Cancelamento" só foi visto com valor zero: não muda de sinal e fica "a conferir".
 - Cada endosso entra no mês da **sua** emissão, não no da emissão da apólice.
 - O detalhe traz uma linha por endosso. As linhas têm de ser iguais nos campos guardados, menos emissão e início da vigência (vale o menor). Outra diferença ou lista vazia: `formato_novo`.
 

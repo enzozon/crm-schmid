@@ -17,6 +17,8 @@ SEM_REGISTRO = "Não existe registro"
 SEM_PARCELAS = "Não existem parcelas para serem listadas."
 STATUS_CONHECIDOS = frozenset({"Emitida"})
 TIPOS_ENDOSSO_CONHECIDOS = frozenset({"Apólice", "Cobrança", "Sem Movimento"})
+# o portal a manda positiva; fica fora dos conhecidos: descontar é leitura do nome, não prova
+RESTITUICAO = "Restituição"
 
 
 class Falha(Exception):
@@ -258,6 +260,10 @@ def _endosso(
     if any(i.get("NumeroEndosso") != endosso["NumeroEndosso"] for i in itens):
         raise Falha("formato_novo")
     endosso["parcelas"] = _sem_repetir([_so(i, PARCELA) for i in itens], "NumeroParcela")
+    if endosso["NomeTipoEndosso"] == RESTITUICAO and Decimal(endosso["ValorTotal"]) > 0:
+        endosso["ValorTotal"] = str(-Decimal(endosso["ValorTotal"]))
+        for parcela in endosso["parcelas"]:
+            parcela["ValorParcela"] = str(-Decimal(parcela["ValorParcela"]))
     soma = sum((Decimal(p["ValorParcela"]) for p in endosso["parcelas"]), Decimal(0))
     endosso["diverge"] = soma != Decimal(endosso["ValorTotal"])  # regra 16: não recusa
     return endosso

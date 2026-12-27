@@ -120,6 +120,32 @@ def tres_endossos(**trocas: object) -> RespostasApolice:
     return apolice(**{**base, **trocas})
 
 
+@pytest.mark.parametrize("sinal", ["", "-"])  # como o portal manda, e se passar a mandar negativo
+def test_restituicao_desconta(sinal: str) -> None:
+    a = montar(
+        apolices={
+            NUM: tres_endossos(
+                endossos=ok(
+                    "endossos_3",
+                    ('"Cobrança"', '"Restituição"'),
+                    ('"ValorTotal": 50.05', f'"ValorTotal": {sinal}50.05'),
+                ),
+                parcelas={
+                    7001: ok("parcelas"),
+                    7002: ok("parcelas_cobranca", ("50.05", f"{sinal}50.05")),
+                    7003: ok("parcelas_sem_movimento"),
+                },
+            )
+        }
+    )["apolices"][NUM]
+    assert a["valor_endossos"] == "250.25"
+    [restituicao] = [e for e in a["endossos"] if e["NomeTipoEndosso"] == "Restituição"]
+    assert restituicao["ValorTotal"] == "-50.05"
+    assert [p["ValorParcela"] for p in restituicao["parcelas"]] == ["-50.05"]
+    assert restituicao["diverge"] is False
+    assert a["a_conferir"] == ["tipo_endosso_desconhecido"]
+
+
 def test_varios_endossos_valor_e_a_soma() -> None:
     a = montar(apolices={NUM: tres_endossos()})["apolices"][NUM]
     assert a["valor_endossos"] == "350.35"
