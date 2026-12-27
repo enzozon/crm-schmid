@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -35,6 +36,8 @@ from app.producao.consultas import (
 )
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
 from app.producao.importadores.bi_xlsx import conferir_tamanho
+from app.producao.importadores.modelos import Parcela
+from app.producao.indicadores import _brl
 
 AdmDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo"))]
 GestorDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor"))]
@@ -121,6 +124,42 @@ def impressao_conteudo(lote: LoteNormalizado) -> str:
     return hashlib.sha256(json.dumps([lote.fonte, conteudo]).encode()).hexdigest()
 
 
+def aviso_ramos(db: Session, tenant_id: UUID, parcelas: list[Parcela]) -> str | None:
+    """Parcelas que o banco classificaria como re_sem_classificacao (PRODUTO_PA, alembic 0007)."""
+    de_para = set(
+        db.execute(
+            text("SELECT codigo FROM ramos_internos WHERE tenant_id = :tenant"),
+            {"tenant": tenant_id},
+        ).scalars()
+    )
+    quantas, premio = 0, Decimal(0)
+    codigos: set[int] = set()
+    outros: set[str] = set()
+    for p in parcelas:
+        if (p.ramo or "").strip().upper() == "AUT":
+            continue
+        codigo = p.ramo_interno
+        if codigo is None:
+            outros.add("sem código")
+        elif not re.fullmatch(r"[0-9]{1,9}", codigo):
+            outros.add("código ilegível")  # nunca repetir: pode ser dado pessoal
+        elif int(codigo) in de_para:
+            continue
+        else:
+            codigos.add(int(codigo))
+        quantas += 1
+        premio += p.premio
+    if not quantas:
+        return None
+    lista = [str(c) for c in sorted(codigos)] + sorted(outros)
+    resto = f" e mais {len(lista) - 10}" if len(lista) > 10 else ""
+    return (
+        f"{quantas} parcela(s) de ramo sem classificação, prêmio de {_brl(float(premio))}"
+        f" (ramo interno: {', '.join(lista[:10])}{resto})."
+        " Entram como RE sem classificação até o de-para em Ramos internos."
+    )
+
+
 @router.post(
     "/importacoes",
     status_code=201,
@@ -197,6 +236,10 @@ def gravar_previa(
             {"tenant": tenant_id, "sha": sha},
         ).scalar_one():
             avisos.append("Arquivo já importado")
+        if lote.fonte == "premio_aceito_xls" and (
+            aviso := aviso_ramos(db, tenant_id, lote.parcelas)
+        ):
+            avisos.append(aviso)
         resumo = {
             **contagens.model_dump(),
             "conteudo_sha256": impressao_conteudo(lote),
