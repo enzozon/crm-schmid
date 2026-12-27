@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -9,9 +10,11 @@ from uuid import UUID
 import pytest
 from sqlalchemy import Engine, text
 
+from app import cli
 from app.cli import main
 from app.producao.regioes import localizacao as loc
 from app.producao.regioes.municipios import Municipio
+from app.settings import get_settings
 from tests.test_carteira_db import gerar_cnpj, inserir_corretor
 from tests.test_producao_db import Pessoa
 from tests.test_producao_db import equipe as equipe
@@ -92,6 +95,14 @@ def base(owner_engine: Engine, equipe: dict[str, Pessoa]) -> dict[str, UUID]:
             "municipio_receita": "Serra",
             "uf_receita": "ES",
         },
+        "da_receita": {
+            "municipio_receita": "VITORIA",
+            "uf_receita": "ES",
+            "logradouro_receita": "AVENIDA NOSSA SENHORA DA PENHA",
+            "numero_receita": "30",
+            "cep_receita": "29050100",
+            "numero": "10",  # sem rua no cadastro, o número dele não entra
+        },
         "fora": {"cidade": "Rio", "uf": "RJ"},
         "sem": {"cidade": "Inexistente", "uf": "ES"},
         "cpf_bairro": {**cheia, "tipo": "pf", "bairro": "Bairro Fictício"},
@@ -148,9 +159,18 @@ def test_niveis_e_saida_so_com_contagens(
         "gravado": False,
         "linhas_lidas": 39,
         "linhas_ignoradas": 2,
-        "corretoras": 11,
-        "exatas": 2,
+        "corretoras": 12,
+        "exatas": 3,
         "aproximadas": {"mesma_rua": 2, "localidade": 1, "municipio": 4},
+        "motivos": {
+            "mesma_rua": {"cep_unico": 1, "numero_nao_achado": 1},
+            "localidade": {"cpf": 1},
+            "municipio": {"cidade_diverge": 1, "cpf": 2, "rua_nao_achada": 1},
+        },
+        "origem_do_endereco": {
+            "cadastro": {"exatas": 2, "aproximadas": 4},
+            "receita": {"exatas": 1, "aproximadas": 0},
+        },
         "fora_es": 1,
         "sem_localizacao": 1,
         "mudaram_durante_a_leitura": 0,
@@ -165,12 +185,13 @@ def test_niveis_e_saida_so_com_contagens(
         saida = capsys.readouterr()
         assert json.loads(saida.out) == {**esperado, "gravado": True}
         assert not saida.err and not caplog.text
-        assert not re.search("fict|penha|segredo|-20|-40|vit", saida.out, re.I)
+        assert not re.search("fict|penha|segredo|-20|-40|vit|2905", saida.out, re.I)
 
     achadas = gravadas(owner_engine)
     por_nome = {nome: achadas.get(id) for nome, id in base.items()}
     assert por_nome["cep_exato"] == (1, -20.3, -40.3)
     assert por_nome["rua_numero"] == (2, -20.31, -40.31)
+    assert por_nome["da_receita"] == (1, -20.302, -40.302)
     assert por_nome["mesma_rua"] == (3, -20.301, -40.301)
     assert por_nome["cep_unico"] == (3, -20.12, -40.31)  # não conta como exato
     centro_vitoria, centro_serra = (5, -20.278718, -40.297431), (5, -20.12812, -40.301608)
@@ -185,6 +206,7 @@ def test_niveis_e_saida_so_com_contagens(
 CENTRO = (-20.0, -40.0, 5)  # do município fictício: o nível mais grosso
 BASE: dict[str, Any] = {
     **dict.fromkeys(["bairro_receita", "municipio_receita", "uf_receita"]),
+    **dict.fromkeys(["logradouro_receita", "numero_receita", "cep_receita"]),
     "id": UUID(int=1),
     "hash": "",
     "tipo": "pj",
@@ -218,6 +240,44 @@ def ponto(rua: str, num: object, lat: float, cep: str = "29050100", local: str =
 def test_cpf_nao_procura_rua() -> None:
     assert [n for n, _ in alvo(tipo="pf").chaves] == [4]
     assert [n for n, _ in alvo().chaves] == [1, 2, 3, 3, 4]
+
+
+RECEITA = {
+    "municipio_receita": "VITORIA",
+    "uf_receita": "ES",
+    "bairro_receita": "Bairro R",
+    "logradouro_receita": "RUA R",
+    "numero_receita": "9",
+    "cep_receita": "29050200",
+}
+
+
+@pytest.mark.parametrize(
+    ("campos", "origem", "falta", "primeira"),
+    [
+        # cadastro com rua vence, mesmo sem número nem CEP: nada vem da Receita para completar
+        ({}, "cadastro", "rua_nao_achada", (1, 3205309, "29050100", "rua x", 1)),
+        ({"numero": None, "cep": None}, "cadastro", "numero", (3, 3205309, "rua x")),
+        # sem rua no cadastro, os três são da Receita, e o número e o CEP do cadastro não entram
+        ({"logradouro": None}, "receita", "rua_nao_achada", (1, 3205309, "29050200", "rua r", 9)),
+        ({"logradouro": "Rua", "cep_receita": None}, "receita", "rua_nao_achada",
+         (2, 3205309, "rua r", 9)),
+        ({"logradouro": "", "numero_receita": "S/N"}, "receita", "numero",
+         (3, 3205309, "29050200", "rua r")),
+        # a cidade do cadastro é outra: não atrapalha o endereço da Receita
+        ({"logradouro": None, "cidade": "Serra"}, "receita", "rua_nao_achada",
+         (1, 3205309, "29050200", "rua r", 9)),
+        ({"cidade": "Serra"}, "cadastro", "cidade", (4, 3205309, "bairro r")),
+        ({"logradouro": None, "logradouro_receita": None}, None, "rua", (4, 3205309, "centro")),
+        # CPF nunca passa do bairro nem com dado da Receita
+        ({"tipo": "pf", "logradouro": None}, None, "cpf", (4, 3205309, "centro")),
+    ],
+)  # fmt: skip
+def test_endereco_de_uma_so_origem(
+    campos: dict[str, Any], origem: str | None, falta: str, primeira: loc.Chave
+) -> None:
+    a = alvo(**{**RECEITA, **campos})
+    assert (a.origem, a.falta, a.chaves[0][1]) == (origem, falta, primeira)
 
 
 def test_localidade_conta_enderecos_e_nao_domicilios() -> None:
@@ -345,6 +405,47 @@ def test_endereco_mudou_durante_a_leitura(
     achadas = gravadas(owner_engine)
     assert achadas[base["cep_exato"]] == (1, -20.302, -40.302)
     assert base["mesma_rua"] not in achadas
+
+
+def test_conferencia_semanal_recalcula_so_se_mudou(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "enriquecer", lambda *a, **k: Counter(consultado=1))
+    tenant = equipe["gestor"].tenant
+
+    def rodar(caminho: str | None) -> tuple[int, str, str]:
+        monkeypatch.setattr(get_settings(), "cnefe_arquivo", caminho)
+        codigo = cli.enriquecer_receita(tenant, tmp_path, renovar=True)
+        saida = capsys.readouterr()
+        return codigo, saida.out.removeprefix("{'consultado': 1}\n"), saida.err
+
+    for desligado in (None, "", " "):
+        assert rodar(desligado) == (0, "", "")
+    codigo, saida, erro = rodar(str(tmp_path / "MARCADOR.csv"))
+    assert (codigo, saida) == (0, "") and erro.count("\n") == 1 and "MARCADOR" not in erro
+    assert gravadas(owner_engine) == {}
+
+    arquivo = str(cnefe(tmp_path))
+    codigo, saida, erro = rodar(arquivo)
+    assert (codigo, erro) == (0, "") and json.loads(saida)["gravado"]
+    assert len(gravadas(owner_engine)) == 10
+    # fora do ES e sem município nunca têm posição e não contam como pendentes
+    assert rodar(arquivo) == (0, "Posições do mapa em dia.\n", "")
+    with owner_engine.begin() as c:
+        c.execute(
+            text("UPDATE corretores SET numero_receita = '10' WHERE id = :c"),
+            {"c": base["da_receita"]},
+        )
+    assert json.loads(rodar(arquivo)[1])["gravado"]
+    assert gravadas(owner_engine)[base["da_receita"]] == (1, -20.3, -40.3)
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE corretor_localizacao SET endereco_hash = repeat('a', 64)"))
+    assert json.loads(rodar(arquivo)[1])["gravado"]
 
 
 def test_erro_de_banco_nao_mostra_dado(

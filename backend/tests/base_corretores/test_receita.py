@@ -1,8 +1,10 @@
 """Consulta à Receita sem rede (httpx.MockTransport). Só CNPJs fictícios."""
 
 from pathlib import Path
+from typing import Any
 
 import httpx
+import pytest
 
 from app.base_corretores.receita import DadosReceita, cliente_http, consultar
 
@@ -38,6 +40,47 @@ def test_grava_cache_e_normaliza_situacao(tmp_path: Path) -> None:
     r = consultar(CNPJ, tmp_path, c, lambda s: None)
     assert r and r.situacao == "ATIVA" and r.razao_social == "ALFA LTDA"
     assert (tmp_path / f"{CNPJ}.json").exists() and not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize(
+    ("dados", "esperado"),
+    [
+        (
+            {
+                **BRASIL,
+                "descricao_tipo_de_logradouro": "AVENIDA",
+                "logradouro": "FICTICIA",
+                "numero": "10",
+                "cep": "29050100",
+            },
+            ("AVENIDA FICTICIA", "10", "29050100"),
+        ),
+        (
+            {**WS, "logradouro": "AV FICTICIA", "numero": "10", "cep": "29.050-100"},
+            ("AV FICTICIA", "10", "29050100"),
+        ),
+        (
+            {
+                **BRASIL,
+                "descricao_tipo_de_logradouro": "RUA",
+                "logradouro": "RUA FICTICIA",
+                "numero": " ",
+                "cep": 29050100,
+            },
+            ("RUA FICTICIA", None, "29050100"),
+        ),
+        (
+            {**BRASIL, "descricao_tipo_de_logradouro": "RUA", "logradouro": "", "cep": "290"},
+            (None, None, None),
+        ),
+    ],
+)
+def test_endereco_das_duas_fontes(
+    tmp_path: Path, dados: dict[str, Any], esperado: tuple[str | None, ...]
+) -> None:
+    c = cliente(httpx.MockTransport(lambda req: httpx.Response(200, json=dados)))
+    r = consultar(CNPJ, tmp_path, c, lambda s: None)
+    assert r and (r.logradouro, r.numero, r.cep) == esperado
 
 
 def test_429_retenta_e_cai_para_receitaws(tmp_path: Path) -> None:

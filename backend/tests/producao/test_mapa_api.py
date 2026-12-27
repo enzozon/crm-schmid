@@ -10,8 +10,9 @@ from sqlalchemy import Engine, text
 from app.settings import get_settings
 from tests.conftest import novo_cliente
 from tests.producao.test_regioes_calculo import dados as dados
+from tests.test_carteira_db import gerar_cnpj
 from tests.test_producao_api import entrar
-from tests.test_producao_db import Pessoa
+from tests.test_producao_db import DOC_X, Pessoa
 from tests.test_producao_db import corretores as corretores
 from tests.test_producao_db import equipe as equipe
 
@@ -83,13 +84,62 @@ def test_ranking_completo_do_gestor(dados: dict[str, Pessoa], owner_engine: Engi
         ]
         beta, alfa = r["ranking"][:2]
         assert (beta["lat"], beta["lng"]) == (-20.111111, -40.123456)
-        assert (alfa["lat"], alfa["lng"]) == (-20.278718, -40.297431)
+        assert (alfa["lat"], alfa["lng"]) == (None, None)  # só há o centro do município
         assert beta["regiao"] == "Metropolitana"
         assert pedir(c, divisao="intermediaria")["ranking"][0]["regiao"] == "Vitória"
         # filtrar a carteira não muda a posição; produção negativa fica sem posição
         so_alfa = pedir(c, produto="auto", responsavel_id=str(dados["comercial"].id))["ranking"]
         assert [(x["nome"], x["posicao_geral"]) for x in so_alfa] == [(alfa["nome"], 2)]
         assert {x["posicao_geral"] for x in pedir(c, produto="demais_re")["ranking"]} == {None}
+
+
+def test_endereco_bairro_e_o_que_falta(dados: dict[str, Pessoa], owner_engine: Engine) -> None:
+    rua = "logradouro = 'Rua Um', numero = '7', cep = '29050100', bairro = 'Praia'"
+    receita = (
+        "logradouro_receita = 'RUA DOIS', numero_receita = '9', cep_receita = '29050200',"
+        " bairro_receita = 'CENTRO', municipio_receita = 'VITORIA', uf_receita = 'ES'"
+    )
+    casos: dict[str, tuple[str, tuple[str | None, ...]]] = {
+        "Corretora Ficticia Alfa": (rua, (None, "Praia", "cpf")),  # CPF: nunca a rua
+        "Corretora Ficticia Beta": (f"{rua}, {receita}", ("Rua Um, 7, Praia", "Praia", None)),
+        # o número do cadastro não se junta à rua da Receita
+        "Gama": (f"{receita}, numero = '7'", ("RUA DOIS, 9, CENTRO", "CENTRO", "rua_nao_achada")),
+        "Omega": ("bairro = 'Praia'", (None, "Praia", "cidade")),
+        "Delta": (rua, ("Rua Um, 7, Praia", "Praia", None)),  # fora do ES
+        "Antigo": ("logradouro = 'Rua Um'", ("Rua Um", None, "numero")),
+        "Inativo": ("bairro = ' '", (None, None, "rua")),
+        "Nunca": (rua.replace("Rua Um", f"Rua {DOC_X}"), ("Rua [oculto], 7, Praia", "Praia",
+                                                          "rua_nao_achada")),
+    }  # fmt: skip
+    with owner_engine.begin() as c:
+        for n, (nome, (campos, _)) in enumerate(casos.items(), 60):
+            if nome != "Corretora Ficticia Alfa":
+                # o documento novo esvazia o endereço da Receita: primeiro ele, depois o resto
+                c.execute(
+                    text("UPDATE corretores SET tipo = 'pj', documento = :d WHERE nome = :n"),
+                    {"d": gerar_cnpj(f"{n}0000000001"), "n": nome},
+                )
+            c.execute(text(f"UPDATE corretores SET {campos} WHERE nome = :n"), {"n": nome})
+    localizar(owner_engine, "Corretora Ficticia Beta", 1, -20.111111)
+    localizar(owner_engine, "Corretora Ficticia Alfa", 4, -20.222222)
+    localizar(owner_engine, "Gama", 5, -20.333333)
+    with novo_cliente() as c:
+        entrar(c, dados["gestor"])
+        r = c.get(URL, params={"produto": "auto"})
+        ranking = {x["nome"]: x for x in r.json()["ranking"]}
+        campos_api = ("endereco", "bairro", "falta")
+        for nome, (_, esperado) in casos.items():
+            assert tuple(ranking[nome][k] for k in campos_api) == esperado, nome
+        assert ranking["Corretora Ficticia Alfa"]["lat"] == -20.222222
+        assert (ranking["Gama"]["precisao"], ranking["Gama"]["lat"]) == (5, None)
+        entrar(c, dados["comercial"])  # só a Alfa, que é CPF
+        r = c.get(URL, params={"produto": "auto"})
+        for proibido in ("Rua Um", "RUA DOIS", "CENTRO", "20.111111", "Beta"):
+            assert proibido not in r.text
+        assert [x["bairro"] for x in r.json()["ranking"]] == ["Praia"]
+        entrar(c, dados["comercial_b"])
+        r = c.get(URL, params={"produto": "auto"})
+        assert "Rua Um, 7, Praia" in r.text and "Alfa" not in r.text
 
 
 def test_comercial_so_recebe_a_carteira(dados: dict[str, Pessoa], owner_engine: Engine) -> None:

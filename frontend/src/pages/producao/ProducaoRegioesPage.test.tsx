@@ -68,6 +68,9 @@ const corretora = {
   lat: -20.31,
   lng: -40.31,
   precisao: 1,
+  endereco: null,
+  bairro: null,
+  falta: null,
 };
 const ranking: RegioesProducao['ranking'] = [
   corretora,

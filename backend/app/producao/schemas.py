@@ -660,10 +660,16 @@ class CorretoraRanking(BaseModel):
     # entre todas as corretoras do inquilino; nulas sem produção positiva
     posicao_geral: int | None
     posicao_regiao: int | None
+    # nulas quando só se sabe o município (precisão 5)
     lat: float | None
     lng: float | None
     # 1 e 2 exatos; 3 a 5 aproximados (rua, localidade, município)
     precisao: int | None = Field(ge=1, le=5)
+    endereco: str | None  # rua, número e bairro, só de CNPJ
+    bairro: str | None
+    # o que impede a posição exata; nula na exata e na de fora do ES. "rua_nao_achada": tem rua
+    # e número, mas o arquivo do IBGE não confirmou o ponto (ou ele ainda não foi calculado)
+    falta: Literal["cidade", "rua", "numero", "rua_nao_achada", "cpf"] | None
 
 
 class AberturaMapa(BaseModel):

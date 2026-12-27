@@ -41,6 +41,9 @@ const base = {
   lat: -20.31,
   lng: -40.31,
   precisao: 1,
+  endereco: null,
+  bairro: null,
+  falta: null,
 };
 const ranking = [base, { ...base, id: 'c2', nome: 'Beta Fictícia', lat: -19.5, precisao: 4 }];
 const dados: RegioesProducao = {
