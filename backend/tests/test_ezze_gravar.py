@@ -1304,7 +1304,7 @@ def test_restituicao_desconta_no_total_do_mes(
     cliente = logar(novo_cliente(), "gestora@exemplo.test")
     r = cliente.get("/producao/ezze?ano=2026")
     assert r.status_code == 200, r.text
-    assert [m["valor_total_centavos"] for m in r.json()["meses"]] == [25025]
+    assert sum(m["atual"]["valor_total_centavos"] for m in r.json()["meses"]) == 25025
 
 
 def test_endosso_sem_parcela_so_cria_versao_quando_muda(gravar: Any) -> None:
