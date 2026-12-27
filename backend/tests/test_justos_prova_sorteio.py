@@ -310,3 +310,13 @@ def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
     assert instavel(ambos, {}, ambos, {2: 50}, ilegivel=1)
     assert instavel(ambos, ambos, {2: 50}, ilegivel=1)
     assert not instavel(ambos, ambos, {2: 50})
+
+
+def test_devolvidos_na_borda_do_mes_lancado_a_mao() -> None:
+    fev, mar = date(2027, 2, 1), date(2027, 3, 1)
+    # O desconto zera dentro do próprio mês instável: o que veio depois ainda conta.
+    dias = {date(2027, 1, 5): 50, date(2027, 1, 10): -50, date(2027, 1, 20): 50}
+    dias[date(2027, 2, 10)] = -50
+    assert conferencia._devolvidos(dias, {JAN}, fev) == {fev}
+    # Mês já fechado não volta a ser segurado.
+    assert conferencia._devolvidos(dias, {JAN}, mar) == set()

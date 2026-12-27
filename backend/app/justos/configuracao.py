@@ -82,8 +82,9 @@ FALHAS = {
     "prova_falhou": "O arquivo de prova falhou por um motivo não previsto.",
     "conferencia_falhou": "O segundo cálculo da conferência falhou por um motivo não previsto. Os "
     "meses ficam sem prova.",
-    "estorno_instavel": "Um estorno sumiu do extrato e voltou, ou trocou de parcela, e o "
-    "valor cancelado pode estar errado. O mês não fecha até alguém conferir no portal. Só dá para "
+    "estorno_instavel": "Um estorno sumiu do extrato e voltou, ou trocou de parcela, ou foi "
+    "reativada uma apólice com cancelamento em mês lançado à mão, e o valor cancelado pode estar "
+    "errado. O mês não fecha até alguém conferir no portal. Só dá para "
     "resolver depois da virada do mês: aí a tela da Justos mostra o que fazer. Isso aconteceu",
     "falha_banco": "O banco de dados não respondeu.",
 }
@@ -134,8 +135,10 @@ def _parado(pendencias: dict[str, Any], meses: list[date]) -> tuple[list[date], 
         em = nomes([date.fromisoformat(m) for m in instaveis])
         textos.append(
             f"O fechamento de {nomes(presos)} está parado: em {em}, um estorno sumiu do extrato e "
-            "voltou, ou trocou de parcela, e o valor cancelado pode estar errado. Confira "
-            "no portal, despublique a leitura, lance o valor certo à mão e publique de novo. A "
+            "voltou, ou trocou de parcela, ou foi reativada uma apólice com cancelamento em mês "
+            "lançado à mão, e o valor cancelado pode estar errado. Confira no portal, despublique "
+            "a leitura, lance o valor certo à mão e publique de novo. Na reativada, devolva o que "
+            "foi lançado à mão, não o que o CRM guardou. A "
             "coleta seguinte fecha o mês. Atenção: com o mês lançado à mão, o cancelamento "
             "posterior de qualquer venda da Justos daquele mês não desconta mais sozinho das Metas."
         )
