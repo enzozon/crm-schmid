@@ -1,26 +1,41 @@
-/* Início (#120): o que pede ação primeiro, atalhos depois. */
-.inicio { max-width: 1040px; margin: 0 auto; }
+/* Início (#120): o número do mês e, logo abaixo, o que pede ação. */
+.inicio { max-width: 1120px; margin: 0 auto; }
 .inicio-topo { margin-bottom: 20px; }
 .inicio-topo h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 .inicio-topo p { margin: 2px 0 0; color: var(--text-muted); }
 .inicio > .alert { margin-bottom: 16px; }
-.inicio-colunas { display: grid; gap: 24px; align-items: start; }
-.inicio-atalhos { overflow: hidden; border: 1px solid var(--border-hairline); border-radius: 20px; background: var(--bg-surface); }
-.inicio-atalhos h2 { display: flex; align-items: center; min-height: 50px; margin: 0; padding: 0 18px; font-size: 16px; font-weight: 600; }
-.inicio-atalhos ul { margin: 0; padding: 0; list-style: none; }
-.inicio-atalhos li { border-top: 1px solid var(--border-hairline); }
-.inicio-atalhos a { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 18px; color: inherit; text-decoration: none; transition: background-color 150ms var(--ease-out); }
-.inicio-atalhos a:hover { background: var(--bg-surface-hover); }
-.inicio-atalhos a:focus-visible { outline-offset: -4px; }
-.inicio-atalhos svg { flex: none; width: 20px; height: 20px; color: var(--text-muted); }
-.inicio-atalhos strong { display: block; font-size: 15px; font-weight: 600; }
-.inicio-atalhos small { display: block; font-size: 13.5px; color: var(--text-muted); }
-.inicio-estado { display: flex; align-items: center; gap: 8px; margin: 20px 0 0; font-size: 13px; color: var(--text-muted); }
-.inicio-estado i { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
-.inicio-estado[data-estado='ok'] i { background: var(--peca-ok, #2f8a52); }
-.inicio-estado[data-estado='error'] i { background: var(--peca-ruim, #c0392f); }
+
+.inicio-numero { display: grid; gap: 24px; margin-bottom: 20px; padding: 20px 18px; border: 1px solid var(--border-hairline); border-radius: 20px; background: var(--bg-surface); }
+.inicio-numero > div { min-width: 0; }
+.inicio-numero h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.inicio-valor { margin: 10px 0 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inicio-numero .peca-numero { font-size: clamp(30px, 9.4vw, 52px); }
+.inicio-sem { margin: 10px 0 8px; font-size: 30px; font-weight: 700; }
+.inicio-nota { margin: 0; font-size: 14px; color: var(--text-muted); }
+.inicio > .inicio-nota { margin-bottom: 20px; }
+.inicio-meta { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--border-hairline); }
+.inicio-meta strong { display: block; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.inicio-meta span { display: block; font-size: 14px; color: var(--text-muted); }
+
+.inicio-lista { margin: 12px 0 10px; padding: 0; list-style: none; }
+.inicio-lista li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border-hairline); }
+.inicio-lista li[data-meta] { grid-template-columns: minmax(0, 1fr) auto; }
+.inicio-lista i { width: 10px; height: 10px; border-radius: 50%; background: var(--peca-espera); }
+.inicio-lista li[data-tom='ok'] i { background: var(--peca-ok); }
+.inicio-lista li[data-tom='ruim'] i { background: var(--peca-ruim); }
+.inicio-lista strong { font-weight: 600; }
+.inicio-lista b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.inicio-lista small { grid-column: 2 / -1; font-size: 13.5px; color: var(--text-muted); }
+.inicio-lista li[data-meta] small { grid-column: 1 / -1; }
+.inicio-medidor { grid-column: 1 / -1; height: 6px; margin-top: 6px; overflow: hidden; border-radius: 3px; background: var(--bg-surface-hover); }
+.inicio-medidor span { display: block; height: 100%; border-radius: 3px; background: var(--text-muted); }
+.inicio-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: 14px; }
 
 @media (min-width: 900px) {
-  /* Sem avisos, os atalhos ficam sozinhos e na mesma largura da coluna principal. */
-  .inicio-colunas { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .inicio-numero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; padding: 24px 28px; }
+  /* Avisos lado a lado: os três cabem sem rolar. */
+  .inicio .peca-decisoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .inicio .peca-decisoes-topo { grid-column: 1 / -1; }
+  .inicio .peca-decisao-dentro { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }
+  .inicio .peca-acoes { margin-top: auto; padding-top: 12px; }
 }
