@@ -203,7 +203,8 @@
     height: 340px;
   }
 }
-@media (max-width: 700px) {
+/* Mapa estreito: ao lado do pino não cabe, e por cima o cartão o cobriria. */
+@media (max-width: 950px) {
   .google-cartao {
     position: static;
     width: auto;

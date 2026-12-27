@@ -84,6 +84,8 @@ export default function GoogleMapa({
   const [centro, setCentro] = useState<[number, number]>([-40.6, -19.6]);
   const [predio, setPredio] = useState<string[] | null>(null);
   const [chaveArea, setChaveArea] = useState<string | null>(null);
+  // Escolhida numa lista do mapa: o botão focado some, e o foco passa ao cartão dela.
+  const daLista = useRef(false);
   const painel = useRef<HTMLElement>(null);
   // A corretora escolhida aqui já está à vista: o mapa não precisa se mover.
   const doMapa = useRef<string | null>(null);
@@ -122,10 +124,13 @@ export default function GoogleMapa({
         });
         const ampliou = mapa.addListener('zoom_changed', () => setZoom(mapa.getZoom()!));
         setZoom(mapa.getZoom()!);
-        const parou = mapa.addListener('idle', () => {
+        const centrar = () => {
           const c = mapa.getCenter();
           if (c) setCentro([c.lng(), c.lat()]);
-        });
+        };
+        // O mapa é reaproveitado: ao voltar, ele pode não avisar que parou.
+        centrar();
+        const parou = mapa.addListener('idle', centrar);
         // Só conta o tempo com o mapa à vista: fora dela o Google não desenha.
         let visivel = false;
         const vista = new IntersectionObserver((entradas) => {
@@ -267,6 +272,9 @@ export default function GoogleMapa({
   const mover = useEffectEvent((mapa: google.maps.Map, id: string) => {
     const daqui = doMapa.current === id;
     doMapa.current = null;
+    if (daLista.current)
+      caixa.current?.parentElement?.querySelector<HTMLElement>('.google-cartao h3')?.focus();
+    daLista.current = false;
     const c = exatas.find((item) => item.id === id);
     if (daqui) return;
     setPredio(null);
@@ -304,7 +312,13 @@ export default function GoogleMapa({
         </div>
         {area && (
           <Cartao titulo={area.bairro} sub={area.municipio} focar fechar={fecharArea}>
-            <ListaArea area={area} selecionar={selecionar} />
+            <ListaArea
+              area={area}
+              selecionar={(id) => {
+                daLista.current = true;
+                selecionar(id);
+              }}
+            />
           </Cartao>
         )}
         {vizinhas.length > 0 ? (
@@ -317,7 +331,13 @@ export default function GoogleMapa({
             <ul className="google-lista">
               {vizinhas.map((c) => (
                 <li key={c.id}>
-                  <button type="button" onClick={() => escolher(c.id)}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      daLista.current = true;
+                      escolher(c.id);
+                    }}
+                  >
                     <span>{c.nome}</span>{' '}
                     <strong>{moeda(c.realizado)}</strong>
                   </button>

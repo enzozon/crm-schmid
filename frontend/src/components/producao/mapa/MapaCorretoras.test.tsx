@@ -86,6 +86,8 @@ let desenhar: () => void = () => {};
 let verMapa: (visivel: boolean) => void = () => {};
 const panTo = vi.fn();
 let zoom = 7;
+let sossega = true;
+let centro: { lat: () => number; lng: () => number } | null = null;
 let clicarMapa: (e: { latLng: { lat: () => number; lng: () => number } }) => void = () => {};
 let ampliou: () => void = () => {};
 const pedidosFora: string[] = [];
@@ -101,7 +103,7 @@ function responderScript() {
     }
     addListener(evento: string, ouvinte: () => void) {
       // Como o real: o mapa sossega (idle) mesmo sem nenhuma imagem de fundo.
-      if (evento === 'idle') ouvinte();
+      if (evento === 'idle' && sossega) ouvinte();
       if (evento === 'zoom_changed') ampliou = ouvinte;
       if (evento === 'click') clicarMapa = ouvinte as unknown as typeof clicarMapa;
       if (evento === 'tilesloaded') {
@@ -112,7 +114,7 @@ function responderScript() {
     }
     setOptions() {}
     getZoom = () => zoom;
-    getCenter = () => null;
+    getCenter = () => centro;
     setZoom(novo: number) {
       zoom = novo;
       ampliou();
@@ -161,6 +163,8 @@ describe('Mapa das corretoras com Google Maps', () => {
     pedidosFora.length = 0;
     panTo.mockClear();
     zoom = 7;
+    sossega = true;
+    centro = null;
     dados.ranking = ranking;
     vi.stubGlobal('WebGL2RenderingContext', class {});
     vi.stubGlobal(
@@ -421,7 +425,8 @@ describe('Mapa das corretoras com Google Maps', () => {
     const lista = screen.getByRole('region', { name: '2 corretoras neste endereço' });
     expect(within(lista).getByRole('heading')).toHaveFocus();
     fireEvent.click(within(lista).getByRole('button', { name: /Gama Fictícia\s+R\$\s90,00/ }));
-    expect(screen.getByRole('region', { name: 'Gama Fictícia' })).toBeVisible();
+    const cartao = screen.getByRole('region', { name: 'Gama Fictícia' });
+    expect(within(cartao).getByRole('heading')).toHaveFocus();
     expect(screen.queryByRole('region', { name: /neste endereço/ })).toBeNull();
   });
 
@@ -466,6 +471,8 @@ describe('Mapa das corretoras com Google Maps', () => {
     ]);
     // Só no bairro, sem pino: não há para onde levar.
     expect(within(cartao).queryByRole('button', { name: /Corretora B/ })).toBeNull();
+    await act(async () => clicarMapa({ latLng: { lat: () => -10, lng: () => -30 } }));
+    expect(screen.queryByRole('region', { name: 'Praia do Canto' })).toBeNull();
     const painel = screen.getByRole('region', { name: 'Bairros de maior produção' });
     expect(within(painel).getAllByRole('button')).toHaveLength(2);
     const linha = within(painel).getByRole('button', { name: /Laranjeiras/ });
@@ -479,6 +486,26 @@ describe('Mapa das corretoras com Google Maps', () => {
       'areas',
       'nomes-areas',
     ]);
+  });
+
+  it('escolher nas três maiores do bairro leva o foco ao cartão da corretora', async () => {
+    dados.ranking = [{ ...base, bairro: 'Centro' as string | null }] as typeof ranking;
+    await abrirGoogle();
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    await act(async () => clicarMapa({ latLng: { lat: () => -20.31, lng: () => -40.31 } }));
+    const bairro = screen.getByRole('region', { name: 'Centro' });
+    fireEvent.click(within(bairro).getByRole('button', { name: /Alfa Fictícia/ }));
+    const cartao = screen.getByRole('region', { name: 'Alfa Fictícia' });
+    expect(within(cartao).getByRole('heading')).toHaveFocus();
+  });
+
+  it('a legenda usa o centro do mapa reaproveitado, mesmo sem ele avisar que parou', async () => {
+    sossega = false;
+    zoom = 17;
+    centro = { lat: () => -20.31, lng: () => -40.31 };
+    await abrirGoogle();
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    expect(screen.getByText(/cerca de/)).toHaveTextContent(/cerca de R\$\s1\smil/);
   });
 
   it('contador que não responde em 15 s vai para o 3D', async () => {
