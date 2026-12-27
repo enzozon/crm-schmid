@@ -21,6 +21,7 @@ Ver onde a produção acontece, corretora por corretora, num mapa familiar, com 
    - **Origem (26/12/2026):** rua, número e CEP vêm sempre da mesma fonte: o cadastro, se tiver rua; senão, a Receita. O cadastro nunca é sobrescrito. Se a cidade do cadastro difere da cidade da Receita, a rua do cadastro não é usada.
    - **CPF:** só o centro da localidade. O ponto exato nunca é gravado nem aparece em log.
 8. **Níveis de precisão:** (1) CEP, rua e número; (2) rua e número no município; (3) mesma rua; (4) localidade; (5) município. Os níveis 1 e 2 são "exatos" e os demais aparecem como "aproximado". CPF começa no 4.
+   - **CEP único (27/12/2026, proposta, não publicada):** a posição vira exata (nível 2) só quando rua, número e bairro da mesma origem batem com o CNEFE, com coordenada medida (NV 1 ou 2). O ponto não muda. Sem o bairro confirmado, continua no nível 3. CPF fica fora.
    - **Trecho da rua (27/12/2026, proposta, não publicada):** CNPJ cujo número o arquivo não tem vai para o trecho entre o número menor e o maior mais próximos, com coordenada medida (NV 1 ou 2), no mesmo CEP (não único) e na mesma rua, se os dois diferem em até 200 números e ficam a até cerca de 200 m um do outro. O ponto é a interpolação pelo número. Continua no nível 3, "aproximado".
 9. Mudou endereço (do cadastro ou da Receita) ou tipo de pessoa → a coordenada antiga é apagada e recalculada na próxima conferência semanal da Receita, se ligada. Anonimizou → é apagada na mesma transação.
 10. **Google:** uma única instância do mapa por sessão da tela. Trocar filtro, aba, calor ou pino não abre outra.
@@ -63,7 +64,7 @@ O arquivo do IBGE fica fora do repositório e do banco. Migração reversível; 
 ## Comando de localização
 `crm localizar-corretoras --arquivo <csv do IBGE>` simula e mostra **só contagens**: exatas, aproximadas por nível e sem localização. `--gravar` salva. O Enzo roda com os dados reais e vê o resultado antes da publicação. Nenhum nome, documento ou endereço sai na tela ou no log.
 
-O resultado também conta, em cada nível aproximado, o motivo (`sem_rua`, `sem_numero`, `rua_nao_achada`, `numero_nao_achado`, `cep_unico`, `cidade_diverge`, `cpf`) e, por origem do endereço, quantas ficaram exatas. Traz ainda `no_trecho_da_rua` (quantas a regra do trecho posicionou) e `posicoes_que_mudariam` (quantas posições ficariam diferentes das gravadas, incluindo novas e removidas).
+O resultado também conta, em cada nível aproximado, o motivo (`sem_rua`, `sem_numero`, `rua_nao_achada`, `numero_nao_achado`, `cep_unico`, `cidade_diverge`, `cpf`) e, por origem do endereço, quantas ficaram exatas. Traz ainda `no_trecho_da_rua` (quantas a regra do trecho posicionou), `promovidas_no_cep_unico` (quantas o bairro tornou exatas) e `posicoes_que_mudariam` (quantas posições ficariam diferentes das gravadas, incluindo novas e removidas).
 
 **Recalcular sozinho:** com `CNEFE_ARQUIVO` definido, a conferência semanal da Receita termina recalculando, se houver corretora do ES sem posição ou com endereço mudado. Desligado por padrão. Sem o arquivo, avisa uma vez e não falha.
 
@@ -75,7 +76,7 @@ O resultado também conta, em cada nível aproximado, o motivo (`sem_rua`, `sem_
 
 ## Casos de borda
 - Endereços iguais → pinos agrupados com a quantidade.
-- CEP único de cidade pequena não conta como exato.
+- CEP único de cidade pequena não conta como exato sem o bairro confirmado.
 - Mapa perde o contexto gráfico → vai para o 3D com aviso.
 - Contador indisponível → não abre o Google.
 

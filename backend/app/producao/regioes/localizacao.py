@@ -105,7 +105,8 @@ class Alvo(NamedTuple):
     municipio: Municipio | None
     fora_es: bool
     cep_unico: bool
-    # chaves por nível: 1 CEP+rua+número, 2 rua+número, 3 CEP+rua e rua, 4 localidade
+    # chaves por nível: 1 CEP+rua+número, 2 rua+número, 3 CEP+rua e rua, 4 localidade;
+    # 6 rua+número+bairro não posiciona: só confirma o nível 2 em CEP único
     chaves: tuple[tuple[int, Chave], ...]
     origem: Origem | None  # do endereço de CNPJ
     falta: Falta
@@ -128,6 +129,7 @@ class Posicao(NamedTuple):
     lng: float
     precisao: int
     trecho: bool = False  # estimada entre os dois números vizinhos; nunca é exata
+    promovida: bool = False  # exata apesar do CEP único: o bairro confirmou
 
 
 def rua(nome: str | None) -> str:
@@ -200,6 +202,8 @@ def alvo(c: Row, municipios: dict[str, Municipio]) -> Alvo:
     cep = digitos(onde.cep)
     # CEP terminado em 000 é o único da cidade ou do distrito: não prova a rua
     cep_unico = cep.endswith("000")
+    # o bairro da mesma origem da rua e do número, sem completar com a outra
+    bairro = normalizar(c["bairro"] if onde.origem == "cadastro" else c["bairro_receita"])
     if m:
         cod = m.codigo_ibge
         nome, n = rua(onde.logradouro), numero(onde.numero)
@@ -209,6 +213,8 @@ def alvo(c: Row, municipios: dict[str, Municipio]) -> Alvo:
                 chaves.append((1, (1, cod, cep, nome, n)))
             if n:
                 chaves.append((2, (2, cod, nome, n)))
+                if cep_unico and bairro:
+                    chaves.append((6, (6, cod, nome, n, bairro)))
             if com_cep:
                 chaves.append((3, (3, cod, cep, nome)))
             chaves.append((3, (3, cod, nome)))
@@ -304,7 +310,7 @@ class Pontos:
             if nv <= 4:  # 5 e 6: o ponto é da localidade ou do setor, não da rua
                 chaves += [na_rua_do_cep, (3, cod, r)]
                 if nv <= 2 and n:  # 3 e 4: estimado, não é o endereço
-                    chaves += [(1, cod, cep, r, n), (2, cod, r, n)]
+                    chaves += [(1, cod, cep, r, n), (2, cod, r, n), (6, cod, r, n, locais[local])]
                     if (numeros := self.vizinhos.get((cod, cep, r))) is not None:
                         ys, xs = numeros.setdefault(n, ([], []))
                         ys.append(y)
@@ -366,7 +372,10 @@ def posicionar(a: Alvo, pontos: Pontos) -> Posicao | None:
         return None
     na_rua_do_cep = next((k for nivel, k in a.chaves if nivel == 3 and len(k) == 4), None)
     com_numero = next((k for nivel, k in a.chaves if nivel == 1), None)
+    confirmado = any(pontos.achados[k][0] for nivel, k in a.chaves if nivel == 6)
     for nivel, chave in a.chaves:
+        if nivel == 6:
+            continue
         # antes do centro da rua no CEP: o trecho entre os vizinhos é mais perto
         if chave == na_rua_do_cep and com_numero and (ponto := pontos.trecho(com_numero)):
             return Posicao(a, *ponto, 3, True)
@@ -374,6 +383,8 @@ def posicionar(a: Alvo, pontos: Pontos) -> Posicao | None:
             # rua homônima de outro bairro: o CEP diz qual é a certa
             if nivel == 2 and na_rua_do_cep and not pontos.perto(centro, na_rua_do_cep):
                 continue
+            if nivel == 2 and confirmado:
+                return Posicao(a, *centro, 2, promovida=True)
             return Posicao(a, *centro, max(nivel, 3) if a.cep_unico else nivel)
     return Posicao(a, a.municipio.lat, a.municipio.lng, 5)
 
@@ -499,6 +510,7 @@ def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[s
         "aproximadas": {nome: niveis[nivel] for nivel, nome in grupos.items()},
         "motivos": motivos,
         "no_trecho_da_rua": sum(p.trecho for p in posicoes),
+        "promovidas_no_cep_unico": sum(p.promovida for p in posicoes),
         "posicoes_que_mudariam": mudariam,
         "origem_do_endereco": origens,
         "fora_es": sum(a.fora_es for a in alvos),

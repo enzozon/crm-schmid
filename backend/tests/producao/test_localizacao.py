@@ -179,6 +179,7 @@ def test_niveis_e_saida_so_com_contagens(
             "municipio": {"cidade_diverge": 1, "cpf": 2, "rua_nao_achada": 1},
         },
         "no_trecho_da_rua": 0,
+        "promovidas_no_cep_unico": 0,
         "posicoes_que_mudariam": 10,
         "origem_do_endereco": {
             "cadastro": {"exatas": 2, "aproximadas": 4},
@@ -399,6 +400,61 @@ def test_trecho_exige_o_mesmo_cep_e_coordenada_medida() -> None:
         for n, lat in ((100, -20.300), (200, -20.301), (210, -20.3012))
     ]
     assert posicao(estimados, numero="150") == (-20.301, -40.3, 3)
+
+
+UNICO = {"cep": "29000000", "numero": "7", "bairro": "Centro"}
+
+
+def test_cep_unico_com_o_bairro_confirmado_vira_exata_no_mesmo_ponto() -> None:
+    arquivo = [ponto("RUA X", 7, -20.301, "29000000")]
+    assert posicao(arquivo, **{**UNICO, "bairro": None}) == (-20.301, -40.3, 3)
+    assert posicao(arquivo, **UNICO) == (-20.301, -40.3, 2)
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"bairro": "Outro"},
+        # o bairro da Receita não completa a rua do cadastro
+        {"bairro": "Outro", "bairro_receita": "Centro"},
+        {"bairro": None, "bairro_receita": "Centro"},
+        {"numero": "9"},
+        {"logradouro": "Rua Y"},
+    ],
+)
+def test_cep_unico_sem_rua_numero_e_bairro_nao_vira_exata(campos: dict[str, str]) -> None:
+    # o número 9 e a Rua Y existem, mas só em outro bairro
+    arquivo = [
+        ponto("RUA X", 7, -20.301, "29000000"),
+        ponto("RUA X", 9, -20.302, "29000000", "OUTRO BAIRRO"),
+        ponto("RUA Y", 7, -20.303, "29000000", "OUTRO BAIRRO"),
+    ]
+    assert posicao(arquivo, **{**UNICO, **campos})[2] == 3
+
+
+def test_cep_unico_nao_confirma_com_coordenada_estimada_nem_cpf() -> None:
+    estimada = linha(VITORIA, "29000000", "CENTRO", "RUA X", 7, -20.301, -40.3, nv=3)
+    assert posicao([estimada], **UNICO)[2] == 3
+    assert [n for n, _ in alvo(tipo="pf", **UNICO).chaves] == [4]
+
+
+def test_ensaio_conta_as_promovidas_sem_gravar(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with owner_engine.begin() as c:
+        c.execute(
+            text("UPDATE corretores SET bairro = 'Centro' WHERE id = :i"), {"i": base["cep_unico"]}
+        )
+    tenant = str(equipe["gestor"].tenant)
+    arquivo = str(cnefe(tmp_path))
+    assert main(["localizar-corretoras", "--arquivo", arquivo, "--tenant", tenant]) == 0
+    saida = json.loads(capsys.readouterr().out)
+    assert (saida["promovidas_no_cep_unico"], saida["exatas"]) == (1, 4)
+    assert gravadas(owner_engine) == {}
 
 
 def test_arquivo_ruim_nao_grava_nem_mostra_conteudo(
