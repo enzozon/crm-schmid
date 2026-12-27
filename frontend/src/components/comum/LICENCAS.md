@@ -1,6 +1,6 @@
 # Licenças de terceiros desta pasta
 
-`Decisoes.tsx` e os estilos `conf-decisoes` de `conferencia.css` são adaptados do componente Decision Inbox (clean) do affectUI, https://github.com/flohoeller/affectui.
+`Decisoes.tsx` e os estilos `peca-decisoes`, `peca-decisao`, `peca-glifo` e `peca-corte` de `comum.css` são adaptados do componente Decision Inbox (clean) do affectUI, https://github.com/flohoeller/affectui.
 
 MIT License
 
@@ -24,7 +24,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-O número, a barra, a sanfona e a folha foram escritos aqui a partir do comportamento do beUI, https://github.com/starc007/ui-components.
+`Numero.tsx`, `BarraValor.tsx`, `Sanfona.tsx`, `Folha.tsx` e os estilos deles em `comum.css` foram escritos aqui a partir do comportamento do beUI, https://github.com/starc007/ui-components.
 
 MIT License
 

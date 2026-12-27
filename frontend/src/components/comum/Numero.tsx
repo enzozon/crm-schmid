@@ -1,3 +1,4 @@
+/* Escrito a partir do comportamento do beUI. Aviso MIT em ./LICENCAS.md. */
 import { motion } from 'motion/react';
 import './comum.css';
 

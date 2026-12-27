@@ -1,3 +1,4 @@
+/* Escrito a partir do comportamento do beUI. Aviso MIT em ./LICENCAS.md. */
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import './comum.css';
