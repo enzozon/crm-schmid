@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { Link } from '../../../router';
 import { formatarMoeda2 as moeda, formatarPctPontos as pct } from '../../../utils/producaoFormat';
+import { exata, oQueFalta, type Corretora } from './locais';
 import { normalizar } from './modelo';
 import './ranking.css';
-
-export type Corretora = RegioesProducao['ranking'][number];
 
 const FORA = 'fora_es';
 const SEM = 'sem_localizacao';
@@ -22,14 +21,23 @@ function posicao(valor: number | null) {
 
 function avisoLocalizacao(c: Corretora) {
   if (c.grupo === FORA) return 'Fica fora do Espírito Santo e não aparece no mapa.';
-  if (c.lat === null || c.lng === null) return 'Sem localização: não aparece no mapa.';
-  if ((c.precisao ?? 5) >= 3) return 'Local aproximado no mapa.';
+  if (!exata(c)) return `Sem endereço exato: não tem pino no mapa. ${oQueFalta(c)}.`;
   return null;
 }
 
-function Ficha({ corretora: c, fechar }: { corretora: Corretora; fechar: () => void }) {
+function Ficha({
+  corretora: c,
+  focar,
+  fechar,
+}: {
+  corretora: Corretora;
+  focar: boolean;
+  fechar: () => void;
+}) {
   const titulo = useRef<HTMLHeadingElement>(null);
-  useEffect(() => titulo.current?.focus(), [c.id]);
+  useEffect(() => {
+    if (focar) titulo.current?.focus();
+  }, [c.id, focar]);
   const aviso = avisoLocalizacao(c);
   const itens = [
     ['Produção', moeda(c.realizado)],
@@ -58,6 +66,7 @@ function Ficha({ corretora: c, fechar }: { corretora: Corretora; fechar: () => v
       <p className="kpi-sub">
         {[c.municipio, local(c), c.responsavel_nome].filter(Boolean).join(' · ')}
       </p>
+      {c.endereco && <p className="kpi-sub">{c.endereco}</p>}
       <dl>
         {itens.map(([rotulo, valor]) => (
           <div key={rotulo}>
@@ -91,8 +100,10 @@ export function RankingCorretoras({
   selecionar: (id: string | null) => void;
 }) {
   const [filtro, setFiltro] = useState('');
+  // Escolhida no mapa, a ficha abre aqui sem tirar o foco nem rolar a página.
+  const [daLista, setDaLista] = useState<string | null>(null);
   const lista = useRef<HTMLUListElement>(null);
-  const { ranking } = dados;
+  const ranking: Corretora[] = dados.ranking;
   const regioes = [
     ...new Set(ranking.flatMap((c) => (c.grupo === 'regiao' && c.regiao ? [c.regiao] : []))),
   ].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -109,6 +120,7 @@ export function RankingCorretoras({
   function fechar() {
     const id = selecionada;
     selecionar(null);
+    setDaLista(null);
     lista.current?.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
   }
 
@@ -145,7 +157,7 @@ export function RankingCorretoras({
             ? `${linhas.length} ${linhas.length === 1 ? 'resultado' : 'resultados'}`
             : 'Escolha uma corretora para ver a ficha'}
       </p>
-      {atual && <Ficha corretora={atual} fechar={fechar} />}
+      {atual && <Ficha corretora={atual} focar={daLista === atual.id} fechar={fechar} />}
       <ul className="ranking-lista" ref={lista}>
         {linhas.map((c) => (
           <li key={c.id}>
@@ -154,7 +166,10 @@ export function RankingCorretoras({
               className="ranking-linha"
               data-id={c.id}
               aria-pressed={c.id === selecionada}
-              onClick={() => selecionar(c.id)}
+              onClick={() => {
+                setDaLista(c.id);
+                selecionar(c.id);
+              }}
             >
               <span className="ranking-posicao">
                 <span className="sr-only">Posição geral </span>

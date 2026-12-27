@@ -7,6 +7,7 @@ retoma de onde parou.
 
 import json
 import os
+import re
 import time
 import unicodedata
 from collections import Counter
@@ -28,6 +29,9 @@ from app.base_corretores.importador import (
     inserir_revisao,
 )
 from app.base_corretores.normalizacao import normalizar_nome
+from app.producao.importadores.normalizacao import normalizar
+from app.producao.regioes.localizacao import digitos, numero, rua
+from app.producao.regioes.municipios import normalizar_cidade
 
 BRASILAPI = "https://brasilapi.com.br/api/cnpj/v1/{}"
 RECEITAWS = "https://receitaws.com.br/v1/cnpj/{}"
@@ -47,6 +51,9 @@ class DadosReceita(NamedTuple):
     bairro: str | None
     uf: str | None
     situacao: str | None
+    logradouro: str | None = None
+    numero: str | None = None
+    cep: str | None = None
 
 
 def cliente_http() -> httpx.Client:
@@ -74,7 +81,14 @@ def _interpretar(d: dict[str, Any]) -> DadosReceita:
         chaves = ("nome", "fantasia", "municipio", "bairro", "uf")
         situacao = d.get("situacao")
     a, b, c, e, f = (_texto(d.get(k)) for k in chaves)
-    return DadosReceita(a, b, c, e, f, _situacao(situacao))
+    logradouro, tipo = _texto(d.get("logradouro")), _texto(d.get("descricao_tipo_de_logradouro"))
+    if tipo and logradouro and not f"{logradouro} ".upper().startswith(f"{tipo} ".upper()):
+        logradouro = f"{tipo} {logradouro}"  # a BrasilAPI separa o tipo; a ReceitaWS não
+    cep = re.sub(r"\D", "", _texto(d.get("cep")) or "")
+    return DadosReceita(
+        a, b, c, e, f, _situacao(situacao),
+        logradouro, _texto(d.get("numero")), cep if len(cep) == 8 else None,
+    )  # fmt: skip
 
 
 def _valido(d: object) -> bool:
@@ -175,6 +189,34 @@ def corretor_inalterado(conn: Any, tenant: UUID, corretor: int, documento: str) 
     )
 
 
+def _chave_endereco(
+    logradouro: str | None, num: str | None, cep: str | None
+) -> tuple[str, int | str, str]:
+    """Como o mapa lê os três; o que ele não entende compara pelo texto."""
+    return (
+        rua(logradouro) or normalizar(logradouro or ""),
+        numero(num) or normalizar(num or ""),
+        digitos(cep),
+    )
+
+
+def _endereco_a_gravar(antigo: Any, r: DadosReceita) -> tuple[tuple[str | None, ...], bool]:
+    """Rua, número e CEP andam juntos. O segundo valor diz se a resposta sem rua foi ignorada."""
+    velho = (antigo.logradouro_receita, antigo.numero_receita, antigo.cep_receita)
+    novo = (r.logradouro, r.numero, r.cep)
+    cidade = normalizar_cidade(r.municipio)
+    if (
+        r.logradouro is None
+        and antigo.logradouro_receita is not None
+        and cidade
+        and cidade == normalizar_cidade(antigo.municipio_receita)
+        and (r.uf or "").upper() == (antigo.uf_receita or "").upper()
+    ):
+        return velho, True
+    # outra fonte escreve diferente ("AV" e "AVENIDA"): regravar apagaria a posição à toa
+    return (velho if _chave_endereco(*velho) == _chave_endereco(*novo) else novo), False
+
+
 def enriquecer(
     engine: Engine,
     tenant: UUID,
@@ -183,8 +225,8 @@ def enriquecer(
     dormir: Callable[[float], None] = time.sleep,
     renovar: bool = False,
 ) -> Counter[str]:
-    """Chaves: consultado (a Receita respondeu), ativa, inativar, divergente (corretores, por
-    detecção), nao_consultado,
+    """Chaves: sem_rua_mantido (resposta sem rua, endereço anterior mantido), consultado (a Receita
+    respondeu), ativa, inativar, divergente (corretores, por detecção), nao_consultado,
     mudou_durante_consulta (documento trocado ou anonimizado entre a consulta e a gravação).
 
     HTTP e esperas ficam fora de transação: uma transação curta por corretor (o que já foi
@@ -213,15 +255,27 @@ def enriquecer(
             if not corretor_inalterado(conn, tenant, c.id, c.documento):
                 contagem["mudou_durante_consulta"] += 1
                 continue
+            antigo = conn.execute(
+                text(
+                    "SELECT logradouro_receita, numero_receita, cep_receita, municipio_receita,"
+                    " uf_receita FROM corretores WHERE tenant_id = :t AND id = :c"
+                ),
+                {"t": tenant, "c": c.id},
+            ).one()
+            (logradouro, num, cep), mantido = _endereco_a_gravar(antigo, r)
+            if mantido:
+                contagem["sem_rua_mantido"] += 1
             conn.execute(
                 text(
                     "UPDATE corretores SET razao_social_receita = :rs,"
                     " nome_fantasia_receita = :nf, municipio_receita = :m, bairro_receita = :b,"
-                    " uf_receita = :u, situacao_receita = :s, receita_consultada_em = now()"
+                    " uf_receita = :u, situacao_receita = :s, logradouro_receita = :l,"
+                    " numero_receita = :n, cep_receita = :cep, receita_consultada_em = now()"
                     " WHERE tenant_id = :t AND id = :c"
                 ),
                 {"t": tenant, "c": c.id, "rs": r.razao_social, "nf": r.nome_fantasia,
-                 "m": r.municipio, "b": r.bairro, "u": r.uf, "s": r.situacao},
+                 "m": r.municipio, "b": r.bairro, "u": r.uf, "s": r.situacao,
+                 "l": logradouro, "n": num, "cep": cep},
             )  # fmt: skip
             if r.situacao in INATIVAS:
                 contagem["inativar"] += 1

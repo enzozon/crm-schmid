@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from statistics import median
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import Engine, text
@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session
 from app.producao.consultas import Row, linhas
 from app.producao.importadores.normalizacao import normalizar
 
-from .calculo import endereco
 from .municipios import Municipio, carregar_municipios, normalizar_cidade
 
 COLUNAS = (
@@ -43,6 +42,8 @@ AMPLITUDE_RUA = 0.02
 AMPLITUDE_LOCALIDADE = 0.05
 # Localidade com poucos endereços: o centro seria quase o endereço de alguém. Vai para o município.
 MINIMO_LOCALIDADE = 20
+# O CNEFE 2022 do ES tem cerca de 2,2 milhões de linhas: abaixo de 2 milhões o arquivo veio cortado.
+MINIMO_LINHAS = 2_000_000
 TIPOS = {
     "av": "avenida",
     "r": "rua",
@@ -82,10 +83,13 @@ TITULOS = {
 LIGACOES = {"de", "da", "do", "das", "dos"}  # sem "e": existe "Rua E"
 # Muda se mudar qualquer campo usado no cálculo; confere, ao gravar, que nada mudou na leitura.
 HASH = """encode(sha256(convert_to(jsonb_build_array(c.tipo, c.cep, c.logradouro, c.numero,
- c.bairro, c.cidade, c.uf, c.bairro_receita, c.municipio_receita, c.uf_receita)::text,
+ c.bairro, c.cidade, c.uf, c.bairro_receita, c.municipio_receita, c.uf_receita,
+ c.logradouro_receita, c.numero_receita, c.cep_receita)::text,
  'UTF8')), 'hex')"""
 
 Chave = tuple[Any, ...]
+Origem = Literal["cadastro", "receita"]
+Falta = Literal["cidade", "rua", "numero", "rua_nao_achada", "cpf"]
 
 
 class ArquivoInvalido(Exception):
@@ -100,6 +104,19 @@ class Alvo(NamedTuple):
     cep_unico: bool
     # chaves por nível: 1 CEP+rua+número, 2 rua+número, 3 CEP+rua e rua, 4 localidade
     chaves: tuple[tuple[int, Chave], ...]
+    origem: Origem | None  # do endereço de CNPJ
+    falta: Falta
+
+
+class Local(NamedTuple):
+    """Rua, número e CEP sempre da mesma origem: cadastro se tiver rua, senão Receita."""
+
+    origem: Origem | None
+    logradouro: str | None
+    numero: str | None
+    cep: str | None
+    do_municipio: bool  # a origem é da cidade usada no mapa
+    bairros: tuple[str, ...]  # os que valem para a cidade, o da origem primeiro
 
 
 class Posicao(NamedTuple):
@@ -131,22 +148,58 @@ def digitos(valor: str | None) -> str:
     return re.sub(r"\D", "", valor or "")
 
 
+def endereco(c: Row) -> tuple[str, str]:
+    cidade, uf = (c["municipio_receita"] or "").strip(), (c["uf_receita"] or "").strip()
+    if not cidade or not uf:
+        cidade, uf = (c["cidade"] or "").strip(), (c["uf"] or "").strip()
+    return cidade, uf.upper()
+
+
+def local(c: Row) -> Local:
+    nome, uf = endereco(c)
+    cidade = normalizar_cidade(nome)
+    # o município vem da Receita; a rua e o bairro do cadastro só valem se forem dele
+    cadastro = not c["cidade"] or (
+        normalizar_cidade(c["cidade"]) == cidade and (c["uf"] or uf).strip().upper() == uf
+    )
+    bairros = [c["bairro"] if cadastro else None, c["bairro_receita"]]
+    if rua(c["logradouro"]) or c["tipo"] != "pj" or not rua(c["logradouro_receita"]):
+        origem: Origem | None = "cadastro" if rua(c["logradouro"]) else None
+        campos = c["logradouro"], c["numero"], c["cep"]
+        do_municipio = cadastro
+    else:
+        origem = "receita"
+        campos = c["logradouro_receita"], c["numero_receita"], c["cep_receita"]
+        do_municipio = normalizar_cidade(c["municipio_receita"]) == cidade
+        bairros.reverse()
+    return Local(origem, *campos, do_municipio, tuple(b for b in bairros if normalizar(b)))
+
+
+def falta(c: Row, onde: Local, no_es: bool) -> Falta:
+    """O que impede a posição exata; com rua e número, só o arquivo do IBGE responde."""
+    if not no_es:
+        return "cidade"
+    if c["tipo"] != "pj":
+        return "cpf"
+    if not onde.origem:
+        return "rua"
+    if not onde.do_municipio:
+        return "cidade"
+    return "rua_nao_achada" if numero(onde.numero) else "numero"
+
+
 def alvo(c: Row, municipios: dict[str, Municipio]) -> Alvo:
     cidade, uf = endereco(c)
-    chave_cidade = normalizar_cidade(cidade)
-    m = municipios.get(chave_cidade) if uf == "ES" else None
+    m = municipios.get(normalizar_cidade(cidade)) if uf == "ES" else None
     chaves: list[tuple[int, Chave]] = []
-    cep = digitos(c["cep"])
+    onde = local(c)
+    cep = digitos(onde.cep)
     # CEP terminado em 000 é o único da cidade ou do distrito: não prova a rua
     cep_unico = cep.endswith("000")
     if m:
         cod = m.codigo_ibge
-        # o município vem da Receita; a rua e o bairro do cadastro só valem se forem dele
-        mesmo = not c["cidade"] or (
-            normalizar_cidade(c["cidade"]) == chave_cidade and c["uf"] in (None, "ES")
-        )
-        nome, n = rua(c["logradouro"]), numero(c["numero"])
-        if c["tipo"] == "pj" and mesmo and nome:
+        nome, n = rua(onde.logradouro), numero(onde.numero)
+        if c["tipo"] == "pj" and onde.do_municipio and nome:
             com_cep = len(cep) == 8 and not cep_unico
             if n and com_cep:
                 chaves.append((1, (1, cod, cep, nome, n)))
@@ -155,10 +208,17 @@ def alvo(c: Row, municipios: dict[str, Municipio]) -> Alvo:
             if com_cep:
                 chaves.append((3, (3, cod, cep, nome)))
             chaves.append((3, (3, cod, nome)))
-        for bairro in (c["bairro"] if mesmo else None, c["bairro_receita"]):
-            if normalizar(bairro):
-                chaves.append((4, (4, cod, normalizar(bairro))))
-    return Alvo(c["id"], c["hash"], m, bool(uf and uf != "ES"), cep_unico, tuple(chaves))
+        chaves += [(4, (4, cod, normalizar(bairro))) for bairro in onde.bairros]
+    return Alvo(
+        c["id"],
+        c["hash"],
+        m,
+        bool(uf and uf != "ES"),
+        cep_unico,
+        tuple(chaves),
+        onde.origem if c["tipo"] == "pj" else None,
+        falta(c, onde, m is not None),
+    )
 
 
 def texto_do_arquivo(arquivo: Iterable[bytes]) -> Iterator[str]:
@@ -182,6 +242,7 @@ class Pontos:
         self.extremos: dict[Chave, tuple[float, float, float, float]] = {}
         # (CEP, rua) procurados que aparecem em qualquer NV_GEO_COORD, com ou sem ponto
         self.vistas: set[Chave] = set()
+        self.municipios: set[int] = set()  # cobertos por alguma linha válida
         self.lidas = self.ignoradas = 0
 
     def ler(self, arquivo: Iterable[bytes]) -> None:
@@ -211,6 +272,7 @@ class Pontos:
             if uf != "32" or not (-21.5 < y < -17.5 and -42.5 < x < -28):
                 self.ignoradas += 1
                 continue
+            self.municipios.add(cod)
             if local not in locais:
                 locais[local] = normalizar(local)
             partes = (tipo, titulo, nome)
@@ -284,12 +346,21 @@ def posicionar(a: Alvo, pontos: Pontos) -> Posicao | None:
     return Posicao(a, a.municipio.lat, a.municipio.lng, 5)
 
 
+def motivo(p: Posicao) -> str:
+    """Por que a posição não é exata, para a contagem do ensaio."""
+    if p.alvo.falta == "rua_nao_achada" and p.precisao == 3:
+        return "cep_unico" if p.alvo.cep_unico else "numero_nao_achado"
+    nomes = {"cidade": "cidade_diverge", "rua": "sem_rua", "numero": "sem_numero"}
+    return nomes.get(p.alvo.falta, p.alvo.falta)
+
+
 def carregar(db: Session, tenant: UUID) -> list[Alvo]:
     municipios = carregar_municipios(db)
     rows = linhas(
         db,
         f"""SELECT c.id, c.tipo::text AS tipo, c.cep, c.logradouro, c.numero, c.bairro, c.cidade,
- c.uf, c.bairro_receita, c.municipio_receita, c.uf_receita, {HASH} AS hash
+ c.uf, c.bairro_receita, c.municipio_receita, c.uf_receita, c.logradouro_receita,
+ c.numero_receita, c.cep_receita, {HASH} AS hash
  FROM corretores c WHERE c.tenant_id = :t AND c.anonimizado_em IS NULL ORDER BY c.id""",
         t=tenant,
     )
@@ -331,30 +402,59 @@ def gravar(db: Session, tenant: UUID, posicoes: list[Posicao]) -> int:
     return mudaram
 
 
+def pendentes(dono: Engine, tenant: UUID) -> int:
+    """Corretoras do ES sem posição ou com o endereço mudado depois do cálculo."""
+    with Session(dono) as db:
+        gravadas = {
+            r["corretor_id"]: r["endereco_hash"]
+            for r in linhas(
+                db,
+                "SELECT corretor_id, endereco_hash FROM corretor_localizacao WHERE tenant_id = :t",
+                t=tenant,
+            )
+        }
+        return sum(
+            a.municipio is not None and gravadas.get(a.id) != a.hash for a in carregar(db, tenant)
+        )
+
+
 def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[str, Any]:
     with Session(dono) as db:
         alvos = carregar(db, tenant)
+        estado = {m.codigo_ibge for m in carregar_municipios(db).values()}  # os 78 do ES
     pontos = Pontos(k for a in alvos for _, k in a.chaves)
     # sem transação aberta durante a leitura, que leva minutos
     with arquivo.open("rb") as entrada:
         pontos.ler(entrada)
+    if pontos.lidas - pontos.ignoradas < MINIMO_LINHAS or not estado <= pontos.municipios:
+        raise ArquivoInvalido("Arquivo do IBGE incompleto; nada foi gravado.")
     posicoes = [p for a in alvos if (p := posicionar(a, pontos))]
     mudaram = 0
     if salvar:
         with Session(dono) as db, db.begin():
             mudaram = gravar(db, tenant, posicoes)
     niveis = Counter(p.precisao for p in posicoes)
+    grupos = {3: "mesma_rua", 4: "localidade", 5: "municipio"}
+    motivos = {
+        nome: dict(Counter(sorted(motivo(p) for p in posicoes if p.precisao == nivel)))
+        for nivel, nome in grupos.items()
+    }
+    origens = {
+        origem: {
+            "exatas": sum(p.precisao <= 2 for p in posicoes if p.alvo.origem == origem),
+            "aproximadas": sum(p.precisao > 2 for p in posicoes if p.alvo.origem == origem),
+        }
+        for origem in ("cadastro", "receita")
+    }
     return {
         "gravado": salvar,
         "linhas_lidas": pontos.lidas,
         "linhas_ignoradas": pontos.ignoradas,
         "corretoras": len(alvos),
         "exatas": niveis[1] + niveis[2],
-        "aproximadas": {
-            "mesma_rua": niveis[3],
-            "localidade": niveis[4],
-            "municipio": niveis[5],
-        },
+        "aproximadas": {nome: niveis[nivel] for nivel, nome in grupos.items()},
+        "motivos": motivos,
+        "origem_do_endereco": origens,
         "fora_es": sum(a.fora_es for a in alvos),
         "sem_localizacao": sum(a.municipio is None and not a.fora_es for a in alvos),
         "mudaram_durante_a_leitura": mudaram,
