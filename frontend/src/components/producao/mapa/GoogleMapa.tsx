@@ -300,7 +300,7 @@ export default function GoogleMapa({
     idSelecionada,
   ]);
 
-  const mover = useEffectEvent((mapa: google.maps.Map, id: string) => {
+  const mover = useEffectEvent((mapa: google.maps.Map | undefined, id: string) => {
     const daqui = doMapa.current === id;
     doMapa.current = null;
     if (daLista.current)
@@ -310,14 +310,16 @@ export default function GoogleMapa({
     if (daqui) return;
     setPredio(null);
     if (!c) return;
-    mapa.setZoom(zoomDeRua(id, exatas, zoom));
-    centrarNoLivre(mapa, c.lat, c.lng);
-    // No celular o mapa fica acima do ranking, fora da vista de quem clicou.
+    if (mapa) {
+      mapa.setZoom(zoomDeRua(id, exatas, zoom));
+      centrarNoLivre(mapa, c.lat, c.lng);
+    }
+    // No celular o mapa fica acima do ranking. Rola mesmo antes de pronto: fora da tela o Google não desenha.
     caixa.current?.scrollIntoView?.({ block: 'nearest' });
   });
   // Cada clique cria outro objeto: repetir a corretora também leva o mapa até ela.
   useEffect(() => {
-    if (pronto && selecionada) mover(pronto.mapa, selecionada.id);
+    if (selecionada) mover(pronto?.mapa, selecionada.id);
   }, [pronto, selecionada]);
 
   // Trocar o filtro troca as corretoras: a lista do prédio só vale para quem continua no mapa.

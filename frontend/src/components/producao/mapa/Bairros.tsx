@@ -64,7 +64,7 @@ export function LegendaCalor({
     );
   return (
     <div className="mapa-legenda">
-      <span>Produção do bairro, pelo tamanho do círculo</span>
+      <span>Produção pelo tamanho do círculo; de longe, bairros vizinhos somados</span>
       {maximo > 0 &&
         [maximo / 10, maximo].map((valor, i) => (
           <span key={i}>
