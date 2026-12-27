@@ -451,6 +451,22 @@ def test_perder_a_prova_antiga_nao_solta_o_mes_da_reativacao(vazio: Cenario, per
     assert c.aberta == MAR and ver(c, MAR)[1] != "estorno_instavel"
 
 
+@perdas
+def test_prova_perdida_depois_do_lancamento_segura_a_reativacao(vazio: Cenario, perda: str) -> None:
+    c = vazio
+    zerada(c)
+    fechar_janeiro_a_mao(c)
+    perder_provas(c, perda)  # sem ela não se vê mais que janeiro era instável
+    for dia in (FEV_10, UTIL_MAR):  # fecharia com 0, e o certo é 20
+        assert c.coletar(dia, tres(), ATIVA)
+        assert c.aberta == FEV and ver(c, FEV)[1] == "estorno_instavel"
+    despublicar(c, FEV)
+    lancar(c, FEV)
+    assert c.publicar() == 200
+    assert c.coletar(date(2027, 3, 3), tres(), ATIVA)
+    assert c.aberta == MAR and ver(c, MAR)[1] != "estorno_instavel"
+
+
 def test_sem_prova_perdida_o_mes_solta_quando_o_anterior_fecha(vazio: Cenario) -> None:
     """Fevereiro só estava preso por causa de janeiro: nada mudou no extrato com ele aberto."""
     c = vazio

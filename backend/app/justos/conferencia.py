@@ -1248,7 +1248,8 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
     for a, vistos in historia.items():
         dias = crm.descontos[a]
         meses |= _meses_instaveis(vistos, dias, crm.abertura)
-        a_mao = {m for m in crm.manuais if m in _meses_instaveis(vistos, dias, m)}
+        # Sem todas as provas, não dá para saber se o mês à mão era instável: conta como se fosse.
+        a_mao = {m for m in crm.manuais if faltou_arquivo or m in _meses_instaveis(vistos, dias, m)}
         meses |= _devolvidos(dias, a_mao, crm.abertura)
         meses |= _reativados(ativas[a], a_mao, crm.abertura)
     if faltou_arquivo:  # a coleta só troca as pendências depois da conferência
