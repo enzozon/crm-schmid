@@ -1088,9 +1088,10 @@ def _meses_instaveis(
     vistos: list[_Visto], descontos: Collection[date], abertura: date
 ) -> set[date]:
     """Os meses abertos em que o desconto desta apólice não é garantido (spec 052, regra 2): ela tem
-    desconto em mês fechado e mais de um estorno, algum deles sumiu e voltou, e as linhas mudaram
-    com o mês aberto. `vistos` são as coletas que a mostram cancelada, da mais velha à mais nova.
-    Avisa a mais de propósito: não separa as voltas que o cálculo acerta."""
+    desconto em mês fechado ou coleta ilegível, e mais de um estorno, algum deles sumiu e voltou, ou
+    caiu tendo coleta ilegível, e as linhas mudaram com o mês aberto. `vistos` são as coletas que a
+    mostram cancelada, da mais velha à mais nova. Avisa a mais de propósito: não separa as voltas
+    que o cálculo acerta."""
     boas = [(dia, linhas) for dia, linhas, ilegivel in vistos if not ilegivel]
     mudancas = [
         (dia, antes, linhas)
@@ -1100,12 +1101,14 @@ def _meses_instaveis(
     todos: _Linhas = Counter()
     for _, linhas, _ in vistos:
         todos |= Counter({x: n for x, n in linhas.items() if x[1] < 0})
-    voltou = _voltou([linhas for _, linhas in boas])
+    perdida = any(ilegivel for *_, ilegivel in vistos)
     # O que falta no mês ilegível não sumiu, mas o cálculo lê esse arquivo para achar o dia de uma
-    # queda de verdade: se houve uma, a volta depois dele também conta.
-    if any(_parcelas_que_cairam(antes, linhas) for _, antes, linhas in mudancas):
-        voltou = voltou or _voltou([linhas for _, linhas, _ in vistos])
-    if not (voltou and mudancas and todos.total() > 1 and any(d < abertura for d in descontos)):
+    # queda de verdade: se houve uma, nem precisa voltar.
+    incerta = _voltou([linhas for _, linhas in boas]) or (
+        perdida and any(_parcelas_que_cairam(antes, linhas) for _, antes, linhas in mudancas)
+    )
+    em_risco = perdida or any(d < abertura for d in descontos)
+    if not (incerta and mudancas and todos.total() > 1 and em_risco):
         return set()
     return {
         d.replace(day=1) for d in {dia for dia, *_ in mudancas}.union(descontos) if d >= abertura
@@ -1115,9 +1118,9 @@ def _meses_instaveis(
 def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
     """Os meses abertos com `_meses_instaveis` em alguma apólice. O mês lançado à mão já foi
     conferido por uma pessoa e fica fora."""
-    com_fechado = {a for a, dias in crm.descontos.items() if any(d < crm.abertura for d in dias)}
+    com_desconto = set(crm.descontos)
     coletas: dict[datetime, dict[date, str]] = defaultdict(dict)
-    if com_fechado:
+    if com_desconto:
         for r in db.execute(
             text(
                 "SELECT lida_em,mes,sha256 FROM justos_provas"
@@ -1140,9 +1143,9 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
             except _SemProva:
                 lidos[mes, sha256] = None
             else:
-                da_lista = {a: x for a, x in (m.canceladas or {}).items() if a in com_fechado}
+                da_lista = {a: x for a, x in (m.canceladas or {}).items() if a in com_desconto}
                 lidos[mes, sha256] = (
-                    [li for li in m.lancamentos if li.apolice in com_fechado],
+                    [li for li in m.lancamentos if li.apolice in com_desconto],
                     da_lista,
                     bool(m.sem_prova) and not m.integro,
                 )
@@ -1177,7 +1180,7 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
     # Primeiro só o mês aberto e a coleta antes dele: a história inteira só de quem mudou ali.
     ordem = list(coletas)
     antigas = [q for q in ordem if q.astimezone(_SAO_PAULO).date() < crm.abertura]
-    recentes = ver(ordem[max(0, len(antigas) - 1) :], com_fechado)
+    recentes = ver(ordem[max(0, len(antigas) - 1) :], com_desconto)
     mudaram = {a for a, v in recentes.items() if any(x != v[0][1] for _, x, _ in v)}
     # A que não aparece cancelada na coleta de antes pode ter mudado sem que se veja aqui.
     mudaram |= {a for a, v in recentes.items() if v[0][0] >= crm.abertura}

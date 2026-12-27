@@ -12,7 +12,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from tests.test_justos_coleta_db import portal  # noqa: F401
-from tests.test_justos_coletor import pagas
+from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_conferencia_canceladas_db import FEV, VIRADA, ver
 from tests.test_justos_db import sql
 from tests.test_justos_dois_meses_db import despublicar
@@ -177,6 +177,57 @@ def test_falha_passageira_do_portal_nao_segura_o_mes(vazio: Cenario, falha: str)
         cancelar(c, dia, AMBOS)
         assert c.nas_metas(JAN) == 0 and ver(c, JAN)[1] != "estorno_instavel"
     assert c.aberta == FEV and instaveis(c) == []
+
+
+def ilegivel(c: Cenario, dia: date, linhas: Any) -> None:
+    """Dezembro, já fechado, vem com uma linha a menos que o total do portal."""
+
+    def faltando(mes: str, li: Any, **resumo: Any) -> Any:
+        return bruto(mes, li, **resumo) | {"total": len(li) + (mes == "2026-12")}
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("tests.test_justos_fechamento_db.bruto", faltando)
+        cancelar(c, dia, linhas)
+    assert [m["competencia"] for m in na_tela(c, dia)["meses_com_defeito"]] == [str(DEZ)]
+
+
+# Nada descontado em dezembro: o mês ilegível faz o cálculo errar o dia da queda de um estorno.
+@pytest.mark.parametrize(
+    ("antes", "lido", "depois", "publicado"),
+    [
+        # o certo é -5000
+        (AMBOS, DUAS, [[*DUAS, E2], AMBOS, [*DUAS, E2]], -10000),
+        # nenhum estorno volta, só caem: o certo é -2000
+        ([*DUAS, E2_20], [*DUAS, E1, E2_20],
+         [[*DUAS, E1, E2_20], [*DUAS, E1], [*DUAS, E1_20]], -4000),
+    ],
+    ids=["volta", "so_quedas"],
+)  # fmt: skip
+def test_sem_desconto_em_mes_fechado_o_mes_ilegivel_tambem_segura(
+    vazio: Cenario, antes: Any, lido: Any, depois: list[Any], publicado: int
+) -> None:
+    c = vazio
+    vender(c, DUAS)
+    cancelar(c, UTIL, antes)
+    ilegivel(c, jan(5), lido)
+    for n, linhas in enumerate(depois, 6):
+        cancelar(c, jan(n), linhas)
+    for dia in (FEV, UTIL_FEV):
+        cancelar(c, dia, linhas)
+    assert c.nas_metas(JAN) == publicado  # o cálculo não muda nesta tarefa
+    assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"
+    assert instaveis(c)[0].endswith("em 2027-01.")
+
+
+def test_mes_ilegivel_com_extrato_que_so_cresce_nao_segura(vazio: Cenario) -> None:
+    c = vazio
+    vender(c, DUAS)
+    cancelar(c, UTIL, [*DUAS, E1])
+    ilegivel(c, jan(5), DUAS)
+    for dia, linhas in ((jan(6), [*DUAS, E1]), (jan(7), AMBOS), (UTIL_FEV, AMBOS)):
+        cancelar(c, dia, linhas)
+        assert ver(c, JAN)[1] != "estorno_instavel"
+    assert c.aberta == FEV and c.nas_metas(JAN) == -10000 and instaveis(c) == []
 
 
 def test_defeito_em_mes_anterior_a_venda_nao_cala_o_aviso(vazio: Cenario) -> None:

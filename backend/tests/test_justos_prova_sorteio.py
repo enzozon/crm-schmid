@@ -218,8 +218,8 @@ def sortear_virada(
 ) -> Counter[str]:
     """Estornos de 20 e 50 que somem, voltam e trocam de valor em volta da virada. O cálculo erra
     alguns totais de janeiro. Conta as sequências erradas; as erradas que a conferência calou no dia
-    do erro; as que ela calou porque a regra não olha a apólice; e as certas avisadas à toa. `falha`
-    é a chance de dezembro, já fechado, vir ilegível, com qualquer estorno dentro."""
+    do erro; e as certas avisadas à toa. `falha` é a chance de dezembro, já fechado, vir ilegível,
+    com qualquer estorno dentro."""
     r = random.Random(semente)
     saida: Counter[str] = Counter()
     for _ in range(sequencias):
@@ -228,7 +228,7 @@ def sortear_virada(
             p.coletar(date(2026, 12, 20), {}, "ativa", parcelas)
             vistos: list[Any] = []
             presos = dict.fromkeys(range(1, parcelas + 1), VALOR)  # o que dezembro guarda
-            errada = calada = avisada = fora = False
+            errada = calada = avisada = False
             for n in range(12):
                 dia = date(2026, 12, 29) + timedelta(n)
                 if n == 6:
@@ -260,12 +260,9 @@ def sortear_virada(
                 avisou = conferencia._meses_instaveis(vistos, p.banco.dias, p.abertura) == {JAN}
                 errou = not minimo <= janeiro <= maximo
                 errada, avisada = errada or errou, avisada or avisou
-                # Sem nada preso em dezembro a regra não olha a apólice (spec 052, regra 2).
-                calada = calada or (errou and not avisou and dezembro > 0)
-                fora = fora or (errou and not avisou and dezembro == 0)
+                calada = calada or (errou and not avisou)
         saida["erradas"] += errada
         saida["caladas"] += calada
-        saida["fora_da_regra"] += fora
         saida["avisadas_a_toa"] += avisada and not errada
     return saida
 
@@ -277,6 +274,7 @@ def sortear_virada(
         (3, [0, 1, 1, 2], 0, 5),
         (2, [0, 0, 1], 0, 0),
         (3, [0, 1, 1, 2], 0.3, 1),
+        (3, [0, 0, 1], 0.3, 1),
     ],
 )
 def test_sorteio_todo_total_errado_de_janeiro_sai_como_estorno_instavel(
@@ -288,7 +286,7 @@ def test_sorteio_todo_total_errado_de_janeiro_sai_como_estorno_instavel(
 
 def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
     """A parcela caiu e subiu sem repetir o número. O que falta só no mês ilegível não sumiu, salvo
-    se depois um estorno cai de verdade: aí o cálculo pode errar o dia dele."""
+    se depois um estorno cai de verdade: aí o cálculo pode errar o dia dele, mesmo sem volta."""
     fim = date(2026, 12, 31)
 
     def instavel(*coletas: Estornos | None, ilegivel: int = -1) -> bool:
@@ -308,3 +306,5 @@ def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
     ambos = {1: 50, 2: 50}
     assert not instavel(ambos, {2: 50}, ambos, ilegivel=1)
     assert instavel(ambos, {}, ambos, {2: 50}, ilegivel=1)
+    assert instavel(ambos, ambos, {2: 50}, ilegivel=1)
+    assert not instavel(ambos, ambos, {2: 50})
