@@ -11,7 +11,7 @@
   --peca-espera: #7f868e;
   --peca-suave: var(--text-muted);
 }
-.peca-sanfona, .peca-folha { font-size: 16px; line-height: 1.4; }
+.peca-barra-caixa, .peca-decisoes, .peca-sanfona, .peca-folha { font-size: 16px; line-height: 1.4; }
 
 .peca-numero { font-size: 68px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .peca-numero-vista { display: inline-flex; }
@@ -19,11 +19,35 @@
 .peca-coluna { display: block; }
 .peca-coluna > span { display: block; height: 1em; }
 
-.peca-sanfona [data-estado='ok'] { --peca-cor: var(--peca-ok); }
-.peca-sanfona [data-estado='ruim'] { --peca-cor: var(--peca-ruim); }
-.peca-sanfona [data-estado='espera'] { --peca-cor: var(--peca-espera); }
-.peca-sanfona i[data-estado] { display: block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--peca-cor); }
+:is(.peca-barra-caixa, .peca-sanfona) [data-estado='ok'] { --peca-cor: var(--peca-ok); }
+:is(.peca-barra-caixa, .peca-sanfona) [data-estado='ruim'] { --peca-cor: var(--peca-ruim); }
+:is(.peca-barra-caixa, .peca-sanfona) [data-estado='espera'] { --peca-cor: var(--peca-espera); }
+.peca-barra [data-estado='vazia'] { --peca-cor: var(--bg-surface-hover); }
+:is(.peca-legenda, .peca-sanfona) i[data-estado] { display: block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--peca-cor); }
 .peca-sanfona i[data-estado='fora'] { border: 2px dashed var(--peca-suave); background: none; }
+.peca-barra { display: flex; height: 36px; }
+.peca-barra > span { flex: 1; min-width: 0; padding: 0 1px; transition: opacity 160ms ease; }
+.peca-barra > span::before { content: ''; display: block; height: 100%; border-radius: 3px; background: var(--peca-cor); transition: background-color 500ms ease; }
+.peca-barra > span[data-apagada] { opacity: 0.35; }
+.peca-legenda { display: flex; flex-wrap: wrap; gap: 4px 20px; min-height: 22px; margin-top: 8px; font-size: 15px; color: var(--peca-suave); }
+.peca-legenda span { display: flex; align-items: center; gap: 8px; }
+
+/* Adaptado do affectUI (MIT, ver LICENCAS.md) */
+.peca-decisoes { overflow: hidden; border: 1px solid var(--border-hairline); border-radius: 20px; background: var(--bg-surface); }
+.peca-decisoes :is(h2, h3, p) { margin: 0; }
+.peca-decisoes-topo { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 18px; font-size: 16px; font-weight: 600; }
+.peca-glifo { flex: none; color: var(--peca-ruim); animation: peca-surge 360ms var(--ease-out) both; }
+.peca-corte { stroke: var(--bg-surface); }
+.peca-corte-ponto { fill: var(--bg-surface); }
+.peca-decisoes[data-limpo] .peca-glifo { color: var(--peca-ok); }
+.peca-decisao { overflow: hidden; }
+.peca-decisao-dentro { padding: 16px 18px 18px; border-top: 1px solid var(--border-hairline); }
+.peca-decisao h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.peca-decisao p { margin-top: 2px; color: var(--peca-suave); }
+.peca-decisoes-vazio { padding: 14px 18px 18px; border-top: 1px solid var(--border-hairline); color: var(--peca-suave); }
+.peca-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+@keyframes peca-surge { from { opacity: 0; transform: scale(0.6); } }
+
 .peca-sanfona-item { overflow: hidden; background: var(--bg-surface); }
 .peca-sanfona-item h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
 .peca-sanfona-item h2 button {
@@ -50,7 +74,10 @@
 
 @media (min-width: 1180px) {
   .peca-numero { font-size: 104px; }
+  .peca-barra { height: 48px; }
+  .peca-barra > span { padding: 0 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.peca-sanfona, .peca-folha) *, :is(.peca-sanfona, .peca-folha) *::before { animation: none !important; transition: none !important; }
+  :is(.peca-barra-caixa, .peca-decisoes, .peca-sanfona, .peca-folha) *,
+  :is(.peca-barra-caixa, .peca-decisoes, .peca-sanfona, .peca-folha) *::before { animation: none !important; transition: none !important; }
 }

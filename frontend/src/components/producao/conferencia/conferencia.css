@@ -43,34 +43,10 @@
 }
 @keyframes conf-respira { 50% { opacity: 0.45; } }
 
-.conf-barra-caixa { margin-top: 16px; }
-.conf-barra { display: flex; height: 36px; }
-.conf-barra > span { flex: 1; min-width: 0; padding: 0 1px; transition: opacity 160ms ease; }
-.conf-barra > span::before { content: ''; display: block; height: 100%; border-radius: 3px; background: var(--conf-cor); transition: background-color 500ms ease; }
-.conf-barra > span[data-apagada] { opacity: 0.35; }
-.conf [data-estado='bate'] { --conf-cor: var(--conf-ok); }
-.conf [data-estado='nao_bate'] { --conf-cor: var(--conf-ruim); }
-.conf [data-estado='falta_conferir'] { --conf-cor: var(--conf-espera); }
-.conf [data-estado='vazia'] { --conf-cor: var(--bg-surface-hover); }
-.conf-legenda { display: flex; flex-wrap: wrap; gap: 4px 20px; min-height: 22px; margin-top: 8px; font-size: 15px; color: var(--conf-suave); }
-.conf-legenda span { display: flex; align-items: center; gap: 8px; }
-.conf .conf-legenda i[data-estado] { display: block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--conf-cor); }
-
-.conf-cartao { overflow: hidden; border: 1px solid var(--conf-linha); border-radius: 20px; background: var(--conf-card); }
+.conf .peca-barra-caixa { margin-top: 16px; }
 .conf-resultado { display: grid; gap: 16px; }
 .conf-resultado:focus { outline: none; }
 
-/* Adaptado do affectUI (MIT, ver LICENCAS.md) */
-.conf-decisoes-topo { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 18px; font-size: 16px; font-weight: 600; }
-.conf-glifo { flex: none; color: var(--conf-ruim); animation: conf-surge 360ms var(--ease-out) both; }
-.conf-corte { stroke: var(--conf-card); }
-.conf-corte-ponto { fill: var(--conf-card); }
-.conf-decisoes[data-limpo] .conf-glifo, .conf-feito .conf-glifo { color: var(--conf-ok); }
-.conf-decisao { overflow: hidden; }
-.conf-decisao-dentro { padding: 16px 18px 18px; border-top: 1px solid var(--conf-linha); }
-.conf-decisao h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.conf-decisao p { margin-top: 2px; color: var(--conf-suave); }
-.conf-decisoes-vazio { padding: 14px 18px 18px; border-top: 1px solid var(--conf-linha); color: var(--conf-suave); }
 .conf-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .conf .conf-botao {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px;
@@ -82,8 +58,6 @@
 .conf .conf-botao:disabled { cursor: default; opacity: 0.6; }
 .conf .conf-botao-principal { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
 .conf .conf-botao-principal:hover:not(:disabled) { background: var(--schmid-dourado-hover); }
-@keyframes conf-surge { from { opacity: 0; transform: scale(0.6); } }
-
 .conf-linha { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .conf-linha > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .conf-linha > span:last-child { white-space: nowrap; }
@@ -127,8 +101,6 @@
   .conf-placar { min-height: 114px; }
   .conf-placar > p { padding-bottom: 16px; font-size: 20px; }
   .conf-placar .conf-sem-numero, .conf-placar .conf-lendo { font-size: 48px; }
-  .conf-barra { height: 48px; }
-  .conf-barra > span { padding: 0 2px; }
   .conf-caminho { height: 176px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -137,6 +109,7 @@
 
 /* Ações e confirmação */
 .conf .conf-botao[data-larga] { width: 100%; min-height: 52px; border-radius: 16px; font-weight: 700; }
+.conf-feito .peca-glifo { color: var(--conf-ok); }
 .conf-feito { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--conf-ok) 14%, transparent); font-weight: 600; color: var(--success-text); }
 .conf-acao-erro { flex-basis: 100%; order: 1; font-size: 15px; color: var(--error-text); }
 .peca-sanfona-dentro .conf-acoes { margin: 8px 0 6px; }

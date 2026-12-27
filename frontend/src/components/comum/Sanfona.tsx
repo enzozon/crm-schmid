@@ -1,12 +1,16 @@
+/* Escrito a partir do comportamento do beUI. Aviso MIT em ./LICENCAS.md. */
 import { motion, useReducedMotion } from 'motion/react';
 import { useId, type ReactNode } from 'react';
 import { IconChevronDown } from '../Icons';
 import './comum.css';
 
+/** Tom da bolinha e das barras: certo, errado, pendente, ou fora (tracejado). */
+export type Estado = 'ok' | 'ruim' | 'espera' | 'fora';
+
 export interface ItemSanfona {
   id: string;
   titulo: string;
-  estado: 'ok' | 'ruim' | 'espera' | 'fora';
+  estado: Estado;
   conteudo: ReactNode;
 }
 
