@@ -2317,7 +2317,8 @@ export interface paths {
         put?: never;
         /**
          * Descartar Ja Cadastrado
-         * @description Vale só para a marca atual: execução ou sondagem posterior volta a bloquear o disparo.
+         * @description Vale só para a marca que o usuário viu: se ela mudou, nada é descartado. Execução ou
+         *     sondagem posterior volta a bloquear o disparo.
          */
         post: operations["descartar_ja_cadastrado_cadastros_pares__id__ja_cadastrado_descartar_post"];
         delete?: never;
@@ -6423,6 +6424,8 @@ export interface components {
         };
         /** DescartarJaCadastrado */
         DescartarJaCadastrado: {
+            /** Marca */
+            marca: string;
             /** Motivo */
             motivo: string;
         };
@@ -6432,7 +6435,7 @@ export interface components {
              * Detail
              * @enum {string}
              */
-            detail: "sem_marca_ja_cadastrado" | "execucao_em_andamento";
+            detail: "sem_marca_ja_cadastrado" | "execucao_em_andamento" | "marca_mudou";
         };
         /** DetalheConferencia */
         DetalheConferencia: {
@@ -9465,6 +9468,18 @@ export interface components {
             enviado_por_fora_em?: string | null;
             /** Historico */
             historico: components["schemas"]["Historico"][];
+            /** Marca Ja Cadastrado */
+            marca_ja_cadastrado?: string | null;
+            /**
+             * Sondagem Descartada
+             * @default false
+             */
+            sondagem_descartada: boolean;
+            /**
+             * Robo Sem Marca
+             * @default false
+             */
+            robo_sem_marca: boolean;
         };
         /** Parado */
         Parado: {
