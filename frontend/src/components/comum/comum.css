@@ -1,0 +1,56 @@
+/* Peças comuns (docs/design/pecas-comuns.md). Funcionam em qualquer tela, sem contêiner próprio. */
+:root {
+  --peca-ok: #7fd69a;
+  --peca-ruim: #ff7a6e;
+  --peca-espera: #66717f;
+  --peca-suave: #b3bac5;
+}
+:root[data-theme='light'] {
+  --peca-ok: #2f8a52;
+  --peca-ruim: #c0392f;
+  --peca-espera: #7f868e;
+  --peca-suave: var(--text-muted);
+}
+.peca-sanfona, .peca-folha { font-size: 16px; line-height: 1.4; }
+
+.peca-numero { font-size: 68px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.peca-numero-vista { display: inline-flex; }
+.peca-casa { display: inline-block; height: 1em; clip-path: inset(0 -0.1em); }
+.peca-coluna { display: block; }
+.peca-coluna > span { display: block; height: 1em; }
+
+.peca-sanfona [data-estado='ok'] { --peca-cor: var(--peca-ok); }
+.peca-sanfona [data-estado='ruim'] { --peca-cor: var(--peca-ruim); }
+.peca-sanfona [data-estado='espera'] { --peca-cor: var(--peca-espera); }
+.peca-sanfona i[data-estado] { display: block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--peca-cor); }
+.peca-sanfona i[data-estado='fora'] { border: 2px dashed var(--peca-suave); background: none; }
+.peca-sanfona-item { overflow: hidden; background: var(--bg-surface); }
+.peca-sanfona-item h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.peca-sanfona-item h2 button {
+  display: flex; align-items: center; width: 100%; min-height: 57px; padding: 0 26px 0 29px; gap: 25px;
+  border: 0; background: none; text-align: left; font: inherit; font-weight: 600; color: inherit; cursor: pointer;
+}
+.peca-sanfona-item h2 button:focus-visible { outline-offset: -4px; border-radius: 22px; }
+.peca-sanfona-item h2 span:first-of-type { flex: 1; }
+.peca-seta { display: flex; color: var(--peca-suave); transition: transform 260ms var(--ease-out); }
+.peca-seta[data-aberta] { transform: rotate(180deg); }
+.peca-sanfona-painel { overflow: hidden; }
+.peca-sanfona-dentro { padding: 0 20px 18px; }
+
+.peca-folha { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: none; color: var(--text-primary); }
+.peca-folha::backdrop { background: none; }
+.peca-folha-fundo { position: absolute; inset: 0; background: var(--bg-overlay); backdrop-filter: blur(6px); }
+.peca-folha-corpo {
+  position: absolute; right: 0; bottom: 0; left: 0; max-width: 640px; max-height: calc(100dvh - 40px); margin: 0 auto;
+  padding: 0 20px calc(24px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border-hairline); border-bottom: 0; border-radius: 24px 24px 0 0; background: var(--bg-surface);
+}
+.peca-puxador { position: sticky; top: 0; z-index: 1; height: 36px; margin: 0 -20px; background: var(--bg-surface); cursor: grab; touch-action: none; }
+.peca-puxador::before { content: ''; position: absolute; top: 16px; left: 50%; width: 40px; height: 6px; margin-left: -20px; border-radius: 3px; background: var(--peca-espera); }
+
+@media (min-width: 1180px) {
+  .peca-numero { font-size: 104px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.peca-sanfona, .peca-folha) *, :is(.peca-sanfona, .peca-folha) *::before { animation: none !important; transition: none !important; }
+}
