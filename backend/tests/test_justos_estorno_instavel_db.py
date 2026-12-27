@@ -13,7 +13,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 
 from tests.test_justos_coleta_db import portal  # noqa: F401
 from tests.test_justos_coletor import bruto, pagas
-from tests.test_justos_conferencia_canceladas_db import FEV, VIRADA, ver
+from tests.test_justos_conferencia_canceladas_db import ATIVA, CANCELADA, FEV, VIRADA, ver
 from tests.test_justos_db import sql
 from tests.test_justos_dois_meses_db import despublicar
 from tests.test_justos_fechamento_db import DEZ, JAN, NOV, UTIL, Cenario, na_tela
@@ -239,7 +239,7 @@ def test_falha_passageira_do_portal_nao_segura_o_mes(vazio: Cenario, falha: str)
     assert c.aberta == FEV and instaveis(c) == []
 
 
-def ilegivel(c: Cenario, dia: date, linhas: Any) -> None:
+def ilegivel(c: Cenario, dia: date, linhas: Any, lista: Any = CANCELADA) -> None:
     """Dezembro, já fechado, vem com uma linha a menos que o total do portal."""
 
     def faltando(mes: str, li: Any, **resumo: Any) -> Any:
@@ -247,7 +247,7 @@ def ilegivel(c: Cenario, dia: date, linhas: Any) -> None:
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("tests.test_justos_fechamento_db.bruto", faltando)
-        cancelar(c, dia, linhas)
+        assert c.coletar(dia, linhas, lista)
     assert [m["competencia"] for m in na_tela(c, dia)["meses_com_defeito"]] == [str(DEZ)]
 
 
@@ -299,3 +299,102 @@ def test_defeito_em_mes_anterior_a_venda_nao_cala_o_aviso(vazio: Cenario) -> Non
         cancelar(c, dia, [*linhas, *velha, *velha])
         assert [m["competencia"] for m in na_tela(c, dia)["meses_com_defeito"]] == [str(NOV)]
     assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"
+
+
+# Dezembro fecha com 20 descontados e os estornos oscilam em janeiro até sumirem todos.
+OSCILAM = [(FIM, tres(20)), (UTIL, tres(20)), (jan(5), tres(0, 20)), (jan(6), tres(20, 20)),
+           (jan(7), tres(50)), (jan(8), tres())]  # fmt: skip
+
+
+def zerada(c: Cenario) -> None:
+    """O CRM devolve os 20 em janeiro (o certo é 0) e o desconto dele zera."""
+    vender(c, tres())
+    for dia, linhas in OSCILAM:
+        cancelar(c, dia, linhas)
+    assert c.nas_metas(JAN) == 2000 and ver(c, JAN)[1] == "estorno_instavel"
+
+
+def fechar_janeiro_a_mao(c: Cenario, lista: Any = CANCELADA) -> None:
+    assert c.coletar(UTIL_FEV, tres(), lista)
+    despublicar(c, JAN)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    assert c.coletar(date(2027, 2, 4), tres(), lista)
+    assert c.aberta == FEV and ver(c, FEV)[1] != "estorno_instavel"
+
+
+def test_reativada_com_o_desconto_ja_zerado_segura_o_mes(vazio: Cenario) -> None:
+    """O CRM não tem o que devolver em fevereiro, e o certo é devolver 20."""
+    c = vazio
+    zerada(c)
+    fechar_janeiro_a_mao(c)
+    for dia in (FEV_10, date(2027, 2, 11), UTIL_MAR):  # segue segurado enquanto ela está ativa
+        assert c.coletar(dia, tres(), ATIVA)
+        assert c.aberta == FEV and c.nas_metas(FEV) == 0
+        assert ver(c, FEV)[1] == "estorno_instavel"
+    assert ver(c, MAR)[1] != "estorno_instavel"
+    avisos = instaveis(c)
+    assert len(avisos) == 2 and avisos[-1].endswith("em 2027-02.")
+    assert "02/2027" in na_tela(c, UTIL_MAR)["fechamento_pendente"]["motivo"]
+    despublicar(c, FEV)
+    lancar(c, FEV)
+    assert c.publicar() == 200
+    assert c.coletar(date(2027, 3, 3), tres(), ATIVA)
+    assert c.aberta == MAR and ver(c, MAR)[1] != "estorno_instavel"
+    # a segunda reativação não devolve nada do que foi lançado em janeiro
+    cancelar(c, date(2027, 3, 4), tres())
+    assert c.coletar(date(2027, 3, 5), tres(), ATIVA)
+    assert ver(c, MAR)[1] != "estorno_instavel" and len(instaveis(c)) == 2
+
+
+def test_reativada_sem_desconto_e_sem_mes_instavel_nao_segura(vazio: Cenario) -> None:
+    c = vazio
+    vender(c, tres())
+    for dia in (FIM, UTIL):
+        cancelar(c, dia, tres(20))
+    assert c.coletar(jan(5), tres(), ATIVA)
+    cancelar(c, jan(6), tres())
+    despublicar(c, JAN)  # suspende a automática: a coleta de 01/02 não fecha janeiro
+    cancelar(c, FEV, tres())
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    cancelar(c, UTIL_FEV, tres())
+    assert c.aberta == FEV
+    for dia in (FEV_10, UTIL_MAR):
+        assert c.coletar(dia, tres(), ATIVA)
+        assert ver(c, FEV)[1] != "estorno_instavel"
+    assert c.aberta == MAR and instaveis(c) == []
+
+
+def test_reativada_em_mes_ja_fechado_nao_segura_o_seguinte(vazio: Cenario) -> None:
+    c = vazio
+    zerada(c)
+    assert c.coletar(jan(9), tres(), ATIVA)
+    fechar_janeiro_a_mao(c, ATIVA)
+    for dia in (FEV_10, UTIL_MAR):
+        assert c.coletar(dia, tres(), ATIVA)
+        assert ver(c, FEV)[1] != "estorno_instavel"
+    assert c.aberta == MAR and len(instaveis(c)) == 1
+
+
+@pytest.mark.parametrize("falha", ["sem_prova", "ilegivel"])
+def test_reativada_so_vale_em_coleta_com_prova_legivel(vazio: Cenario, falha: str) -> None:
+    c = vazio
+    zerada(c)
+    fechar_janeiro_a_mao(c)
+    if falha == "ilegivel":
+        ilegivel(c, FEV_10, tres(), ATIVA)
+    else:
+        with pytest.MonkeyPatch.context() as mp:  # a coleta que não gravou a prova
+            mp.setattr("app.justos.conferencia._instaveis", lambda *_: set())
+            assert c.coletar(FEV_10, tres(), ATIVA)
+        sql(
+            c.engine,
+            "DELETE FROM justos_provas WHERE lida_em=(SELECT max(lida_em) FROM justos_provas)",
+        )
+    assert ver(c, FEV)[1] != "estorno_instavel"
+    cancelar(c, date(2027, 2, 11), tres())
+    assert ver(c, FEV)[1] != "estorno_instavel" and len(instaveis(c)) == 1
+    # vista ativa numa coleta boa, segura
+    assert c.coletar(date(2027, 2, 12), tres(), ATIVA)
+    assert ver(c, FEV)[1] == "estorno_instavel"

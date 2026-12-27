@@ -320,3 +320,17 @@ def test_devolvidos_na_borda_do_mes_lancado_a_mao() -> None:
     assert conferencia._devolvidos(dias, {JAN}, fev) == {fev}
     # Mês já fechado não volta a ser segurado.
     assert conferencia._devolvidos(dias, {JAN}, mar) == set()
+
+
+def test_reativados_so_conta_o_mes_lancado_no_mesmo_cancelamento() -> None:
+    fev, mar = date(2027, 2, 1), date(2027, 3, 1)
+    fim, fev_10 = date(2026, 12, 31), date(2027, 2, 10)
+    assert conferencia._reativados({fim: False, fev_10: True}, {JAN}, fev) == {fev}
+    assert conferencia._reativados({fim: False, fev_10: True}, {JAN}, mar) == set()  # já fechado
+    assert conferencia._reativados({fim: False, fev_10: True}, {mar}, fev) == set()
+    # Reativada e cancelada de novo dentro do mês lançado: o cancelamento novo também está nele.
+    dias = {fim: False, date(2027, 1, 10): True, date(2027, 1, 20): False, fev_10: True}
+    assert conferencia._reativados(dias, {JAN}, fev) == {fev}
+    # Cancelada de novo só depois dele: a segunda reativação não devolve nada do que foi lançado.
+    dias = {fim: False, date(2027, 1, 10): True, date(2027, 2, 5): False, fev_10: True}
+    assert conferencia._reativados(dias, {JAN}, fev) == set()

@@ -1124,6 +1124,28 @@ def _devolvidos(descontos: dict[date, int], a_mao: set[date], abertura: date) ->
     return meses
 
 
+def _reativacoes(ativa: dict[date, bool]) -> Iterator[tuple[date, date]]:
+    """Desde quando a apólice estava cancelada e o dia em que a coleta voltou a vê-la ativa. `ativa`
+    é a situação no fim de cada dia, do mais velho ao mais novo."""
+    desde: date | None = None
+    for dia, esta_ativa in ativa.items():
+        if not esta_ativa:
+            desde = desde or dia
+        elif desde:
+            yield desde, dia
+            desde = None
+
+
+def _reativados(ativa: dict[date, bool], a_mao: set[date], abertura: date) -> set[date]:
+    """Os meses abertos em que ela é reativada depois de um mês instável lançado à mão (`a_mao`) no
+    mesmo cancelamento. Vem das provas: com o desconto já zerado no CRM não há movimento."""
+    return {
+        dia.replace(day=1)
+        for desde, dia in _reativacoes(ativa)
+        if dia >= abertura and any(desde.replace(day=1) <= m <= dia for m in a_mao)
+    }
+
+
 def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
     """Os meses abertos com `_meses_instaveis` em alguma apólice, ou em que uma delas é reativada
     depois de ter mês instável lançado à mão. O mês lançado à mão já foi conferido por uma pessoa e
@@ -1161,8 +1183,12 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
                 )
         return lidos[mes, sha256]
 
-    def ver(quandos: list[datetime], apolices: set[str]) -> dict[str, list[_Visto]]:
+    def ver(
+        quandos: list[datetime], apolices: set[str]
+    ) -> tuple[dict[str, list[_Visto]], dict[str, dict[date, bool]]]:
+        """O que cada coleta mostra da apólice não ativa, e se ela estava ativa em cada dia."""
         vistos: dict[str, list[_Visto]] = defaultdict(list)
+        ativas: dict[str, dict[date, bool]] = defaultdict(dict)
         for quando in quandos:
             dia = quando.astimezone(_SAO_PAULO).date()
             meses = (dia.year - HISTORICO.year) * 12 + dia.month - HISTORICO.month + 1
@@ -1181,33 +1207,48 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
                 for li in lancamentos:
                     linhas[li.apolice][li.parcela, li.premio] += 1
             for apolice in apolices & linhas.keys():  # sem nenhuma linha, foi o portal que falhou
-                if canceladas.get(apolice) is not False:  # ativa, o estorno dela não desconta
-                    # Da emissão em diante, o estorno pode ter se perdido na leitura.
-                    perdeu = ilegivel >= crm.apolices[apolice].emissao.replace(day=1)
+                cancelada = canceladas.get(apolice)
+                # Da emissão em diante, o estorno pode ter se perdido na leitura.
+                perdeu = ilegivel >= crm.apolices[apolice].emissao.replace(day=1)
+                if cancelada is not False:  # ativa, o estorno dela não desconta
                     vistos[apolice].append((dia, linhas[apolice], perdeu))
-        return vistos
+                if cancelada or cancelada is False and not perdeu:
+                    ativas[apolice][dia] = not cancelada
+        return vistos, ativas
 
     # Primeiro só o mês aberto e a coleta antes dele: a história inteira só de quem mudou ali.
     ordem = list(coletas)
     antigas = [q for q in ordem if q.astimezone(_SAO_PAULO).date() < crm.abertura]
-    recentes = ver(ordem[max(0, len(antigas) - 1) :], com_desconto)
+    recentes, ativas = ver(ordem[max(0, len(antigas) - 1) :], com_desconto)
     mudaram = {a for a, v in recentes.items() if any(x != v[0][1] for _, x, _ in v)}
     # A que não aparece cancelada na coleta de antes pode ter mudado sem que se veja aqui.
     mudaram |= {a for a, v in recentes.items() if v[0][0] >= crm.abertura}
-    # A reativada: o desconto dela volta com o mês aberto.
-    mudaram |= {
-        a
-        for a, dias in crm.descontos.items()
-        if crm.manuais and any(x < 0 and d >= crm.abertura for d, x in dias.items())
-    }
+    if crm.manuais:
+        # A reativada: o desconto volta com o mês aberto, ou já tinha zerado e só a prova mostra.
+        mudaram |= {
+            a
+            for a, dias in crm.descontos.items()
+            if any(x < 0 and d >= crm.abertura for d, x in dias.items())
+        }
+        # Ativa desde a coleta de antes não conta: foi reativada em mês já fechado.
+        mudaram |= {
+            a
+            for a, dias in ativas.items()
+            if any(
+                esta_ativa and not estava and dia >= crm.abertura
+                for (_, estava), (dia, esta_ativa) in pairwise([(date.min, False), *dias.items()])
+            )
+        }
     if not mudaram:
         return set()
     meses: set[date] = set()
-    for a, vistos in ver(ordem, mudaram).items():
+    historia, ativas = ver(ordem, mudaram)
+    for a, vistos in historia.items():
         dias = crm.descontos[a]
         meses |= _meses_instaveis(vistos, dias, crm.abertura)
         a_mao = {m for m in crm.manuais if m in _meses_instaveis(vistos, dias, m)}
         meses |= _devolvidos(dias, a_mao, crm.abertura)
+        meses |= _reativados(ativas[a], a_mao, crm.abertura)
     return meses - crm.manuais
 
 
