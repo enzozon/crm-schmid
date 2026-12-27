@@ -1168,7 +1168,7 @@ function ParCard({
       {par.seguradora === 'bradesco' && par.sondagem_resultado ? (
         <p className="cad-sub" role="status">
           Sondagem no Bradesco: <span className="badge badge-neutral">
-            {SONDAGEM[par.sondagem_resultado]}
+            {par.sondagem_descartada ? 'marca descartada' : SONDAGEM[par.sondagem_resultado]}
           </span>
           {par.sondagem_em ? ` em ${formatarDataHora(par.sondagem_em)}` : ''}
         </p>
@@ -1191,6 +1191,7 @@ function ParCard({
           pedidoId={par.pedido_id}
           status={par.status}
           origem={origem}
+          semMarcaAtiva={par.robo_sem_marca}
           resumoPar={resumoPar}
           canarioResumo={canarioResumo}
           carregandoResumo={carregandoResumo}

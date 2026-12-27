@@ -2240,3 +2240,95 @@ describe('Cadastros — cartão Perguntas do cadastro (spec 039)', () => {
     expect(lerCampoPerguntas('Patrimônio líquido')).toHaveTextContent('R$ 0,00');
   });
 });
+
+describe('Cadastros — descarte da marca "já cadastrado" (#550)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const MARCA = 'marca-ficticia-1';
+  const BOTAO = 'Descartar marca';
+  const MOTIVO = 'Conferido no portal ficticio';
+
+  async function abrirDialogo(resposta: () => Response, papel: Papel = 'gestor') {
+    let atual: Record<string, unknown> = {
+      marca_ja_cadastrado: MARCA,
+      sondagem_resultado: 'ja_cadastrado',
+    };
+    const envios: unknown[] = [];
+    const spy = await abrirPedido({
+      papel,
+      detalhe: () => prontoBradesco(papel, atual)(),
+    });
+    const base = spy.getMockImplementation()!;
+    spy.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/ja-cadastrado/descartar')) {
+        envios.push(JSON.parse(String(init?.body)));
+        atual = { sondagem_resultado: 'ja_cadastrado', sondagem_descartada: true };
+        return resposta();
+      }
+      return base(input, init);
+    });
+    fireEvent.click(within(cardDe('Bradesco')).getByRole('button', { name: BOTAO }));
+    return { envios, dialogo: await screen.findByRole('dialog') };
+  }
+
+  const escrever = async (dialogo: HTMLElement, motivo: string) => {
+    const campo = within(dialogo).getByLabelText(/Motivo/);
+    fireEvent.change(campo, { target: { value: motivo } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: BOTAO }));
+  };
+
+  it.each(['gestor', 'administrativo'] as const)(
+    '%s descarta a marca vista e o selo some depois de recarregar',
+    async (papel) => {
+      const { envios, dialogo } = await abrirDialogo(() => new Response(null, { status: 204 }), papel);
+      await escrever(dialogo, `  ${MOTIVO}  `);
+      expect(await screen.findByText('marca descartada')).toBeInTheDocument();
+      expect(envios).toEqual([{ motivo: MOTIVO, marca: MARCA }]);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: BOTAO })).not.toBeInTheDocument();
+      expect(screen.queryByText('já cadastrado — confirmar concluído')).not.toBeInTheDocument();
+    },
+  );
+
+  it('não envia motivo curto', async () => {
+    const { envios, dialogo } = await abrirDialogo(() => new Response(null, { status: 204 }));
+    await escrever(dialogo, ' abcd ');
+    expect(within(dialogo).getByRole('alert')).toHaveTextContent('5 a 300 caracteres');
+    expect(within(dialogo).getByLabelText(/Motivo/)).toHaveAttribute('maxlength', '300');
+    expect(envios).toEqual([]);
+  });
+
+  it.each([
+    [409, 'marca_mudou', 'A marca mudou enquanto você decidia'],
+    [409, 'execucao_em_andamento', 'Há um robô em execução'],
+    [409, 'sem_marca_ja_cadastrado', 'não tem mais a marca'],
+    [403, 'Sem permissão', 'não tem permissão'],
+  ])('recusa %i %s explica, recarrega e não deixa repetir', async (status, detail, texto) => {
+    const { dialogo } = await abrirDialogo(() => json({ detail }, status));
+    await escrever(dialogo, MOTIVO);
+    expect(await screen.findByText('marca descartada')).toBeInTheDocument();
+    const aberto = screen.getByRole('dialog');
+    expect(within(aberto).getByRole('alert')).toHaveTextContent(texto);
+    expect(within(aberto).queryByRole('button', { name: BOTAO })).not.toBeInTheDocument();
+  });
+
+  it('comercial não vê o botão; sem marca ninguém vê', async () => {
+    await abrirPedido({ papel: 'comercial', detalhe: prontoBradesco('comercial') });
+    expect(screen.queryByRole('button', { name: BOTAO })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [true, 'Marca “já cadastrado” sem efeito'],
+    [false, 'Já cadastrado — conferir'],
+  ])('robô com robo_sem_marca=%s mostra %s', async (semMarca, texto) => {
+    await abrirPedido({
+      papel: 'gestor',
+      detalhe: prontoBradesco('gestor', { robo_sem_marca: semMarca }),
+      previa: () => json({ ...EXECUCAO, situacao: 'ja_cadastrado', motivo: 'ja_cadastrado' }),
+    });
+    const painel = await screen.findByLabelText('Robô Bradesco');
+    expect(await within(painel).findByText(texto)).toBeInTheDocument();
+  });
+});
