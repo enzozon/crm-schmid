@@ -10,8 +10,10 @@
   gap: 12px;
   justify-items: stretch;
 }
-.mapa-coluna > .seg-control {
-  justify-self: start;
+.mapa-escolhas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 /* O 3D traz col-12: aqui criaria 12 colunas e o aviso cairia sobre os botões. */
 .mapa-coluna > .col-12 {
@@ -111,7 +113,8 @@
 .google-lista li + li {
   border-top: 1px solid var(--border-hairline);
 }
-.google-lista button {
+.google-lista button,
+.google-lista div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -124,9 +127,12 @@
   color: var(--text-primary);
   font: inherit;
   text-align: left;
+}
+.google-lista button {
   cursor: pointer;
 }
-.google-lista button:hover {
+.google-lista button:hover,
+.google-lista button[aria-pressed='true'] {
   background: var(--bg-hover);
 }
 .google-lista strong {
@@ -144,6 +150,40 @@
   font-size: 11px;
   font-style: normal;
   font-weight: 700;
+}
+.google-lista small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.google-cartao h4,
+.google-bairros h3 {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+.google-area-valor {
+  margin: 8px 0 0;
+}
+.google-area-valor strong {
+  font-size: 17px;
+}
+.google-bairros .google-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  column-gap: 28px;
+}
+.google-bairros .google-lista li {
+  border-top: 1px solid var(--border-hairline);
+}
+.google-vazio {
+  margin: 12px 0 0;
+}
+/* A mesma cor de COR_AREA em camadas.ts. */
+.google-area {
+  border: 1.5px solid #e76624;
+  border-radius: 50%;
+  background: rgb(231 102 36 / 59%);
 }
 .google-escala {
   width: 110px;

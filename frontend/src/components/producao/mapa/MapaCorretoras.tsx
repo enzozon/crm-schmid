@@ -98,7 +98,7 @@ export function MapaCorretoras({
           >
             <GoogleMapa
               dados={dados}
-              modo={modo}
+              modo={modo === 'calor' ? 'mancha' : modo}
               selecionada={selecionada}
               selecionar={selecionar}
               falhou={setMotivo}

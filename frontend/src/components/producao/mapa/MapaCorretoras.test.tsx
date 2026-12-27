@@ -83,6 +83,7 @@ let desenhar: () => void = () => {};
 let verMapa: (visivel: boolean) => void = () => {};
 const panTo = vi.fn();
 let zoom = 7;
+let clicarMapa: (e: { latLng: { lat: () => number; lng: () => number } }) => void = () => {};
 let ampliou: () => void = () => {};
 const pedidosFora: string[] = [];
 
@@ -99,6 +100,7 @@ function responderScript() {
       // Como o real: o mapa sossega (idle) mesmo sem nenhuma imagem de fundo.
       if (evento === 'idle') ouvinte();
       if (evento === 'zoom_changed') ampliou = ouvinte;
+      if (evento === 'click') clicarMapa = ouvinte as unknown as typeof clicarMapa;
       if (evento === 'tilesloaded') {
         desenhar = ouvinte;
         if (desenha) ouvinte();
@@ -107,6 +109,7 @@ function responderScript() {
     }
     setOptions() {}
     getZoom = () => zoom;
+    getCenter = () => null;
     setZoom(novo: number) {
       zoom = novo;
       ampliou();
@@ -429,6 +432,44 @@ describe('Mapa das corretoras com Google Maps', () => {
     panTo.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /Beta Fictícia/ }));
     expect(panTo).not.toHaveBeenCalled();
+  });
+
+  it('tocar no calor e no painel mostra o bairro com valor, quantidade e as três maiores', async () => {
+    const no = (id: string, realizado: number, mudancas = {}) => ({
+      ...base,
+      id,
+      nome: `Corretora ${id}`,
+      bairro: 'Praia do Canto',
+      realizado,
+      ...mudancas,
+    });
+    dados.ranking = [
+      no('A', 400),
+      no('B', 300, { precisao: 4 }),
+      no('C', 200),
+      no('D', 100),
+      no('E', 50, { bairro: 'Laranjeiras', municipio: 'Serra', lat: -19.5 }),
+      no('F', 9999, { bairro: null, precisao: 5 }),
+    ];
+    await abrirGoogle();
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    await act(async () => clicarMapa({ latLng: { lat: () => -20.31, lng: () => -40.31 } }));
+    const cartao = screen.getByRole('region', { name: 'Praia do Canto' });
+    expect(cartao).toHaveTextContent(/R\$\s1\.000,00 · 4 corretoras/);
+    expect(within(cartao).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/^Corretora A/),
+      expect.stringMatching(/^Corretora B/),
+      expect.stringMatching(/^Corretora C/),
+    ]);
+    // Só no bairro, sem pino: não há para onde levar.
+    expect(within(cartao).queryByRole('button', { name: /Corretora B/ })).toBeNull();
+    const painel = screen.getByRole('region', { name: 'Bairros de maior produção' });
+    expect(within(painel).getAllByRole('button')).toHaveLength(2);
+    const linha = within(painel).getByRole('button', { name: /Laranjeiras/ });
+    fireEvent.click(linha);
+    expect(panTo).toHaveBeenLastCalledWith({ lat: -19.5, lng: -40.31 });
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Laranjeiras' }), { key: 'Escape' });
+    expect(linha).toHaveFocus();
   });
 
   it('contador que não responde em 15 s vai para o 3D', async () => {

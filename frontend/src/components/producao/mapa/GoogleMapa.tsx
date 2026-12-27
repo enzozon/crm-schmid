@@ -2,10 +2,22 @@ import { GoogleMapsOverlay } from '@deck.gl/google-maps';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { formatarMoeda2 as moeda, formatarPctPontos as pct } from '../../../utils/producaoFormat';
-import { camadasCalor, camadasPinos, type Pino } from './camadas';
+import { Bairros, LegendaCalor, ListaArea } from './Bairros';
+import { camadasCalor, camadasPinos, ENCOSTA_AREA, raioArea, type Pino } from './camadas';
 import { Cartao } from './Cartao';
 import { aoRecusar, descartarMapa, ESPERA, FalhaMapa, obterMapa, type Motivo } from './google';
-import { agrupar, exata, separar, zoomDeRua, type Corretora } from './locais';
+import {
+  agrupar,
+  exata,
+  pico,
+  porBairro,
+  separar,
+  tocado,
+  zoomDeRua,
+  type Area,
+  type Corretora,
+  type Grupo,
+} from './locais';
 
 const ESCURO: google.maps.MapTypeStyle[] = [
   { elementType: 'geometry', stylers: [{ color: '#232b36' }] },
@@ -20,6 +32,8 @@ const ESCURO: google.maps.MapTypeStyle[] = [
 const CLARO: google.maps.MapTypeStyle[] = [
   { featureType: 'poi', stylers: [{ visibility: 'off' }] },
 ];
+
+const ZOOM_BAIRRO = 15;
 
 const temaEscuro = () => document.documentElement.dataset.theme === 'dark';
 
@@ -44,6 +58,8 @@ function Escolhida({ corretora: c }: { corretora: Corretora }) {
   );
 }
 
+export type ModoGoogle = 'pinos' | 'mancha' | 'bairros';
+
 export default function GoogleMapa({
   dados,
   modo,
@@ -52,7 +68,7 @@ export default function GoogleMapa({
   falhou,
 }: {
   dados: RegioesProducao;
-  modo: 'calor' | 'pinos';
+  modo: ModoGoogle;
   selecionada: { id: string } | null;
   selecionar: (id: string | null) => void;
   falhou: (motivo: Motivo) => void;
@@ -65,13 +81,19 @@ export default function GoogleMapa({
   const idSelecionada = selecionada?.id ?? null;
   const [zoom, setZoom] = useState(7);
   const [escuro, setEscuro] = useState(temaEscuro);
+  const [centro, setCentro] = useState<[number, number]>([-40.6, -19.6]);
   const [predio, setPredio] = useState<string[] | null>(null);
+  const [chaveArea, setChaveArea] = useState<string | null>(null);
+  const painel = useRef<HTMLElement>(null);
   // A corretora escolhida aqui já está à vista: o mapa não precisa se mover.
   const doMapa = useRef<string | null>(null);
   const { responsaveis } = dados;
   const ranking: Corretora[] = dados.ranking;
   const exatas = useMemo(() => ranking.filter(exata), [ranking]);
   const pinos = useMemo(() => agrupar(exatas, zoom), [exatas, zoom]);
+  const calor = useMemo(() => porBairro(ranking), [ranking]);
+  const limite = ENCOSTA_AREA[modo === 'bairros' ? 'bairros' : 'mancha'];
+  const areas = useMemo(() => agrupar(calor.areas, zoom, limite), [calor, zoom, limite]);
   const falhar = useEffectEvent(falhou);
 
   useEffect(() => {
@@ -100,6 +122,10 @@ export default function GoogleMapa({
         });
         const ampliou = mapa.addListener('zoom_changed', () => setZoom(mapa.getZoom()!));
         setZoom(mapa.getZoom()!);
+        const parou = mapa.addListener('idle', () => {
+          const c = mapa.getCenter();
+          if (c) setCentro([c.lng(), c.lat()]);
+        });
         // Só conta o tempo com o mapa à vista: fora dela o Google não desenha.
         let visivel = false;
         const vista = new IntersectionObserver((entradas) => {
@@ -131,6 +157,7 @@ export default function GoogleMapa({
           pararRelogio();
           tema.disconnect();
           ampliou.remove();
+          parou.remove();
           elemento.removeEventListener('webglcontextlost', perdeu, true);
           camada?.finalize();
           elemento.remove();
@@ -151,40 +178,99 @@ export default function GoogleMapa({
     selecionar(id);
   }
 
+  /** Aproxima até o grupo se separar; falso quando nem o maior zoom separa. */
+  function abrirGrupo(itens: Parameters<typeof separar>[0]) {
+    const { clientWidth, clientHeight } = caixa.current!;
+    const destino = separar(itens, zoom, clientWidth, clientHeight);
+    if (!destino) return false;
+    pronto!.mapa.setZoom(destino.zoom);
+    pronto!.mapa.panTo({ lat: destino.lat, lng: destino.lng });
+    return true;
+  }
+
   const clicar = useEffectEvent((pino: Pino) => {
     if (pino.itens.length === 1) return escolher(pino.itens[0]!.id);
-    const { mapa } = pronto!;
-    const { clientWidth, clientHeight } = caixa.current!;
-    const destino = separar(pino.itens, zoom, clientWidth, clientHeight);
-    if (!destino) return setPredio(pino.itens.map((c) => c.id));
-    mapa.setZoom(destino.zoom);
-    mapa.panTo({ lat: destino.lat, lng: destino.lng });
+    if (!abrirGrupo(pino.itens)) setPredio(pino.itens.map((c) => c.id));
   });
+
+  const tocar = useEffectEvent((lat: number, lng: number) => {
+    if (modo === 'pinos') return;
+    const maximo = Math.max(0, ...areas.map((g) => g.realizado));
+    const raioDe = (g: Grupo<Area>) => (modo === 'bairros' ? raioArea(g.realizado, maximo) : 0);
+    const area = tocado(areas, lng, lat, zoom, raioDe);
+    if (!area) return setChaveArea(null);
+    if (area.itens.length === 1 || !abrirGrupo(area.itens)) setChaveArea(area.itens[0]!.chave);
+  });
+  useEffect(() => {
+    if (!pronto) return;
+    const ouvinte = pronto.mapa.addListener('click', (e: google.maps.MapMouseEvent) => {
+      if (e.latLng) tocar(e.latLng.lat(), e.latLng.lng());
+    });
+    return () => ouvinte.remove();
+  }, [pronto]);
+
+  function irAoBairro(area: Area) {
+    setChaveArea(area.chave);
+    if (!pronto) return;
+    pronto.mapa.setZoom(Math.max(ZOOM_BAIRRO, zoom));
+    pronto.mapa.panTo({ lat: area.lat, lng: area.lng });
+  }
+
+  function fecharArea() {
+    [...(painel.current?.querySelectorAll('button') ?? [])]
+      .find((b) => b.dataset.chave === chaveArea)
+      ?.focus();
+    setChaveArea(null);
+  }
 
   useEffect(() => {
     if (!pronto) return;
     const cores = new Map(responsaveis.map((r) => [r.id, r.cor]));
+    const { clientWidth: largura, clientHeight: altura } = caixa.current!;
+    const tela = { centro, largura, altura };
     pronto.camada.setProps({
       layers:
-        modo === 'calor'
-          ? camadasCalor(exatas)
+        modo !== 'pinos'
+          ? camadasCalor({
+              versao: modo,
+              pontos: calor.pontos,
+              areas,
+              zoom,
+              tela,
+              aberta: chaveArea,
+              escuro,
+            })
           : camadasPinos({
               pinos,
               zoom,
+              tela,
               cores,
               selecionada: idSelecionada,
               escuro,
               clicar: (pino) => clicar(pino),
             }),
     });
-  }, [pronto, modo, exatas, pinos, zoom, escuro, responsaveis, idSelecionada]);
+  }, [
+    pronto,
+    modo,
+    calor,
+    areas,
+    chaveArea,
+    pinos,
+    zoom,
+    centro,
+    escuro,
+    responsaveis,
+    idSelecionada,
+  ]);
 
   const mover = useEffectEvent((mapa: google.maps.Map, id: string) => {
     const daqui = doMapa.current === id;
     doMapa.current = null;
     const c = exatas.find((item) => item.id === id);
-    if (daqui || !c) return;
+    if (daqui) return;
     setPredio(null);
+    if (!c) return;
     mapa.setZoom(zoomDeRua(id, exatas, zoom));
     mapa.panTo({ lat: c.lat, lng: c.lng });
     // No celular o mapa fica acima do ranking, fora da vista de quem clicou.
@@ -197,6 +283,8 @@ export default function GoogleMapa({
 
   // Trocar o filtro troca as corretoras: a lista do prédio só vale para quem continua no mapa.
   const vizinhas = modo === 'pinos' && predio ? exatas.filter((c) => predio.includes(c.id)) : [];
+  const area = modo !== 'pinos' ? calor.areas.find((a) => a.chave === chaveArea) : undefined;
+  const vazio = modo === 'pinos' ? !exatas.length : !calor.pontos.length;
   const escolhida = modo === 'pinos' ? exatas.find((c) => c.id === idSelecionada) : undefined;
 
   return (
@@ -214,6 +302,11 @@ export default function GoogleMapa({
             </p>
           )}
         </div>
+        {area && (
+          <Cartao titulo={area.bairro} sub={area.municipio} focar fechar={fecharArea}>
+            <ListaArea area={area} selecionar={selecionar} />
+          </Cartao>
+        )}
         {vizinhas.length > 0 ? (
           <Cartao
             titulo={`${vizinhas.length} ${vizinhas.length === 1 ? 'corretora' : 'corretoras'} neste endereço`}
@@ -240,6 +333,13 @@ export default function GoogleMapa({
           )
         )}
       </div>
+      {vazio && (
+        <p className="google-vazio" role="status">
+          {modo === 'pinos'
+            ? 'Nenhuma corretora com endereço exato. Veja o que falta na lista abaixo.'
+            : 'Nenhuma corretora com rua ou bairro localizado. Veja o que falta na lista abaixo.'}
+        </p>
+      )}
       {modo === 'pinos' ? (
         <div className="mapa-legenda">
           <span>Tamanho pela produção</span>
@@ -254,11 +354,14 @@ export default function GoogleMapa({
           ))}
         </div>
       ) : (
-        <div className="mapa-legenda">
-          <span>
-            Menos <i className="google-escala" /> Mais produção
-          </span>
-        </div>
+        <>
+          <LegendaCalor
+            versao={modo}
+            pico={modo === 'mancha' ? pico(calor.pontos, centro, zoom) : 0}
+            maximo={Math.max(0, ...areas.map((g) => g.realizado))}
+          />
+          <Bairros calor={calor} aberta={chaveArea} ir={irAoBairro} ref={painel} />
+        </>
       )}
     </>
   );

@@ -1,4 +1,5 @@
 import type { RegioesProducao } from '../../../api/producao';
+import { normalizar } from './modelo';
 
 /** O contrato novo do ranking (#619). Opcionais até a API publicar os campos. */
 export type Corretora = RegioesProducao['ranking'][number] & {
@@ -39,6 +40,9 @@ function localizada(c: Corretora, ate: number): c is Localizada {
 
 /** Rua e número achados: só estas viram pino. */
 export const exata = (c: Corretora): c is Localizada => localizada(c, 2);
+
+/** No calor entram também a rua e o bairro. O centro da cidade, nunca. */
+const noCalor = (c: Corretora): c is Localizada => localizada(c, 4);
 
 export function pixel(lng: number, lat: number, zoom: number): [number, number] {
   const mundo = 256 * 2 ** zoom;
@@ -108,17 +112,31 @@ export interface Rotulo {
 }
 
 const ALTURA_LINHA = 16;
-// shortcut: largura estimada pela letra maiúscula, medir com canvas se sobrar rótulo escondido
-const LARGURA_LETRA = 8;
+/** A logo e os créditos do Google ficam no pé do mapa, sempre à vista. */
+const FAIXA_CREDITOS = 28;
+/** Sem a medida do navegador, vale a largura da letra maiúscula. */
+const estimar = (linha: string) => linha.length * 8;
 
-/** Põe cada nome onde não cubra pino nem outro nome; sem lugar livre, o nome não aparece. */
+export interface Tela {
+  centro: [number, number];
+  largura: number;
+  altura: number;
+}
+
+/** Põe cada nome onde não cubra pino nem outro nome, nem saia da tela; sem lugar, não aparece. */
 export function rotular<T>(
   grupos: Grupo<T>[],
   zoom: number,
   raio: (g: Grupo<T>) => number,
   texto: (g: Grupo<T>) => string | null,
+  tela?: Tela,
+  medir: (linha: string) => number = estimar,
 ): Rotulo[] {
   type Caixa = [x0: number, y0: number, x1: number, y1: number];
+  const [tx, ty] = tela ? pixel(...tela.centro, zoom) : [0, 0];
+  const [mx, my] = tela ? [tela.largura / 2, tela.altura / 2] : [Infinity, Infinity];
+  const naTela = ([x0, y0, x1, y1]: Caixa) =>
+    x0 >= tx - mx && x1 <= tx + mx && y0 >= ty - my && y1 <= ty + my - FAIXA_CREDITOS;
   const ocupadas: Caixa[] = grupos.map((g) => {
     const [x, y] = pixel(...g.centro, zoom);
     const r = raio(g);
@@ -129,7 +147,7 @@ export function rotular<T>(
     const nome = texto(g);
     if (!nome) continue;
     const linhas = nome.split('\n');
-    const w = Math.max(...linhas.map((l) => l.length)) * LARGURA_LETRA + 8;
+    const w = Math.max(...linhas.map(medir)) + 8;
     const h = linhas.length * ALTURA_LINHA + 4;
     const r = raio(g) + 5;
     const [x, y] = pixel(...g.centro, zoom);
@@ -143,6 +161,7 @@ export function rotular<T>(
       const x0 = x + dx + inicio;
       const caixa: Caixa = [x0, y + dy - h / 2, x0 + w, y + dy + h / 2];
       if (
+        !naTela(caixa) ||
         ocupadas.some(
           (o) => caixa[0] < o[2] && caixa[2] > o[0] && caixa[1] < o[3] && caixa[3] > o[1],
         )
@@ -199,4 +218,92 @@ export function conta({ ranking, faixas, kpis, escopo }: RegioesProducao): [stri
     ...(diferenca ? [['Diferença não discriminada', diferenca] as [string, number]] : []),
     ['Total da Visão Geral', kpis.total?.valor ?? null],
   ];
+}
+
+export interface Area extends Ponto {
+  chave: string;
+  bairro: string;
+  /** Com a cidade quando outra também tem um bairro com este nome. */
+  rotulo: string;
+  municipio: string;
+  realizado: number;
+  itens: Localizada[];
+}
+
+/** Produção por bairro, da maior para a menor. Sem o nome do bairro, a corretora só entra na mancha. */
+export function porBairro(ranking: Corretora[]) {
+  const pontos = ranking.filter(noCalor);
+  const grupos = new Map<string, Localizada[]>();
+  const semBairro: Localizada[] = [];
+  for (const c of pontos) {
+    const nome = normalizar(c.bairro ?? '');
+    if (!nome) {
+      semBairro.push(c);
+      continue;
+    }
+    const chave = `${c.municipio}|${nome}`;
+    grupos.set(chave, [...(grupos.get(chave) ?? []), c]);
+  }
+  const media = (valores: number[]) => valores.reduce((s, v) => s + v, 0) / valores.length;
+  const nomes = [...grupos.keys()].map((chave) => chave.split('|')[1]);
+  const areas = [...grupos].map(
+    ([chave, itens]): Area => ({
+      chave,
+      rotulo:
+        nomes.filter((n) => n === chave.split('|')[1]).length > 1
+          ? `${itens[0]!.bairro!.trim()}, ${itens[0]!.municipio}`
+          : itens[0]!.bairro!.trim(),
+      bairro: itens[0]!.bairro!.trim(),
+      municipio: itens[0]!.municipio ?? '',
+      lat: media(itens.map((c) => c.lat)),
+      lng: media(itens.map((c) => c.lng)),
+      realizado: soma(itens),
+      itens: itens.sort((a, b) => (b.realizado ?? 0) - (a.realizado ?? 0)),
+    }),
+  );
+  return {
+    pontos,
+    areas: areas.sort((a, b) => b.realizado - a.realizado),
+    semBairro: { n: semBairro.length, realizado: soma(semBairro) },
+  };
+}
+
+/** O que está debaixo do dedo: o mais perto, com uma folga para o toque. */
+export function tocado<T>(
+  grupos: Grupo<T>[],
+  lng: number,
+  lat: number,
+  zoom: number,
+  raio: (g: Grupo<T>) => number,
+) {
+  const [x, y] = pixel(lng, lat, zoom);
+  return grupos
+    .map((g) => {
+      const [gx, gy] = pixel(...g.centro, zoom);
+      return { g, d: Math.hypot(gx - x, gy - y) };
+    })
+    .filter(({ g, d }) => d <= Math.max(ENCOSTA, raio(g) + 8))
+    .sort((a, b) => a.d - b.d)[0]?.g;
+}
+
+export const RAIO_CALOR = 46;
+// A deck.gl acha a cor mais forte numa área deste tamanho em volta do centro da tela.
+const ALCANCE = 2048;
+
+/** R$ que a cor mais forte da mancha representa: a mesma curva de peso da deck.gl. */
+export function pico(pontos: Ponto[], centro: [number, number], zoom: number) {
+  const [cx, cy] = pixel(...centro, zoom);
+  const perto = pontos
+    .filter((p) => (p.realizado ?? 0) > 0)
+    .map((p) => ({ em: pixel(p.lng, p.lat, zoom), valor: p.realizado! }))
+    .filter(({ em: [x, y] }) => Math.abs(x - cx) < ALCANCE && Math.abs(y - cy) < ALCANCE);
+  return Math.max(
+    0,
+    ...perto.map(({ em: [x, y] }) =>
+      perto.reduce((s, { em: [px, py], valor }) => {
+        const u = Math.hypot(px - x, py - y) / RAIO_CALOR;
+        return u < 1 ? s + valor * Math.exp((-u * u) / 0.05555) : s;
+      }, 0),
+    ),
+  );
 }

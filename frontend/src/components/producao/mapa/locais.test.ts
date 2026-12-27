@@ -4,9 +4,12 @@ import {
   agrupar,
   conta,
   exata,
+  pico,
   pixel,
+  porBairro,
   rotular,
   semEndereco,
+  tocado,
   separar,
   zoomDeRua,
   type Corretora,
@@ -89,6 +92,12 @@ describe('pinos do mapa', () => {
       ancora: 'start',
       desvio: [15, 0],
     });
+    // Na borda direita da tela o nome passa para a esquerda do pino.
+    const tela = { centro: [-40.3016, -20.3] as [number, number], largura: 320, altura: 340 };
+    expect(rotular(grupos.slice(0, 1), 17, () => 10, () => 'Alfa', tela)[0]?.ancora).toBe('end');
+    // Rente ao pé da tela, o nome não cobre os créditos do Google.
+    const pe = { ...tela, centro: [-40.3, -20.3] as [number, number], altura: 60 };
+    expect(rotular(grupos.slice(0, 1), 17, () => 10, () => 'Alfa\nBeta', pe)).toEqual([]);
   });
 });
 
@@ -122,5 +131,49 @@ describe('sem endereço exato', () => {
     expect(linhas.map(([, valor]) => valor)).toEqual([1000, 600, 300, 50, -0.55, 1949.45]);
     const parcelas = linhas.slice(0, -1).reduce((s, [, valor]) => s + valor!, 0);
     expect(parcelas).toBeCloseTo(linhas.at(-1)![1]!, 2);
+  });
+});
+
+describe('calor por bairro', () => {
+  const ranking = [
+    um('a', { realizado: 100, bairro: 'Praia do Canto' }),
+    um('b', { realizado: 900, precisao: 4, bairro: 'PRAIA DO CANTO ', lat: -20.302 }),
+    um('c', { realizado: 400, precisao: 3, bairro: 'Centro' }),
+    um('d', { realizado: 50, bairro: 'Centro', municipio: 'Serra' }),
+    um('e', { realizado: 7000, precisao: 5, bairro: 'Centro' }),
+    um('f', { realizado: 10, bairro: null }),
+  ];
+
+  it('soma por bairro e cidade, da maior para a menor, sem o centro do município', () => {
+    const { areas, pontos, semBairro } = porBairro(ranking);
+    expect(areas.map((a) => [a.bairro, a.municipio, a.realizado, a.itens.map((c) => c.id)])).toEqual(
+      [
+        ['Praia do Canto', 'Vitória', 1000, ['b', 'a']],
+        ['Centro', 'Vitória', 400, ['c']],
+        ['Centro', 'Serra', 50, ['d']],
+      ],
+    );
+    expect(areas.map((a) => a.rotulo)).toEqual([
+      'Praia do Canto',
+      'Centro, Vitória',
+      'Centro, Serra',
+    ]);
+    expect(areas[0]!.lat).toBeCloseTo(-20.301);
+    expect(pontos.map((c) => c.id)).not.toContain('e');
+    expect(semBairro).toEqual({ n: 1, realizado: 10 });
+  });
+
+  it('o toque pega a área mais perto e ignora o vazio', () => {
+    const { areas } = porBairro([um('a', { bairro: 'A' }), um('b', { bairro: 'B', lng: -40.2 })]);
+    const grupos = agrupar(areas, 12);
+    expect(tocado(grupos, -40.201, -20.3, 12, () => 0)?.itens[0]!.bairro).toBe('B');
+    expect(tocado(grupos, -40.25, -20.3, 12, () => 0)).toBeUndefined();
+  });
+
+  it('a legenda da mancha soma o que está junto e muda com o zoom', () => {
+    const pontos = [um('a', { realizado: 100 }), um('b', { realizado: 300, lng: -40.29 })];
+    expect(pico(pontos, [-40.3, -20.3], 5)).toBeCloseTo(400, 0);
+    expect(pico(pontos, [-40.3, -20.3], 15)).toBeCloseTo(300);
+    expect(pico([], [-40.3, -20.3], 8)).toBe(0);
   });
 });
