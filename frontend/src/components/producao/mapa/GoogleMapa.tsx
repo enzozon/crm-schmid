@@ -1,5 +1,6 @@
 import { GoogleMapsOverlay } from '@deck.gl/google-maps';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { RegioesProducao } from '../../../api/producao';
 import { formatarMoeda2 as moeda, formatarPctPontos as pct } from '../../../utils/producaoFormat';
 import { Bairros, LegendaCalor, ListaArea } from './Bairros';
@@ -32,6 +33,13 @@ const ESCURO: google.maps.MapTypeStyle[] = [
 const CLARO: google.maps.MapTypeStyle[] = [
   { featureType: 'poi', stylers: [{ visibility: 'off' }] },
 ];
+
+// No calor, o nome de bairro do Google ficaria atrás do nosso rótulo.
+const SEM_BAIRRO: google.maps.MapTypeStyle = {
+  featureType: 'administrative.neighborhood',
+  elementType: 'labels',
+  stylers: [{ visibility: 'off' }],
+};
 
 const ZOOM_BAIRRO = 15;
 
@@ -97,6 +105,10 @@ export default function GoogleMapa({
   const limite = ENCOSTA_AREA[modo === 'bairros' ? 'bairros' : 'mancha'];
   const areas = useMemo(() => agrupar(calor.areas, zoom, limite), [calor, zoom, limite]);
   const falhar = useEffectEvent(falhou);
+  const estilizar = useEffectEvent((mapa: google.maps.Map) => {
+    const base = temaEscuro() ? ESCURO : CLARO;
+    mapa.setOptions({ styles: modo === 'pinos' ? base : [...base, SEM_BAIRRO] });
+  });
 
   useEffect(() => {
     let ativo = true;
@@ -113,7 +125,7 @@ export default function GoogleMapa({
         elemento.addEventListener('webglcontextlost', perdeu, true);
         caixa.current!.append(elemento);
         const pintar = () => {
-          mapa.setOptions({ styles: temaEscuro() ? ESCURO : CLARO });
+          estilizar(mapa);
           setEscuro(temaEscuro());
         };
         pintar();
@@ -177,6 +189,21 @@ export default function GoogleMapa({
     };
   }, []);
 
+  useEffect(() => {
+    if (pronto) estilizar(pronto.mapa);
+  }, [pronto, modo]);
+
+  /** Leva o ponto ao meio da área que o cartão deixa livre; no CSS estreito ele não cobre nada. */
+  function centrarNoLivre(mapa: google.maps.Map, lat: number, lng: number) {
+    const cartao = caixa.current?.parentElement?.querySelector('.google-cartao');
+    const coberto =
+      cartao && getComputedStyle(cartao).position !== 'static'
+        ? cartao.getBoundingClientRect().right - caixa.current!.getBoundingClientRect().left
+        : 0;
+    // Em Mercator a longitude é linear: 256 · 2^zoom pixels dão a volta de 360°.
+    mapa.panTo({ lat, lng: lng - ((coberto / 2) * 360) / (256 * 2 ** mapa.getZoom()!) });
+  }
+
   function escolher(id: string) {
     setPredio(null);
     doMapa.current = id;
@@ -215,10 +242,11 @@ export default function GoogleMapa({
   }, [pronto]);
 
   function irAoBairro(area: Area) {
-    setChaveArea(area.chave);
+    // O cartão precisa estar na tela para ser medido.
+    flushSync(() => setChaveArea(area.chave));
     if (!pronto) return;
     pronto.mapa.setZoom(Math.max(ZOOM_BAIRRO, zoom));
-    pronto.mapa.panTo({ lat: area.lat, lng: area.lng });
+    centrarNoLivre(pronto.mapa, area.lat, area.lng);
   }
 
   function fecharArea() {
@@ -280,7 +308,7 @@ export default function GoogleMapa({
     setPredio(null);
     if (!c) return;
     mapa.setZoom(zoomDeRua(id, exatas, zoom));
-    mapa.panTo({ lat: c.lat, lng: c.lng });
+    centrarNoLivre(mapa, c.lat, c.lng);
     // No celular o mapa fica acima do ranking, fora da vista de quem clicou.
     caixa.current?.scrollIntoView?.({ block: 'nearest' });
   });

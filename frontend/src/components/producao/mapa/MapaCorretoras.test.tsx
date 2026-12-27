@@ -85,6 +85,7 @@ let desenha = true;
 let desenhar: () => void = () => {};
 let verMapa: (visivel: boolean) => void = () => {};
 const panTo = vi.fn();
+const setOptions = vi.fn();
 let zoom = 7;
 let sossega = true;
 let centro: { lat: () => number; lng: () => number } | null = null;
@@ -112,7 +113,7 @@ function responderScript() {
       }
       return { remove() {} };
     }
-    setOptions() {}
+    setOptions = setOptions;
     getZoom = () => zoom;
     getCenter = () => centro;
     setZoom(novo: number) {
@@ -162,6 +163,7 @@ describe('Mapa das corretoras com Google Maps', () => {
     camada.props = [];
     pedidosFora.length = 0;
     panTo.mockClear();
+    setOptions.mockClear();
     zoom = 7;
     sossega = true;
     centro = null;
@@ -380,6 +382,62 @@ describe('Mapa das corretoras com Google Maps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar o Google Maps' }));
     await waitFor(() => expect(scripts()).toHaveLength(1));
     expect(aberturas).toBe(1);
+  });
+
+  it('o calor esconde o nome de bairro do Google, ao trocar de modo e de tema', async () => {
+    const esconde = () =>
+      (setOptions.mock.lastCall![0].styles as google.maps.MapTypeStyle[]).some(
+        (r) => r.featureType === 'administrative.neighborhood' && r.elementType === 'labels',
+      );
+    const tema = async (nome: string) =>
+      act(async () => {
+        document.documentElement.dataset.theme = nome;
+      });
+    await abrirGoogle();
+    expect(esconde()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    expect(esconde()).toBe(true);
+    await tema('dark');
+    expect(esconde()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Áreas por bairro' }));
+    expect(esconde()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Pinos' }));
+    expect(esconde()).toBe(false);
+    await tema('light');
+    expect(esconde()).toBe(false);
+    expect([aberturas, mapas]).toEqual([1, 1]);
+  });
+
+  it.each([
+    ['por cima do mapa', 'absolute', 166],
+    ['abaixo do mapa', 'static', 0],
+  ])('cartão %s: o escolhido fica no meio da área livre', async (_, posicao, desvio) => {
+    const css = document.head.appendChild(document.createElement('style'));
+    css.textContent = `.google-cartao { position: ${posicao} }`;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (
+        this.classList.contains('google-cartao') ? { left: 12, right: 332 } : { left: 0, right: 0 }
+      ) as DOMRect;
+    });
+    const destino = (lat: number) => ({
+      lat,
+      lng: expect.closeTo(-40.31 - (desvio * 360) / (256 * 2 ** zoom), 9),
+    });
+    dados.ranking = [{ ...base, bairro: 'Centro' as string | null }] as typeof ranking;
+    await abrirGoogle();
+    const corretora = screen.getByRole('button', { name: /Alfa Fictícia/ });
+    fireEvent.click(corretora);
+    fireEvent.click(corretora);
+    expect(panTo.mock.calls).toEqual([[destino(-20.31)], [destino(-20.31)]]);
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    const bairro = within(
+      screen.getByRole('region', { name: 'Bairros de maior produção' }),
+    ).getByRole('button', { name: /Centro/ });
+    panTo.mockClear();
+    fireEvent.click(bairro);
+    fireEvent.click(bairro);
+    expect(panTo.mock.calls).toEqual([[destino(-20.31)], [destino(-20.31)]]);
+    css.remove();
   });
 
   it('clicar de novo na corretora já selecionada leva o mapa até ela', async () => {
