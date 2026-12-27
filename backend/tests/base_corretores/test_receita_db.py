@@ -95,6 +95,90 @@ def test_nao_sobrescreve_nome(owner_engine: Engine, tenant: uuid.UUID, tmp_path:
     )
 
 
+def test_grava_endereco_sem_tocar_no_cadastro(
+    owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    resp = brasil(GAMA, "GAMA CORRETORA", "Ativa", "VILA VELHA") | {
+        "descricao_tipo_de_logradouro": "RUA", "logradouro": "FICTICIA", "numero": "12",
+        "cep": "29100001",
+    }  # fmt: skip
+    cadastro = "SELECT cep, logradouro, numero FROM corretores WHERE documento = :d"
+    receita = cadastro.replace("cep, logradouro, numero", "cep_receita, logradouro_receita,"
+                               " numero_receita")  # fmt: skip
+    rodar(owner_engine, tenant, tmp_path, {})
+    antes = consulta(owner_engine, cadastro, d=GAMA)
+    (tmp_path / f"{GAMA}.json").unlink(missing_ok=True)
+    rodar(owner_engine, tenant, tmp_path, {GAMA: resp})
+    assert consulta(owner_engine, cadastro, d=GAMA) == antes
+    assert tuple(consulta(owner_engine, receita, d=GAMA)[0]) == ("29100001", "RUA FICTICIA", "12")
+    assert "FICTICIA" not in caplog.text
+
+
+ENDERECO = {
+    "descricao_tipo_de_logradouro": "AVENIDA", "logradouro": "FICTICIA", "numero": "12",
+    "cep": "29100001",
+}  # fmt: skip
+ANTIGO = ("AVENIDA FICTICIA", "12", "29100001")
+
+
+@pytest.mark.parametrize(
+    ("troca", "esperado", "mantido"),
+    [
+        # a resposta veio sem rua: os três antigos ficam juntos, e a posição também
+        ({"logradouro": "", "numero": "99", "cep": "29100009"}, ANTIGO, 1),
+        ({"logradouro": None, "municipio": "Vit\u00f3ria"}, ANTIGO, 1),
+        # sem rua em outra cidade ou outra UF: não mistura rua velha com cidade nova
+        ({"logradouro": "", "municipio": "SERRA"}, (None, "12", "29100001"), 0),
+        ({"logradouro": "", "uf": "RJ"}, (None, "12", "29100001"), 0),
+        # outra fonte, mesmo endereço: não regrava
+        ({"descricao_tipo_de_logradouro": "", "logradouro": "AV FICTICIA", "numero": "012"},
+         ANTIGO, 0),
+        # mudou mesmo: grava os três
+        ({"numero": "13"}, ("AVENIDA FICTICIA", "13", "29100001"), 0),
+        ({"logradouro": "OUTRA"}, ("AVENIDA OUTRA", "12", "29100001"), 0),
+    ],
+)  # fmt: skip
+def test_renovar_nao_perde_endereco_exato(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    tmp_path: Path,
+    troca: dict[str, Any],
+    esperado: tuple[str | None, ...],
+    mantido: int,
+) -> None:
+    resposta = brasil(GAMA, "GAMA CORRETORA", "Ativa") | ENDERECO
+    rodar(owner_engine, tenant, tmp_path, {GAMA: resposta})
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO corretor_localizacao (corretor_id, tenant_id, latitude, longitude,"
+                " precisao, endereco_hash) SELECT id, tenant_id, -20.3, -40.3, 1, repeat('a', 64)"
+                " FROM corretores WHERE documento = :d"
+            ),
+            {"d": GAMA},
+        )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if not req.url.path.endswith(GAMA):
+            return httpx.Response(404)
+        return httpx.Response(200, json=resposta | troca)
+
+    cliente = httpx.Client(transport=httpx.MockTransport(handler))
+    contagem = enriquecer(owner_engine, tenant, tmp_path, cliente, lambda s: None, renovar=True)
+    lido = consulta(
+        owner_engine,
+        "SELECT logradouro_receita, numero_receita, cep_receita FROM corretores"
+        " WHERE documento = :d",
+        d=GAMA,
+    )
+    assert tuple(lido[0]) == esperado
+    assert contagem["sem_rua_mantido"] == mantido
+    posicoes = consulta(owner_engine, "SELECT 1 FROM corretor_localizacao")
+    # cidade, UF ou endereço novo apagam a posição; o resto a mantém
+    mudou_cidade = troca.get("municipio") or troca.get("uf")
+    assert len(posicoes) == int(esperado == ANTIGO and not mudou_cidade)
+
+
 def test_nome_bate_com_fantasia_nao_diverge(
     owner_engine: Engine, tenant: uuid.UUID, tmp_path: Path
 ) -> None:

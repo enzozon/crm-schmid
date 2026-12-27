@@ -20905,6 +20905,46 @@
               }
             ],
             "title": "Precisao"
+          },
+          "endereco": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endereco"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "falta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cidade",
+                  "rua",
+                  "numero",
+                  "rua_nao_achada",
+                  "cpf"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Falta"
           }
         },
         "type": "object",
@@ -20925,7 +20965,10 @@
           "posicao_regiao",
           "lat",
           "lng",
-          "precisao"
+          "precisao",
+          "endereco",
+          "bairro",
+          "falta"
         ],
         "title": "CorretoraRanking",
         "description": "Corretora no ranking do mapa (spec 049). Sem produ\u00e7\u00e3o na refer\u00eancia, os valores s\u00e3o nulos."

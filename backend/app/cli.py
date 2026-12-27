@@ -1169,7 +1169,18 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
     if contagem["nao_consultado"] and not contagem["consultado"]:
         print("Nenhuma consulta à Receita deu certo; nada foi atualizado.", file=sys.stderr)
         return 1
-    return 0
+    return atualizar_posicoes(tenant)
+
+
+def atualizar_posicoes(tenant: UUID) -> int:
+    """Spec 049: recalcula o mapa se algo mudou. Desligado sem CNEFE_ARQUIVO."""
+    caminho = (get_settings().cnefe_arquivo or "").strip()
+    if not caminho:
+        return 0
+    if not Path(caminho).is_file():
+        print("Arquivo do IBGE não encontrado; posições não recalculadas.", file=sys.stderr)
+        return 0
+    return localizar_corretoras(Path(caminho), tenant, gravar=True, so_pendentes=True)
 
 
 def adotar_receita_cli(tenant: UUID) -> int:
@@ -1630,7 +1641,8 @@ def regioes_cobertura(tenant: UUID) -> int:
     """O dono abre a sessão temporária. As contagens usam crm_app sob RLS."""
     from app.db import tenant_session
     from app.producao import consultas as q
-    from app.producao.regioes.calculo import FiltrosRegioes, carteira, endereco
+    from app.producao.regioes.calculo import FiltrosRegioes, carteira
+    from app.producao.regioes.localizacao import endereco
     from app.producao.regioes.municipios import carregar_municipios, normalizar_cidade
 
     url = get_settings().migration_database_url
@@ -1684,9 +1696,11 @@ def regioes_cobertura(tenant: UUID) -> int:
             dono.dispose()
 
 
-def localizar_corretoras(arquivo: Path, tenant: UUID | None, gravar: bool) -> int:
+def localizar_corretoras(
+    arquivo: Path, tenant: UUID | None, gravar: bool, so_pendentes: bool = False
+) -> int:
     """Spec 049: só contagens na saída; erro nunca leva conteúdo do arquivo nem do banco."""
-    from app.producao.regioes.localizacao import ArquivoInvalido, localizar
+    from app.producao.regioes.localizacao import ArquivoInvalido, localizar, pendentes
 
     url = get_settings().migration_database_url
     if not url:
@@ -1701,6 +1715,9 @@ def localizar_corretoras(arquivo: Path, tenant: UUID | None, gravar: bool) -> in
                 print("Informe --tenant: o banco não tem um único inquilino.", file=sys.stderr)
                 return 2
             tenant = tenants[0]
+        if so_pendentes and not pendentes(dono, tenant):
+            print("Posições do mapa em dia.")
+            return 0
         print(json.dumps(localizar(dono, tenant, arquivo, gravar)))
         return 0
     except ArquivoInvalido as erro:
