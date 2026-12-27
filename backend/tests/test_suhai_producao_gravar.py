@@ -27,7 +27,8 @@ A, B, C = "990001", "990002", "990003"
 CNPJ, CPF, PF = "11222333000181", "52998224725", "pf-0123456789ab"
 NOV, DEZ = "2026-11", "2026-12"
 CNPJ_2, CPF_2, PF_CPF = "11444777000161", "11144477735", pf_codigo("52998224725")
-RESERVADOS = (A, B, C, CNPJ, CNPJ_2, CPF, CPF_2, PF, "pf-")
+NOVO = "Recusada"  # rótulo de status que o gravador não conhece
+RESERVADOS = (A, B, C, CNPJ, CNPJ_2, CPF, CPF_2, PF, "pf-", NOVO)
 Saida = tuple[int, dict[str, Any]]
 Total = tuple[str, str, str, int, int]  # mês, documento, código, quantidade, centavos
 
@@ -39,6 +40,19 @@ def relogio(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def em(dia: int = 28, hora: int = 11) -> str:
     return datetime(2026, 12, dia, hora, 20, tzinfo=UTC).isoformat()
+
+
+def linha_status(
+    mes: str, documento: str, quantidade: int, valor: int, nome: str | None = None
+) -> dict[str, Any]:
+    """Sem nome: "Emitida" quando há produção, nulo quando o par está vazio."""
+    return {
+        "mes": mes,
+        "documento": documento,
+        "nome": nome or ("Emitida" if quantidade or valor else None),
+        "quantidade": quantidade,
+        "valor_centavos": valor,
+    }
 
 
 def pacote(*totais: Total, quando: str = "", **mudar: Any) -> dict[str, Any]:
@@ -55,12 +69,12 @@ def pacote(*totais: Total, quando: str = "", **mudar: Any) -> dict[str, Any]:
             for m, d, c, q, v in totais
         ],
         "status": [
-            {
-                "mes": m,
-                "documento": d,
-                "quantidade": sum(t[3] for t in totais if t[:2] == (m, d)),
-                "valor_centavos": sum(t[4] for t in totais if t[:2] == (m, d)),
-            }
+            linha_status(
+                m,
+                d,
+                sum(t[3] for t in totais if t[:2] == (m, d)),
+                sum(t[4] for t in totais if t[:2] == (m, d)),
+            )
             for m in meses
             for d in ("apolice", "endosso")
         ],
@@ -130,6 +144,12 @@ def _linha(campo: str, indice: int = 0, **mudar: Any) -> dict[str, Any]:
     return p
 
 
+def _com_status(*extras: dict[str, Any]) -> dict[str, Any]:
+    p = pacote(*BASE)
+    p["status"] += extras
+    return p
+
+
 INVALIDOS = {
     "versao": pacote(*BASE, versao=2),
     "tipo": pacote(*BASE, tipo="outro"),
@@ -155,6 +175,18 @@ INVALIDOS = {
     "valor_grande": _linha("totais", valor_centavos=2**63),
     "status_repetido": _linha("status", mes=DEZ),
     "status_faltando": pacote(*BASE, status=pacote(*BASE)["status"][:-1]),
+    "nome_repetido": _com_status(linha_status(NOV, "apolice", 0, 0, "Emitida")),
+    "nulo_com_quantidade": _linha("status", 3, quantidade=1),
+    "nulo_com_valor": _linha("status", 3, valor_centavos=1),
+    "nulo_junto_de_outro": _com_status(linha_status(DEZ, "endosso", 0, 0, "Emitida")),
+    "nulo_repetido": _com_status(linha_status(DEZ, "endosso", 0, 0)),
+    "status_sem_nome": pacote(
+        *BASE, status=[{k: v for k, v in s.items() if k != "nome"} for s in pacote(*BASE)["status"]]
+    ),
+    "nome_vazio": _linha("status", nome=""),
+    "nome_longo": _linha("status", nome="a" * 41),
+    "nome_com_digito": _linha("status", nome="Emitida 2"),
+    "status_de_mes_nao_pedido": _com_status(linha_status("2026-10", "apolice", 0, 0)),
     "cpf_no_cnpj": _linha("corretores", cnpj=CPF),
     "cnpj_invalido": _linha("corretores", cnpj="11222333000180"),
     "cpf_no_pf": _linha("corretores", 1, pf=CPF),
@@ -554,8 +586,60 @@ def test_painel_nao_fecha(gravar: Any, owner_engine: Engine, campo: str, indice:
     gravar(pacote(*BASE))
     errado = pacote((NOV, "apolice", A, 9, 9), *BASE[1:], quando=em(29))
     errado["status"][indice][campo] += 1
+    errado["status"][indice]["nome"] = "Emitida"
     recusada(gravar(errado), "painel_nao_fecha")
     assert coletas(owner_engine)[1] == ("coleta", "falha", "painel_nao_fecha")
+    assert versoes(owner_engine) == sorted(BASE)
+
+
+@pytest.mark.parametrize(("quantidade", "valor"), [(1, 0), (0, 1), (-1, -5_000)])
+@pytest.mark.parametrize("documento", ["apolice", "endosso"])
+def test_status_novo_recusa_e_nao_grava_total(
+    gravar: Any,
+    owner_engine: Engine,
+    caplog: pytest.LogCaptureFixture,
+    documento: str,
+    quantidade: int,
+    valor: int,
+) -> None:
+    gravar(pacote(*BASE))
+    novo = pacote((NOV, "apolice", A, 9, 9), *BASE[1:], quando=em(29))
+    novo["status"].append(linha_status(DEZ, documento, quantidade, valor, NOVO))
+    if documento == "endosso":  # a linha de nome nulo do par vazio não convive com outra
+        del novo["status"][3]
+    # a soma não fecha, mas o motivo é o status
+    recusada(gravar(novo), "status_desconhecido")
+    assert coletas(owner_engine)[1] == ("coleta", "falha", "status_desconhecido")
+    assert versoes(owner_engine) == sorted(BASE)
+    assert NOVO not in caplog.text
+
+
+def test_status_novo_junto_de_emitida_recusa_mesmo_com_a_soma_batendo(
+    gravar: Any, owner_engine: Engine
+) -> None:
+    p = pacote(*BASE)
+    p["status"][0] = linha_status(NOV, "apolice", 3, 30_001)
+    p["status"].append(linha_status(NOV, "apolice", 2, 20_002, NOVO))
+    recusada(gravar(p), "status_desconhecido")
+    assert versoes(owner_engine) == []
+
+
+def test_status_desconhecido_vem_antes_de_portal_vazio(gravar: Any) -> None:
+    gravar(pacote(*BASE))
+    vazio = pacote(quando=em(29))
+    vazio["status"][0] = linha_status(NOV, "apolice", 1, 1, NOVO)
+    recusada(gravar(vazio), "status_desconhecido")
+
+
+@pytest.mark.parametrize("emitida", ["Emitida", " EMITIDA ", "emitida"])
+def test_status_novo_zerado_passa_e_soma_das_linhas_fecha(
+    gravar: Any, owner_engine: Engine, emitida: str
+) -> None:
+    p = pacote(*BASE)
+    p["status"][0] = linha_status(NOV, "apolice", 5, 50_003, emitida)
+    p["status"].append(linha_status(NOV, "apolice", 0, 0, NOVO))
+    p["status"].append(linha_status(NOV, "apolice", 0, 0, "Em análise"))
+    assert gravar(p)[0] == 0
     assert versoes(owner_engine) == sorted(BASE)
 
 
