@@ -34,8 +34,9 @@
 @media (min-width: 900px) {
   .inicio-numero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; padding: 24px 28px; }
   /* Avisos lado a lado: os três cabem sem rolar. */
-  .inicio .peca-decisoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
-  .inicio .peca-decisoes-topo { grid-column: 1 / -1; }
+  .inicio .peca-decisoes { display: flex; flex-wrap: wrap; }
+  .inicio .peca-decisoes-topo { flex-basis: 100%; }
+  .inicio .peca-decisao { flex: 1 1 240px; }
   .inicio .peca-decisao-dentro { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }
   .inicio .peca-acoes { margin-top: auto; padding-top: 12px; }
 }
