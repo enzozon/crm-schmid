@@ -43,7 +43,7 @@
 .peca-decisao { overflow: hidden; }
 .peca-decisao-dentro { padding: 16px 18px 18px; border-top: 1px solid var(--border-hairline); }
 .peca-decisao h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.peca-decisao p { margin-top: 2px; color: var(--peca-suave); }
+.peca-decisoes .peca-decisao p { margin-top: 2px; color: var(--peca-suave); }
 .peca-decisoes-vazio { padding: 14px 18px 18px; border-top: 1px solid var(--border-hairline); color: var(--peca-suave); }
 .peca-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 @keyframes peca-surge { from { opacity: 0; transform: scale(0.6); } }
