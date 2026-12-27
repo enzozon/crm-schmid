@@ -298,6 +298,21 @@ def test_sem_resposta_uma_vez_repete_o_passo_e_o_pacote_e_o_mesmo(
 
 
 @pytest.mark.navegador
+def test_repeticao_remonta_a_tela(
+    rodar: Rodar, portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tela da tentativa perdida não é reaproveitada: a lista de corretoras é pedida de novo."""
+    monkeypatch.setattr(leitura, "PRAZO_S", 1.5)
+    de_novo(rodar)
+    sem_falha = portal.contar()["obter-corretores-assessoria"]
+    portal.pedidos.clear()
+    portal.ganchos[LISTA] = sem_resposta()
+    resumo, _ = de_novo(rodar)
+    assert (resumo["codigo"], resumo["repetidas"]) == ("ok", 1)
+    assert portal.contar()["obter-corretores-assessoria"] == sem_falha + 1
+
+
+@pytest.mark.navegador
 def test_tela_que_nao_aparece_uma_vez_tambem_repete(
     rodar: Rodar, portal: Portal, pagina: Page
 ) -> None:
