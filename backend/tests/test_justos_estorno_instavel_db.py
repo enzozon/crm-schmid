@@ -49,6 +49,10 @@ CASOS: dict[str, Any] = {
     # o estorno volta com outro valor: o certo em janeiro é -3000
     "outro_valor": [(FIM, [*DUAS, E1_20]), (UTIL, [*DUAS, E1_20]), (jan(5), [*DUAS, E2]),
                     (jan(6), [*DUAS, E1, E2_20]), (jan(7), [*DUAS, E1])],
+    # a parcela 1 volta com menos e nada troca na mesma coleta: o certo em janeiro é 0
+    "voltou_menor": [(date(2026, 12, 30), AMBOS), (FIM, [*DUAS, E2]), (jan(2), [*DUAS, E1_20, E2]),
+                     (UTIL, [*DUAS, E1_20, E2]), (jan(5), [*DUAS, E1_20, E2_20]),
+                     (jan(6), [*DUAS, E2_20])],
     # o de dezembro diminui quando outro cresce, e depois os outros somem: o certo é 0
     "troca": [(FIM, tres(50)), (jan(2), tres(50, 20, 20)), (UTIL, tres(50, 20, 20)),
               (jan(5), tres(20, 20, 50)), (jan(6), tres(20, 0, 50)), (jan(7), tres(20))],
@@ -75,7 +79,8 @@ def lancar(c: Cenario, mes: date) -> None:
 
 
 @pytest.mark.parametrize(
-    ("caso", "publicado"), [("a", -5000), ("b", 0), ("outro_valor", -5000), ("troca", -2000)]
+    ("caso", "publicado"),
+    [("a", -5000), ("b", 0), ("outro_valor", -5000), ("voltou_menor", -2000), ("troca", -2000)],
 )
 def test_estorno_que_some_e_volta_avisa_e_segura_o_mes(
     vazio: Cenario, caso: str, publicado: int

@@ -1069,18 +1069,14 @@ def _parcelas_que_cairam(antes: _Linhas, agora: _Linhas) -> set[int]:
 
 
 def _voltou(coletas: list[_Linhas]) -> bool:
-    """Se um estorno sumiu e voltou, se o valor de uma parcela caiu e subiu, mesmo sem repetir o
-    número, ou se uma caiu na mesma coleta em que outra subiu."""
+    """Se o valor estornado de uma parcela caiu e subiu, mesmo sem repetir o número, ou se uma caiu
+    na mesma coleta em que outra subiu."""
     cairam: set[int] = set()
-    sumidos: _Linhas = Counter()
     for antes, agora in pairwise(coletas):
         caem, sobem = _parcelas_que_cairam(antes, agora), _parcelas_que_cairam(agora, antes)
         if sobem and (caem or cairam & sobem):
             return True
-        if any(premio < 0 for _, premio in (agora - antes) & sumidos):
-            return True
         cairam |= caem
-        sumidos |= antes - agora
     return False
 
 

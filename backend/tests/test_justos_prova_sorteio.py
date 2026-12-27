@@ -304,6 +304,8 @@ def test_estorno_que_volta_com_outro_valor_e_estorno_instavel() -> None:
     assert not instavel({1: 20}, {1: 50}, {1: 50, 2: 20})  # só subiu
     assert instavel({1: 50}, {1: 50, 2: 20, 3: 20}, {1: 20, 2: 20, 3: 50}, {1: 20})  # trocou
     ambos = {1: 50, 2: 50}
+    assert instavel(ambos, {2: 50}, {1: 20, 2: 50})  # voltou com menos, sem troca
+    assert not instavel({1: 20}, {1: 50, 2: 50}, {1: 20, 2: 50})  # só subiu e depois caiu
     assert not instavel(ambos, {2: 50}, ambos, ilegivel=1)
     assert instavel(ambos, {}, ambos, {2: 50}, ilegivel=1)
     assert instavel(ambos, ambos, {2: 50}, ilegivel=1)
