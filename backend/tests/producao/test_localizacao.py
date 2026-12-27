@@ -21,6 +21,15 @@ from tests.test_producao_db import equipe as equipe
 
 VITORIA, SERRA = "3205309", "3205002"
 CAB = [*loc.COLUNAS, "DSC_ESTABELECIMENTO"]
+MIGRACAO = Path(__file__).parents[2] / "alembic/versions/0068_municipios_es.py"
+ES = re.findall(r"\((32\d{5}), '", MIGRACAO.read_text(encoding="utf-8"))
+MINIMO_REAL = getattr(loc, "MINIMO_LINHAS", 0)
+
+
+@pytest.fixture(autouse=True)
+def arquivo_pequeno(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O arquivo fictício tem os 78 municípios, mas não os milhões de linhas do IBGE."""
+    monkeypatch.setattr(loc, "MINIMO_LINHAS", 1, raising=False)
 
 
 def linha(
@@ -64,6 +73,8 @@ def cnefe(tmp_path: Path, *extras: str) -> Path:
             linha(VITORIA, "29054001", "BAIRRO FICTICIO", "RUA CHEIA", n, -20.25 - n / 1e5, -40.25)
             for n in range(1, 31)
         ),
+        # uma linha sem rua por município: o arquivo tem de cobrir o estado todo
+        *(linha(m, "29000001", "PREENCHIMENTO", "", 0, -20.0, -40.0) for m in ES),
         *extras,
     ]
     arquivo = tmp_path / "cnefe.csv"
@@ -157,7 +168,7 @@ def test_niveis_e_saida_so_com_contagens(
     comando += ["--tenant", str(equipe["gestor"].tenant)]
     esperado = {
         "gravado": False,
-        "linhas_lidas": 39,
+        "linhas_lidas": 117,
         "linhas_ignoradas": 2,
         "corretoras": 12,
         "exatas": 3,
@@ -271,6 +282,9 @@ RECEITA = {
         ({"logradouro": None, "logradouro_receita": None}, None, "rua", (4, 3205309, "centro")),
         # CPF nunca passa do bairro nem com dado da Receita
         ({"tipo": "pf", "logradouro": None}, None, "cpf", (4, 3205309, "centro")),
+        # Receita com município e sem UF: vale o do cadastro, e a rua dela é de outra cidade
+        ({"logradouro": None, "municipio_receita": "Serra", "uf_receita": None}, "receita",
+         "cidade", (4, 3205309, "bairro r")),
     ],
 )  # fmt: skip
 def test_endereco_de_uma_so_origem(
@@ -375,6 +389,68 @@ def test_arquivo_ruim_nao_grava_nem_mostra_conteudo(
     saida = capsys.readouterr()
     assert not saida.out and "MARCADOR" not in saida.err
     assert gravadas(owner_engine) == antes and antes
+
+
+@pytest.mark.parametrize("corte", ["linhas", "municipios"])
+def test_arquivo_incompleto_nao_grava(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    corte: str,
+) -> None:
+    arquivo = cnefe(tmp_path)
+    comando = ["localizar-corretoras", "--arquivo", str(arquivo), "--gravar"]
+    comando += ["--tenant", str(equipe["gestor"].tenant)]
+    assert main(comando) == 0
+    antes = gravadas(owner_engine)
+    capsys.readouterr()
+    linhas = arquivo.read_text(encoding="utf-8").splitlines(keepends=True)
+    if corte == "municipios":  # falta um dos 78
+        linhas = [x for x in linhas if not x.startswith(f"32;{ES[-1]};")]
+    else:
+        monkeypatch.setattr(loc, "MINIMO_LINHAS", len(linhas))  # uma a menos que o mínimo
+    arquivo.write_text("".join(linhas), encoding="utf-8")
+    assert main(comando) == 1
+    saida = capsys.readouterr()
+    assert not saida.out and "incompleto" in saida.err
+    assert gravadas(owner_engine) == antes and antes
+
+
+def test_minimo_de_producao() -> None:
+    assert len(ES) == 78 and MINIMO_REAL >= 2_000_000
+
+
+@pytest.mark.parametrize(
+    ("coluna", "quem"),
+    [("logradouro_receita", "da_receita"), ("numero_receita", "da_receita"),
+     ("cep_receita", "da_receita")],
+)  # fmt: skip
+def test_receita_mudou_durante_a_leitura(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    coluna: str,
+    quem: str,
+) -> None:
+    ler = loc.Pontos.ler
+
+    def ler_com_edicao(self: loc.Pontos, entrada: Any) -> None:
+        ler(self, entrada)
+        with owner_engine.begin() as c:
+            c.execute(
+                text(f"UPDATE corretores SET {coluna} = '29050999' WHERE id = :c"),
+                {"c": base[quem]},
+            )
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(loc.Pontos, "ler", ler_com_edicao)
+        resultado = loc.localizar(owner_engine, equipe["gestor"].tenant, cnefe(tmp_path), True)
+    assert resultado["mudaram_durante_a_leitura"] == 1
+    assert base[quem] not in gravadas(owner_engine)
 
 
 def test_endereco_mudou_durante_a_leitura(

@@ -575,7 +575,9 @@ O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa d
   `journalctl --user -u crm-receita-semanal` (só contagens).
 - Posições do mapa (spec 049): com `CNEFE_ARQUIVO=<caminho do CSV do IBGE>` no `crm-robo.env`, a
   conferência recalcula no fim, se houver corretora do ES sem posição ou com endereço mudado. Sem
-  a variável, não recalcula. Com o caminho errado, avisa e termina sem falha.
+  a variável, não recalcula. Se o arquivo não existe no caminho, avisa e termina sem falha. Se existe
+  mas é inválido ou está incompleto (outro formato, vazio, cortado, sem os 78 municípios), termina
+  com falha: a consulta à Receita já foi gravada e as posições antigas ficam.
 
 Se nenhuma consulta der certo, o serviço termina com falha e mantém as situações anteriores.
 `nao_consultado` junto de `consultado` é falha parcial: essas ficam para a semana seguinte.

@@ -42,6 +42,8 @@ AMPLITUDE_RUA = 0.02
 AMPLITUDE_LOCALIDADE = 0.05
 # Localidade com poucos endereços: o centro seria quase o endereço de alguém. Vai para o município.
 MINIMO_LOCALIDADE = 20
+# O CNEFE 2022 do ES tem cerca de 2,2 milhões de linhas: abaixo de 2 milhões o arquivo veio cortado.
+MINIMO_LINHAS = 2_000_000
 TIPOS = {
     "av": "avenida",
     "r": "rua",
@@ -240,6 +242,7 @@ class Pontos:
         self.extremos: dict[Chave, tuple[float, float, float, float]] = {}
         # (CEP, rua) procurados que aparecem em qualquer NV_GEO_COORD, com ou sem ponto
         self.vistas: set[Chave] = set()
+        self.municipios: set[int] = set()  # cobertos por alguma linha válida
         self.lidas = self.ignoradas = 0
 
     def ler(self, arquivo: Iterable[bytes]) -> None:
@@ -269,6 +272,7 @@ class Pontos:
             if uf != "32" or not (-21.5 < y < -17.5 and -42.5 < x < -28):
                 self.ignoradas += 1
                 continue
+            self.municipios.add(cod)
             if local not in locais:
                 locais[local] = normalizar(local)
             partes = (tipo, titulo, nome)
@@ -417,10 +421,13 @@ def pendentes(dono: Engine, tenant: UUID) -> int:
 def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[str, Any]:
     with Session(dono) as db:
         alvos = carregar(db, tenant)
+        estado = {m.codigo_ibge for m in carregar_municipios(db).values()}  # os 78 do ES
     pontos = Pontos(k for a in alvos for _, k in a.chaves)
     # sem transação aberta durante a leitura, que leva minutos
     with arquivo.open("rb") as entrada:
         pontos.ler(entrada)
+    if pontos.lidas - pontos.ignoradas < MINIMO_LINHAS or not estado <= pontos.municipios:
+        raise ArquivoInvalido("Arquivo do IBGE incompleto; nada foi gravado.")
     posicoes = [p for a in alvos if (p := posicionar(a, pontos))]
     mudaram = 0
     if salvar:

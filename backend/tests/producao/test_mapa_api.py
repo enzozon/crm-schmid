@@ -123,6 +123,7 @@ def test_endereco_bairro_e_o_que_falta(dados: dict[str, Pessoa], owner_engine: E
     localizar(owner_engine, "Corretora Ficticia Beta", 1, -20.111111)
     localizar(owner_engine, "Corretora Ficticia Alfa", 4, -20.222222)
     localizar(owner_engine, "Gama", 5, -20.333333)
+    localizar(owner_engine, "Nunca", 3, -20.444444)  # só a rua: ainda diz o que falta
     with novo_cliente() as c:
         entrar(c, dados["gestor"])
         r = c.get(URL, params={"produto": "auto"})
