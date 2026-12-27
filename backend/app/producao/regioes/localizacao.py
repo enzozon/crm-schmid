@@ -44,6 +44,9 @@ AMPLITUDE_LOCALIDADE = 0.05
 MINIMO_LOCALIDADE = 20
 # O CNEFE 2022 do ES tem cerca de 2,2 milhões de linhas: abaixo de 2 milhões o arquivo veio cortado.
 MINIMO_LINHAS = 2_000_000
+# Trecho da rua: vizinhos com no máximo esta diferença de número e esta distância (cerca de 200 m).
+TRECHO_NUMEROS = 200
+TRECHO_GRAUS = 0.002
 TIPOS = {
     "av": "avenida",
     "r": "rua",
@@ -124,6 +127,7 @@ class Posicao(NamedTuple):
     lat: float
     lng: float
     precisao: int
+    trecho: bool = False  # estimada entre os dois números vizinhos; nunca é exata
 
 
 def rua(nome: str | None) -> str:
@@ -236,6 +240,10 @@ class Pontos:
         self.achados: dict[Chave, tuple[array[float], array[float]]] = {
             k: (array("d"), array("d")) for k in procuradas
         }
+        # pontos por número (só NV 1 e 2) das ruas em que se procura um número no CEP
+        self.vizinhos: dict[Chave, dict[int, tuple[list[float], list[float]]]] = {
+            k[1:4]: {} for k in self.achados if k[0] == 1
+        }
         # (rua, número) já contados por localidade; só o hash, para caber na memória
         self.enderecos: dict[Chave, set[int]] = {k: set() for k in self.achados if k[0] == 4}
         # por localidade: menor e maior lat e lng de todas as linhas, não só as contadas
@@ -297,6 +305,10 @@ class Pontos:
                 chaves += [na_rua_do_cep, (3, cod, r)]
                 if nv <= 2 and n:  # 3 e 4: estimado, não é o endereço
                     chaves += [(1, cod, cep, r, n), (2, cod, r, n)]
+                    if (numeros := self.vizinhos.get((cod, cep, r))) is not None:
+                        ys, xs = numeros.setdefault(n, ([], []))
+                        ys.append(y)
+                        xs.append(x)
             for k in chaves:
                 if (pontos := self.achados.get(k)) is not None:
                     pontos[0].append(y)
@@ -318,6 +330,22 @@ class Pontos:
         casas = 3 if nivel == 4 else 6
         return round(median(ys), casas), round(median(xs), casas)
 
+    def trecho(self, chave: Chave) -> tuple[float, float] | None:
+        """Número que o arquivo não tem, entre um menor e um maior do mesmo CEP e rua."""
+        numeros, n = self.vizinhos[chave[1:4]], chave[4]
+        antes = max((m for m in numeros if m < n), default=None)
+        depois = min((m for m in numeros if m > n), default=None)
+        if n in numeros or antes is None or depois is None or depois - antes > TRECHO_NUMEROS:
+            return None
+        (ya, xa), (yd, xd) = numeros[antes], numeros[depois]
+        if max(max(v) - min(v) for v in (ya + yd, xa + xd)) > TRECHO_GRAUS:
+            return None
+        parte = (n - antes) / (depois - antes)
+        lat, lng = (
+            round(median(a) + parte * (median(d) - median(a)), 6) for a, d in ((ya, yd), (xa, xd))
+        )
+        return lat, lng
+
     def perto(self, centro: tuple[float, float], chave: Chave) -> bool:
         """Há ponto da chave ao lado do centro?
 
@@ -337,7 +365,11 @@ def posicionar(a: Alvo, pontos: Pontos) -> Posicao | None:
     if a.municipio is None:
         return None
     na_rua_do_cep = next((k for nivel, k in a.chaves if nivel == 3 and len(k) == 4), None)
+    com_numero = next((k for nivel, k in a.chaves if nivel == 1), None)
     for nivel, chave in a.chaves:
+        # antes do centro da rua no CEP: o trecho entre os vizinhos é mais perto
+        if chave == na_rua_do_cep and com_numero and (ponto := pontos.trecho(com_numero)):
+            return Posicao(a, *ponto, 3, True)
         if centro := pontos.centro(chave):
             # rua homônima de outro bairro: o CEP diz qual é a certa
             if nivel == 2 and na_rua_do_cep and not pontos.perto(centro, na_rua_do_cep):
@@ -429,6 +461,18 @@ def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[s
     if pontos.lidas - pontos.ignoradas < MINIMO_LINHAS or not estado <= pontos.municipios:
         raise ArquivoInvalido("Arquivo do IBGE incompleto; nada foi gravado.")
     posicoes = [p for a in alvos if (p := posicionar(a, pontos))]
+    with Session(dono) as db:
+        antes = {
+            r["corretor_id"]: (r["precisao"], r["lat"], r["lng"])
+            for r in linhas(
+                db,
+                "SELECT corretor_id, precisao, latitude::float AS lat, longitude::float AS lng"
+                " FROM corretor_localizacao WHERE tenant_id = :t",
+                t=tenant,
+            )
+        }
+    depois = {p.alvo.id: (p.precisao, round(p.lat, 6), round(p.lng, 6)) for p in posicoes}
+    mudariam = sum(antes.get(i) != depois.get(i) for i in antes.keys() | depois.keys())
     mudaram = 0
     if salvar:
         with Session(dono) as db, db.begin():
@@ -454,6 +498,8 @@ def localizar(dono: Engine, tenant: UUID, arquivo: Path, salvar: bool) -> dict[s
         "exatas": niveis[1] + niveis[2],
         "aproximadas": {nome: niveis[nivel] for nivel, nome in grupos.items()},
         "motivos": motivos,
+        "no_trecho_da_rua": sum(p.trecho for p in posicoes),
+        "posicoes_que_mudariam": mudariam,
         "origem_do_endereco": origens,
         "fora_es": sum(a.fora_es for a in alvos),
         "sem_localizacao": sum(a.municipio is None and not a.fora_es for a in alvos),
