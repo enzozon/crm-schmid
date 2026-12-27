@@ -10,6 +10,7 @@ const FALHAS: Record<string, string> = {
   lista_incompleta: 'a lista de corretoras veio incompleta',
   codigo_repetido: 'o portal repetiu uma corretora no painel',
   valor_ilegivel: 'o portal mostrou um valor que não deu para ler',
+  status_desconhecido: 'o portal mostrou um status de proposta que o CRM não conhece',
   painel_nao_fecha: 'as somas do painel não bateram',
   portal_vazio: 'o painel veio vazio num mês que já tinha produção',
   pacote_invalido: 'o arquivo da coleta veio com erro',
