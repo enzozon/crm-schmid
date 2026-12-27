@@ -354,9 +354,12 @@ export function PainelPage() {
               <h2>Quem entrou no CRM</h2>
               <Numero texto={formatarInteiro(resumo.usuarios_ativos)} />
               <p className="painel-frase">
-                {cadastradas > 0 ? `de ${plural(cadastradas, 'pessoa cadastrada', 'pessoas cadastradas')}, ` : ''}
-                {resumo.usuarios_ativos === 1 ? 'pessoa entrou' : 'pessoas entraram'} nos últimos{' '}
-                {resumoDias} dias
+                {cadastradas > 0
+                  ? `de ${plural(cadastradas, 'pessoa cadastrada', 'pessoas cadastradas')} `
+                  : resumo.usuarios_ativos === 1
+                    ? 'pessoa '
+                    : 'pessoas '}
+                {resumo.usuarios_ativos === 1 ? 'entrou' : 'entraram'} nos últimos {resumoDias} dias
               </p>
               {cadastradas > 0 ? (
                 <BarraValor
