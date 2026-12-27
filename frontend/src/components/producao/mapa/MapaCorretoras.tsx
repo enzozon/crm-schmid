@@ -22,8 +22,8 @@ const baixar = () =>
 
 const MODOS = { calor: 'Calor', pinos: 'Pinos', '3d': '3D' } as const;
 type Modo = keyof typeof MODOS;
-// Os dois ficam até o Enzo escolher um (#619).
-const VERSOES = { mancha: 'Mancha', bairros: 'Áreas por bairro' } as const;
+// A primeira é a que o calor abre (decisão do Enzo, #619).
+const VERSOES = { bairros: 'Áreas por bairro', mancha: 'Mancha' } as const;
 
 /** Mostra o Google Maps ou o 3D, nunca os dois (spec 049, regra 13). */
 export function MapaCorretoras({
@@ -38,7 +38,7 @@ export function MapaCorretoras({
   mapa3d: ReactNode;
 }) {
   const [escolhido, setModo] = useState<Modo>('pinos');
-  const [versao, setVersao] = useState<keyof typeof VERSOES>('mancha');
+  const [versao, setVersao] = useState<keyof typeof VERSOES>('bairros');
   const [motivo, setMotivo] = useState<Motivo | null>(null);
   const [GoogleMapa, setGoogleMapa] = useState(baixar);
   // O ranking leva ao pino: no calor não há pino para mostrar.

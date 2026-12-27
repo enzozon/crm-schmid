@@ -409,7 +409,7 @@ describe('Mapa das corretoras com Google Maps', () => {
     aproximar(13);
     await tema('dark');
     expect(esconde()).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Áreas por bairro' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mancha' }));
     expect(esconde()).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Pinos' }));
     expect(esconde()).toBe(false);
@@ -548,12 +548,11 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(panTo).toHaveBeenLastCalledWith({ lat: -19.5, lng: -40.31 });
     fireEvent.keyDown(screen.getByRole('region', { name: 'Laranjeiras' }), { key: 'Escape' });
     expect(linha).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Áreas por bairro' }));
-    expect(camada.props.at(-1)!.layers.map((l) => l && l.id)).toEqual([
-      false,
-      'areas',
-      'nomes-areas',
-    ]);
+    // O calor abre em Áreas por bairro; a Mancha é a outra opção.
+    const camadas = () => camada.props.at(-1)!.layers.map((l) => l && l.id);
+    expect(camadas()).toEqual([false, 'areas', 'nomes-areas']);
+    fireEvent.click(screen.getByRole('button', { name: 'Mancha' }));
+    expect(camadas()[0]).not.toBe(false);
   });
 
   it('escolher nas três maiores do bairro leva o foco ao cartão da corretora', async () => {
@@ -573,6 +572,7 @@ describe('Mapa das corretoras com Google Maps', () => {
     centro = { lat: () => -20.31, lng: () => -40.31 };
     await abrirGoogle();
     fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mancha' }));
     expect(screen.getByText(/cerca de/)).toHaveTextContent(/cerca de R\$\s1\smil/);
   });
 

@@ -27,7 +27,7 @@ Ver onde a produção acontece, corretora por corretora, num mapa familiar, com 
 12. Sem cota, chave, internet ou placa gráfica compatível, a tela abre o 3D e diz o motivo.
 13. O Google e o 3D **nunca aparecem juntos**: os termos proíbem usar o mapa do Google com outro mapa ao lado. Logo e créditos ficam sempre visíveis, inclusive no celular.
 14. O CRM não manda ao Google nome, endereço, documento nem produção. Calor e pinos são desenhados no navegador. O Google recebe o IP de quem usa e a área olhada.
-15. O calor usa a deck.gl, com peso normalizado a partir de R$.
+15. O calor abre em Áreas por bairro, com a Mancha como opção (decisão do Enzo, 26/12/2026). A Mancha usa a deck.gl, com peso normalizado a partir de R$.
 16. **CSP:** só os domínios exigidos na documentação do Google, só na SPA. `'unsafe-inline'` em script não entra. `'unsafe-eval'` só se o teste provar que é necessário, e nesse caso volta para decisão.
 17. Os termos de uso e a política de privacidade do CRM passam a citar o Google Maps.
 
