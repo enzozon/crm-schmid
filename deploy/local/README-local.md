@@ -521,12 +521,24 @@ crm-leitura-portais.timer`.
 ## Coleta da produção da Youse (spec 059)
 
 O `instalar.sh` copia `crm-youse-coleta.timer`, mas não habilita. O `crm-robo.env` precisa de
-`CRM_TENANT` e `MIGRATION_DATABASE_URL`.
+`MIGRATION_DATABASE_URL`; o `CRM_TENANT` vem do `tenant.conf` abaixo.
+
+O `crm-robo.env` não tem `CRM_TENANT`. Antes de ligar, crie o complemento de cada serviço que usa
+`--tenant` (`crm-youse-coleta`, `crm-ezze-gravar` e `crm-receita-semanal`), com o mesmo valor da
+leitura dos portais, e rode `systemctl --user daemon-reload`:
+
+```ini
+# ~/.config/systemd/user/<serviço>.service.d/tenant.conf
+[Service]
+Environment=CRM_TENANT=<uuid>
+```
+
+Nos ensaios à mão, defina antes `export CRM_TENANT=<uuid>` no mesmo terminal.
 
 - Ensaiar (não grava número nem conta tentativa; se a sessão caiu, gasta o login do dia):
   ```bash
   systemd-run --user --wait --pipe -p KillMode=mixed -p TimeoutStopSec=2min \
-    -p EnvironmentFile=$HOME/.config/secrets/crm-robo.env -E APP_ENV=production -E PATH="$PATH" \
+    -p EnvironmentFile=$HOME/.config/secrets/crm-robo.env -E APP_ENV=production -E CRM_TENANT -E PATH="$PATH" \
     -p WorkingDirectory=$HOME/.local/state/crm/current/backend \
     /bin/sh -c 'exec .venv/bin/python -m app.cli youse-coleta --tenant "$CRM_TENANT" --dry-run'
   ```
@@ -542,7 +554,8 @@ não é recuperado.
 ## Coleta da produção da Ezze (spec 060)
 
 O `instalar.sh` copia as units e não habilita o timer. O gravador (`crm-ezze-gravar.service`) roda
-sozinho depois do leitor e usa o `crm-robo.env` (`CRM_TENANT`, `MIGRATION_DATABASE_URL`, Telegram).
+sozinho depois do leitor e usa o `crm-robo.env` (`MIGRATION_DATABASE_URL`, Telegram) e o
+`tenant.conf` com o `CRM_TENANT` (ver a coleta da Youse).
 
 - Ensaiar (lê o portal e não grava nem avisa), com a sessão da Ezze aberta no Chrome dos robôs:
   ```bash
@@ -566,8 +579,8 @@ Roda em dias úteis às 12:30. Horário perdido com o notebook desligado não é
 
 Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora
 baixada, inapta, suspensa ou nula vira item na fila de revisão; o CRM não a inativa sozinho.
-O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa de `CRM_TENANT` e
-`MIGRATION_DATABASE_URL`.
+O `instalar.sh` copia as unidades, mas não habilita. O `crm-robo.env` precisa de
+`MIGRATION_DATABASE_URL`, e o `CRM_TENANT` vem do `tenant.conf` (ver a coleta da Youse).
 
 - Ligar: `systemctl --user enable --now crm-receita-semanal.timer`
 - Desligar: `systemctl --user disable --now crm-receita-semanal.timer`

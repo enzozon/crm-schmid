@@ -126,6 +126,7 @@ def travas(
     monkeypatch.setattr(leitura, "PASTA", tmp_path / "ezze-coleta")
     monkeypatch.setattr(leitura, "PAUSA_S", 0)
     monkeypatch.setattr(leitura, "ENTRE_BLOCOS_S", 0)
+    monkeypatch.setattr(leitura, "CORTE_S", 0.3)
     monkeypatch.setattr(leitura, "ASSENTAR_S", 1)
     monkeypatch.setattr(leitura, "_hoje", lambda: HOJE)
     return travas
@@ -235,6 +236,289 @@ def test_sem_resposta_e_tempo_esgotado(
 
 def test_prazo_da_resposta_e_30_segundos() -> None:
     assert (leitura.PRAZO_S, leitura.PAUSA_S, leitura.TETO) == (30, 2, 1500)
+
+
+# 1b. a tela mostra menos páginas do que a resposta anuncia
+
+
+def cortar(portal: Portal, pagina: Page, dias: dict[int, str], visiveis: int = 1) -> None:
+    """Duas apólices por página; o paginador para em `visiveis`."""
+    portal.por_pagina = 2
+    portal.apolices = {9001: [(numero(n), dia) for n, dia in dias.items()]}
+    pagina.evaluate(f"() => {{ visiveis = {visiveis} }}")
+
+
+def periodos(portal: Portal, pessoa: int = 9001) -> list[tuple[str, str]]:
+    """Os consultados na corretora, sem repetir, na ordem."""
+    return list(
+        dict.fromkeys(
+            (c["DataInicio"][:10], c["DataFim"][:10])
+            for r, c in portal.pedidos
+            if r == LISTA and c["CodigoPessoaCorretor"] == pessoa
+        )
+    )
+
+
+@pytest.mark.navegador
+def test_corte_com_pagina_cheia_le_a_escondida(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    """Três páginas anunciadas, duas na tela: a quinta apólice só aparece dividindo."""
+    dias = {1: "2026-11-03", 2: "2026-11-05", 3: "2026-12-01", 4: "2026-12-02", 5: "2026-12-26"}
+    cortar(portal, pagina, dias, visiveis=2)
+    resumo, pacote = rodar()
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 5)
+    assert set(pacote["apolices"]) == {numero(n) for n in dias}
+    assert pacote["listas_cortadas"] is False
+    assert periodos(portal) == [
+        ("2026-11-01", "2026-12-26"),
+        ("2026-11-01", "2026-11-28"),
+        ("2026-11-29", "2026-12-26"),
+    ]
+    assert sorted(portal.abertas()) == [numero(n) for n in dias]  # cada uma aberta uma vez
+
+
+@pytest.mark.navegador
+def test_corte_com_ultima_pagina_vazia_tambem_divide(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    cortar(portal, pagina, {1: "2026-11-03", 2: "2026-12-01", 3: "2026-12-26"}, visiveis=2)
+    portal.por_pagina = portal.linhas = 4  # três páginas, e só a primeira tem apólice
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 3)
+    assert len(periodos(portal)) == 3
+
+
+SEIS = {
+    1: "2026-11-02",
+    2: "2026-11-03",
+    3: "2026-11-20",
+    4: "2026-11-21",
+    5: "2026-12-10",
+    6: "2026-12-26",
+}
+
+
+@pytest.mark.navegador
+def test_divisao_em_duas_voltas(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    cortar(portal, pagina, SEIS)
+    resumo, pacote = rodar()
+    assert (resumo["codigo"], set(pacote["listadas"])) == ("ok", {numero(n) for n in SEIS})
+    assert periodos(portal) == [
+        ("2026-11-01", "2026-12-26"),
+        ("2026-11-01", "2026-11-28"),
+        ("2026-11-01", "2026-11-14"),
+        ("2026-11-15", "2026-11-28"),
+        ("2026-11-29", "2026-12-26"),
+    ]
+
+
+@pytest.mark.navegador
+def test_corte_num_dia_so_e_falha(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    cortar(portal, pagina, {n: "2026-12-01" for n in (1, 2, 3)})
+    resumo, pacote = rodar()
+    assert resumo["codigo"] == pacote["falha"] == "paginacao_incompleta"
+    assert periodos(portal)[-1] == ("2026-12-01", "2026-12-01")
+
+
+@pytest.mark.navegador
+def test_metades_que_perdem_apolice_sao_falha(rodar: Rodar, portal: Portal, pagina: Page) -> None:
+    cortar(portal, pagina, {1: "2026-11-03", 2: "2026-12-01", 3: "2026-12-26"})
+
+    def some(corpo: dict[str, Any]) -> None:
+        if corpo["DataFim"].startswith("2026-11-28"):
+            portal.apolices[9001] = portal.apolices[9001][1:]
+
+    portal.ganchos[LISTA] = some
+    assert rodar()[0]["codigo"] == "paginacao_incompleta"
+
+
+@pytest.mark.navegador
+def test_apolice_nas_duas_metades_nao_soma_duas_vezes(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    """O portal pode mostrar a mesma apólice, com os mesmos dados, nas duas partes."""
+    cortar(portal, pagina, {1: "2026-11-03", 2: "2026-12-01", 3: "2026-12-26"})
+
+    def repetir(corpo: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
+        if not corpo["DataFim"].startswith("2026-11-28"):
+            return None
+        inteiro = {**corpo, "DataFim": "2026-12-01T03:00:00.000Z"}  # traz também a 2
+        return portal._normal(LISTA, inteiro)
+
+    portal.ganchos[LISTA] = repetir
+    resumo, pacote = rodar()
+    assert (resumo["codigo"], resumo["listadas"], resumo["apolices"]) == ("ok", 3, 3)
+    assert pacote["listadas"][numero(2)]["listada_em"] == ["9001"]
+    assert sorted(portal.abertas()) == [numero(n) for n in (1, 2, 3)]
+
+
+@pytest.mark.navegador
+def test_divisao_atravessa_os_blocos_sem_reler(
+    rodar: Rodar, portal: Portal, pagina: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "ULTIMO_PASSO_S", 0)  # um passo por bloco
+    cortar(portal, pagina, SEIS)
+    resumo, _ = rodar()
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 6)
+    assert resumo["blocos"] == 5 + 2 + 6  # as partes, as outras corretoras e as apólices
+    # cada parte uma vez, e a reabertura da lista para cada apólice
+    assert portal.contar()[LISTA] == 5 + 2 + 6
+
+
+@pytest.mark.navegador
+def test_teto_no_meio_da_divisao_guarda_o_que_foi_lido(
+    rodar: Rodar, portal: Portal, pagina: Page
+) -> None:
+    cortar(portal, pagina, SEIS)
+    portal.apolices = {9003: portal.apolices[9001]}  # a primeira opção da tela
+    # três consultas (a inteira, a metade e o primeiro quarto), cada uma com ramo e corretoras
+    resumo, pacote = rodar("--teto", "9")
+    assert resumo["codigo"] == "incompleta" and pacote["listas_cortadas"] is True
+    assert set(pacote["listadas"]) == {numero(1), numero(2)}
+    assert portal.contar()[LISTA] == 3 and portal.abertas() == []
+
+
+@pytest.mark.navegador
+def test_procura_das_antigas_tambem_divide(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path
+) -> None:
+    antigas = {1: "2026-02-10", 2: "2026-03-11", 3: "2026-04-12"}
+    cortar(portal, pagina, antigas)
+    feitas = {numero(n): dia for n, dia in antigas.items()}
+    resumo, pacote = rodar("--conhecidas", conhecidas(tmp_path, feitas, list(feitas)))
+    assert (resumo["codigo"], resumo["nao_encontradas"]) == ("ok", 0)
+    assert set(pacote["apolices"]) == set(feitas)
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("teto", [8, 11])  # depois do corte e depois da primeira metade
+def test_teto_no_meio_da_procura_das_antigas_nao_conclui_nada(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    teto: int,
+) -> None:
+    """As listas do período estão inteiras; da procura cortada, só vale depois de ler tudo."""
+    antigas = {1: "2026-02-10", 2: "2026-03-11", 3: "2026-04-12", 4: "2026-05-13"}
+    cortar(portal, pagina, antigas)
+    feitas = {numero(n): dia for n, dia in antigas.items()}
+    rodadas: list[leitura.Rodada] = []
+    original = leitura.Rodada.pacote
+
+    def pacote_de(rodada: leitura.Rodada) -> dict[str, Any]:
+        rodadas.append(rodada)
+        return original(rodada)
+
+    monkeypatch.setattr(leitura.Rodada, "pacote", pacote_de)
+    arquivo = conhecidas(tmp_path, feitas, list(feitas))
+    resumo, pacote = rodar("--conhecidas", arquivo, "--teto", str(teto))
+    assert resumo["codigo"] == "incompleta" and pacote["apolices"] == {}
+    [rodada] = rodadas
+    assert rodada.consulta is not None and rodada.consulta.faltam  # parou no meio da divisão
+    assert pacote["listas_cortadas"] is False
+    assert rodada.procuradas == set() and pacote["refazer_nao_encontradas"] == []
+
+
+# 1c. a resposta chega antes de a tela se redesenhar
+
+DUAS = {numero(n): f"2026-12-0{n}" for n in (4, 5, 6)}  # duas páginas de duas
+
+
+def tela_lenta(portal: Portal, pagina: Page, tmp_path: Path, js: str) -> str:
+    """A 9003 vem antes, com duas páginas; a 9001 também anuncia duas. Nada para abrir."""
+    portal.por_pagina = 2
+    anterior = {numero(n): f"2026-12-0{n}" for n in (1, 2, 3)}
+    portal.apolices = {9003: list(anterior.items()), 9001: list(DUAS.items())}
+    pagina.evaluate(f"() => {{ {js} }}")
+    return conhecidas(tmp_path, anterior | DUAS, [])
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("cortada", [True, False])
+@pytest.mark.parametrize(
+    ("reinicia", "pausa", "redesenho"),
+    [
+        ("", 0.6, 200),  # o velho fica na última página da anterior e some durante a pausa
+        ("", 0, 600),
+        ("", 1, 1500),  # ainda na última página depois da pausa: o botão não vale
+        ("livre", 0.6, 200),  # o velho volta à página 1 já no Consultar
+        ("livre", 0, 600),  # ainda na tela no clique: pede a página da corretora certa
+        ("presa", 0, 600),  # some com o clique já em curso
+        ("morta", 0, 600),  # o clique entra, mas nenhuma chamada sai
+    ],
+)
+def test_paginador_da_corretora_anterior_nao_derruba_a_rodada(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reinicia: str,
+    pausa: float,
+    redesenho: int,
+    cortada: bool,
+) -> None:
+    monkeypatch.setattr(leitura, "PAUSA_S", pausa)
+    monkeypatch.setattr(leitura, "PRAZO_S", 10)
+    pagina.set_default_timeout(15000)  # como no navegador de verdade, maior que o do clique
+    # com a pausa o botão já sumiu: tentar o clique nele gastaria o prazo todo
+    monkeypatch.setattr(leitura, "CLIQUE_S", 12 if pausa else 1)
+    monkeypatch.setattr(leitura, "CORTE_S", 1)
+    visiveis = 1 if cortada else 2
+    js = f"redesenho = {redesenho}; reinicia = '{reinicia}'; cortes = {{9001: {visiveis}}}"
+    resumo, _ = rodar("--conhecidas", tela_lenta(portal, pagina, tmp_path, js))
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 6)
+    if not cortada:
+        assert len(periodos(portal)) == 1
+        paginas = [
+            c.get("NumeroPagina", 1)
+            for r, c in portal.pedidos
+            if r == LISTA and c["CodigoPessoaCorretor"] == 9001
+        ]
+        assert paginas == [1, 2]
+
+
+@pytest.mark.navegador
+def test_paginador_de_uma_pagina_ainda_na_tela_nao_e_corte(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O velho mostra só a página 1, com o avançar desligado: igual ao corte, até o redesenho."""
+    monkeypatch.setattr(leitura, "CORTE_S", 3)
+    arquivo = tela_lenta(portal, pagina, tmp_path, "redesenho = 800")
+    portal.apolices[9003] = portal.apolices[9003][:2]
+    resumo, _ = rodar("--conhecidas", arquivo)
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 5)
+    assert len(periodos(portal)) == 1
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("reinicia", ["", "vazia", "presa"])
+def test_paginador_velho_por_mais_tempo_que_o_do_corte_nao_e_corte(
+    rodar: Rodar,
+    portal: Portal,
+    pagina: Page,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reinicia: str,
+) -> None:
+    """Avançar desligado, mas em outra página, em nenhuma, ou com a seguinte ali e presa."""
+    monkeypatch.setattr(leitura, "CLIQUE_S", 0.2)
+    js = f"redesenho = 1500; reinicia = '{reinicia}'"
+    arquivo = tela_lenta(portal, pagina, tmp_path, js)
+    resumo, _ = rodar("--conhecidas", arquivo)
+    assert (resumo["codigo"], resumo["listadas"]) == ("ok", 6)
+    assert len(periodos(portal)) == 1
+
+
+@pytest.mark.navegador
+def test_sem_a_pagina_seguinte_mas_com_o_avancar_ligado_nao_e_corte(
+    rodar: Rodar, portal: Portal, pagina: Page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(leitura, "PRAZO_S", 2)
+    resumo, _ = rodar("--conhecidas", tela_lenta(portal, pagina, tmp_path, "soLidas = true"))
+    assert resumo["codigo"] == "tempo_esgotado"
+    assert len(periodos(portal, 9003)) == 1
 
 
 # 2. a resposta é a do que foi pedido
