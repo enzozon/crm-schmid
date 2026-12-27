@@ -341,6 +341,7 @@ def test_sondagem_iniciada_antes_do_descarte_e_gravada_depois_volta_a_bloquear(
 def test_disparo_que_entra_antes_do_descarte_vence(
     par: str, equipe: dict[str, Pessoa], owner_engine: Engine
 ) -> None:
+    """Vale para quem toma a trava de CNPJ, como a confirmação do envio (0030), não a prévia."""
     marcar_sondagem(owner_engine, par)
     cliente = interno(equipe["gestor"])
     corpo = {"motivo": MOTIVO, "marca": marca_vista(cliente, par)}
@@ -500,6 +501,7 @@ def test_conexao_volta_ao_pool_no_isolamento_comum_e_sem_trava(
 ) -> None:
     marcar_sondagem(owner_engine, par)
     cliente = interno(equipe["gestor"])
+    assert descartar(cliente, par, "abc").status_code == 422
     assert descartar(cliente, par).status_code == 204
     assert descartar(cliente, par).status_code == 409
     engine = get_engine()

@@ -537,6 +537,12 @@ export function DescartarMarcaDialog({
   const erroId = useId();
   const formId = useId();
   const motivoRef = useRef<HTMLTextAreaElement | null>(null);
+  const fecharRef = useRef<HTMLButtonElement | null>(null);
+
+  // O botão de envio sai da tela na recusa; sem isto o foco do teclado se perde.
+  useEffect(() => {
+    if (recusado && !enviando) fecharRef.current?.focus();
+  }, [recusado, enviando]);
 
   const motivoInvalido = () => {
     setErro('Escreva o motivo com 5 a 300 caracteres.');
@@ -592,7 +598,13 @@ export function DescartarMarcaDialog({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={enviando}>
+          <button
+            ref={fecharRef}
+            type="button"
+            className="btn btn-secondary"
+            onClick={onClose}
+            disabled={enviando}
+          >
             {recusado ? 'Fechar' : 'Cancelar'}
           </button>
           {recusado ? null : (

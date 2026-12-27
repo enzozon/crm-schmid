@@ -516,8 +516,9 @@ def _sessao_retrato(
 ) -> Iterator[Session]:
     """Transação REPEATABLE READ (#550): a marca comparada é a mesma que a função descarta.
 
-    A trava de CNPJ (a mesma do disparo e da função) é tomada na própria conexão e antes do
-    retrato: sem isso um disparo ou outro descarte confirmado durante a espera ficaria invisível.
+    A trava de CNPJ (a mesma da confirmação do envio e da função) é tomada na própria conexão e
+    antes do retrato: sem isso um envio ou outro descarte confirmado durante a espera ficaria
+    invisível. A prévia não toma essa trava: uma que entre junto não impede o descarte.
     """
     token = token_do_cookie(request)
     assert token is not None  # InternoDep já validou a sessão
@@ -528,6 +529,7 @@ def _sessao_retrato(
         ),
         {"id": id},
     ).scalar_one_or_none()
+    db.commit()  # devolve a conexão ao pool: a espera pela trava não segura duas
     engine = get_engine().execution_options(isolation_level="REPEATABLE READ")
     with engine.connect() as conn:
         if chave is not None:

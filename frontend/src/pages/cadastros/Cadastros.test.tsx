@@ -2312,10 +2312,15 @@ describe('Cadastros — descarte da marca "já cadastrado" (#550)', () => {
     const aberto = screen.getByRole('dialog');
     expect(within(aberto).getByRole('alert')).toHaveTextContent(texto);
     expect(within(aberto).queryByRole('button', { name: BOTAO })).not.toBeInTheDocument();
+    expect(within(aberto).getByText('Fechar', { selector: '.btn' })).toHaveFocus();
   });
 
-  it('comercial não vê o botão; sem marca ninguém vê', async () => {
-    await abrirPedido({ papel: 'comercial', detalhe: prontoBradesco('comercial') });
+  it.each([
+    ['comercial', MARCA],
+    ['gestor', null],
+  ] as const)('%s com marca %s não vê o botão', async (papel, marca) => {
+    await abrirPedido({ papel, detalhe: prontoBradesco(papel, { marca_ja_cadastrado: marca }) });
+    expect(cardDe('Bradesco')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: BOTAO })).not.toBeInTheDocument();
   });
 

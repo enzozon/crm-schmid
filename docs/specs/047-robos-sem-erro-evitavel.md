@@ -55,7 +55,9 @@ Na tela do pedido (#550), gestor e administrativo descartam a marca que viram: o
 e descarta num só retrato (REPEATABLE READ); marca diferente ou par alterado no meio responde 409
 `marca_mudou`. Sem marca ativa, o selo da sondagem, o do robô e o contador "Em revisão" deixam de
 mostrá-la. Limite: em par concluído, recusado ou cancelado a função não lista marcas, e o que foi
-descartado volta a aparecer como antes; o comercial continua vendo o selo da sondagem.
+descartado volta a aparecer como antes; o comercial continua vendo o selo da sondagem. A prévia do
+robô não toma a trava de CNPJ: se entrar no mesmo instante, o descarte passa em vez de responder
+`execucao_em_andamento`. A confirmação do envio toma a trava.
 
 ## Contrato da API
 | Método | Rota | Permissão | Response | Erros |
