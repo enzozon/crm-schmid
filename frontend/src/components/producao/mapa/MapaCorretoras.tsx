@@ -22,6 +22,8 @@ const baixar = () =>
 
 const MODOS = { calor: 'Calor', pinos: 'Pinos', '3d': '3D' } as const;
 type Modo = keyof typeof MODOS;
+// Os dois ficam até o Enzo escolher um (#619).
+const VERSOES = { mancha: 'Mancha', bairros: 'Áreas por bairro' } as const;
 
 /** Mostra o Google Maps ou o 3D, nunca os dois (spec 049, regra 13). */
 export function MapaCorretoras({
@@ -36,6 +38,7 @@ export function MapaCorretoras({
   mapa3d: ReactNode;
 }) {
   const [escolhido, setModo] = useState<Modo>('pinos');
+  const [versao, setVersao] = useState<keyof typeof VERSOES>('mancha');
   const [motivo, setMotivo] = useState<Motivo | null>(null);
   const [GoogleMapa, setGoogleMapa] = useState(baixar);
   // O ranking leva ao pino: no calor não há pino para mostrar.
@@ -48,19 +51,36 @@ export function MapaCorretoras({
   const modo = motivo ? '3d' : escolhido;
   return (
     <div className="mapa-coluna">
-      <div className="seg-control" role="group" aria-label="Tipo de mapa">
-        {(Object.keys(MODOS) as Modo[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            className="seg-btn"
-            aria-pressed={m === modo}
-            disabled={!!motivo && m !== '3d'}
-            onClick={() => setModo(m)}
-          >
-            {MODOS[m]}
-          </button>
-        ))}
+      <div className="mapa-escolhas">
+        <div className="seg-control" role="group" aria-label="Tipo de mapa">
+          {(Object.keys(MODOS) as Modo[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              className="seg-btn"
+              aria-pressed={m === modo}
+              disabled={!!motivo && m !== '3d'}
+              onClick={() => setModo(m)}
+            >
+              {MODOS[m]}
+            </button>
+          ))}
+        </div>
+        {modo === 'calor' && (
+          <div className="seg-control" role="group" aria-label="Forma do calor">
+            {(Object.keys(VERSOES) as (keyof typeof VERSOES)[]).map((v) => (
+              <button
+                key={v}
+                type="button"
+                className="seg-btn"
+                aria-pressed={v === versao}
+                onClick={() => setVersao(v)}
+              >
+                {VERSOES[v]}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {motivo && (
         <div className="google-motivo" role="status">
@@ -98,7 +118,7 @@ export function MapaCorretoras({
           >
             <GoogleMapa
               dados={dados}
-              modo={modo === 'calor' ? 'mancha' : modo}
+              modo={modo === 'calor' ? versao : modo}
               selecionada={selecionada}
               selecionar={selecionar}
               falhou={setMotivo}

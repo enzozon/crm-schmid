@@ -470,6 +470,12 @@ describe('Mapa das corretoras com Google Maps', () => {
     expect(panTo).toHaveBeenLastCalledWith({ lat: -19.5, lng: -40.31 });
     fireEvent.keyDown(screen.getByRole('region', { name: 'Laranjeiras' }), { key: 'Escape' });
     expect(linha).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Áreas por bairro' }));
+    expect(camada.props.at(-1)!.layers.map((l) => l && l.id)).toEqual([
+      false,
+      'areas',
+      'nomes-areas',
+    ]);
   });
 
   it('contador que não responde em 15 s vai para o 3D', async () => {
