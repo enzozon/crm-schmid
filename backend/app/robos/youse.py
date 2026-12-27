@@ -60,7 +60,7 @@ from app.cadastros.drive_legados import _CDP, FalhaDrive, _garantir_chrome
 from app.cadastros.listas import CAMPO_SENHA, FalhaLista, sem_login, trava_chrome
 from app.cadastros.vistoria import _PORTAL
 from app.publico.documentos import EXTENSAO_DO_MIME, caminho_da_chave
-from app.robos import batimento, configurar_logs, historico
+from app.robos import avisos, batimento, configurar_logs, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
 from app.robos.batimento import bater
@@ -1576,6 +1576,23 @@ def verificar_canario(engine: Engine, verificar: Verificar) -> bool:
 
 
 PAUSA_ENTRE_VOLTAS = 6.0
+CHROME_PRESO_S = 90 * 60
+AVISO_CHROME_PRESO_S = 15 * 60  # envio falho: nova tentativa só depois disso
+
+
+def _avisar_chrome_preso(engine: Engine) -> None:
+    """Um aviso por dia a cada tenant com a Youse configurada. Nunca derruba o laço."""
+    try:
+        hoje = datetime.now(avisos.FUSO).replace(hour=0, minute=0, second=0, microsecond=0)
+        with Session(engine) as s:
+            tenants = s.execute(
+                text("SELECT tenant_id FROM seguradora_config WHERE seguradora = :s"),
+                {"s": SEGURADORA},
+            ).scalars()
+            for tenant in list(tenants):
+                avisos.avisar(engine, tenant, SEGURADORA, "chrome_preso", "", desde=hoje)
+    except Exception as erro:  # noqa: BLE001 — a próxima volta tenta de novo
+        log.warning("robô youse: aviso de Chrome ocupado falhou (%s)", type(erro).__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1602,6 +1619,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ultima_batida = float("-inf")
         canario = AgendaCanario()
+        ocupado_desde: float | None = None
+        ultima_tentativa_aviso = float("-inf")
         while True:
             try:
                 if time.monotonic() - ultima_batida >= 60:
@@ -1613,6 +1632,7 @@ def main(argv: list[str] | None = None) -> int:
                 # Antes de reivindicar a fila: ocupado, nada começou e nada precisa ser desfeito.
                 # Sem espera: o laço tenta de novo no próximo intervalo e segue batendo o ponto.
                 with trava_chrome(espera=0):
+                    ocupado_desde = None
                     if canario.devido(time.monotonic()) and dia_util(date.today()):
                         try:
                             ok = verificar_canario(engine, verificar)
@@ -1622,15 +1642,23 @@ def main(argv: list[str] | None = None) -> int:
                         canario.registrar(ok, time.monotonic(), date.today())
                     preparado = preparar_um(engine, preencher)
                     enviado = enviar_um(engine, enviar)
-            except FalhaLista as erro:
+            except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
+                if not (isinstance(erro, FalhaLista) and str(erro) == "chrome_ocupado"):
+                    log.warning("robô youse: volta do laço falhou (%s)", type(erro).__name__)
+                    if args.uma_vez:
+                        return 1
+                    time.sleep(args.intervalo)
+                    continue
                 log.info("robô youse: volta adiada (%s)", erro)
                 preparado = enviado = None
-            except Exception as erro:  # noqa: BLE001 — banco ou rede fora: espera e tenta de novo
-                log.warning("robô youse: volta do laço falhou (%s)", type(erro).__name__)
-                if args.uma_vez:
-                    return 1
-                time.sleep(args.intervalo)
-                continue
+                if ocupado_desde is None:
+                    ocupado_desde = time.monotonic()
+                elif (
+                    time.monotonic() - ocupado_desde > CHROME_PRESO_S
+                    and time.monotonic() - ultima_tentativa_aviso >= AVISO_CHROME_PRESO_S
+                ):
+                    ultima_tentativa_aviso = time.monotonic()
+                    _avisar_chrome_preso(engine)
             if preparado is not None or enviado is not None:
                 # Brecha com a trava solta: a leitura dos portais a tenta a cada 5 s.
                 time.sleep(PAUSA_ENTRE_VOLTAS)
