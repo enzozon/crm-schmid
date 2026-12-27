@@ -11,6 +11,7 @@ import pytest
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
+from app.justos import prova
 from tests.test_justos_coleta_db import portal  # noqa: F401
 from tests.test_justos_coletor import bruto, pagas
 from tests.test_justos_conferencia_canceladas_db import ATIVA, CANCELADA, FEV, VIRADA, ver
@@ -63,7 +64,7 @@ MAR = date(2027, 3, 1)
 
 
 def instaveis(c: Cenario) -> list[str]:
-    return [texto for _, texto in c.portal.avisos if "sumiu" in texto]
+    return [texto for _, texto in c.portal.avisos if "estorno sumiu" in texto]
 
 
 def lancar(c: Cenario, mes: date) -> None:
@@ -398,3 +399,112 @@ def test_reativada_so_vale_em_coleta_com_prova_legivel(vazio: Cenario, falha: st
     # vista ativa numa coleta boa, segura
     assert c.coletar(date(2027, 2, 12), tres(), ATIVA)
     assert ver(c, FEV)[1] == "estorno_instavel"
+
+
+def perder_provas(c: Cenario, perda: str) -> None:
+    """Os arquivos de dezembro lidos em 05, 06 e 07/01 somem ou se corrompem no disco."""
+    lidas = sql(
+        c.engine,
+        "SELECT DISTINCT sha256 FROM justos_provas WHERE tenant_id=:t AND mes=:m"
+        " AND (lida_em AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN :de AND :ate",
+        t=c.time.tenant, m=DEZ, de=jan(5), ate=jan(7),
+    )  # fmt: skip
+    assert len(lidas) == 3
+    for r in lidas:
+        caminho = prova.raiz_provas() / str(c.time.tenant) / f"{r.sha256}.json"
+        if perda == "sumiu":
+            caminho.unlink()
+        else:
+            caminho.write_bytes(b"{")
+
+
+perdas = pytest.mark.parametrize("perda", ["sumiu", "corrompido"])
+
+
+@perdas
+def test_perder_a_prova_antiga_nao_solta_o_mes_preso(vazio: Cenario, perda: str) -> None:
+    c = vazio
+    zerada(c)  # janeiro preso com +20: o certo é 0
+    perder_provas(c, perda)
+    for dia in (jan(9), FEV, UTIL_FEV):
+        cancelar(c, dia, tres())
+        assert c.aberta == JAN and ver(c, JAN)[1] == "estorno_instavel"
+    assert len(instaveis(c)) == 1
+    fechar_janeiro_a_mao(c)
+
+
+@perdas
+def test_perder_a_prova_antiga_nao_solta_o_mes_da_reativacao(vazio: Cenario, perda: str) -> None:
+    c = vazio
+    zerada(c)
+    fechar_janeiro_a_mao(c)
+    assert c.coletar(FEV_10, tres(), ATIVA)
+    assert ver(c, FEV)[1] == "estorno_instavel"
+    perder_provas(c, perda)
+    for dia in (date(2027, 2, 11), UTIL_MAR):  # fecharia com 0, e o certo é 20
+        assert c.coletar(dia, tres(), ATIVA)
+        assert c.aberta == FEV and ver(c, FEV)[1] == "estorno_instavel"
+    despublicar(c, FEV)
+    lancar(c, FEV)
+    assert c.publicar() == 200
+    assert c.coletar(date(2027, 3, 3), tres(), ATIVA)
+    assert c.aberta == MAR and ver(c, MAR)[1] != "estorno_instavel"
+
+
+def test_sem_prova_perdida_o_mes_solta_quando_o_anterior_fecha(vazio: Cenario) -> None:
+    """Fevereiro só estava preso por causa de janeiro: nada mudou no extrato com ele aberto."""
+    c = vazio
+    vender(c, DUAS)
+    for dia, linhas in CASOS["a"]:
+        cancelar(c, dia, linhas)
+    ativar(c, jan(7))
+    cancelar(c, FEV, linhas)
+    assert ver(c, FEV)[1] == "estorno_instavel"
+    despublicar(c, JAN)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    cancelar(c, UTIL_FEV, linhas)
+    cancelar(c, date(2027, 2, 3), linhas)
+    assert c.aberta == FEV and ver(c, FEV)[1] != "estorno_instavel"
+    cancelar(c, UTIL_MAR, linhas)
+    assert c.aberta == MAR
+
+
+def test_cancelada_em_coleta_ilegivel_conta_para_a_reativacao(vazio: Cenario) -> None:
+    c = vazio
+    zerada(c)
+    assert c.coletar(jan(9), tres(), ATIVA)
+    ilegivel(c, jan(10), tres())  # só coletas ilegíveis veem o segundo cancelamento
+    ilegivel(c, UTIL_FEV, tres())
+    despublicar(c, JAN)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    ilegivel(c, date(2027, 2, 4), tres())
+    assert c.aberta == FEV and ver(c, FEV)[1] != "estorno_instavel"
+    assert c.coletar(FEV_10, tres(), ATIVA)
+    assert ver(c, FEV)[1] == "estorno_instavel"
+
+
+def test_situacao_desconhecida_nao_e_reativacao(vazio: Cenario) -> None:
+    c = vazio
+    zerada(c)
+    fechar_janeiro_a_mao(c)
+    assert c.coletar(FEV_10, tres(), None)  # a lista não foi lida
+    for dia in (date(2027, 2, 11), UTIL_MAR):
+        cancelar(c, dia, tres())
+        assert ver(c, FEV)[1] != "estorno_instavel"
+    assert c.aberta == MAR and len(instaveis(c)) == 1
+
+
+def test_ja_ativa_na_primeira_coleta_do_mes_aberto_segura(vazio: Cenario) -> None:
+    """A última coleta de janeiro não diz a situação: a reativação só aparece em fevereiro."""
+    c = vazio
+    zerada(c)
+    ilegivel(c, jan(9), tres(), ATIVA)
+    assert c.coletar(UTIL_FEV, tres(), ATIVA)
+    despublicar(c, JAN)
+    lancar(c, JAN)
+    assert c.publicar() == 200
+    for dia in (date(2027, 2, 4), FEV_10, UTIL_MAR):
+        assert c.coletar(dia, tres(), ATIVA)
+        assert c.aberta == FEV and ver(c, FEV)[1] == "estorno_instavel"

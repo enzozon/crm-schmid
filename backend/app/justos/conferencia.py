@@ -1148,9 +1148,11 @@ def _reativados(ativa: dict[date, bool], a_mao: set[date], abertura: date) -> se
 
 def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[date]:
     """Os meses abertos com `_meses_instaveis` em alguma apólice, ou em que uma delas é reativada
-    depois de ter mês instável lançado à mão. O mês lançado à mão já foi conferido por uma pessoa e
-    fica fora."""
+    depois de ter mês instável lançado à mão. Se falta ou não abre o arquivo de alguma coleta, somam
+    os que a coleta anterior apontou: sem a prova, não dá para saber se já podem fechar. O mês
+    lançado à mão já foi conferido por uma pessoa e fica fora."""
     com_desconto = set(crm.descontos)
+    faltou_arquivo = False
     coletas: dict[datetime, dict[date, str]] = defaultdict(dict)
     if com_desconto:
         for r in db.execute(
@@ -1187,6 +1189,7 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
         quandos: list[datetime], apolices: set[str]
     ) -> tuple[dict[str, list[_Visto]], dict[str, dict[date, bool]]]:
         """O que cada coleta mostra da apólice não ativa, e se ela estava ativa em cada dia."""
+        nonlocal faltou_arquivo
         vistos: dict[str, list[_Visto]] = defaultdict(list)
         ativas: dict[str, dict[date, bool]] = defaultdict(dict)
         for quando in quandos:
@@ -1194,6 +1197,7 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
             meses = (dia.year - HISTORICO.year) * 12 + dia.month - HISTORICO.month + 1
             arquivos = [ler(mes, sha256) for mes, sha256 in coletas[quando].items()]
             if len(arquivos) < meses or None in arquivos:
+                faltou_arquivo = True
                 continue  # sem um dos arquivos, o estorno só pareceria ter sumido
             linhas: dict[str, _Linhas] = defaultdict(Counter)
             canceladas: dict[str, bool | None] = {}
@@ -1239,16 +1243,20 @@ def _instaveis(db: Session, tenant: UUID, crm: _Crm, agora: datetime) -> set[dat
                 for (_, estava), (dia, esta_ativa) in pairwise([(date.min, False), *dias.items()])
             )
         }
-    if not mudaram:
-        return set()
     meses: set[date] = set()
-    historia, ativas = ver(ordem, mudaram)
+    historia, ativas = ver(ordem, mudaram) if mudaram else ({}, {})
     for a, vistos in historia.items():
         dias = crm.descontos[a]
         meses |= _meses_instaveis(vistos, dias, crm.abertura)
         a_mao = {m for m in crm.manuais if m in _meses_instaveis(vistos, dias, m)}
         meses |= _devolvidos(dias, a_mao, crm.abertura)
         meses |= _reativados(ativas[a], a_mao, crm.abertura)
+    if faltou_arquivo:  # a coleta só troca as pendências depois da conferência
+        guardados = db.scalar(
+            text("SELECT pendencias->:c FROM justos_coleta_config WHERE tenant_id=:t"),
+            {"t": tenant, "c": ESTORNO_INSTAVEL},
+        )
+        meses |= {m for m in map(date.fromisoformat, guardados or []) if m >= crm.abertura}
     return meses - crm.manuais
 
 
