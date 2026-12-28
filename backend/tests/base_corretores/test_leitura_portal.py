@@ -12,7 +12,7 @@ from sqlalchemy import Engine, text
 
 from app.base_corretores import leitura_portal as lp
 from app.base_corretores.importador import _Carga
-from app.base_corretores.matcher import RegistroFonte
+from app.base_corretores.matcher import CorretorBase, RegistroFonte
 from app.base_corretores.receita import DadosReceita
 from app.base_corretores.susep import RegistroSusep
 from tests.test_carteira_db import gerar_cnpj, gerar_cpf
@@ -562,4 +562,190 @@ def test_mapfre_ambiguo_e_desconhecido_vao_a_revisao(
     assert c["auto"] == 0 and c["novos"] == 0 and c["saidas"] == 0
     assert c["match_nome"] == 1 and c["revisao"] == 1
     assert [i["motivo"] for i in itens(owner_engine)] == ["sem_documento"]
+    assert sql(owner_engine, "SELECT count(*) FROM vinculos_seguradora")[0][0] == 0
+
+
+def test_resolver_cortados_fonte_unica_alias_cnpj_cpf_e_so_nome_igual() -> None:
+    cid_pj, cid_pf = uuid.uuid4(), uuid.uuid4()
+    base = _base(
+        corretores=[
+            CorretorBase(cid_pj, NOVA, "Alfa Ficticia Ltda"),
+            CorretorBase(cid_pf, CPF, "Pessoa Ficticia"),
+        ],
+        aliases_nome={
+            "BETA ESTRELA CORRETORA": frozenset({cid_pj}),
+            "SIGMA PESSOA CORRETORA": frozenset({cid_pf}),
+        },
+    )
+    regs = [
+        _mapfre("Beta Estrela Corretora"),
+        _mapfre("Sigma Pessoa Corretora"),
+        _mapfre("Beta Estrela"),  # prefixo/semelhança não casa por alias
+    ]
+    lidos, cands = lp.resolver_cortados(regs, base)
+    assert (lidos[0].cnpj, lidos[0].cpf, lidos[0].origem_cnpj) == (NOVA, None, "fonte_unica_alias")
+    assert (lidos[1].cnpj, lidos[1].cpf, lidos[1].origem_cnpj) == (None, CPF, "fonte_unica_alias")
+    assert (lidos[2].cnpj, lidos[2].cpf, lidos[2].origem_cnpj) == (None, None, None)
+    assert cands == {cid_pj, cid_pf}
+
+
+@pytest.mark.parametrize("status_alias", ["aprovado", "auto"])
+def test_mapfre_nome_ja_ligado_casa_e_fecha_match_nome(
+    owner_engine: Engine, tenant: uuid.UUID, status_alias: str
+) -> None:
+    ligada = corretor(owner_engine, tenant, "Alfa Ficticia Corretora Ltda", NOVA)
+    sugerida = corretor(owner_engine, tenant, "Beta Estrela Corretora de Seguros Ltda", OUTRA)
+    sql(
+        owner_engine,
+        "INSERT INTO vinculos_seguradora (tenant_id, corretor_id, seguradora, status_planilha,"
+        " status_verificado, codigo_na_seguradora, fonte) VALUES (:t, :c, 'mapfre',"
+        " 'cadastrado', 'cadastrado', '123', 'csv')",
+        t=tenant,
+        c=ligada,
+    )
+    sql(
+        owner_engine,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, nome_na_seguradora,"
+        " corretor_id, confianca, status_revisao) VALUES (:t, 'mapfre', '123',"
+        " 'BETA ESTRELA CORRETORA', :c, 100, CAST(:st AS status_alias))",
+        t=tenant,
+        c=ligada,
+        st=status_alias,
+    )
+    m = _mapfre("BETA ESTRELA CORRETORA")
+    sql(
+        owner_engine,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, nome_na_seguradora,"
+        " confianca, status_revisao) VALUES (:t, 'mapfre', :cod, :n, 100, 'pendente')",
+        t=tenant,
+        cod=m.codigo,
+        n=m.nome,
+    )
+    sql(
+        owner_engine,
+        "INSERT INTO fila_revisao (tenant_id, tipo, payload) VALUES (:t, 'match_nome',"
+        " CAST(:p AS jsonb))",
+        t=tenant,
+        p=(
+            '{"seguradora":"Mapfre","codigo":"'
+            + m.codigo
+            + '","nome_na_seguradora":"BETA ESTRELA CORRETORA","pre_aprovar":true,'
+            + '"candidatos":[{"corretor_id":"'
+            + str(sugerida)
+            + '","score":100.0}]}'
+        ),
+    )
+
+    c = ler(owner_engine, tenant, [m], "mapfre")
+    assert c["auto"] == 1 and c["match_nome"] == 0 and c["novos"] == 0 and c["revisao"] == 0
+    assert sql(
+        owner_engine,
+        "SELECT corretor_id, codigo_na_seguradora FROM vinculos_seguradora"
+        " WHERE seguradora = 'mapfre'",
+    ) == [(ligada, "123")]
+    assert sql(
+        owner_engine,
+        "SELECT corretor_id, nome_na_seguradora, status_revisao::text, confianca"
+        " FROM aliases_seguradora WHERE seguradora = 'mapfre' AND codigo = '123'",
+    ) == [(ligada, "BETA ESTRELA CORRETORA", status_alias, 100)]
+    assert sql(
+        owner_engine,
+        "SELECT corretor_id, status_revisao::text, confianca FROM aliases_seguradora"
+        " WHERE seguradora = 'mapfre' AND codigo = :cod",
+        cod=m.codigo,
+    ) == [(ligada, "auto", 95)]
+    assert sql(
+        owner_engine,
+        "SELECT decisao, corretor_id, resolvido_em IS NOT NULL FROM fila_revisao"
+        " WHERE tipo = 'match_nome'",
+    ) == [("fechado_por_cnpj", ligada, True)]
+
+    c2 = ler(owner_engine, tenant, [m], "mapfre", em=DIA + timedelta(1))
+    assert c2["auto"] == 1 and c2["match_nome"] == 0 and c2["novos"] == 0 and c2["revisao"] == 0
+    assert sql(owner_engine, "SELECT count(*) FROM fila_revisao")[0][0] == 1
+
+
+def test_mapfre_nome_ligado_a_duas_corretoras_vai_a_revisao(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    c1 = corretor(owner_engine, tenant, "Alfa Um Ficticia", NOVA)
+    c2 = corretor(owner_engine, tenant, "Alfa Dois Ficticia", OUTRA)
+    for idx, cid in enumerate((c1, c2), start=10):
+        sql(
+            owner_engine,
+            "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, nome_na_seguradora,"
+            " corretor_id, confianca, status_revisao) VALUES (:t, 'mapfre', :cod,"
+            " 'NOME COMPARTILHADO FICTICIO', :c, 100, 'aprovado')",
+            t=tenant,
+            cod=str(idx),
+            c=cid,
+        )
+    c = ler(owner_engine, tenant, [_mapfre("NOME COMPARTILHADO FICTICIO")], "mapfre")
+    assert c["auto"] == 0 and c["novos"] == 0 and c["revisao"] == 1
+    assert sql(owner_engine, "SELECT count(*) FROM vinculos_seguradora")[0][0] == 0
+
+
+def test_mapfre_alias_pendente_rejeitado_ou_anonimizado_nao_casa(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    c1 = corretor(owner_engine, tenant, "Zebra Seguros", NOVA)
+    c2 = corretor(owner_engine, tenant, "Tigre Seguros", OUTRA)
+    c3 = corretor(
+        owner_engine, tenant, "Leao Seguros", gerar_cnpj("777888990001"), anonimizado=True
+    )
+    for cod, nome, cid, status in (
+        ("101", "GAMA ALIAS CORRETORA", c1, "pendente"),
+        ("102", "DELTA ALIAS CORRETORA", c2, "rejeitado"),
+        ("103", "EPSILON ALIAS CORRETORA", c3, "aprovado"),
+    ):
+        sql(
+            owner_engine,
+            "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, nome_na_seguradora,"
+            " corretor_id, confianca, status_revisao) VALUES (:t, 'mapfre', :cod, :n, :c, 100,"
+            " CAST(:st AS status_alias))",
+            t=tenant,
+            cod=cod,
+            n=nome,
+            c=cid,
+            st=status,
+        )
+    lista = [
+        _mapfre("GAMA ALIAS CORRETORA"),
+        _mapfre("DELTA ALIAS CORRETORA"),
+        _mapfre("EPSILON ALIAS CORRETORA"),
+    ]
+    c = ler(owner_engine, tenant, lista, "mapfre")
+    assert c["auto"] == 0 and c["novos"] == 0 and c["revisao"] == 3
+    assert sql(owner_engine, "SELECT count(*) FROM vinculos_seguradora")[0][0] == 0
+
+
+def test_mapfre_codigo_gerado_rejeitado_continua_rejeitado(
+    owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    ligada = corretor(owner_engine, tenant, "Alfa Ficticia", NOVA)
+    sql(
+        owner_engine,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, nome_na_seguradora,"
+        " corretor_id, confianca, status_revisao) VALUES (:t, 'mapfre', '123',"
+        " 'ZETA ESTRELA CORRETORA', :c, 100, 'aprovado')",
+        t=tenant,
+        c=ligada,
+    )
+    m = _mapfre("ZETA ESTRELA CORRETORA")
+    sql(
+        owner_engine,
+        "INSERT INTO aliases_seguradora (tenant_id, seguradora, codigo, nome_na_seguradora,"
+        " status_revisao) VALUES (:t, 'mapfre', :cod, :n, 'rejeitado')",
+        t=tenant,
+        cod=m.codigo,
+        n=m.nome,
+    )
+    c = ler(owner_engine, tenant, [m], "mapfre")
+    assert c["auto"] == 0 and c["novos"] == 0
+    assert sql(
+        owner_engine,
+        "SELECT corretor_id, status_revisao::text FROM aliases_seguradora"
+        " WHERE seguradora = 'mapfre' AND codigo = :cod",
+        cod=m.codigo,
+    ) == [(None, "rejeitado")]
     assert sql(owner_engine, "SELECT count(*) FROM vinculos_seguradora")[0][0] == 0

@@ -76,6 +76,7 @@ class Base(NamedTuple):
     itens: frozenset[tuple[str, str | None]]  # (código, documento) de novo_no_portal
     razoes: list[CorretorBase] = []  # os vivos, pela razão social da Receita
     recusados: frozenset[str] = frozenset()  # alias rejeitado desta seguradora
+    aliases_nome: dict[str, frozenset[UUID]] = {}  # nome normalizado -> corretores (código real)
 
 
 class Avaliacao(NamedTuple):
@@ -157,6 +158,20 @@ def carregar_base(conn: Connection, tenant: UUID, seguradora: str) -> Base:
             p,
         ).all()
     )
+    aliases_nome: dict[str, set[UUID]] = defaultdict(set)
+    for nome_alias, corretor_id in conn.execute(
+        text(
+            "SELECT a.nome_na_seguradora, a.corretor_id FROM aliases_seguradora a"
+            " JOIN corretores c ON c.tenant_id = a.tenant_id AND c.id = a.corretor_id"
+            " WHERE a.tenant_id = :t AND a.seguradora = :s"
+            " AND a.codigo NOT LIKE 'nome-%'"
+            " AND a.status_revisao IN ('aprovado', 'auto')"
+            " AND a.nome_na_seguradora IS NOT NULL AND c.anonimizado_em IS NULL"
+        ),
+        p,
+    ).all():
+        if norm := normalizar_nome(nome_alias):
+            aliases_nome[norm].add(corretor_id)
     return Base(
         corretores=[CorretorBase(r[0], r[2], r[4]) for r in vivos],
         documentos=frozenset(r[2] for r in linhas if r[2]),
@@ -175,39 +190,53 @@ def carregar_base(conn: Connection, tenant: UUID, seguradora: str) -> Base:
                 p,
             ).scalars()
         ),
+        aliases_nome={k: frozenset(v) for k, v in aliases_nome.items()},
+    )
+
+
+def _inferir_doc(reg: RegistroFonte, doc: str, origem: str) -> RegistroFonte:
+    pf = len(doc) == 11
+    return reg._replace(
+        origem_cnpj=origem,
+        cnpj=None if pf else doc,
+        cpf=doc if pf else None,
     )
 
 
 def resolver_cortados(
     registros: list[RegistroFonte], base: Base
 ) -> tuple[list[RegistroFonte], set[UUID]]:
-    """Lista só com o nome cortado (MAPFRE). Um único corretor candidato, e pelo prefixo, recebe
-    o documento como inferido (nome não é prova); o resto segue sem documento, para a revisão.
+    """Lista só com o nome cortado (MAPFRE). Primeiro casa pelo nome exato já ligado a um código
+    real da seguradora; depois, um único corretor candidato, e pelo prefixo, recebe o documento
+    como inferido (nome não é prova); o resto segue sem documento, para a revisão.
     Devolve também todos os candidatos: estão na lista, para a trava de composição."""
     nomes = base.corretores + base.razoes
+    por_id = {b.id: b.documento for b in base.corretores}
+    bloqueados = {*base.aprovados, *base.recusados}
     saida: list[RegistroFonte] = []
     candidatos: set[UUID] = set()
     for reg in registros:
         reg = reg._replace(truncado_em=TRUNCADO_EM)
+        alias_ids = base.aliases_nome.get(normalizar_nome(reg.nome))
+        if alias_ids and len(alias_ids) == 1 and reg.codigo not in bloqueados:
+            cid = next(iter(alias_ids))
+            if doc := por_id.get(cid):
+                candidatos.add(cid)
+                saida.append(_inferir_doc(reg, doc, "fonte_unica_alias"))
+                continue
         ids = {c.corretor_id for c in casar([reg], nomes, {})[0].candidatos}
         candidatos |= ids
         prefixo = _prefixo(reg)
         # cortado com uma palavra só no prefixo é pouco para casar sozinho
         curto = len(reg.nome.strip()) >= TRUNCADO_EM and len(prefixo.split()) < 2
-        if len(ids) == 1 and not curto and reg.codigo not in {*base.aprovados, *base.recusados}:
+        if len(ids) == 1 and not curto and reg.codigo not in bloqueados:
             achados = [
                 b
                 for b in nomes
                 if b.id in ids and f"{normalizar_nome(b.nome)} ".startswith(f"{prefixo} ")
             ]
             if achados:
-                doc = achados[0].documento
-                pf = len(doc) == 11
-                reg = reg._replace(
-                    origem_cnpj="fonte_unica_nome",
-                    cnpj=None if pf else doc,
-                    cpf=doc if pf else None,
-                )
+                reg = _inferir_doc(reg, achados[0].documento, "fonte_unica_nome")
         saida.append(reg)
     return saida, candidatos
 
