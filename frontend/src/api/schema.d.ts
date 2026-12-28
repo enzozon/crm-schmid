@@ -868,7 +868,7 @@ export interface paths {
         };
         /**
          * Consultar
-         * @description Meses ativos, acumulado por ano e os meses que não conferiram depois do ativo.
+         * @description Meses ativos (portal e arquivo), acumulado por ano e prévias pendentes.
          */
         get: operations["consultar_producao_youse_get"];
         put?: never;
@@ -4192,11 +4192,11 @@ export interface components {
             /** Premio Liquido */
             premio_liquido: number;
             /** Apolices Ativas */
-            apolices_ativas: number;
+            apolices_ativas: number | null;
             /** Vendas Realizadas */
             vendas_realizadas: number;
             /** Cotacoes Realizadas */
-            cotacoes_realizadas: number;
+            cotacoes_realizadas: number | null;
             /** Renovacoes */
             renovacoes: number;
             /** Cancelamento Valor */
@@ -9032,11 +9032,11 @@ export interface components {
             /** Premio Liquido */
             premio_liquido: number;
             /** Apolices Ativas */
-            apolices_ativas: number;
+            apolices_ativas: number | null;
             /** Vendas Realizadas */
             vendas_realizadas: number;
             /** Cotacoes Realizadas */
-            cotacoes_realizadas: number;
+            cotacoes_realizadas: number | null;
             /** Renovacoes */
             renovacoes: number;
             /** Cancelamento Valor */
@@ -9060,11 +9060,15 @@ export interface components {
             periodo_fim: string;
             /** Fechado */
             fechado: boolean;
+            /** Coletado Em */
+            coletado_em: string | null;
             /**
-             * Coletado Em
-             * Format: date-time
+             * Origem
+             * @enum {string}
              */
-            coletado_em: string;
+            origem: "portal" | "arquivo";
+            /** Cancelamento Liquido */
+            cancelamento_liquido?: number | null;
             /** Avisos */
             avisos: string[];
         };
