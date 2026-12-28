@@ -519,3 +519,8 @@ dialog.crm-dialog.crm-dialog-drawer {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* #550: aviso da marca "já cadastrado"; no celular o botão desce inteiro para a linha de baixo */
+.cad-marca { flex-wrap: wrap; }
+.cad-marca > span { flex: 1 1 14rem; }
+.cad-marca > .btn { flex: none; }

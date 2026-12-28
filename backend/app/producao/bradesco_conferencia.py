@@ -47,6 +47,7 @@ MotivoBradesco = Literal[
     "diferente",
     "guardado_diferente",
     "dentro_da_tolerancia_da_importacao",
+    "arredondamento_possivel",
     "resumo_nao_cobre",
     "resumo_ausente",
     "metas_em_conferencia",
@@ -100,6 +101,7 @@ def comparar(
     folga: Decimal = CENTAVO,
     folga_guardado: Decimal = CENTAVO,
     tolerancia_importacao: Decimal = Decimal(0),
+    arredondamento: Decimal = Decimal(0),
     sem_guardado: MotivoBradesco = "resumo_ausente",
 ) -> dict[str, Any]:
     """Compara as pontas que existem. Só é "confere" com as três; sem a terceira, "parcial"."""
@@ -112,10 +114,12 @@ def comparar(
     if guardado is not None:
         saida["diferenca_guardado"] = publicado - guardado
         fora_guardado = abs(publicado - guardado) > folga_guardado
-    if abs(diferenca) > max(folga, tolerancia_importacao):
+    if abs(diferenca) > max(folga, tolerancia_importacao, arredondamento):
         return {**saida, "situacao": "diverge", "motivo": "diferente"}
     if fora_guardado:
         return {**saida, "situacao": "diverge", "motivo": "guardado_diferente"}
+    if folga < abs(diferenca) <= arredondamento:
+        return {**saida, "situacao": "diverge", "motivo": "arredondamento_possivel"}
     if abs(diferenca) > folga:
         return {**saida, "situacao": "diverge", "motivo": "dentro_da_tolerancia_da_importacao"}
     if guardado is None:
@@ -135,6 +139,7 @@ def _folga(linhas: int) -> Decimal:
 def _producao(imp: Mapping[str, Any], linhas: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     medidas = []
     por_chave = {(li["periodo"], li["produto"]): li for li in linhas}
+    sem_centavos = all(li["inteiros"] for li in linhas)
     # Os totais aparecem sempre: importação sem linhas tem de sair "sem prova", não sumir.
     for chave in dict.fromkeys([("mes", "total"), ("ano", "total"), *por_chave]):
         periodo, produto = chave
@@ -153,6 +158,8 @@ def _producao(imp: Mapping[str, Any], linhas: list[Mapping[str, Any]]) -> list[d
                     folga=_folga(linha["linhas"]),
                     # A importação aceita o maior entre R$ 1,00 e 0,1% do total.
                     tolerancia_importacao=max(Decimal(1), abs(publicado or 0) * Decimal("0.001")),
+                    # Arquivo em reais inteiros: até meio real por linha somada e meio pelo total.
+                    arredondamento=Decimal(linha["linhas"] + 1) / 2 if sem_centavos else Decimal(0),
                     sem_guardado="resumo_ausente" if coberto else "resumo_nao_cobre",
                 ),
             }
@@ -254,17 +261,19 @@ WITH ativas AS (
      WHERE tenant_id = :t AND seguradora = 'bradesco' AND situacao = 'ativo'
        AND fonte IN ('mapa_pdf', 'bi_xlsx')
 ), corretoras AS (
-    SELECT importacao_id, periodo, produto, sum(realizado) AS refeito, count(realizado) AS linhas
+    SELECT importacao_id, periodo, produto, sum(realizado) AS refeito, count(realizado) AS linhas,
+           bool_and(realizado = trunc(realizado)) AS inteiros
       FROM producao_corretor
      WHERE tenant_id = :t AND importacao_id IN (SELECT id FROM ativas)
      GROUP BY importacao_id, periodo, produto
 ), grupo AS (
-    SELECT importacao_id, periodo, produto, realizado AS publicado
+    SELECT importacao_id, periodo, produto, realizado, realizado AS publicado
       FROM producao_grupo
      WHERE tenant_id = :t AND importacao_id IN (SELECT id FROM ativas)
 )
 SELECT importacao_id, periodo::text AS periodo, produto::text AS produto,
-       publicado, refeito, coalesce(linhas, 0) AS linhas
+       publicado, refeito, coalesce(linhas, 0) AS linhas,
+       coalesce(inteiros, true) AND coalesce(realizado = trunc(realizado), true) AS inteiros
   FROM grupo FULL JOIN corretoras USING (importacao_id, periodo, produto)
  ORDER BY importacao_id, periodo, produto
 """

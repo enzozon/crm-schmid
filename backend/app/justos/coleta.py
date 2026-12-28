@@ -237,6 +237,23 @@ def _a_conferir(
     return {mes: sorted(codigos) for mes, codigos in sorted(por_mes.items()) if codigos}
 
 
+def _instaveis(
+    db: Session, tenant: UUID, falhas: list[str], conferida: bool, abertura: date
+) -> list[str]:
+    """Meses abertos com estorno instável (spec 052, regra 2), pelo código da conferência. Se ela
+    não rodou até o fim, valem os da última coleta: a falha não pode soltar o mês."""
+    for codigo in falhas:
+        if codigo.startswith(conferencia.ESTORNO_INSTAVEL):
+            return [f"{mes}-01" for mes in codigo.split()[1:]]
+    if conferida and "conferencia_falhou" not in falhas:
+        return []
+    guardados = db.scalar(
+        text("SELECT pendencias->:c FROM justos_coleta_config WHERE tenant_id=:t"),
+        {"t": tenant, "c": conferencia.ESTORNO_INSTAVEL},
+    )
+    return [mes for mes in guardados or [] if mes >= str(abertura)]
+
+
 def _manter_fechados(
     db: Session, tenant: UUID, apuracao: Apuracao, fechados: set[date]
 ) -> Apuracao:
@@ -301,13 +318,6 @@ def _gravar(
         except HTTPException as recusa:
             mudou = recusa.detail == CONFIGURACAO_MUDOU
             raise FalhaLista("configuracao_mudou" if mudou else "posicao_recusada") from None
-        db.execute(
-            # A leitura repetida volta com o mesmo id: grava também quando nada mais segura.
-            text(
-                "UPDATE justos_renda_importacoes SET segura_desde=:s WHERE tenant_id=:t AND id=:i"
-            ),
-            {"t": tenant, "i": ident, "s": segura},
-        )
         if conferida:
             db.execute(
                 text(
@@ -322,6 +332,15 @@ def _gravar(
         )
         falhas_prova += conferencia.conferir(
             db, tenant, ident, agora, conferida, lambda: _ativas(tenant, lista), a_conferir
+        )
+        instaveis = _instaveis(db, tenant, falhas_prova, conferida, abertura)
+        segura = min(filter(None, (segura, *instaveis)), default=None)
+        db.execute(
+            # A leitura repetida volta com o mesmo id: grava também quando nada mais segura.
+            text(
+                "UPDATE justos_renda_importacoes SET segura_desde=:s WHERE tenant_id=:t AND id=:i"
+            ),
+            {"t": tenant, "i": ident, "s": segura},
         )
         try:
             puladas = db.scalar(
@@ -354,6 +373,7 @@ def _gravar(
                     contagens.model_dump()
                     | {"defeitos": {str(m): c for m, c in apuracao.defeitos.items()}}
                     | {"a_conferir": a_conferir, "segura_desde": segura}
+                    | {conferencia.ESTORNO_INSTAVEL: instaveis}
                     | {"ilegiveis": [str(m) for m in apuracao.ilegiveis]}
                 ),
                 "d": falha_detalhe,
@@ -529,7 +549,13 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                 _avisar_preso(engine, tenant)
             for codigo in sem_prova:
                 print(f"justos_renda: prova falha {codigo}")
-                if codigo.startswith("prova_perdida"):
+                if codigo.startswith(conferencia.ESTORNO_INSTAVEL):
+                    # Espera uma pessoa conferir: um aviso só por conjunto de meses.
+                    avisar(
+                        engine, tenant, ROBO, "justos_apolices", texto_falha(codigo),
+                        chave=codigo, desde=datetime.min.replace(tzinfo=UTC),
+                    )  # fmt: skip
+                elif codigo.startswith("prova_perdida"):
                     # O arquivo não volta sozinho: um aviso só por conjunto de meses.
                     avisar(
                         engine, tenant, ROBO, "justos_prova", texto_falha(codigo),

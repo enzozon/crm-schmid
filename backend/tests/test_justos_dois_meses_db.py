@@ -505,20 +505,64 @@ def test_vista_ausente_no_fechamento_e_de_volta_cancelada_nao_desconta(aberto: C
         assert na_tela() == {str(DEZ): (10000, 0), str(FEV): (0, 7000)}
 
 
-def test_desconto_de_mes_aberto_que_perde_a_prova_depois_da_virada(aberto: Cenario) -> None:
-    """Dezembro, ainda aberto em 02/01, já descontou 70,00. A parcela 3 some do extrato e a prova
-    cai: hoje o valor volta em janeiro, no dia da coleta, e dezembro fecha com o desconto. O total
-    dos dois meses fica certo. Se deveria voltar em dezembro, é decisão do dono (spec 052)."""
+VISTA = [linha("a", "100.00", "2026-12-10", (1, 1))]
+PARCELADA = pagas("a", "10.00", "2026-12-10", 3)
+# Sem a prova, com a prova e quanto sobra em dezembro.
+PROVAS = {
+    "parcelada": (PARCELADA[:2], PARCELADA, 3000),
+    "a_vista": (VISTA, [*VISTA, linha("a", "-60.00", "2026-12-20", (1, 1))], 4000),
+}
+
+
+@pytest.mark.parametrize("caso", PROVAS)
+def test_desconto_de_mes_aberto_que_perde_a_prova_depois_da_virada(
+    aberto: Cenario, caso: str
+) -> None:
+    """Dezembro, ainda aberto em 02/01, já descontou. A prova some do extrato: o valor volta em
+    dezembro, não em janeiro (decisão do dono, spec 052)."""
+    c = aberto
+    sem, com, sobra = PROVAS[caso]
+    publicado(c, VISTA if caso == "a_vista" else ANUAL)
+    assert c.coletar(date(2026, 12, 31), com, CANCELADA) is True
+    assert c.nas_metas(DEZ) == sobra
+    assert c.coletar(date(2027, 1, 2), sem, CANCELADA) is True
+    assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (DEZ, 10000, 0)
+    for dia in (UTIL, date(2027, 1, 5)):  # dezembro fecha assim, e repetir não devolve de novo
+        assert c.coletar(dia, sem, CANCELADA) is True
+        assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (JAN, 10000, 0)
+    for dia in (date(2027, 1, 6), date(2027, 1, 7)):  # a prova volta: desconta de novo, uma vez
+        assert c.coletar(dia, com, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (10000, sobra - 10000)
+
+
+@pytest.mark.parametrize("caso", PROVAS)
+def test_desconto_de_mes_fechado_que_perde_a_prova_nao_muda(aberto: Cenario, caso: str) -> None:
+    c = aberto
+    sem, com, sobra = PROVAS[caso]
+    publicado(c, VISTA if caso == "a_vista" else ANUAL)
+    for dia in (date(2026, 12, 31), UTIL):
+        assert c.coletar(dia, com, CANCELADA) is True
+    assert (c.aberta, c.nas_metas(DEZ)) == (JAN, sobra)
+    for linhas in (sem, sem, com):  # e a volta da prova não desconta duas vezes
+        assert c.coletar(date(2027, 1, 5), linhas, CANCELADA) is True
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (sobra, 0)
+
+
+def test_reativada_depois_da_virada_volta_no_dia_em_que_a_coleta_a_ve(aberto: Cenario) -> None:
+    """Regra 8: a reativação é fato novo, não falta de prova. Dezembro aberto fica como está."""
     c = aberto
     publicado(c, ANUAL)
-    completas = pagas("a", "10.00", "2026-12-10", 3)
-    assert c.coletar(date(2026, 12, 31), completas, CANCELADA) is True
-    assert c.nas_metas(DEZ) == 3000
-    assert c.coletar(date(2027, 1, 2), completas[:2], CANCELADA) is True
+    assert c.coletar(date(2026, 12, 31), PARCELADA, CANCELADA) is True
+    assert c.coletar(date(2027, 1, 2), ANUAL) is True
     assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (DEZ, 3000, 7000)
-    for dia in (UTIL, date(2027, 1, 5)):  # dezembro fecha assim, e repetir não devolve de novo
-        assert c.coletar(dia, completas[:2], CANCELADA) is True
-        assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (JAN, 3000, 7000)
-    for dia in (date(2027, 1, 6), date(2027, 1, 7)):  # a prova volta: desconta de novo, uma vez
-        assert c.coletar(dia, completas, CANCELADA) is True
-        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (3000, 0)
+
+
+def test_mensal_cobrada_de_novo_com_o_mes_do_estorno_aberto_volta_nele(aberto: Cenario) -> None:
+    c = aberto
+    cobrada = [ANTES, linha("m", "100.00", "2026-12-29")]
+    devolvida = [*cobrada, linha("m", "-100.00", "2026-12-30")]
+    publicado(c, cobrada)
+    assert c.coletar(date(2026, 12, 31), devolvida) is True
+    assert c.nas_metas(DEZ) == 100
+    assert c.coletar(date(2027, 1, 2), [*devolvida, linha("m", "100.00", "2027-01-02")]) is True
+    assert (c.aberta, c.nas_metas(DEZ), c.nas_metas(JAN)) == (DEZ, 10100, 0)

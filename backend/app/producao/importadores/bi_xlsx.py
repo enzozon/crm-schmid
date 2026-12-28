@@ -1,9 +1,11 @@
 import re
+from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
+from itertools import chain
 from pathlib import Path, PurePath
 from typing import Literal
 from zipfile import ZipFile
@@ -19,6 +21,7 @@ from .modelos import (
     ChaveTotal,
     ErroImportacao,
     LinhaGrupo,
+    LinhaProducao,
     LoteNormalizado,
     Periodo,
 )
@@ -59,6 +62,7 @@ CABECALHO_COM_CRESCIMENTO = (
     "cresc itens ano",
 )
 MAX_DESCOMPACTADO = 100 * MIB  # o envio aceita até 20 MB compactados
+NOME_PERIODO: dict[Periodo, str] = {"mes": "mês", "ano": "ano"}
 DATA_NO_NOME = re.compile(r"(?<![0-9])[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9])")
 
 
@@ -132,6 +136,10 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
         if normalizar(a).startswith(("filtros", "applied filters")):
             lote.filtros_bi = a
             definir_corte(lote, a)
+            # A leitura termina aqui, como sempre: valor daqui em diante só gera aviso.
+            for depois, resto in enumerate(chain([linha], linhas), ordinal):
+                if any(texto(valor) for valor in resto[3:]):
+                    lote.avisos.append(f"Linha {depois}: valor depois do rodapé não foi lido.")
             break
         if tuple(map(normalizar, linha[1:3])) == CABECALHO[1:3]:
             continue
@@ -159,6 +167,8 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
             raise ErroImportacao(f"Produto desconhecido na linha {ordinal}.")
         if not (total_grupo or corretor):
             raise ErroImportacao(f"Corretor ausente na linha {ordinal}.")
+        if not (c or total_grupo) and any(numero(linha[i], ordinal, i + 1) for i in (3, 6)):
+            lote.avisos.append(f"Linha {ordinal}: produto vazio com valor, lido como Total.")
         for bloco, periodo in enumerate(PERIODOS):
             inicio = 3 + 3 * bloco
             realizado, pct, itens = (
@@ -185,7 +195,11 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
                     tipo = "geral" if geral else "do grupo"
                     raise ErroImportacao(f"Total {tipo} duplicado na linha {ordinal}.")
                 totais_vistos.add((geral, chave))
-                totais.setdefault(chave, registro)
+                if totais.setdefault(chave, registro).realizado != realizado:
+                    lote.avisos.append(
+                        f"Linha {ordinal}: o total geral e o total do grupo são diferentes"
+                        f" ({NOME_PERIODO[periodo]})."
+                    )
             else:
                 lote.producao.append(
                     linha_producao(
@@ -204,10 +218,30 @@ def _ler_linhas(linhas: Iterator[tuple[object, ...]], *, nome: str) -> LoteNorma
             except ValueError:
                 raise ErroImportacao("Data de corte inválida no nome do arquivo.") from None
     lote.grupo = list(totais.values())
+    _avisar_segmentos_vazios(lote)
     validar_producao(lote)
     if not com_crescimento:
         _completar_segmentos(lote)
     return lote
+
+
+def _avisar_segmentos_vazios(lote: LoteNormalizado) -> None:
+    blocos: dict[tuple[int, Periodo], list[LinhaProducao]] = defaultdict(list)
+    for linha in lote.producao:
+        blocos[linha.linha_origem_corretor, linha.periodo].append(linha)
+    for (_, periodo), bloco in blocos.items():
+        total = next((x.realizado for x in bloco if x.produto == "total"), None)
+        segmentos = [x for x in bloco if x.produto != "total"]
+        soma = sum((x.realizado for x in segmentos if x.realizado is not None), Decimal(0))
+        # R$ 1,00: arquivo em reais inteiros pode diferir disso só por arredondamento
+        if total is None or abs(total - soma) <= 1:
+            continue
+        lote.avisos.extend(
+            f"Linha {x.linha_origem}: segmento vazio, e os produtos da corretora não somam"
+            f" o Total dela ({NOME_PERIODO[periodo]})."
+            for x in segmentos
+            if x.realizado is None
+        )
 
 
 @dataclass(frozen=True, kw_only=True)

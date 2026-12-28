@@ -3,6 +3,8 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
+uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run]
+    (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
@@ -89,6 +91,7 @@ from app.cadastros.importador import importar_historico
 from app.cadastros.vincular_corretor import vincular_corretor_cli
 from app.cadastros.vistoria import vistoria_cli
 from app.db import make_app_engine, sqlalchemy_url
+from app.ezze.gravar import CONHECIDAS, ezze_gravar_cli
 from app.logs import configurar_logs
 from app.metas import coleta
 from app.producao.coletas import travar_fila
@@ -1166,7 +1169,18 @@ def enriquecer_receita(tenant: UUID, cache: Path, renovar: bool) -> int:
     if contagem["nao_consultado"] and not contagem["consultado"]:
         print("Nenhuma consulta à Receita deu certo; nada foi atualizado.", file=sys.stderr)
         return 1
-    return 0
+    return atualizar_posicoes(tenant)
+
+
+def atualizar_posicoes(tenant: UUID) -> int:
+    """Spec 049: recalcula o mapa se algo mudou. Desligado sem CNEFE_ARQUIVO."""
+    caminho = (get_settings().cnefe_arquivo or "").strip()
+    if not caminho:
+        return 0
+    if not Path(caminho).is_file():
+        print("Arquivo do IBGE não encontrado; posições não recalculadas.", file=sys.stderr)
+        return 0
+    return localizar_corretoras(Path(caminho), tenant, gravar=True, so_pendentes=True)
 
 
 def adotar_receita_cli(tenant: UUID) -> int:
@@ -1627,7 +1641,8 @@ def regioes_cobertura(tenant: UUID) -> int:
     """O dono abre a sessão temporária. As contagens usam crm_app sob RLS."""
     from app.db import tenant_session
     from app.producao import consultas as q
-    from app.producao.regioes.calculo import FiltrosRegioes, carteira, endereco
+    from app.producao.regioes.calculo import FiltrosRegioes, carteira
+    from app.producao.regioes.localizacao import endereco
     from app.producao.regioes.municipios import carregar_municipios, normalizar_cidade
 
     url = get_settings().migration_database_url
@@ -1681,9 +1696,11 @@ def regioes_cobertura(tenant: UUID) -> int:
             dono.dispose()
 
 
-def localizar_corretoras(arquivo: Path, tenant: UUID | None, gravar: bool) -> int:
+def localizar_corretoras(
+    arquivo: Path, tenant: UUID | None, gravar: bool, so_pendentes: bool = False
+) -> int:
     """Spec 049: só contagens na saída; erro nunca leva conteúdo do arquivo nem do banco."""
-    from app.producao.regioes.localizacao import ArquivoInvalido, localizar
+    from app.producao.regioes.localizacao import ArquivoInvalido, localizar, pendentes
 
     url = get_settings().migration_database_url
     if not url:
@@ -1698,6 +1715,9 @@ def localizar_corretoras(arquivo: Path, tenant: UUID | None, gravar: bool) -> in
                 print("Informe --tenant: o banco não tem um único inquilino.", file=sys.stderr)
                 return 2
             tenant = tenants[0]
+        if so_pendentes and not pendentes(dono, tenant):
+            print("Posições do mapa em dia.")
+            return 0
         print(json.dumps(localizar(dono, tenant, arquivo, gravar)))
         return 0
     except ArquivoInvalido as erro:
@@ -1773,6 +1793,13 @@ def main(argv: list[str] | None = None) -> int:
     youse = comandos.add_parser("importar-youse", help="importa um pacote do coletor da Youse")
     youse.add_argument("arquivo", type=Path)
     youse.add_argument("--tenant", required=True, type=UUID)
+    ezze = comandos.add_parser("ezze-gravar", help="grava um pacote da produção da Ezze (spec 060)")
+    origem = ezze.add_mutually_exclusive_group(required=True)
+    origem.add_argument("arquivo", type=Path, nargs="?")
+    origem.add_argument("--rodada", action="store_true", help="o pacote da rodada agendada")
+    ezze.add_argument("--tenant", required=True)
+    ezze.add_argument("--conhecidas", type=Path, default=CONHECIDAS, help="arquivo para o leitor")
+    ezze.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
     coleta_youse = comandos.add_parser(
         "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
     )
@@ -2120,6 +2147,14 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.comando == "importar-youse":
         return importar_youse(args.arquivo, args.tenant)
+    if args.comando == "ezze-gravar":
+        return ezze_gravar_cli(
+            get_settings().migration_database_url,
+            args.arquivo,
+            args.tenant,
+            args.conhecidas,
+            args.dry_run,
+        )
     if args.comando == "youse-coleta":
         return youse_coleta_cli(get_settings().migration_database_url, args.tenant, args.dry_run)
     if args.comando == "alertas-gerar":

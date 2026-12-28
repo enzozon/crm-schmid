@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -24,13 +25,14 @@ from sqlalchemy import Engine, text
 
 from app.cadastros import listas
 from app.publico.documentos import raiz_uploads
+from app.robos import avisos, historico
 from app.robos import excelsior as base
 from app.robos import finalizar as fin
-from app.robos import historico
 from app.robos import youse as robo
 from app.robos.catalogo import CATALOGO
 from app.robos.mapfre import pasta_anexos
 from app.robos.previa import UrlRecusada
+from tests.conftest import criar_inquilino
 from tests.ia_falsa import IAFalsa
 from tests.ia_falsa import ia_falsa as ia_falsa
 from tests.test_cadastro_db import _alembic
@@ -1230,6 +1232,102 @@ def test_no_preparo_so_sai_a_renovacao_da_sessao(pedido: Any, sai: bool) -> None
     assert robo._leitura_liberada(pedido, robo.operacao(pedido), "production") is sai
 
 
+COGNITO = "https://cognito-idp.sa-east-1.amazonaws.com/"
+ALVO = "AWSCognitoIdentityProviderService.InitiateAuth"
+RENOVA: dict[str, Any] = {
+    "ClientId": "cliente-ficticio",
+    "AuthFlow": "REFRESH_TOKEN_AUTH",
+    "AuthParameters": {"REFRESH_TOKEN": "token-ficticio", "DEVICE_KEY": "aparelho-ficticio"},
+}
+SO_TOKEN = {"REFRESH_TOKEN": "token-ficticio"}
+
+
+def _cognito(
+    corpo: Any = RENOVA, url: str = COGNITO, alvo: str | None = ALVO, metodo: str = "POST"
+) -> _Pedido:
+    texto = corpo if isinstance(corpo, str) else json.dumps(corpo)
+    pedido = _Pedido(texto, metodo, "application/x-amz-json-1.1", url)
+    if alvo is not None:
+        pedido.headers["x-amz-target"] = alvo
+    return pedido
+
+
+class _Rota:
+    def __init__(self, pedido: _Pedido) -> None:
+        self.request = pedido
+        self.saiu: bool | None = None
+
+    def continue_(self) -> None:
+        self.saiu = True
+
+    def abort(self) -> None:
+        self.saiu = False
+
+
+@pytest.mark.parametrize("guarda", ["leitura", "envio", "anexando"])
+@pytest.mark.parametrize(
+    ("pedido", "sai"),
+    [
+        (_cognito(), True),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN}), True),
+        # o portal manda null quando o aparelho não está registrado
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"DEVICE_KEY": None}}), True),
+        (_cognito(RENOVA | {"AuthParameters": {"REFRESH_TOKEN": None}}), False),
+        # endereço
+        (_cognito(url=COGNITO.replace("https", "http")), False),
+        (_cognito(url=COGNITO.replace("sa-east-1", "us-east-1")), False),
+        (_cognito(url="https://amazonaws.com/"), False),
+        (_cognito(url="https://x.cognito-idp.sa-east-1.amazonaws.com/"), False),
+        (_cognito(url="https://cognito-idp.sa-east-1.amazonaws.com.exemplo.com/"), False),
+        (_cognito(url="https://cognito-idp.sa-east-1.amazonaws.com:8443/"), False),
+        (_cognito(url="https://a:b@cognito-idp.sa-east-1.amazonaws.com/"), False),
+        (_cognito(url=COGNITO + "token"), False),
+        (_cognito(url=COGNITO + "?a=b"), False),
+        # alvo
+        (_cognito(alvo=None), False),
+        (_cognito(alvo=ALVO.replace("InitiateAuth", "SignUp")), False),
+        (_cognito(alvo=ALVO.replace("InitiateAuth", "AdminInitiateAuth")), False),
+        (_cognito(alvo=ALVO.replace("InitiateAuth", "RespondToAuthChallenge")), False),
+        # corpo
+        (_cognito(RENOVA | {"AuthFlow": "USER_PASSWORD_AUTH"}), False),
+        (_cognito(RENOVA | {"AuthFlow": "USER_SRP_AUTH"}), False),
+        (_cognito(RENOVA | {"AuthFlow": ["REFRESH_TOKEN_AUTH"]}), False),
+        (_cognito(RENOVA | {"ClientMetadata": {"a": "b"}}), False),
+        (_cognito(RENOVA | {"ClientId": {"a": "b"}}), False),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"USERNAME": "x"}}), False),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"PASSWORD": "x"}}), False),
+        (_cognito(RENOVA | {"AuthParameters": SO_TOKEN | {"DEVICE_KEY": {"a": "b"}}}), False),
+        (_cognito(RENOVA | {"AuthParameters": {}}), False),
+        (_cognito(RENOVA | {"AuthParameters": "x"}), False),
+        (_cognito({k: v for k, v in RENOVA.items() if k != "ClientId"}), False),
+        (_cognito([RENOVA]), False),
+        (_cognito('{"AuthFlow": "USER_PASSWORD_AUTH", ' + json.dumps(RENOVA)[1:]), False),
+        (_cognito("AuthFlow=REFRESH_TOKEN_AUTH"), False),
+        (_cognito(""), False),
+        (_cognito('{"query": "mutation x { d }"}'), False),
+        (_cognito(metodo="DELETE"), False),
+    ],
+)  # fmt: skip
+def test_guardas_liberam_so_a_renovacao_no_cognito(
+    pedido: Any, sai: bool, guarda: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    nunca: Any = None  # nenhum passo do envio pode ser chamado
+    rota: Any = _Rota(pedido)
+    if guarda == "leitura":
+        robo._guarda_de_leitura("production")(rota)
+    else:
+        envio = robo.Envio(armado=True, anexando=guarda == "anexando")
+        robo._guarda_de_envio(envio, nunca, "production")(rota)
+    assert rota.saiu is sai
+    assert "ficticio" not in caplog.text
+
+
+def test_fora_de_producao_o_cognito_nao_sai() -> None:
+    pedido: Any = _cognito()
+    assert not robo._leitura_liberada(pedido, robo.operacao(pedido), "test")
+
+
 @pytest.mark.navegador
 @pytest.mark.parametrize(
     ("pagina", "motivo"),
@@ -1409,6 +1507,144 @@ def laco(owner_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def _contar(owner_engine: Engine, tabela: str) -> int:
     return int(sql(owner_engine, f"SELECT count(*) FROM {tabela}").scalar_one())
+
+
+def _rodar_voltas(monkeypatch: pytest.MonkeyPatch, voltas: list[tuple[int, bool]]) -> None:
+    """Uma volta do laço por item: (minuto em que roda, trava presa por outro comando)."""
+
+    class Fim(BaseException):
+        pass
+
+    agora = [0.0]
+    presa: list[Any] = []
+    fila = list(voltas)
+
+    def proxima() -> None:
+        if presa:
+            presa.pop().__exit__(None, None, None)
+        if not fila:
+            raise Fim
+        minuto, ocupada = fila.pop(0)
+        agora[0] = minuto * 60.0
+        if ocupada:
+            presa.append(listas.trava_chrome(espera=0))
+            presa[0].__enter__()
+
+    monkeypatch.setattr(time, "monotonic", lambda: agora[0])
+    monkeypatch.setattr(time, "sleep", lambda _segundos: proxima())
+    proxima()
+    with pytest.raises(Fim):
+        robo.main([])
+
+
+@pytest.fixture
+def avisados(limpa_auth: None, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    tenant_id = criar_inquilino(owner_engine, "Time Fictício")
+    sql(
+        owner_engine,
+        "INSERT INTO seguradora_config (tenant_id, seguradora, requisitos)"
+        " VALUES (:t, 'youse', '{}')",
+        t=tenant_id,
+    )
+    enviados: list[str] = []
+
+    def enviar_falso(texto: str, _cliente: Any = None) -> bool:
+        enviados.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "configuracao", lambda: ("token-ficticio", "1"))
+    monkeypatch.setattr(avisos, "enviar", enviar_falso)
+    return enviados
+
+
+def test_chrome_preso_ha_mais_de_90_minutos_avisa_uma_vez_no_dia(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _rodar_voltas(monkeypatch, [(0, True), (90, True)])
+    assert avisados == []
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (200, True)])
+    [texto] = avisados
+    assert "Robô Youse" in texto and "há mais de 90 minutos" in texto
+
+
+def test_chrome_preso_conta_o_dia_desde_a_meia_noite(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desdes: list[datetime] = []
+    original = avisos.avisar
+
+    def espiar(*args: Any, **kwargs: Any) -> bool:
+        desdes.append(kwargs["desde"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(avisos, "avisar", espiar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (200, True)])
+    meia_noite = datetime.now(avisos.FUSO).replace(hour=0, minute=0, second=0, microsecond=0)
+    assert desdes and all(d == meia_noite for d in desdes)
+
+
+def test_envio_falho_so_tenta_de_novo_depois_de_15_minutos(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tentativas: list[str] = []
+
+    def falhar(texto: str, _cliente: Any = None) -> bool:
+        tentativas.append(texto)
+        return False
+
+    monkeypatch.setattr(avisos, "enviar", falhar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (92, True), (100, True), (106, True)])
+    assert len(tentativas) == 2
+
+
+def test_chrome_preso_so_avisa_tenant_com_youse(
+    laco: Laco, avisados: list[str], owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sem_youse = criar_inquilino(owner_engine, "Sem Youse")
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO seguradora_config (tenant_id, seguradora) VALUES (:t, 'excelsior')"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"t": sem_youse},
+        )
+    destinos: list[Any] = []
+    original = avisos.avisar
+
+    def espiar(engine: Engine, tenant: Any, *args: Any, **kwargs: Any) -> bool:
+        destinos.append(tenant)
+        return original(engine, tenant, *args, **kwargs)
+
+    monkeypatch.setattr(avisos, "avisar", espiar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True)])
+    assert destinos and sem_youse not in destinos
+
+
+def test_conseguir_a_trava_zera_a_contagem(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _rodar_voltas(monkeypatch, [(0, True), (60, False), (61, True), (150, True)])
+    assert avisados == []
+
+
+def test_falha_ao_avisar_nao_derruba_o_robo(
+    laco: Laco, avisados: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def quebrar(*_args: Any, **_kwargs: Any) -> bool:
+        raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(avisos, "avisar", quebrar)
+    _rodar_voltas(monkeypatch, [(0, True), (91, True), (92, False)])
+    assert ("canario", True) in laco.usos  # seguiu até a volta com a trava livre
+
+
+def test_so_chrome_ocupado_adia_a_volta(laco: Laco, monkeypatch: pytest.MonkeyPatch) -> None:
+    def outra_falha(*_args: Any) -> str:
+        raise listas.FalhaLista("registro_invalido")
+
+    monkeypatch.setattr(robo, "preparar_um", outra_falha)
+    assert laco.rodar() == 1  # vai para o `except` geral, como falha da volta
 
 
 def test_chrome_ocupado_deixa_o_preparo_na_fila(

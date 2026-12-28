@@ -231,7 +231,7 @@ def test_coleta_sem_estorno_da_os_mesmos_numeros() -> None:
 @pytest.mark.parametrize(
     ("valores", "motivo"),
     [
-        (("100.00", "-99.99"), "linha_repetida 2026-01"),  # não corresponde à venda
+        (("100.00", "-100.01"), "linha_repetida 2026-01"),  # devolve mais que a venda
         (("100.00", "-100.00", "-100.00"), "linha_repetida 2026-01"),  # um estorno por venda
         (("100.00", "-100.00", "100.00"), "linha_repetida 2026-01"),  # repetição positiva
         (("-100.00", "-100.00"), "linha_repetida 2026-01"),
@@ -245,7 +245,7 @@ def test_o_que_nao_e_estorno_segue_recusado(valores: tuple[str, ...], motivo: st
 
 
 @pytest.mark.parametrize(
-    "meses", [("100.00", "-60.00"), ("-100.00", "100.00"), ("100.00", "-100.00", "100.00")]
+    "meses", [("-60.00", "100.00"), ("-100.00", "100.00"), ("100.00", "-100.00", "100.00")]
 )
 def test_parcela_1_em_outro_mes_que_nao_e_estorno(meses: tuple[str, ...]) -> None:
     with pytest.raises(FalhaLista, match="^parcela_1_repetida$"):
@@ -315,6 +315,28 @@ def test_devolucao_sem_cobranca_propria_fica_a_conferir(
     a = calcular(por_mes)
     assert metas(a) == {"2026-01-10": 20000}
     assert (a.anuais_com_estorno, a.estornos_sem_cobranca) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    "meses",
+    [
+        (("100.00", "-60.00"),),
+        (("100.00",), ("-60.00",)),
+        (("100.00",), ("-60.00",), ("-40.00",)),
+        (("100.00",), ("-60.00",), ("-60.00",)),  # passa do cobrado: a spec 052 não desconta
+    ],
+)
+def test_estorno_parcial_da_parcela_1_nao_derruba_a_coleta(
+    meses: tuple[tuple[str, ...], ...],
+) -> None:
+    a = calcular(
+        {
+            f"2026-0{n}": [linha("a", v, f"2026-0{n}-10", (1, 1)) for v in valores]
+            for n, valores in enumerate(meses, 1)
+        }
+    )
+    assert metas(a) == {"2026-01-10": 10000}
+    assert a.estornos_sem_cobranca == sum(map(len, meses)) - 1  # segue na pendência
 
 
 def test_devolucao_da_parcela_1_anterior_a_cobranca_recusa() -> None:

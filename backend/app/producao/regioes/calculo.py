@@ -15,6 +15,7 @@ from app.producao import indicadores as i
 from app.producao import schemas as s
 from app.producao.importadores.normalizacao import normalizar
 
+from .localizacao import endereco, falta, local
 from .municipios import Municipio, carregar_municipios, normalizar_cidade
 
 
@@ -35,13 +36,6 @@ def seguro(nome: str) -> str:
     return DOCUMENTO.sub("[oculto]", nome)
 
 
-def endereco(c: q.Row) -> tuple[str, str]:
-    cidade, uf = (c["municipio_receita"] or "").strip(), (c["uf_receita"] or "").strip()
-    if not cidade or not uf:
-        cidade, uf = (c["cidade"] or "").strip(), (c["uf"] or "").strip()
-    return cidade, uf.upper()
-
-
 def carteira(db: Session, ref: date | None, f: FiltrosRegioes) -> dict[UUID, q.Row]:
     rows = q.linhas(
         db,
@@ -52,6 +46,8 @@ def carteira(db: Session, ref: date | None, f: FiltrosRegioes) -> dict[UUID, q.R
  ), visiveis AS (
  SELECT c.id,c.nome,c.anonimizado_em,c.responsavel_id,u.nome AS responsavel,
  c.cidade,c.uf,c.municipio_receita,c.uf_receita,
+ c.tipo::text AS tipo,c.cep,c.logradouro,c.numero,c.bairro,
+ c.bairro_receita,c.logradouro_receita,c.numero_receita,c.cep_receita,
  u.ordem
  FROM corretores c JOIN internos u ON (u.tenant_id,u.id)=(c.tenant_id,c.responsavel_id)
  WHERE app_current_papel() IN ('gestor','administrativo')
@@ -75,6 +71,19 @@ class Linha:
     item: s.CorretorRegiao
     valor: Decimal
     objetivo: Decimal | None
+
+
+def endereco_visivel(c: q.Row) -> tuple[str | None, str | None]:
+    """Endereço (rua, número e bairro da mesma origem, só CNPJ) e bairro."""
+    if c["anonimizado_em"]:
+        return None, None
+    onde = local(c)
+    bairro = c["bairro_receita"] if onde.origem == "receita" else c["bairro"]
+    partes = [p.strip() for p in (onde.logradouro, onde.numero, bairro) if p and p.strip()]
+    return (
+        seguro(", ".join(partes)) if c["tipo"] == "pj" and onde.origem else None,
+        seguro(onde.bairros[0].strip()) if onde.bairros else None,
+    )
 
 
 def somar(rows: list[q.Row], campo: str) -> Decimal | None:
@@ -234,9 +243,14 @@ def montar_ranking(
         assert c.id and c.responsavel_id
         tem = c.id in com_dado
         posicao = posicoes.get(c.id, {})
-        # sem coordenada calculada, vale o centro do município
         centro = centros.get(c.codigo_ibge) if c.codigo_ibge else None
-        local = (locais.get(c.id) if centro else None) or {}
+        lugar = (locais.get(c.id) if centro else None) or {}
+        precisao = lugar.get("precisao", 5 if centro else None)
+        # o centro do município não é a posição da corretora: vai sem coordenada
+        tem_ponto = precisao is not None and precisao < 5
+        pessoa = pessoas[c.id]
+        endereco_, bairro = endereco_visivel(pessoa)
+        exata_ou_fora = c.fora_es or (precisao is not None and precisao <= 2)
         saida.append(
             s.CorretoraRanking(
                 id=c.id,
@@ -253,9 +267,12 @@ def montar_ranking(
                 alerta=c.alerta,
                 posicao_geral=posicao.get("geral"),
                 posicao_regiao=posicao.get(f.divisao),
-                lat=local.get("lat", centro.lat if centro else None),
-                lng=local.get("lng", centro.lng if centro else None),
-                precisao=local.get("precisao", 5 if centro else None),
+                lat=lugar["lat"] if tem_ponto else None,
+                lng=lugar["lng"] if tem_ponto else None,
+                precisao=precisao,
+                endereco=endereco_,
+                bairro=bairro,
+                falta=None if exata_ou_fora else falta(pessoa, local(pessoa), centro is not None),
             )
         )
     saida.sort(key=lambda c: (c.realizado is None, -(c.realizado or 0), c.nome, c.id))
