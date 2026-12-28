@@ -37,6 +37,7 @@ _MOTIVOS_LEITURA = {
     "navegador_sem_login": "A sessão do portal venceu e o login não abriu.",
     "escolha_de_usuario": "O portal pediu para escolher o usuário.",
     "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
+    "aba_nao_abriu": "A aba do portal não abriu no Chrome dos robôs.",
     "chrome_ocupado": "O Chrome dos robôs estava ocupado.",
     "timeout": "O portal demorou demais para responder.",
     "erro_portal": "O portal está fora do ar ou respondeu com erro.",
