@@ -1,7 +1,7 @@
 # Spec 063 — Login automático com código por e-mail (Justos e Youse)
 
 - **Status:** rascunho
-- **Issue:** #138
+- **Tarefa:** tarefa 138 da fila
 - **Tamanho (/maestro):** média
 - **Autor / data:** agy — 2026-12-28
 
@@ -9,59 +9,64 @@
 Permitir que o robô leia automaticamente o código de acesso enviado por e-mail pela Justos e pela Youse para a caixa da empresa no Titan e o digite no portal, evitando que a coleta diária pare quando o Enzo não está disponível.
 
 ## Estado atual no código
-- **Justos:** entra na tela `https://assessorias.justos.com.br/login` (`backend/app/cadastros/listas.py:44-48`) via `ler_na_aba` → `_ler` (`listas.py:583-628,636-667`) e `entrar(pagina)` (`listas.py:114-141`), usando apenas o preenchimento salvo do Chrome (`:-webkit-autofill`). Antes e depois do envio (`Enter`), `_conferir_desafio_login` (`listas.py:104-107`) e `motivo_login` (`listas.py:87-101`) detectam pedido de token/código/2FA e levantam `login_codigo`. Na coleta de produção (`backend/app/justos/coleta.py:35,141-148`), `"login_codigo"` está em `_RESOLVE_NA_TELA` e apenas avisa para resolver manualmente (`backend/app/justos/configuracao.py:32`, `backend/app/robos/fontes.py:34`).
-- **Youse:** entra via `entrar_youse` (`backend/app/cadastros/listas.py:144-185`), usada na leitura de listas/vistoria (`backend/app/cadastros/vistoria.py:224-251`, `backend/app/cadastros/leitura_navegador.py:44-46`) e na coleta de produção (`backend/app/producao/youse_coleta.py:155-159`, `backend/app/producao/youse_coletor.py:165-198,332`). O coletor dispara com `pode_entrar=False`; ao receber `login_necessario`, o gravador reserva o login do dia e reexecuta com `--pode-entrar`. Se o portal exibir tela de código (com ou sem senha, `youse_coletor.py:181-185`), `motivo_login` levanta `login_codigo` e para. No robô de cadastro, o login automático segue bloqueado (`backend/app/robos/youse.py:625-633`).
-- **Trava do Chrome:** `trava_chrome` (`backend/app/cadastros/listas.py:34,188-201`) usa `flock` exclusivo em `~/.local/state/crm/chrome-9224.trava` (espera padrão 600 s; falha `chrome_ocupado`). Compartilhada por `leitura_portais_cli` e `_renda_justos` (`backend/app/cadastros/leitura_portais.py:352,381`), `coletor.py` (`backend/app/justos/coletor.py:598`), `youse_coleta` (`backend/app/producao/youse_coleta.py:412`), `vistoria` (`backend/app/cadastros/vistoria.py:510`), `drive_legados` (`backend/app/cadastros/drive_legados.py:189`), `ezze` (`backend/app/ezze/leitura.py:743`) e robô de cadastro Youse (`backend/app/robos/youse.py:1634`, `espera=0`).
-- **Reserva de um login por dia:** `_reservar_login` (`backend/app/cadastros/leitura_gravador.py:139-165`, reexportada em `listas.py:29`) grava `controle_leitura_portal.dia_login` no fuso `America/Sao_Paulo` e falha com `login_bloqueado` se já houve tentativa no dia. Na Youse, o bloqueio vale para todos os tenants via `pg_advisory_xact_lock(hashtext('crm.login.youse'))` (`leitura_gravador.py:141-151`). Falhas de `_BLOQUEIA_DIA` — incluindo `login_codigo` e `login_captcha` — bloqueiam novas tentativas no resto do dia via `pular()` (`leitura_gravador.py:39-42,102-110`, `leitura_portais.py:186`, `leitura_navegador.py:59-72`, `coleta.py:143,167-171`, `youse_coleta.py:158`).
+- **Justos:** entra na tela `https://assessorias.justos.com.br/login` (`backend/app/cadastros/listas.py:44-48`) via `ler_na_aba` → `_ler` (`listas.py:583-628,636-667`) e `entrar(pagina)` (`listas.py:114-141`), usando apenas o preenchimento salvo do Chrome (`:-webkit-autofill`). Antes e depois do envio (`Enter`), `_conferir_desafio_login` (`listas.py:103-106`) e `motivo_login` (`listas.py:95-100`, usando `_CODIGO` em `listas.py:85-87`) detectam pedido de código e levantam `login_codigo`. Na coleta de produção (`backend/app/justos/coleta.py:35,141-148`), `"login_codigo"` está em `_RESOLVE_NA_TELA` e o processo roda navegador e banco juntos (`backend/app/cadastros/leitura_portais.py:290-300`, `coleta.py:141-144`), avisando duas vezes quando falha (`backend/app/cadastros/leitura_gravador.py:286`, `coleta.py:578`).
+- **Youse:** entra via `entrar_youse` (`backend/app/cadastros/listas.py:144-185`), usada na leitura de listas/vistoria (`backend/app/cadastros/vistoria.py:224-251`, `backend/app/cadastros/leitura_navegador.py:44-46`) e na coleta de produção (`backend/app/producao/youse_coleta.py:111-123,155-159`, `backend/app/producao/youse_coletor.py:165-198,332`). O gravador dispara o coletor filho com `stdin=DEVNULL` e `stderr=DEVNULL` (`youse_coleta.py:111-123`), reserva o login (`youse_coleta.py:158`) e reexecuta com `--pode-entrar`. Se surgir tela de código (`youse_coletor.py:181-185`), `motivo_login` levanta `login_codigo`. No robô de cadastro, o login automático segue bloqueado (`backend/app/robos/youse.py:625-633`).
+- **Trava do Chrome:** `trava_chrome` (`backend/app/cadastros/listas.py:34,188-201`) usa `flock` exclusivo em `~/.local/state/crm/chrome-9224.trava` (espera padrão 600 s; falha `chrome_ocupado`), compartilhada por `leitura_portais_cli`, `_renda_justos`, `justos/coletor.py`, `youse_coleta`, `vistoria`, `drive_legados`, `ezze` e robô de cadastro Youse.
+- **Filhos e reserva diária:** `leitura_portais.py:148-167` (`_passada`) já roda o navegador em processo filho com `stdin=DEVNULL` e `stderr=DEVNULL`, sem credencial de banco. `_reservar_login` (`leitura_gravador.py:139-165`) grava `controle_leitura_portal.dia_login` (na Youse, global via `pg_advisory_xact_lock`). Falhas de `_BLOQUEIA_DIA` bloqueiam o dia via `pular()` (`leitura_gravador.py:39-42,102-110`, `leitura_portais.py:186`, `leitura_navegador.py:59-72`, `justos/coleta.py:143,167-171`). Já `youse_coleta.py:158` apenas reserva `dia_login` e **não** usa `_BLOQUEIA_DIA` (usa `_pular`/`TENTATIVAS_DIA` em `youse_coleta.py:179-195`).
 
 ## Regras de negócio
-1. **Fluxo:** após reservar o login do dia e enviar usuário/senha via autofill (`t0` = instante do envio do formulário), se o portal pedir código (`login_codigo`), o robô aguarda a mensagem chegar por até **180 s** (polling a cada 5–10 s, respeitando o prazo restante da rodada antes de iniciar o login), preenche o código na tela uma única vez e segue a leitura/coleta. Se não chegar no prazo, para com `login_codigo`, avisa uma vez no Telegram e **não pede outro código nem tenta novo login no mesmo dia**.
-2. **Modo só leitura estrito:** conexão apenas via IMAP (sem SMTP). Abrir somente `INBOX` com `EXAMINE` (somente leitura) e baixar cabeçalhos/corpo com `BODY.PEEK[]`. Nunca marcar como lida (`\Seen`), nunca mover, responder ou apagar.
-3. **Filtro mínimo e autenticidade:** buscar somente mensagens com `SINCE` do dia e `INTERNALDATE`/`Date` posterior a `t0 - 1 min` (janela dos últimos minutos após o pedido), filtrando remetente exato/domínio oficial da Justos ou da Youse. Nunca listar nem baixar o restante da caixa. Conferir `From` e `Authentication-Results` (`spf=pass` e `dkim=pass` alinhados ao domínio esperado, ou ARC equivalente no encaminhamento). Em ambiguidade (>1 candidato), falha de autenticidade ou código fora do padrão numérico esperado: recusar e parar (`login_codigo`).
-4. **Uso único e sigilo:** o código é usado uma única vez em memória e descartado após o envio; nunca aparece em log, banco de dados, print de tela, exceção ou aviso do Telegram.
-5. **Credencial no WSL e revogação:** o Enzo digita a senha uma única vez em arquivo protegido no WSL fora do git (`~/.config/crm/email-codigos`, pasta `0700`, arquivo `0600`), lido apenas por um leitor/gravador isolado (nunca repassado ao processo do navegador). **Revogação no Titan:** Webmail → Configurações → Preferências → Segurança e Acesso → Autenticação em Dois Fatores → Gerenciar → Senha de Aplicativo → *Revogar acesso* (ou trocar senha da conta e desativar *Habilitar o Titan em outros apps*), além de apagar o arquivo no WSL.
-6. **Documentação oficial do Titan (`https://support.titan.email`):**
-   - **Confirmado:** há suporte a IMAP (`imap.titan.email`, porta `993`, SSL/TLS, exigindo ativar *Enable Titan on Other Apps* no Webmail); há **Application Password** separada quando a conta usa 2FA (exibida uma vez e revogável individualmente); há **Regras de encaminhamento** (*Rules → Forward to*) em planos pagos com verificação por código.
-   - **Não confirmado:** links diretos dos artigos (`support.titan.email/hc/en-us/articles/...`, pois a consulta retornou apenas links de redirecionamento); se o plano atual da caixa da empresa inclui Regras condicionais; se a conta usa servidor regional numerado (`imap0101.titan.email` etc.); se a 2FA já está ativa na caixa da empresa; se o servidor IMAP do Titan respeita `EXAMINE` + `BODY.PEEK[]` sem nenhum efeito colateral de leitura.
-7. **Alternativa mais fechada (comparação):**
-   - **Opção A — IMAP direto na caixa da empresa (só leitura):** não cria segunda conta, não depende de plano com Regras e não tem atraso de repasse; *contra:* a credencial tem acesso de leitura a toda a caixa da empresa (exige 2FA + Application Password + disciplina no leitor).
-   - **Opção B — Regra no Titan encaminhando só Justos e Youse para caixa dedicada exclusiva de códigos:** menor privilégio real (a credencial no WSL enxerga apenas códigos encaminhados, nunca outros e-mails da empresa); *contra:* depende de plano Titan com Regras (não confirmado), exige manter segunda caixa e pode exigir checagem de ARC/remetente no repasse.
-   - **Recomendação:** **Opção B** (regra no Titan para caixa exclusiva de códigos) pela isolação de menor privilégio, caso o plano já inclua Regras; senão, **Opção A** obrigatoriamente com 2FA + Application Password + `EXAMINE` + `BODY.PEEK[]`. A decisão final é do Enzo.
-8. **Captcha e limite diário:** qualquer captcha (`login_captcha` / `captcha_no_portal`) para imediatamente, avisa uma vez e nunca tenta contornar. Mantido o limite rígido de no máximo **1 login por portal por dia** (`controle_leitura_portal.dia_login`).
-9. **Validação simulada antes de ligar:** testar ponta a ponta contra servidor IMAP falso (mensagens fictícias, teste de `EXAMINE`/`BODY.PEEK[]`, filtro `> t0`, falha de SPF/DKIM, timeout e ausência de código em logs/avisos) e portal falso (tela de código e tela de captcha). Só habilitar para Justos/Youse reais após "sim" explícito do Enzo.
+1. **Isolamento e canal do código:** mover o login da coleta de renda da Justos (`leitura_portais.py:290-300`, `justos/coleta.py:141-144`) para o processo filho, sem acesso ao banco nem à credencial de e-mail. Quando o portal pede código, o filho avisa ao pai `"preciso do código"`; o pai lê a caixa IMAP e envia o código ao filho **somente via `stdin`** (trocando `DEVNULL` por pipe), nunca por argumento, variável de ambiente ou arquivo.
+2. **Teto único e avisos:** teto único de **180 s**, **incluindo a conexão IMAP** (conferindo antes o prazo restante da rodada). Preenche o código uma única vez; se falhar ou expirar, para com `login_codigo`, bloqueia novo login no dia e emite **um só aviso por portal por dia** (corrigindo o aviso duplo da Justos em `leitura_gravador.py:286` e `justos/coleta.py:578`).
+3. **Modo só leitura do robô:** apenas IMAP (`SSL/TLS`, porta `993`, sem SMTP), abrindo somente `INBOX` com `EXAMINE` sem marcar `\Seen`, mover, responder ou apagar.
+4. **Janela, remetente e ordem de leitura:** antes do envio do formulário (`t0`), guardar `UIDNEXT`. Cada portal aceita **apenas o próprio remetente** exato. Ordem obrigatória no IMAP (sem reaproveitar `backend/app/robos/transporte.py:237-251`):
+   1) `EXAMINE INBOX` e `SEARCH` (`UID >= UIDNEXT`, `SINCE` do dia e remetente do portal); se `SEARCH` falhar, **parar** (`login_codigo`).
+   2) Baixar cabeçalhos com `BODY.PEEK[HEADER.FIELDS (...)]` e `INTERNALDATE` (conferência complementar após `t0`).
+   3) Conferir remetente e autenticidade, **descartando todo não autêntico antes de contar candidatos**; com **dois ou mais autênticos**, recusar e parar (`login_codigo`).
+   4) Baixar o corpo (`BODY.PEEK[...]`) **só para o único candidato autêntico**.
+5. **Autenticidade:** aceitar apenas o `Authentication-Results` do servidor receptor (authserv-id conhecido, o **do topo**), exigindo **`dmarc=pass` ou DKIM alinhado** ao domínio esperado. **Sem esse cabeçalho no Titan: parar e rever.**
+6. **Tela, sigilo e falha ao preencher:** antes de digitar, exigir **campo de código único** e **origem do portal conferida**; depois de enviar, **reconferir captcha e sessão** (`listas.py:85-87,138-139,180-182`; `motivo_login` em `listas.py:95-100`). Em falha ao preencher: trocar o erro do Playwright pelo motivo (`login_codigo`), **limpar o campo** e **nenhum print na tela de código**. Código usado em memória uma única vez, nunca em log, banco, exceção ou aviso.
+7. **Credencial no WSL e revogação:** senha gravada pelo Enzo em arquivo próprio em `~/.config/secrets/` (`0700`/`0600`), **fora do `crm-robo.env`**, lida só pelo processo pai. **`0600` não protege contra outro processo do mesmo usuário.** **Revogação no Titan:** Webmail → Segurança e Acesso → 2FA → Gerenciar → Senha de Aplicativo → *Revogar acesso* (ou trocar senha e desativar *Habilitar o Titan em outros apps*) e apagar o arquivo no WSL.
+8. **Documentação oficial do Titan (`https://support.titan.email`):**
+   - **Confirmado:** IMAP (`imap.titan.email`, `993`, SSL/TLS, com *Enable Titan on Other Apps*); **Application Password** separada com 2FA; **Regras de encaminhamento** em planos pagos com verificação.
+   - **Não confirmado:** links diretos dos artigos; se o plano inclui Regras; servidor regional numerado; se 2FA já está ligada; se emite `Authentication-Results` com `authserv-id` conhecido; se respeita `EXAMINE` + `BODY.PEEK[]` sem efeito colateral.
+9. **Comparação das opções:**
+   - **Opção A — IMAP direto na caixa da empresa:** sem segunda conta nem plano com Regras. *Contra:* **senha de aplicativo NÃO é só leitura** — vazando, permite **ler, apagar e enviar** em toda a caixa (`EXAMINE` limita o robô, não a senha).
+   - **Opção B — Regra no Titan para caixa exclusiva no mesmo domínio:** filtra **remetente e assunto** (Justos/Youse) para caixa dedicada no **mesmo domínio**. *Contra:* **muda a configuração da caixa de trabalho**, depende de plano com Regras (não confirmado) e exige segunda caixa; **cópia na origem, remetente preservado e ARC no encaminhamento são não confirmados**.
+   - **Recomendação:** **Opção B** pelo menor privilégio, se confirmada; senão, **Opção A** com 2FA, senha de aplicativo e todas as travas. Decisão final do Enzo.
+10. **Captcha e validação simulada:** qualquer captcha para (`login_captcha` / `captcha_no_portal`), avisa uma vez e bloqueia o dia. Testar ponta a ponta contra servidor IMAP falso (`UIDNEXT`, `INTERNALDATE`, falha de `SEARCH`, `Authentication-Results` falso/ausente/válido, descarte de não autêntico, dois autênticos, teto de 180 s com conexão) e portal falso antes de habilitar nos portais reais.
 
 ## Modelo de dados
-Sem mudança de schema nesta entrega; reutiliza `controle_leitura_portal`, `leituras_portal`, `justos_coleta_config` e `producao_youse_coleta_estado`.
+Sem mudança de schema; reutiliza `controle_leitura_portal`, `leituras_portal`, `justos_coleta_config` e `producao_youse_coleta_estado`.
 
 ## Contrato da API
-N/A (fluxo executado nos comandos CLI existentes).
+N/A (fluxo nos comandos CLI existentes).
 
 ## Telas
-Sem alteração de telas; `/robos` e a tela de coleta Justos continuam exibindo o motivo `login_codigo` quando o código não chega ou falha, sem jamais exibir o código.
+Sem alteração; `/robos` e a coleta Justos seguem exibindo `login_codigo`, sem expor o código nem tirar print da tela de código.
 
 ## Casos de borda
-- Captcha na tela após enviar login ou após código → para (`login_captcha`), avisa e bloqueia o dia.
-- Código não chega em 180 s ou prazo da rodada insuficiente → para (`login_codigo`), avisa e bloqueia o dia.
-- Dois códigos recentes ou falha de `Authentication-Results` → recusa ambos, para (`login_codigo`).
-- Caixa inacessível / credencial ausente ou revogada → falha segura sem expor senha, para (`login_codigo`).
+- Captcha antes ou depois do código → para (`login_captcha`), 1 aviso no dia e bloqueio.
+- Estouro do teto único de 180 s (com conexão), falha de `SEARCH` ou ausência de `Authentication-Results` do topo → para (`login_codigo`), 1 aviso no dia e bloqueio.
+- Não autênticos descartados antes da contagem; 2+ autênticos → recusa (`login_codigo`).
+- Erro do Playwright ao preencher → limpa o campo, sem print, retorna `login_codigo`.
 
 ## Permissões
-Acesso ao arquivo de credencial restrito ao usuário do serviço no WSL (`0600`). Processo do navegador continua sem acesso a segredos de banco; leitor de e-mail isolado devolve apenas o código único em memória ao fluxo autorizado.
+Arquivo próprio em `~/.config/secrets/` (`0600`, fora de `crm-robo.env`), ciente de que `0600` não protege contra outro processo do mesmo usuário; filho do navegador sem credenciais recebe apenas o código via `stdin`.
 
 ## Dados pessoais envolvidos
-Remetente, data e código temporário de autenticação em memória transitória; não são gravados no banco nem em logs. Fixtures de teste usarão apenas domínios e códigos fictícios.
+Remetente, data e código temporário só em memória transitória; nunca em banco, logs ou prints. Fixtures usam apenas domínios e códigos fictícios.
 
 ## Fonte de dados
-Mensagens de código de acesso da Justos e da Youse na caixa da empresa (ou caixa dedicada por regra), via IMAP `SSL/TLS` (porta `993`).
+Mensagens de código da Justos e da Youse na caixa da empresa (Opção A) ou caixa exclusiva no mesmo domínio (Opção B), via IMAP `SSL/TLS` (porta `993`).
 
 ## Critérios de aceite
-- **Dado** caixa IMAP falsa com e-mails antigos, de terceiros e um novo válido posterior a `t0` **quando** o leitor busca o código **então** usa apenas `EXAMINE` + `BODY.PEEK[]`, ignora os demais sem alterar `\Seen`, retorna o código único e não registra o código em logs/avisos.
-- **Dado** portal falso pedindo código após autofill **quando** o código válido chega **então** o robô preenche uma vez e conclui a leitura; **quando** expira 180 s ou surge captcha **então** para, avisa e bloqueia novo login no mesmo dia.
+- **Dado** caixa IMAP falsa com mensagens anteriores a `UIDNEXT`, falsificadas e uma única autêntica `>= UIDNEXT` **quando** o pai busca no teto de 180 s (incluindo conexão) **então** executa `EXAMINE` + `SEARCH` + `BODY.PEEK[HEADER.FIELDS]` + `BODY.PEEK[]` uma vez, descarta não autênticos antes de contar e entrega o código ao filho só por `stdin`.
+- **Dado** portal falso na tela de código **quando** origem e campo único conferem **então** preenche uma vez, reconferindo captcha e sessão; **quando** há erro do Playwright, captcha, dois autênticos ou estouro de 180 s **então** limpa o campo sem print, emite no máximo 1 aviso por portal no dia e bloqueia o dia.
 
 ## Fora do escopo
-Implementação do cliente IMAP, alterações nos coletores reais, quebra de captcha ou uso em outros portais além de Justos e Youse.
+Implementação do cliente IMAP, alterações nos coletores reais, quebra de captcha ou uso em outros portais.
 
 ## Perguntas para o Enzo
-1. Você prefere configurar a regra no Titan encaminhando só Justos e Youse para uma caixa exclusiva (se o seu plano tiver Regras), ou usar a caixa da empresa direto com senha de aplicativo?
-2. Qual é o endereço remetente exato dos códigos da Justos e da Youse (enviar em privado, fora do git) e a caixa da empresa já usa verificação em 2 etapas (2FA)?
-3. O limite de espera de 3 minutos para o código chegar está bom para você?
+1. O plano atual da caixa da empresa no Titan inclui **Regras** condicionais (para avaliar a Opção B)?
+2. A **verificação em duas etapas (2FA)** já está ligada na caixa da empresa no Titan?
+3. Quais são os **remetentes exatos** (e assuntos, se aplicável) dos códigos da Justos e da Youse — enviados em privado, fora do git?
