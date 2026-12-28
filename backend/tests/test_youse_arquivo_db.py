@@ -378,7 +378,12 @@ def test_previa_anterior_ao_arquivo_sai_de_previas_e_aviso_com_outra_regra(
     enviados: list[str] = []
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:token-ficticio")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
-    monkeypatch.setattr(avisos, "enviar", lambda texto, *_: enviados.append(texto) or True)
+
+    def enviar(texto: str, *_: object) -> bool:
+        enviados.append(texto)
+        return True
+
+    monkeypatch.setattr(avisos, "enviar", enviar)
 
     gravador._avisar_rodada(
         owner_engine,
