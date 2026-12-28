@@ -3,6 +3,20 @@
 Leitor, **só leitura**, da produção mensal da EZZE para o CRM Schmid. Entra no portal, lê
 Gestão → Mapa de Produção, confere e grava um pacote ZIP. Python 3.12 e Playwright.
 
+**Situação (2026-12-28):** funcionando no portal real. Os 12 meses de 2026 foram lidos e
+conferidos, e o total de janeiro foi comparado com a linha Emitida do site.
+
+## De onde vem o número
+A EZZE tem dois sites, e eles não são a mesma coisa:
+
+| Site | O que tem | Quem lê |
+|---|---|---|
+| Cotador Auto (`auto.ezzeseguros.com.br`) | total pronto do mês, só do Auto | **este bot** |
+| Portal do Corretor (`portal.ezzeseguros.com.br`) | cada apólice, com corretora, endossos e parcelas | a coleta que já existe no CRM (spec 060) |
+
+Os dois podem cobrir as mesmas apólices de Auto: **não some um com o outro**. O total daqui serve
+para conferir a coleta do CRM, que não tem um total do portal com que comparar.
+
 ## O que o número significa
 - Prêmio e quantidade das apólices com situação **Emitida**, pela **Data Emissão**.
 - Emitida e depois cancelada fica **fora** do total. Por isso um mês já fechado pode diminuir:
@@ -65,6 +79,18 @@ Os outros comandos imprimem uma linha JSON sem senha, valores nem nomes. Os paco
 Com `canceladas_fora`, `corretoras` e `sem_corretora`, quando existirem, incluem as canceladas: o portal não
 as separa ali. Use sempre `valor` e `quantidade` do mês como total.
 
+## Deixar tudo atualizado
+No começo de cada mês, ou quando precisar mandar os números:
+
+```powershell
+uv run python -m bot_ezze_producao coletar --desde 2026-01
+uv run python -m bot_ezze_producao ver
+```
+
+O ano todo é lido de novo de propósito: uma apólice cancelada depois diminui um mês já fechado.
+`ok` quer dizer que algo mudou; `sem_novidade`, que os números são os mesmos da última vez. Nos
+dois casos sai um pacote novo.
+
 ## Se o login falhar
 O bot tenta **uma vez**. Se o portal recusar, ou se não der para saber o desfecho
 (`login_sem_resposta`), ele trava, para não bloquear a conta. Entre no site
@@ -75,6 +101,9 @@ uv run python -m bot_ezze_producao sessao --liberar
 ```
 
 ## Para o CRM
+O pacote não leva nome de pessoa: a conta do portal vai como um código (`conta-…`), sempre o mesmo.
+Se um dia o portal mostrar as corretoras, os nomes delas entram em `corretoras`.
+
 O pacote tem o mesmo formato do bot da Suhai. O contrato está em `contrato_crm.py`
 (`LoteEzze`, `MesEzze`), e `pacote.ler_pacote` valida o ZIP e refaz os números.
 `tools/exportar_crm.py` copia só o necessário para `bots/ezze`.

@@ -46,6 +46,12 @@ class CorretoraMes(_Modelo):
     dias: list[DiaProducao]
 
 
+def codigo_da_conta(nome: str) -> str:
+    """Sempre o mesmo código para a mesma conta do portal, sem levar o nome no pacote."""
+    normal = " ".join(nome.split()).casefold()
+    return "conta-" + hashlib.sha256(normal.encode()).hexdigest()[:12]
+
+
 def _numero(valor: Decimal) -> str:
     """O mesmo texto para o mesmo número: sem zeros à direita e sem zero negativo."""
     texto = f"{valor:f}"
@@ -112,7 +118,7 @@ class MesEzze(_Modelo):
 class LoteEzze(_Modelo):
     versao_contrato: Literal["1"] = VERSAO_CONTRATO
     coletado_em: AwareDatetime
-    conta: str  # nome exibido no portal; o CRM recusa pacote de outra conta
+    conta: str  # `codigo_da_conta`: o CRM recusa pacote de outra conta
     meses: list[MesEzze]
 
     @model_validator(mode="after")

@@ -23,7 +23,7 @@ from playwright.sync_api import Page
 from bot_ezze_producao.calibracao import ErroMeses, Mes, mes_pedido, meses_pedidos
 from bot_ezze_producao.conferencia import ARQUIVOS, montar_mes
 from bot_ezze_producao.config import Config
-from bot_ezze_producao.contrato_crm import LoteEzze, MesEzze
+from bot_ezze_producao.contrato_crm import LoteEzze, MesEzze, codigo_da_conta
 from bot_ezze_producao.navegador import Guarda
 from bot_ezze_producao.pacote import (
     MAX_ARQUIVO,
@@ -240,7 +240,9 @@ def rodar(
     finally:
         saida["login_feito"] = leitor.login_feito
 
-    dados = empacotar(LoteEzze(coletado_em=agora, conta=conta, meses=lidos), arquivos)
+    dados = empacotar(
+        LoteEzze(coletado_em=agora, conta=codigo_da_conta(conta), meses=lidos), arquivos
+    )
     destino = destino_do_pacote(config, agora)  # com a `trava`, ninguém cria outro até gravar
     gravar(destino, dados)
     saida["pacote"] = destino.name
