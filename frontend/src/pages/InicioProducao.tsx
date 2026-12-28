@@ -32,8 +32,18 @@ function useLeitura<T>(ativo: boolean, carregar: (s: AbortSignal) => Promise<T>)
 
 const diaMes = (iso: string) => iso.slice(0, 10).split('-').reverse().slice(0, 2).join('/');
 
-const SITUACAO = { bate: 'Bate', nao_bate: 'Não bate', falta_conferir: 'Falta conferir', fora: 'Fora da conta' } as const;
-const TOM = { bate: 'ok', nao_bate: 'ruim', falta_conferir: 'espera', fora: 'fora' } as const;
+const SITUACAO: Record<string, string> = {
+  bate: 'Bate',
+  nao_bate: 'Não bate',
+  falta_conferir: 'Falta conferir',
+  fora: 'Fora da conta',
+};
+const TOM: Record<string, string> = {
+  bate: 'ok',
+  nao_bate: 'ruim',
+  falta_conferir: 'espera',
+  fora: 'fora',
+};
 
 function Quadro({ children }: { children: React.ReactNode }) {
   return <section className="inicio-numero" aria-label="Produção do mês">{children}</section>;
@@ -53,8 +63,9 @@ export function ProducaoEmpresa() {
   if (!temValor) return <Aviso texto="Seu acesso não inclui os valores das Metas." />;
 
   const total = centavos(dados.valor_total);
-  const contam = dados.seguradoras.filter((s) => s.estado !== 'fora');
-  const fora = dados.seguradoras.filter((s) => s.estado === 'fora');
+  const temLeitura = (s: Seguradora) => s.estado !== 'fora' && centavos(s.valor) !== null;
+  const contam = dados.seguradoras.filter(temLeitura);
+  const fora = dados.seguradoras.filter((s) => !temLeitura(s));
   const ritmo = visao?.ritmo_meta;
   // Meta de outro mês não entra: seria comparar coisas diferentes.
   const meta = ritmo && ritmo.referencia.slice(0, 7) === mes.slice(0, 7)
@@ -82,19 +93,21 @@ export function ProducaoEmpresa() {
         </div>
         <div>
           <BarraValor seguradoras={dados.seguradoras} />
-          <ul className="inicio-lista">
-            {contam.map((s: Seguradora) => {
-              const valor = centavos(s.valor);
-              return (
-                <li key={s.seguradora} data-tom={TOM[s.estado]}>
-                  <i aria-hidden="true" />
-                  <strong>{s.nome}</strong>
-                  <b>{valor === null ? 'sem dado' : reais(valor)}</b>
-                  <small>{SITUACAO[s.estado]}{s.dados_ate ? `, dados até ${diaMes(s.dados_ate)}` : ', sem data'}</small>
-                </li>
-              );
-            })}
-          </ul>
+          {contam.length > 0 ? (
+            <ul className="inicio-lista">
+              {contam.map((s: Seguradora) => {
+                const valor = centavos(s.valor)!;
+                return (
+                  <li key={s.seguradora} data-tom={TOM[s.estado] ?? 'espera'}>
+                    <i aria-hidden="true" />
+                    <strong>{s.nome}</strong>
+                    <b>{reais(valor)}</b>
+                    <small>{SITUACAO[s.estado] ?? 'Falta conferir'}{s.dados_ate ? `, dados até ${diaMes(s.dados_ate)}` : ', sem data'}</small>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
           {fora.length > 0 ? (
             <p className="inicio-nota">Fora da conta: {fora.map((s) => s.nome).join(', ')}.</p>
           ) : null}
@@ -130,22 +143,24 @@ export function ProducaoMinha() {
           <p className="inicio-nota">Lançado nas Metas, consulta de {diaMes(dados.relatorio.data)}.</p>
         </div>
         <div>
-          <ul className="inicio-lista">
-            {linha.seguradoras.map((s) => (
-              <li key={s.seguradora_codigo} data-meta>
-                <strong>{nome(s.seguradora_codigo)}</strong>
-                <b>{reais(s.realizado)}</b>
-                <small>
-                  {s.meta_id && s.percentual != null
-                    ? `${Number(s.percentual).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% da meta de ${reais(s.alvo)}`
-                    : 'Sem meta'}
-                </small>
-                <span className="inicio-medidor" aria-hidden="true">
-                  <span style={{ width: `${Math.min(100, Number(s.percentual_barra))}%` }} />
-                </span>
-              </li>
-            ))}
-          </ul>
+          {linha.seguradoras.length > 0 ? (
+            <ul className="inicio-lista">
+              {linha.seguradoras.map((s) => (
+                <li key={s.seguradora_codigo} data-meta>
+                  <strong>{nome(s.seguradora_codigo)}</strong>
+                  <b>{reais(s.realizado)}</b>
+                  <small>
+                    {s.meta_id && s.percentual != null
+                      ? `${Number(s.percentual).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% da meta de ${reais(s.alvo)}`
+                      : 'Sem meta'}
+                  </small>
+                  <span className="inicio-medidor" aria-hidden="true">
+                    <span style={{ width: `${Math.min(100, Number(s.percentual_barra))}%` }} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <Link to="/metas" className="inicio-link">Abrir minhas metas</Link>
         </div>
       </Quadro>

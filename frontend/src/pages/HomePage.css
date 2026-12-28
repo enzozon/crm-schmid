@@ -31,6 +31,10 @@
 .inicio-medidor span { display: block; height: 100%; border-radius: 3px; background: var(--text-muted); }
 .inicio-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: 14px; }
 
+@media (max-width: 899px) {
+  .inicio .peca-acoes .btn { min-height: 44px; min-width: 44px; }
+}
+
 @media (min-width: 900px) {
   .inicio-numero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; padding: 24px 28px; }
   /* Avisos lado a lado: os três cabem sem rolar. */
