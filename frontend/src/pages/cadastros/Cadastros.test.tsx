@@ -425,6 +425,16 @@ describe('Cadastros — telas internas (spec 017d)', () => {
     expect(screen.getByText(/visíveis só para gestor e administrativo/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['em_analise', 1],
+    ['concluido', 0],
+  ])('comercial: botão da Pottencial no par %s (spec 065)', async (status, total) => {
+    const pares = [par(PAR_ANALISE, 'pottencial', status), par(PAR_INDET, 'axa', 'em_analise')];
+    await abrirPedido({ papel: 'comercial', detalhe: () => json({ ...pedido('comercial'), pares }) });
+    expect(within(cardDe('Pottencial')).queryAllByRole('button', { name: 'Cadastrar na Pottencial' })).toHaveLength(total);
+    expect(screen.queryAllByRole('button', { name: 'Cadastrar na Pottencial' })).toHaveLength(total);
+  });
+
   it('lista tipo, tamanho e data dos documentos', async () => {
     await abrirPedido({ papel: 'gestor' });
     const documentos = within(screen.getByRole('region', { name: 'Documentos' }));

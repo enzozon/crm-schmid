@@ -32,6 +32,15 @@ from app.cadastros.disparo import enfileirar, recusa_robo
 from app.cadastros.documentos import LINKS
 from app.cadastros.leitura_pdf import TIPOS as TIPOS_LEGIVEIS
 from app.cadastros.leitura_pdf import Ilegivel, Ocupado, SemTexto
+from app.cadastros.pottencial import (
+    RECUSAS as RECUSAS_POTTENCIAL,
+)
+from app.cadastros.pottencial import (
+    DadoRecusado,
+    FichaPottencial,
+    FichaRecusada,
+    montar_ficha,
+)
 from app.db import get_engine
 from app.publico import cep as consulta_cep
 from app.publico import documentos as docs
@@ -618,6 +627,34 @@ def cancelar_robo(id: UUID, db: DbDep) -> s.RoboCancelado | JSONResponse:
             db.rollback()
             return JSONResponse(status_code=409, content={"detail": codigo})
     return s.RoboCancelado.model_validate(linha)
+
+
+@router.post(
+    "/pares/{id}/pottencial",
+    response_model=FichaPottencial,
+    responses={404: {}, 409: {"model": FichaRecusada}, 422: {}},
+)
+def ficha_pottencial(id: UUID, db: DbDep, response: Response) -> FichaPottencial | JSONResponse:
+    """Spec 065: dados do cadastro assistido, também para o comercial; cada uso vai à auditoria."""
+    with erros_cadastro():
+        try:
+            linha = (
+                db.execute(text("SELECT * FROM cadastro_ficha_pottencial(:id)"), {"id": id})
+                .mappings()
+                .one()
+            )
+        except DBAPIError as erro:
+            codigo = getattr(getattr(erro.orig, "diag", None), "message_primary", None)
+            if codigo not in RECUSAS_POTTENCIAL:
+                raise
+            db.rollback()
+            return JSONResponse(status_code=409, content={"detail": codigo})
+    try:
+        ficha = montar_ficha(dict(linha))
+    except DadoRecusado as recusa:
+        raise HTTPException(422, detail={"campo": recusa.campo}) from None
+    response.headers["Cache-Control"] = "no-store"
+    return ficha
 
 
 @router.get("/pares/{id}/previa", dependencies=[Depends(_edita_par)], responses={404: {}})

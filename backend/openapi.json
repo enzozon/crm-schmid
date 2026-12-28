@@ -8730,6 +8730,62 @@
         }
       }
     },
+    "/cadastros/pares/{id}/pottencial": {
+      "post": {
+        "tags": [
+          "cadastros"
+        ],
+        "summary": "Ficha Pottencial",
+        "description": "Spec 065: dados do cadastro assistido, tamb\u00e9m para o comercial; cada uso vai \u00e0 auditoria.",
+        "operationId": "ficha_pottencial_cadastros_pares__id__pottencial_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FichaPottencial"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FichaRecusada"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/cadastros/pares/{id}/previa": {
       "get": {
         "tags": [
@@ -25785,6 +25841,37 @@
         ],
         "title": "FichaNovoPedido"
       },
+      "FichaPottencial": {
+        "properties": {
+          "formato": {
+            "type": "string",
+            "const": "pottencial-ficha-1",
+            "title": "Formato",
+            "default": "pottencial-ficha-1"
+          },
+          "passo1": {
+            "$ref": "#/components/schemas/Passo1"
+          },
+          "passo2": {
+            "$ref": "#/components/schemas/Passo2"
+          },
+          "passo3": {
+            "$ref": "#/components/schemas/Passo3",
+            "default": {
+              "howArrived": "Assessoria",
+              "performedPreviousContact": "Assessoria",
+              "busca": "SCHMID",
+              "assessoria": "SCHMID ASSESSORIA"
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "passo1",
+          "passo2"
+        ],
+        "title": "FichaPottencial"
+      },
       "FichaProdutoLinha": {
         "properties": {
           "fonte_mes": {
@@ -25880,6 +25967,25 @@
           "fonte"
         ],
         "title": "FichaProdutoLinha"
+      },
+      "FichaRecusada": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "cadastro_encerrado",
+              "sem_aceite",
+              "sem_responsavel",
+              "divergencia_bloqueia"
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "FichaRecusada"
       },
       "FilaRevisao": {
         "properties": {
@@ -32372,6 +32478,83 @@
           "a_justificar"
         ],
         "title": "Participante"
+      },
+      "Passo1": {
+        "properties": {
+          "partnerName": {
+            "type": "string",
+            "title": "Partnername"
+          },
+          "partnerDocument": {
+            "type": "string",
+            "title": "Partnerdocument"
+          }
+        },
+        "type": "object",
+        "required": [
+          "partnerName",
+          "partnerDocument"
+        ],
+        "title": "Passo1"
+      },
+      "Passo2": {
+        "properties": {
+          "sponsorName": {
+            "type": "string",
+            "title": "Sponsorname"
+          },
+          "sponsorDocument": {
+            "type": "string",
+            "title": "Sponsordocument"
+          },
+          "sponsorPhone": {
+            "type": "string",
+            "title": "Sponsorphone"
+          },
+          "sponsorEmail": {
+            "type": "string",
+            "title": "Sponsoremail"
+          },
+          "confirmSponsorEmail": {
+            "type": "string",
+            "title": "Confirmsponsoremail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sponsorName",
+          "sponsorDocument",
+          "sponsorPhone",
+          "sponsorEmail",
+          "confirmSponsorEmail"
+        ],
+        "title": "Passo2"
+      },
+      "Passo3": {
+        "properties": {
+          "howArrived": {
+            "type": "string",
+            "title": "Howarrived",
+            "default": "Assessoria"
+          },
+          "performedPreviousContact": {
+            "type": "string",
+            "title": "Performedpreviouscontact",
+            "default": "Assessoria"
+          },
+          "busca": {
+            "type": "string",
+            "title": "Busca",
+            "default": "SCHMID"
+          },
+          "assessoria": {
+            "type": "string",
+            "title": "Assessoria",
+            "default": "SCHMID ASSESSORIA"
+          }
+        },
+        "type": "object",
+        "title": "Passo3"
       },
       "Pausa": {
         "properties": {

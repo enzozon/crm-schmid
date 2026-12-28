@@ -374,6 +374,14 @@ export async function lerSocios(id: string): Promise<Socio[]> {
   return (await response.json()) as Socio[];
 }
 
+/** Spec 065: dados do cadastro na Pottencial; cada chamada vai à auditoria. */
+export async function lerFichaPottencial(parId: string): Promise<Schemas['FichaPottencial']> {
+  const response = await apiFetch(`/cadastros/pares/${encodeURIComponent(parId)}/pottencial`, {
+    method: 'POST',
+  });
+  return (await response.json()) as Schemas['FichaPottencial'];
+}
+
 export async function editarComplemento(id: string, dados: EditarComplemento): Promise<string[]> {
   const response = await apiFetch(`/cadastros/pedidos/${encodeURIComponent(id)}/complemento`, {
     method: 'PUT',
