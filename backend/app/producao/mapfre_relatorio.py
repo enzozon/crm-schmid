@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -17,7 +16,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO, StringIO
 from pathlib import PurePath
 from xml.parsers import expat
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 import xlrd  # type: ignore[import-untyped]
 from openpyxl import load_workbook
@@ -217,10 +216,14 @@ def _escolher_aba(
             semanais_ignoradas += 1
             continue
         melhor: _AnaliseAba | None = None
-        nao_vazias = 0
+        nao_vazias = vazias_seguidas = 0
         for linha_num, valores in linhas_iniciais:
             if not any(texto(v) for v in valores):
+                vazias_seguidas += 1
+                if vazias_seguidas >= MAX_VAZIAS_SEGUIDAS:
+                    break
                 continue
+            vazias_seguidas = 0
             nao_vazias += 1
             indices, repetidas, tem_data_movto = _analisar_cabecalho(valores)
             atual = _AnaliseAba(
@@ -300,6 +303,8 @@ def _ler_centavos(celula: _Celula, ordinal: int) -> int:
             raise ErroImportacao(f"Valor inválido na linha {ordinal}, coluna {nome_col}.")
     else:
         bruto = texto(valor)
+        if "%" in bruto:  # `numero` aceita e tira o sinal: serve para percentual, não para dinheiro
+            raise ErroImportacao(f"Valor inválido na linha {ordinal}, coluna {nome_col}.")
         bruto = re.sub(r"^\s*([+-])\s*R\$\s*", r"\1", bruto, flags=re.IGNORECASE)
         bruto = re.sub(r"^\s*R\$\s*", "", bruto, flags=re.IGNORECASE).strip()
         try:
@@ -639,17 +644,5 @@ def ler(dados: bytes, nome: str = "", mes: date | None = None) -> RelatorioMapfr
         return _ler_xls(dados, mes_escolhido=mes_escolhido, sha256=sha256)
     except ErroImportacao:
         raise
-    except (
-        BadZipFile,
-        OSError,
-        EOFError,
-        zlib.error,
-        expat.ExpatError,
-        xlrd.XLRDError,
-        KeyError,
-        IndexError,
-        ValueError,
-        TypeError,
-        OverflowError,
-    ):
+    except Exception:  # noqa: BLE001 — arquivo corrompido faz as bibliotecas levantarem de tudo
         raise ErroImportacao(f"Não foi possível ler a planilha .{formato}.") from None

@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 import xlwt  # type: ignore[import-untyped]
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill
 
 from app.producao.importadores.modelos import ErroImportacao
@@ -660,3 +660,37 @@ def test_mensagem_de_erro_nao_expoe_conteudo_de_celula() -> None:
     assert segredo not in mensagem
     assert APOLICE_FICTICIA not in mensagem
     assert "Alfa" not in mensagem
+
+
+def _linha(valor: CelulaTeste) -> dict[str, CelulaTeste]:
+    return {
+        "Número Apólice": "AP-1",
+        "Data Emissão": date(2026, 3, 1),
+        "$ Premio Emitido Líquido": valor,
+        "Código Corretor": "1",
+        "Nome Corretor": "Alfa",
+        "Data Movto": date(2026, 3, 2),
+    }
+
+
+@pytest.mark.parametrize("valor", ["25%", "R$ 25%"])
+def test_percentual_na_coluna_de_dinheiro_recusa(valor: str) -> None:
+    with pytest.raises(ErroImportacao, match=r"linha 2.*\$ Premio Emitido Líquido"):
+        ler(_xlsx_mapfre([_linha(valor)]), nome=NOME_ARQUIVO)
+
+
+def test_busca_do_cabecalho_para_depois_de_muitas_linhas_vazias() -> None:
+    livro = load_workbook(BytesIO(_xlsx_mapfre([_linha(100.0)])))
+    livro.worksheets[0].insert_rows(1, 300)
+    saida = BytesIO()
+    livro.save(saida)
+    with pytest.raises(ErroImportacao, match="Nenhuma aba candidata"):
+        ler(saida.getvalue(), nome=NOME_ARQUIVO)
+
+
+@pytest.mark.parametrize("posicao", [28, 30, 51, 534])  # cada um levanta um erro diferente do xlrd
+def test_xls_corrompido_vira_erro_de_importacao(posicao: int) -> None:
+    dados = bytearray(_xls_mapfre([tuple(_linha(100.0).values())]))
+    dados[posicao] = 0 if posicao == 30 else 255
+    with pytest.raises(ErroImportacao, match="Não foi possível ler a planilha"):
+        ler(bytes(dados), nome="3 - Emissao Marco - 2026 - MAPFRE.xls")
