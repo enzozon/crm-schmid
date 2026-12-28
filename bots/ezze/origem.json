@@ -1,9 +1,9 @@
 {
   "repositorio": "lucas-favero027/bot-ezze-produ-o",
-  "revisao": "cf199654139b4fcfc02c9077e43c397b291209b6",
+  "revisao": "074c290f39145f61c9a1a68985955c7a95381e59",
   "finalidade": "Coleta somente leitura da producao da EZZE no Mapa de Producao",
   "sha256": {
-    "README.md": "d7b9b9ceb1acf8b4f0f157e2b8a4937501c19a8c0d35bfa0022eb5abb4b42137",
+    "README.md": "518a5a75e7d24825346530e819d477bcf553e267a8ea98e70390a0a807e0bcce",
     "pyproject.toml": "acf3640be837a2882ae5739a3f628f73e675c2145f2c4f9561005f186b1f6f77",
     "src/bot_ezze_producao/__init__.py": "bc295d0a077f49d1200880c5be06659cf643483309e9e2b0a4834d6741e5dc2a",
     "src/bot_ezze_producao/__main__.py": "2e4e2ced28316dd6c056576f0d164ea825e7ee0fe332317016c99e3333775472",

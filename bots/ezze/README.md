@@ -9,7 +9,8 @@ Gestão → Mapa de Produção, confere e grava um pacote ZIP. Python 3.12 e Pla
   colete de novo os meses anteriores para acompanhar.
 - Hoje o portal **não mostra as corretoras** para este acesso (o agrupamento Corretor vem vazio
   também no site). O pacote sai só com o total e o aviso `corretor_indisponivel`.
-- Se é prêmio total ou líquido, o portal não diz: ver com a EZZE.
+- O valor é o **prêmio líquido**: conferido abrindo uma apólice no portal em 2026-12-28, que
+  mostra o total e o líquido, e o mapa soma o líquido.
 
 ## Instalar
 ```powershell
