@@ -59,7 +59,7 @@ Gestor e administrativo; comercial recebe 403. CNPJs com produção e sem cadast
 
 ### GET /justos/cotacoes
 
-[Issue #564](https://github.com/enzozon/crm-schmid/issues/564). Só leitura, um mês por consulta: `competencia` é qualquer dia do mês. Mesma permissão de `GET /justos/corretoras`; o comercial recebe só a própria carteira. A coleta diária ainda não grava cotações: até lá, todas as corretoras saem em `sem_dado`.
+[Issue #564](https://github.com/enzozon/crm-schmid/issues/564). Só leitura, um mês por consulta: `competencia` é qualquer dia do mês. Mesma permissão de `GET /justos/corretoras`; o comercial recebe só a própria carteira. A coleta diária roda no fim de `leitura-portais` (depois da renda da Justos, na mesma trava do Chrome e na aba já logada, sem fazer login), dos meses de `2026-01` até hoje do mais novo para o mais antigo, pulando meses fechados já completos e lendo no máximo um mês passado incompleto por rodada; o mês fechado só fecha após conferir que a soma por corretora bate com o total do mês sem filtro. Falha nas cotações não muda o resultado da renda nem das listas.
 
 Devolve `{competencia, completo, leitura_incompleta, producao_parcial, regra, itens, cotam_e_nao_vendem, sem_cotacao, sem_dado, sem_ligacao, tem_sem_ligacao, sem_cadastro, pessoas_fisicas}`. `itens` e as três listas trazem `{corretor_id, nome, cotacoes, emitidas, conversao_bp, lida_em}` (em `sem_dado`, também `motivo`), com as corretoras ativas com CNPJ e as encerradas que cotaram ou emitiram no mês.
 
