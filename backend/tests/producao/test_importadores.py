@@ -166,6 +166,13 @@ def test_mapa_ignora_marco_com_cedilha_e_le_corretora_com_nome_de_mes() -> None:
     assert any(p.nome_origem == "Corretora Pagina 2" for p in lote.producao)
 
 
+def test_mapa_mantem_corretora_com_mes_e_ano_no_nome() -> None:
+    nomes = ("Maio 2000 Seguros", "Corretora Maio 2000")
+    lote = ler_arquivo("mapa.pdf", pdf(mes_cabecalho="NOVEMBRO 2026", nomes_corretores=nomes))
+
+    assert {p.nome_origem for p in lote.producao} == set(nomes)
+
+
 def xlsx(
     *,
     data: bool = False,
