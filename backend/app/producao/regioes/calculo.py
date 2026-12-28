@@ -226,7 +226,7 @@ def montar_ranking(
         r["corretor_id"]: r
         for r in q.linhas(
             db,
-            "SELECT corretor_id, latitude::float AS lat, longitude::float AS lng, precisao"
+            "SELECT corretor_id, latitude::float AS lat, longitude::float AS lng, precisao, trecho"
             " FROM corretor_localizacao",
         )
     }
@@ -270,6 +270,7 @@ def montar_ranking(
                 lat=lugar["lat"] if tem_ponto else None,
                 lng=lugar["lng"] if tem_ponto else None,
                 precisao=precisao,
+                trecho=lugar.get("trecho", False),
                 endereco=endereco_,
                 bairro=bairro,
                 falta=None if exata_ou_fora else falta(pessoa, local(pessoa), centro is not None),

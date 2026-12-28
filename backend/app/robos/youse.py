@@ -119,6 +119,9 @@ RECUSAS = {
 INSCRICAO_ESTADUAL = "ISENTO"  # decisão 1
 OPERACAO_PADRAO = "001"  # "01 - Conta Corrente"
 CAIXA = "104"
+# A Youse exige o dígito da agência; nestes bancos ele não existe e vai "0". Banco fora da lista
+# para e avisa: pode ser só um dado que faltou no pedido.
+SEM_DIGITO_AGENCIA = frozenset({"748"})  # Sicredi
 # tipo do documento no CRM -> fileName da atividade na Youse
 DOCUMENTOS = {
     "cartao_cnpj": "cnpj_registration_proof",
@@ -234,7 +237,9 @@ def conferir_antes(
 def montar_valores(snap: dict[str, Any], *, erros: list[base.Parada] | None = None) -> Valores:
     """Os valores de cada campo, só a partir do snapshot. Qualquer falta para aqui."""
     p = snap["pedido"]
-    b = snap.get("bancario") or {}
+    b = dict(snap.get("bancario") or {})
+    if _digitos(b.get("banco_codigo")).zfill(3) in SEM_DIGITO_AGENCIA:
+        b["agencia_digito"] = str(b.get("agencia_digito") or "").strip() or "0"
     resp = responsavel(snap) or {}
     faltam = [
         chave

@@ -16,6 +16,7 @@
 5. Nada é estimado. Valor desconhecido é nulo, com motivo.
 6. A soma das diferenças por corretora é igual à diferença da seguradora. Se não fechar, a lista por corretora vem nula, com motivo: a tela nunca mostra uma lista que não soma.
 7. Quem não pode ler o valor das Metas recebe o motivo, não o valor, como no fechamento mensal.
+8. O valor da Youse é o prêmio líquido, sem o IOF, como nas outras seguradoras.
 
 ## API
 

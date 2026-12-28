@@ -810,6 +810,7 @@ def _no_endosso(**mudar: Any) -> Callable[[dict[str, Any]], None]:
         (_na_apolice(valor_endossos="300.31"), "conferencia_diferente"),
         (_na_apolice(corretor_codigo="9002"), "conferencia_diferente"),
         (_no_endosso(diverge=True), "conferencia_diferente"),
+        (_no_endosso(NomeTipoEndosso="Restituição"), "conferencia_diferente"),  # positiva
         (_no_endosso(ValorTotal="NaN"), "pacote_invalido"),
         (_no_endosso(ValorTotal=300.3), "pacote_invalido"),
         (_no_endosso(ValorTotal="300.301"), "valor_ilegivel"),
@@ -1288,6 +1289,24 @@ def test_endosso_sem_parcela_grava_e_a_rota_devolve(
     assert r.status_code == 200, r.text
     [a] = r.json()["apolices"]
     assert [(len(e["parcelas"]), e["diverge"]) for e in a["endossos"]] == [(1, False), (0, True)]
+
+
+def test_restituicao_desconta_no_total_do_mes(
+    gravar: Any, owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endossos = ((0, "Apólice", 300.3, (300.3,)), (3, "Restituição", 50.05, (50.05,)))
+    antigo = pacote(ap(endossos=endossos))
+    antigo["apolices"][A]["a_conferir"] = ["tipo_endosso_desconhecido"]
+    codigo, saida = gravar(antigo)
+    assert (codigo, saida["contagens"]["endossos_divergentes"]) == (0, 0)
+    assert saida["contagens"]["tipo_endosso_desconhecido"] == 0
+
+    monkeypatch.setattr(rotas, "_hoje", lambda: DIA)
+    criar_usuario(owner_engine, tenant, "gestora@exemplo.test", "gestor")
+    cliente = logar(novo_cliente(), "gestora@exemplo.test")
+    r = cliente.get("/producao/ezze?ano=2026")
+    assert r.status_code == 200, r.text
+    assert sum(m["atual"]["valor_total_centavos"] for m in r.json()["meses"]) == 25025
 
 
 def test_endosso_sem_parcela_so_cria_versao_quando_muda(gravar: Any) -> None:

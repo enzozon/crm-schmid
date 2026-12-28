@@ -92,6 +92,7 @@ const MOTIVO: Record<string, string> = {
   so_o_crm_exclui: 'Há cancelamento que só o CRM deixou de fora.',
   cancelamentos_sem_conferir: 'A coleta não conferiu os cancelamentos.',
   historico_incompleto: 'Falta ler um mês do histórico.',
+  estorno_instavel: 'Um estorno sumiu do extrato e voltou, ou trocou de parcela, ou foi reativada uma apólice com cancelamento em mês lançado à mão, e o valor cancelado pode estar errado. O mês não fecha até alguém conferir no portal.',
   parcelas_mudaram: 'O número de parcelas de uma apólice mudou.',
   original_desconhecido: 'Não se sabe o número original de parcelas de uma apólice.',
   lista_nao_lida: 'A lista de apólices do portal não foi lida.',

@@ -41,6 +41,7 @@ const base = {
   lat: -20.31,
   lng: -40.31,
   precisao: 1,
+  trecho: false,
   endereco: null as string | null,
   bairro: null,
   falta: null,
@@ -450,6 +451,21 @@ describe('Mapa das corretoras com Google Maps', () => {
     css.remove();
   });
 
+  it('escolher no ranking antes de o Google abrir mostra o mapa, e o pino vem depois', async () => {
+    const rolar = vi.fn();
+    Element.prototype.scrollIntoView = rolar;
+    await abrir(pode);
+    await waitFor(() => expect(scripts()).toHaveLength(1));
+    rolar.mockClear(); // As abas da página também rolam ao abrir.
+    fireEvent.click(screen.getByRole('button', { name: /Beta Fictícia/ }));
+    expect(rolar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Alfa Fictícia/ }));
+    expect(rolar.mock.contexts.at(-1)).toHaveClass('google-vista');
+    expect(panTo).not.toHaveBeenCalled();
+    await act(async () => responderScript());
+    await waitFor(() => expect(panTo).toHaveBeenCalledWith({ lat: -20.31, lng: -40.31 }));
+  });
+
   it('clicar de novo na corretora já selecionada leva o mapa até ela', async () => {
     await abrirGoogle();
     const linha = screen.getByRole('button', { name: /Alfa Fictícia/ });
@@ -496,6 +512,20 @@ describe('Mapa das corretoras com Google Maps', () => {
     const cartao = screen.getByRole('region', { name: 'Gama Fictícia' });
     expect(within(cartao).getByRole('heading')).toHaveFocus();
     expect(screen.queryByRole('region', { name: /neste endereço/ })).toBeNull();
+  });
+
+  it('a do trecho diz "número aproximado" no ranking, no cartão e na legenda, e tem pino', async () => {
+    dados.ranking = [{ ...base, precisao: 3, trecho: true }];
+    await abrirGoogle();
+    expect(screen.getByText(/Pino vazado: número aproximado \(trecho da rua\)/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Calor' }));
+    fireEvent.click(screen.getByRole('button', { name: /Alfa Fictícia.*número aproximado/ }));
+    expect(screen.getByRole('button', { name: 'Pinos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(panTo).toHaveBeenLastCalledWith({ lat: -20.31, lng: -40.31 });
+    const cartao = screen.getByRole('region', { name: 'Alfa Fictícia, número aproximado' });
+    expect(within(cartao).getByText('Pino vazado: número aproximado')).toBeVisible();
+    const ficha = screen.getByRole('region', { name: 'Ficha de Alfa Fictícia, número aproximado' });
+    expect(within(ficha).queryByText(/não tem pino/)).toBeNull();
   });
 
   it('o ranking leva ao pino com zoom de rua, mesmo saindo do calor', async () => {

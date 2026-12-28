@@ -12,35 +12,57 @@ from app.producao.importadores import ErroImportacao, ler_arquivo
 NOME = "Corretora 2000 3M " + "X" * 14
 
 
-def pdf(*, produto_extra: bool = False, sem_resumo: bool = False) -> bytes:
+def pdf(
+    *,
+    produto_extra: bool = False,
+    sem_resumo: bool = False,
+    mes_cabecalho: str | None = None,
+    quebra_em: int | None = None,
+    nomes_corretores: tuple[str, str] = (NOME, NOME),
+) -> bytes:
     arquivo = BytesIO()
     pagina = Canvas(arquivo, pagesize=(880, 650))
-    pagina.setFont("Courier", 10)
-    pagina.drawString(20, 620, "Mapa de Produção Comercial")
-    pagina.drawString(20, 606, "Atualizado até: 27/11/2026")
+
+    def desenhar_cabecalho() -> None:
+        pagina.setFont("Courier", 10)
+        pagina.drawString(20, 620, "Mapa de Produção Comercial")
+        pagina.drawString(20, 606, "Atualizado até: 27/11/2026")
+        if mes_cabecalho is not None:
+            mes_texto, ano_texto = mes_cabecalho.split()
+            pagina.drawString(26, 592, mes_texto)
+            pagina.drawRightString(290, 592, ano_texto)
+
+    desenhar_cabecalho()
     todos = ["-1.200,00", "0", "115,4", "0", "0", "-11,1", "12345", "14000", "88", "2", "1", "2"]
     vazio = ["0", "", "", "0", "", "", "0", "", "", "0", "", ""]
     linhas = [("Grupo 42", todos, 20)]
     if not sem_resumo:
         linhas.extend([("Auto", todos, 26), ("Residencial", vazio, 26), ("Demais RE", vazio, 26)])
+    primeiro, segundo = nomes_corretores
     linhas.extend(
         [
-            (NOME, todos, 20),
+            (primeiro, todos, 20),
             ("Auto", todos, 26),
             ("Residencial", vazio, 26),
             ("Demais RE", vazio, 26),
-            (NOME, vazio, 20),
+            (segundo, vazio, 20),
             ("Auto", vazio, 26),
         ]
     )
     if produto_extra:
         linhas.append(("Produto fictício", vazio, 26))
+    linha_na_pagina = 0
     for indice, (rotulo, valores, x) in enumerate(linhas):
-        y = 560 - 15 * indice
+        if quebra_em is not None and indice == quebra_em:
+            pagina.showPage()
+            desenhar_cabecalho()
+            linha_na_pagina = 0
+        y = 560 - 15 * linha_na_pagina
         pagina.drawString(x, y, rotulo)
         for coluna, valor in enumerate(valores):
             if valor:
                 pagina.drawRightString(290 + 48 * coluna, y, valor)
+        linha_na_pagina += 1
     pagina.save()
     return arquivo.getvalue()
 
@@ -71,6 +93,84 @@ def test_mapa_rejeita_produto_desconhecido_e_sinaliza_resumo_ausente() -> None:
     with pytest.raises(ErroImportacao, match="Produto desconhecido na linha"):
         ler_arquivo("mapa.pdf", pdf(produto_extra=True))
     assert not ler_arquivo("mapa.pdf", pdf(sem_resumo=True)).estrutura_completa
+
+
+def test_mapa_ignora_mes_repetido_no_cabecalho_e_preserva_dona_apos_quebra() -> None:
+    from app.producao.importadores import mapa_pdf
+
+    nomes = (NOME, "Corretora Pagina 2")
+    dados_sem_mes = pdf(quebra_em=6, nomes_corretores=nomes)
+    dados_com_mes = pdf(mes_cabecalho="NOVEMBRO 2026", quebra_em=6, nomes_corretores=nomes)
+
+    assert mapa_pdf.detectar("mapa.pdf", dados_com_mes)
+    base = ler_arquivo("mapa.pdf", dados_sem_mes)
+    lote = ler_arquivo("mapa.pdf", dados_com_mes)
+
+    assert lote.referencia == base.referencia == date(2026, 11, 27)
+    assert lote.estrutura_completa
+    assert lote.total_confere == base.total_confere
+    assert lote.grupo == base.grupo
+
+    def resumo_producao(item: object) -> tuple[object, ...]:
+        from app.producao.importadores.modelos import LinhaProducao
+
+        assert isinstance(item, LinhaProducao)
+        return (
+            item.nome_origem,
+            item.chave_origem,
+            item.produto,
+            item.periodo,
+            item.realizado,
+            item.objetivo,
+            item.pct_real_obj,
+            item.itens,
+            item.pct_cresc_itens,
+            item.pct_cresc_real,
+        )
+
+    assert [resumo_producao(p) for p in lote.producao] == [
+        resumo_producao(p) for p in base.producao
+    ]
+    primeira = [p for p in lote.producao if p.nome_origem == NOME]
+    assert [p.produto for p in primeira] == [
+        "total",
+        "total",
+        "auto",
+        "auto",
+        "residencial",
+        "residencial",
+        "demais_re",
+        "demais_re",
+    ]
+    assert {p.linha_origem_corretor for p in primeira} == {primeira[0].linha_origem}
+
+
+def test_mapa_ignora_marco_com_cedilha_e_le_corretora_com_nome_de_mes() -> None:
+    dados = pdf(
+        mes_cabecalho="MARÇO 2026",
+        quebra_em=6,
+        nomes_corretores=("Março Seguros", "Corretora Pagina 2"),
+    )
+    lote = ler_arquivo("mapa.pdf", dados)
+
+    assert lote.referencia == date(2026, 11, 27)
+    assert lote.estrutura_completa
+    marco = [p for p in lote.producao if p.nome_origem == "Março Seguros"]
+    assert [(p.produto, p.periodo, p.realizado) for p in marco[:4]] == [
+        ("total", "mes", Decimal("-1200.00")),
+        ("total", "ano", Decimal("12345")),
+        ("auto", "mes", Decimal("-1200.00")),
+        ("auto", "ano", Decimal("12345")),
+    ]
+    assert len(marco) == 8
+    assert any(p.nome_origem == "Corretora Pagina 2" for p in lote.producao)
+
+
+def test_mapa_mantem_corretora_com_mes_e_ano_no_nome() -> None:
+    nomes = ("Maio 2000 Seguros", "Corretora Maio 2000")
+    lote = ler_arquivo("mapa.pdf", pdf(mes_cabecalho="NOVEMBRO 2026", nomes_corretores=nomes))
+
+    assert {p.nome_origem for p in lote.producao} == set(nomes)
 
 
 def xlsx(

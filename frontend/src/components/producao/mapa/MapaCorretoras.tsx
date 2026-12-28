@@ -3,7 +3,7 @@ import type { RegioesProducao } from '../../../api/producao';
 import { Link } from '../../../router';
 import { semRecarga } from '../../../utils/lazyPage';
 import { SemEndereco } from './SemEndereco';
-import { exata } from './locais';
+import { temPino } from './locais';
 import { comPrazo, MOTIVOS, TENTAR_DE_NOVO, type Motivo } from './google';
 import './google.css';
 
@@ -45,7 +45,7 @@ export function MapaCorretoras({
   const [vista, setVista] = useState(selecionada);
   if (vista !== selecionada) {
     setVista(selecionada);
-    if (escolhido === 'calor' && dados.ranking.some((c) => c.id === selecionada?.id && exata(c)))
+    if (escolhido === 'calor' && dados.ranking.some((c) => c.id === selecionada?.id && temPino(c)))
       setModo('pinos');
   }
   const modo = motivo ? '3d' : escolhido;

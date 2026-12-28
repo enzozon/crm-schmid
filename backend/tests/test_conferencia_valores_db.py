@@ -331,8 +331,9 @@ def test_youse_bate_sem_metas(time_a: Time) -> None:
     corpo = ler(editor, NOV)
     s = da(corpo, "youse")
     assert estado(s) == ("bate", None)
-    assert lados(s) == [2000, 2000, None, None]
+    assert lados(s) == [1800, 1800, None, None]  # líquido, sem o IOF
     assert (s["motivo_metas"], s["nao_enviado_metas"]) == ("fora_das_metas", False)
+    assert Decimal(corpo["valor_total"]) == 1800
     assert corpo["percentual"] == "100.0"
 
 

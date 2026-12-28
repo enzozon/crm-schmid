@@ -3,12 +3,15 @@ import { useEffect, useRef, type ReactNode } from 'react';
 /** Cartão sobre o mapa (no celular, embaixo dele): nunca cobre a logo e os créditos do Google. */
 export function Cartao({
   titulo,
+  nome = titulo,
   sub,
   focar,
   fechar,
   children,
 }: {
   titulo: string;
+  /** Nome acessível do cartão, quando diz mais que o título. */
+  nome?: string;
   sub?: string;
   focar: boolean;
   fechar: () => void;
@@ -21,7 +24,7 @@ export function Cartao({
   return (
     <section
       className="google-cartao"
-      aria-label={titulo}
+      aria-label={nome}
       onKeyDown={(e) => {
         if (e.key === 'Escape') fechar();
       }}

@@ -26,6 +26,10 @@ _log_pdf.propagate = False
 NUMERO = re.compile(rf"(?<!\S)({NUMERO_PT}%?)(?!\S)")
 TITULO = re.compile(r"mapa de produ[cç][aã]o comercial", re.IGNORECASE)
 CABECALHOS = ("pro rata", "atualizado", "relat", "o pr", "ordenado", "mapa de producao")
+CABECALHO_MES = re.compile(
+    r"(?:janeiro|fevereiro|marco|abril|maio|junho|"
+    r"julho|agosto|setembro|outubro|novembro|dezembro) \d{4}"
+)
 
 
 def detectar(nome: str, dados: bytes) -> bool:
@@ -60,7 +64,8 @@ def _ler_paginas(paginas: Iterable[str]) -> LoteNormalizado:
         (linha for pagina in paginas for linha in pagina.splitlines()), 1
     ):
         definir_corte(lote, linha)
-        if normalizar(linha).startswith(CABECALHOS):
+        normalizada = normalizar(linha)
+        if normalizada.startswith(CABECALHOS) or CABECALHO_MES.fullmatch(normalizada):
             continue
         tokens = list(NUMERO.finditer(linha))
         if len(tokens) >= 12:

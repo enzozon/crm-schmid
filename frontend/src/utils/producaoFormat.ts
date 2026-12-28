@@ -124,6 +124,11 @@ export function podeVerYouse(papel: Papel | undefined): boolean {
   return papel === 'gestor';
 }
 
+/** Spec 061: a produção por corretora da Suhai é só do gestor. */
+export function podeVerSuhai(papel: Papel | undefined): boolean {
+  return papel === 'gestor';
+}
+
 export function podeGerenciarRamosInternos(papel: Papel | undefined): boolean {
   return papel === 'gestor';
 }

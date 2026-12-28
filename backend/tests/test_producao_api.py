@@ -2,10 +2,13 @@
 
 import logging
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+import xlrd  # type: ignore[import-untyped]
+import xlwt  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -494,6 +497,25 @@ def snapshot_bi(
         db.publicar(conn, importacao, motivo="Conferência sintética")
 
 
+def test_mapa_antigo_nao_vira_a_ultima_posicao(
+    app_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    gestor = equipe["gestor"]
+    total: dict[str, tuple[float, float | None]] = {"ano": (1000.0, None)}
+
+    def atual() -> tuple[str, str]:
+        r = cliente.get(f"{BASE}/referencias").json()["atual"]
+        return r["referencia"], r["fonte"]
+
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        snapshot_bi(app_engine, gestor, "2026-12-24", total, [])
+        snapshot_bi(app_engine, gestor, "2026-11-27", total, [], "mapa_pdf")
+        assert atual() == ("2026-12-24", "bi_xlsx")
+        snapshot_bi(app_engine, gestor, "2026-12-24", total, [], "mapa_pdf")
+        assert atual() == ("2026-12-24", "mapa_pdf")
+
+
 ANTIGA, NOVA = "Corretora Antiga Ficticia", "Corretora Nova Ficticia"
 ATUAIS: list[tuple[str, float]] = [(ANTIGA, 11_619_951.0), (NOVA, 100_000.0)]
 
@@ -934,3 +956,85 @@ def test_insights_em_formato_brasileiro(equipe: dict[str, Pessoa], app_engine: E
         assert por_codigo["lider"] == f"{NOVA} lidera com 65,7% do PEL positivo"
         assert por_codigo["top5"] == "As cinco maiores concentram 100,0% do PEL positivo"
         assert por_codigo["negativas"] == "1 corretoras com PEL negativo (R$ -18.209,54)"
+
+
+def pa_ramos(*ramos: tuple[str, object]) -> bytes:
+    """Prêmio Aceito sintético com uma parcela por (ramo, ramo interno)."""
+    origem = xlrd.open_workbook(file_contents=xls(documento=DOC_X, segurado=MARCADOR))
+    modelo = origem.sheet_by_index(0)
+    livro = xlwt.Workbook()
+    aba = livro.add_sheet("Prêmio Aceito")
+    for coluna, valor in enumerate(modelo.row_values(0)):
+        aba.write(0, coluna, valor)
+    for linha, (ramo, codigo) in enumerate(ramos, 1):
+        valores = modelo.row_values(1)
+        valores[7], valores[8], valores[19] = ramo, codigo, linha
+        for coluna, valor in enumerate(valores):
+            aba.write(linha, coluna, valor)
+    saida = BytesIO()
+    livro.save(saida)
+    return saida.getvalue()
+
+
+def avisos_ramo(previa: dict[str, object]) -> list[str]:
+    avisos = previa["avisos"]
+    assert isinstance(avisos, list)
+    return [a for a in avisos if "ramo sem classificação" in a]
+
+
+def test_premio_aceito_avisa_ramo_sem_de_para_do_tenant(
+    equipe: dict[str, Pessoa],
+    owner_engine: Engine,
+) -> None:
+    with novo_cliente() as cliente:
+        for papel, codigo in (("gestor_t2", 13), ("gestor", 12)):
+            entrar(cliente, equipe[papel])
+            corpo = [{"codigo": codigo, "produto": "residencial"}]
+            assert cliente.put(f"{BASE}/ramos-internos", json=corpo).status_code == 200
+        previa = carregar(cliente, "PremioAceito_2026-10.xls", xls(documento=DOC_X))
+        esperado = (
+            "2 parcela(s) de ramo sem classificação, prêmio de R$ 2.469,12 (ramo interno: 13)."
+            " Entram como RE sem classificação até o de-para em Ramos internos."
+        )
+        assert avisos_ramo(previa) == [esperado]
+        assert previa["total_confere"] == "nao_aplicavel"
+        assert confirmar(cliente, previa) == 200
+        historico = cliente.get(f"{BASE}/importacoes").json()["itens"]
+        assert esperado in historico[0]["resumo"]["avisos"]
+    with owner_engine.connect() as conn:
+        produtos = conn.execute(
+            text(
+                "SELECT produto::text, sum(premio)::text FROM premio_aceito_corretor"
+                " WHERE tenant_id = :t GROUP BY produto"
+            ),
+            {"t": equipe["gestor"].tenant},
+        ).all()
+    assert dict(produtos) == {"residencial": "2469.12", "re_sem_classificacao": "2469.12"}
+
+
+def test_premio_aceito_de_auto_ou_com_de_para_nao_avisa(equipe: dict[str, Pessoa]) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        corpo = [{"codigo": 12, "produto": "demais_re"}]
+        assert cliente.put(f"{BASE}/ramos-internos", json=corpo).status_code == 200
+        arquivo = pa_ramos(("AUT", 999), ("aut", ""), ("RE", 12), ("RE", "0012"))
+        assert avisos_ramo(carregar(cliente, "PremioAceito_2026-10.xls", arquivo)) == []
+
+
+@pytest.mark.parametrize(
+    ("codigos", "lista"),
+    [
+        (["", 30, "123.456.789-01", 7, 7, 12345678901], "7, 30, código ilegível, sem código"),
+        (list(range(32, 20, -1)), "21, 22, 23, 24, 25, 26, 27, 28, 29, 30 e mais 2"),
+    ],
+)
+def test_aviso_de_ramo_lista_codigos_sem_dado_pessoal(
+    equipe: dict[str, Pessoa], codigos: list[object], lista: str
+) -> None:
+    with novo_cliente() as cliente:
+        entrar(cliente, equipe["gestor"])
+        arquivo = pa_ramos(*(("RE", c) for c in codigos))
+        [aviso] = avisos_ramo(carregar(cliente, "PremioAceito_2026-10.xls", arquivo))
+    assert aviso.startswith(f"{len(codigos)} parcela(s)")
+    assert f"(ramo interno: {lista})." in aviso
+    assert all(t not in aviso for t in (MARCADOR, DOC_X, "Fictícia", "00002", "456"))
