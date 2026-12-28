@@ -59,17 +59,22 @@ def _prazo(mes: date) -> date:
     return uteis(inicio, inicio + timedelta(27))[4]
 
 
-def _fotos(db: Session, tenant: UUID, cortes: dict[date, datetime]) -> Foto:
-    """Por mês, os endossos dele na última versão de cada apólice até o corte do mês."""
+def _fotos(
+    db: Session, tenant: UUID, cortes: dict[date, datetime], apolices: dict[str, Any]
+) -> Foto:
+    """Por mês, os endossos dele na última versão de cada apólice até o corte do mês.
+
+    O ramo é o da versão atual, também no corte: é ele que decide o grupo do fechado.
+    """
     fotos: Foto = {}
     for r in db.execute(
         text(
-            "SELECT k.mes, v.numero, v.ramo,"
+            "SELECT k.mes, v.numero,"
             " array_agg(e.valor_total_centavos) AS valores,"
             " count(*) FILTER (WHERE e.diverge) AS divergentes"
             " FROM unnest(CAST(:meses AS date[]), CAST(:cortes AS timestamptz[]))"
             " AS k (mes, corte)"
-            " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.coleta_id, a.ramo"
+            " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.coleta_id"
             " FROM ezze_apolices a"
             " JOIN ezze_coletas c ON (c.tenant_id, c.id) = (a.tenant_id, a.coleta_id)"
             " WHERE a.tenant_id = :t AND c.coletada_em <= k.corte"
@@ -77,11 +82,11 @@ def _fotos(db: Session, tenant: UUID, cortes: dict[date, datetime]) -> Foto:
             " JOIN ezze_endossos e ON e.tenant_id = :t AND e.numero_apolice = v.numero"
             " AND e.coleta_id = v.coleta_id AND e.emissao >= k.mes"
             " AND e.emissao < k.mes + interval '1 month'"
-            " GROUP BY k.mes, v.numero, v.ramo"
+            " GROUP BY k.mes, v.numero"
         ),
         {"t": tenant, "meses": list(cortes), "cortes": list(cortes.values())},
     ):
-        classificacao = classificar_ramo(r.ramo)
+        classificacao = classificar_ramo(apolices[r.numero].ramo)
         valores: list[int] = r.valores
         fotos[r.mes, r.numero] = Endossos(
             quantidade=len(valores),
@@ -217,9 +222,9 @@ def consultar(
             no_prazo = [q for q in completas if _dia(q) <= prazo]
             if completas:
                 fechamentos[mes] = no_prazo[-1] if no_prazo else completas[0]
-    atuais = _fotos(db, tenant, dict.fromkeys(meses, AGORA))
-    fechados = _fotos(db, tenant, fechamentos)
     apolices = {r.numero: r for r in db.execute(text(_ATUAIS), {"t": tenant})}
+    atuais = _fotos(db, tenant, dict.fromkeys(meses, AGORA), apolices)
+    fechados = _fotos(db, tenant, fechamentos, apolices)
     com_endosso = {mes for mes, _ in atuais}
     return s.ProducaoEzze(
         ano=ano,
