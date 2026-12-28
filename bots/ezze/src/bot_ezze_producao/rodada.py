@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -21,6 +21,7 @@ from playwright.sync_api import Error as ErroPlaywright
 from playwright.sync_api import Page
 
 from bot_ezze_producao.calibracao import ErroMeses, Mes, mes_pedido, meses_pedidos
+from bot_ezze_producao.coleta import coletar_mes
 from bot_ezze_producao.conferencia import ARQUIVOS, montar_mes
 from bot_ezze_producao.config import Config
 from bot_ezze_producao.contrato_crm import LoteEzze, MesEzze, codigo_da_conta
@@ -33,7 +34,8 @@ from bot_ezze_producao.pacote import (
     empacotar,
     nomes_do_mes,
 )
-from bot_ezze_producao.painel import ErroPortal, coletar_mes
+from bot_ezze_producao.painel import ErroPortal
+from bot_ezze_producao.propostas import Caderno, gravar_caderno, ler_caderno
 from bot_ezze_producao.respostas import ErroResposta
 from bot_ezze_producao.sessao import (
     PrecisaLogin,
@@ -59,7 +61,10 @@ class ErroRodada(RuntimeError):
 
 
 def meses_da_rodada(hoje: date, desde: str | None = None, lista: str | None = None) -> list[Mes]:
-    """Os meses da `lista`, ou todos de `desde` até o corrente, ou o anterior e o corrente."""
+    """Os meses da `lista`, ou de `desde` até o corrente, ou desde janeiro do ano do mês anterior.
+
+    O padrão é o ano todo porque uma apólice cancelada depois diminui um mês já fechado.
+    """
     meses = _ate_o_corrente(hoje, desde) if lista is None else meses_pedidos(lista, hoje)
     if len(meses) > MAX_MESES:  # leria o portal por horas para nada: o pacote seria recusado
         raise ErroMeses("meses_demais")
@@ -68,7 +73,7 @@ def meses_da_rodada(hoje: date, desde: str | None = None, lista: str | None = No
 
 def _ate_o_corrente(hoje: date, desde: str | None) -> list[Mes]:
     if desde is None:
-        primeiro = (hoje.replace(day=1) - timedelta(days=1)).replace(day=1)
+        primeiro = (hoje.replace(day=1) - timedelta(days=1)).replace(month=1, day=1)
     else:
         primeiro, _ = mes_pedido(desde, hoje)
     meses: list[Mes] = []
@@ -124,6 +129,7 @@ class _Leitor:
     config: Config
     hoje: date
     dormir: Callable[[float], None]
+    caderno: Caderno = field(default_factory=Caderno)
     login_feito: bool = False
     refez_sessao: bool = False
 
@@ -139,8 +145,17 @@ class _Leitor:
         self.login_feito = entrou
 
     def _ler(self, inicio: date, fim: date) -> tuple[MesEzze, dict[str, bytes]]:
-        arquivos = coletar_mes(self.page, inicio, fim).arquivos
-        return montar_mes(inicio, fim, fim < self.hoje, arquivos), arquivos
+        arquivos = coletar_mes(self.page, inicio, fim, self.caderno).arquivos
+        mes = montar_mes(inicio, fim, fim < self.hoje, arquivos)
+        antigas = self.caderno.do_mes(inicio, fim) & self.caderno.reaproveitadas
+        if "propostas_x_total" in mes.regras_falhas and antigas:
+            # uma proposta guardada pode ter mudado: abre de novo as deste mês, uma vez
+            self.caderno.esquecer(antigas)
+            arquivos = coletar_mes(self.page, inicio, fim, self.caderno).arquivos
+            mes = montar_mes(inicio, fim, fim < self.hoje, arquivos)
+        if "propostas_x_total" in mes.regras_falhas:  # não guarda o que não conferiu
+            self.caderno.esquecer(self.caderno.do_mes(inicio, fim))
+        return mes, arquivos
 
     def ler(self, inicio: date, fim: date) -> tuple[MesEzze, dict[str, bytes]]:
         """Até 3 tentativas. A sessão que cai não gasta tentativa, mas só é refeita uma vez."""
@@ -197,7 +212,7 @@ def _conferir_tamanho(arquivos: dict[str, bytes]) -> None:
 def _sem_corretora_pct(mes: MesEzze) -> dict[str, float]:
     """A parte do mês sem corretora, em % do valor (da quantidade, se o mês não tem valor)."""
     sem = mes.sem_corretora
-    if sem is None or "canceladas_fora" in mes.avisos:  # com elas, a sobra não é parte do total
+    if sem is None:
         return {}
     parte, total = (sem.valor, mes.valor) if mes.valor else (sem.quantidade, mes.quantidade)
     # total zero com sobra num dia só acontece em mês que não confere
@@ -219,21 +234,26 @@ def rodar(
     agora: datetime,
     saida: dict[str, object],
     dormir: Callable[[float], None] = time.sleep,
+    avisar: Callable[[str], None] = lambda texto: None,
 ) -> int:
     """Lê os meses e grava o pacote; preenche `saida` e devolve o código.
 
     `agora` é a única leitura do relógio, no fuso de São Paulo: `meses` saiu dela, e o pacote
     continua coerente se a coleta passar da meia-noite. Quem chama segura a `trava`.
     """
-    leitor = _Leitor(page, guarda, config, agora.date(), dormir)
+    leitor = _Leitor(page, guarda, config, agora.date(), dormir, ler_caderno(config.pasta_dados))
     lidos: list[MesEzze] = []
     arquivos: dict[str, bytes] = {}
     try:
         leitor.garantir_sessao()
         if not (conta := ler_conta(page)):
             raise ErroRodada("conta_ausente")
-        for inicio, fim in meses:
-            mes, da_coleta = leitor.ler(inicio, fim)
+        for posicao, (inicio, fim) in enumerate(meses, 1):
+            avisar(f"lendo {inicio:%m/%Y} ({posicao} de {len(meses)})")
+            try:
+                mes, da_coleta = leitor.ler(inicio, fim)
+            finally:  # se parar no meio, a próxima rodada continua daqui
+                gravar_caderno(config.pasta_dados, leitor.caderno)
             lidos.append(mes)
             arquivos |= {nome: da_coleta[chave] for chave, nome in nomes_do_mes(mes).items()}
             _conferir_tamanho(arquivos)

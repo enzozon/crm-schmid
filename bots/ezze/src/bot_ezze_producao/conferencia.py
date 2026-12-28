@@ -1,8 +1,8 @@
 """Conferência de um mês (design, seção 7.3): as respostas guardadas entram, o mês sai.
 
-O número publicado é o da resposta do portal. O total vem do agrupamento por status e o
-detalhe do agrupamento por corretor; das consultas em Valores só se lê o valor, e das em
-Quantidade só a quantidade. Os erros trazem só um código.
+O total publicado é o do Mapa, no agrupamento por status; das consultas em Valores só se lê o
+valor, e das em Quantidade só a quantidade. As corretoras vêm das propostas abertas uma a uma,
+que têm que dar o mesmo total em cada dia e situação. Os erros trazem só um código.
 """
 
 import hashlib
@@ -12,13 +12,20 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from bot_ezze_producao.contrato_crm import CorretoraMes, DiaProducao, MesEzze, SemCorretora
-from bot_ezze_producao.respostas import Dia, ErroResposta, Mapa, ler_mapa
+from bot_ezze_producao.respostas import (
+    Dia,
+    ErroResposta,
+    LinhaProposta,
+    Mapa,
+    ler_mapa,
+    ler_propostas,
+)
 
 ARQUIVOS = frozenset(
     f"{origem}-{exibicao}"
-    for origem in ("status", "corretor", "tela")
+    for origem in ("status", "tela")
     for exibicao in ("valores", "quantidade")
-)
+) | {"propostas"}
 STATUS_CONTADO = "Emitida"  # só ela entra no total publicado
 # emitida e depois cancelada: o portal a mostra na data de emissão, mas ela não é produção
 STATUS_ESPERADOS = frozenset({STATUS_CONTADO, "Apólice Cancelada"})
@@ -79,7 +86,6 @@ class _Visao:
 
     geral: _Serie
     linhas: dict[str, _Serie]
-    repetido: bool  # o mesmo código duas vezes numa resposta
 
 
 def _somar_dias(*series: _PorDia) -> _PorDia:
@@ -116,11 +122,7 @@ def _unir(valores: Mapa, quantidades: Mapa) -> _Visao:
         linhas[codigo] = _Serie(
             antes.total + total, _somar_dias(antes.dias, dias), antes.nome or nome
         )
-    repetido = any(
-        len({linha.codigo for linha in mapa.linhas}) != len(mapa.linhas)
-        for mapa in (valores, quantidades)
-    )
-    return _Visao(geral, linhas, repetido)
+    return _Visao(geral, linhas)
 
 
 def _ler_tela(dados: bytes) -> tuple[int, list[int]]:
@@ -147,41 +149,32 @@ def _linhas_nao_somam(visao: _Visao) -> bool:
     )
 
 
-def _visao_vazia(status: _Visao, corretor: _Visao) -> bool:
-    """Julgada por consulta: o status tem valor, ou quantidade, e nenhuma corretora tem."""
-    geral = [status.geral.total, *status.geral.dias.values()]
-    das_linhas = [
-        n for linha in corretor.linhas.values() for n in (linha.total, *linha.dias.values())
-    ]
-    return (any(n.valor for n in geral) and not any(n.valor for n in das_linhas)) or (
-        any(n.quantidade for n in geral) and not any(n.quantidade for n in das_linhas)
-    )
-
-
-def _corretor_indisponivel(status: _Visao, corretor: _Visao) -> bool:
-    """Há produção e a visão por corretor vem sem linha nenhuma: este acesso não a mostra."""
-    return status.geral.tem_producao() and not corretor.linhas and not corretor.geral.tem_producao()
-
-
-def _so_emitidas(status: _Visao) -> _Serie:
-    linhas = [s for s in status.linhas.values() if s.nome.strip() == STATUS_CONTADO]
+def _da_situacao(status: _Visao, situacao: str) -> _Serie:
+    linhas = [s for s in status.linhas.values() if s.nome.strip() == situacao]
     return _Serie(sum((s.total for s in linhas), ZERO), _somar_dias(*(s.dias for s in linhas)))
 
 
-def _corretoras_nao_conferem(status: _Visao, corretor: _Visao, diferencas: list[_Numeros]) -> bool:
-    """A soma das linhas tem que dar o total por corretor, e este não pode passar do de status.
+def _somar_propostas(propostas: list[LinhaProposta]) -> _Serie:
+    dias = _somar_dias(*({p.dia: _Numeros(p.valor, 1)} for p in propostas))
+    return _Serie(sum(dias.values(), ZERO), dias, propostas[-1].nome or "" if propostas else "")
 
-    O que o status tem a mais é apólice sem corretora; valor a mais sem apólice não se explica.
+
+def _propostas_nao_conferem(status: _Visao, propostas: list[LinhaProposta]) -> bool:
+    """Em cada dia e situação, as propostas abertas são tantas quantas o Mapa conta, e somam igual.
+
+    A folga é de um centavo por apólice: o portal pode arredondar cada uma.
     """
-    return (
-        _linhas_nao_somam(corretor)
-        or any(serie.valor_sem_apolice() for serie in (corretor.geral, *corretor.linhas.values()))
-        or any(
-            d.quantidade < 0 or d.valor < -TOLERANCIA or (d.valor > TOLERANCIA and not d.quantidade)
-            for d in diferencas
-        )
-        or _visao_vazia(status, corretor)
-    )
+    if {p.situacao for p in propostas} - STATUS_ESPERADOS:
+        return True
+    for situacao in STATUS_ESPERADOS:
+        do_mapa = _da_situacao(status, situacao).dias
+        abertas = _somar_propostas([p for p in propostas if p.situacao == situacao]).dias
+        for dia in do_mapa.keys() | abertas.keys():
+            esperado, lido = do_mapa.get(dia, ZERO), abertas.get(dia, ZERO)
+            folga = TOLERANCIA * max(1, lido.quantidade)
+            if esperado.quantidade != lido.quantidade or abs(esperado.valor - lido.valor) > folga:
+                return True
+    return False
 
 
 def _tela_nao_confere(status: Mapa, tela: tuple[int, list[int]], campo: str, folga: int) -> bool:
@@ -208,38 +201,38 @@ def _producao(dias: _PorDia) -> list[DiaProducao]:
 
 
 def montar_mes(inicio: date, fim: date, fechado: bool, arquivos: dict[str, bytes]) -> MesEzze:
-    """Confere os seis arquivos da coleta e monta o mês, com ou sem falha de regra.
+    """Confere os arquivos da coleta e monta o mês, com ou sem falha de regra.
 
     Formato inválido lança `ErroResposta`: aí não há mês.
     """
     if arquivos.keys() != ARQUIVOS:
         raise ErroResposta("arquivos")
-    mapas = {nome: ler_mapa(d) for nome, d in arquivos.items() if not nome.startswith("tela-")}
-    if any(not inicio <= dia.data <= fim for mapa in mapas.values() for dia in mapa.dias):
+    mapas = {nome: ler_mapa(d) for nome, d in arquivos.items() if nome.startswith("status-")}
+    propostas = ler_propostas(arquivos["propostas"])
+    dias_lidos = [dia.data for mapa in mapas.values() for dia in mapa.dias]
+    if any(not inicio <= dia <= fim for dia in [*dias_lidos, *(p.dia for p in propostas)]):
         raise ErroResposta("dia_fora_do_periodo")
     tela_valores = _ler_tela(arquivos["tela-valores"])
     tela_quantidade = _ler_tela(arquivos["tela-quantidade"])
 
     status = _unir(mapas["status-valores"], mapas["status-quantidade"])
-    corretor = _unir(mapas["corretor-valores"], mapas["corretor-quantidade"])
-    com_producao = {c: s for c, s in sorted(corretor.linhas.items()) if s.tem_producao()}
-
-    # o que o total por status tem a mais que a visão por corretor, no mês e em cada dia
-    a_mais = status.geral.total - sum((s.total for s in corretor.linhas.values()), ZERO)
-    a_mais_dias = {
-        data: status.geral.dias.get(data, ZERO) - corretor.geral.dias.get(data, ZERO)
-        for data in status.geral.dias.keys() | corretor.geral.dias.keys()
-    }
-    indisponivel = _corretor_indisponivel(status, corretor)
-    corretoras_falham = not indisponivel and _corretoras_nao_conferem(
-        status, corretor, [a_mais, *a_mais_dias.values()]
-    )
-    emitidas = _so_emitidas(status)
+    emitidas = _da_situacao(status, STATUS_CONTADO)
+    por_codigo: dict[str | None, list[LinhaProposta]] = {}
+    for proposta in propostas:
+        if proposta.situacao == STATUS_CONTADO:
+            por_codigo.setdefault(proposta.codigo, []).append(proposta)
+    sem = _somar_propostas(por_codigo.pop(None, []))
+    com = {codigo: _somar_propostas(p) for codigo, p in por_codigo.items() if codigo is not None}
 
     regras = {  # nesta ordem saem em `regras_falhas`
         "status_inesperado": any(
             linha.nome.strip() not in STATUS_ESPERADOS and linha.tem_producao()
             for linha in status.linhas.values()
+        ),
+        # com o mesmo código, uma cancelada entraria somada nas emitidas
+        "status_repetido": any(
+            len({linha.codigo for linha in mapa.linhas}) != len(mapa.linhas)
+            for mapa in mapas.values()
         ),
         "dias_x_total": any(
             # também nas emitidas: uma cancelada no total esconderia o erro do que se publica
@@ -248,13 +241,8 @@ def montar_mes(inicio: date, fim: date, fechado: bool, arquivos: dict[str, bytes
             for serie in (status.geral, emitidas)
         )
         or _linhas_nao_somam(status)
-        or any(
-            serie.dias_nao_somam()
-            for visao in (status, corretor)
-            for serie in (visao.geral, *visao.linhas.values())
-        ),
-        "corretoras_x_total": corretoras_falham,
-        "corretora_repetida": corretor.repetido,
+        or any(serie.dias_nao_somam() for serie in (status.geral, *status.linhas.values())),
+        "propostas_x_total": _propostas_nao_conferem(status, propostas),
         "tela_x_resposta": _tela_nao_confere(
             mapas["status-valores"], tela_valores, "valor", TOLERANCIA_TELA
         )
@@ -263,18 +251,16 @@ def montar_mes(inicio: date, fim: date, fechado: bool, arquivos: dict[str, bytes
     falhas = [regra for regra, falhou in regras.items() if falhou]
 
     sem_corretora = None
-    dias_a_mais = {data: n for data, n in a_mais_dias.items() if n.difere(ZERO)}
-    if dias_a_mais and not corretoras_falham and not indisponivel:
+    if sem.total.quantidade:
         sem_corretora = SemCorretora(
-            valor=a_mais.valor, quantidade=a_mais.quantidade, dias=_producao(dias_a_mais)
+            valor=sem.total.valor, quantidade=sem.total.quantidade, dias=_producao(sem.dias)
         )
 
     avisos = {
         # pode ser um mês zerado ou o portal escondendo os dados: ele responde igual
         "sem_producao": not status.geral.tem_producao(),
-        "corretor_indisponivel": indisponivel,
         "sem_corretora": sem_corretora is not None,
-        # as canceladas ficam fora do total, mas dentro de `corretoras`, que o portal não separa
+        # fora do total e das corretoras
         "canceladas_fora": any(
             s.nome.strip() in STATUS_ESPERADOS - {STATUS_CONTADO} and s.tem_producao()
             for s in status.linhas.values()
@@ -295,7 +281,7 @@ def montar_mes(inicio: date, fim: date, fechado: bool, arquivos: dict[str, bytes
                 quantidade=serie.total.quantidade,
                 dias=_producao(serie.dias),
             )
-            for codigo, serie in com_producao.items()
+            for codigo, serie in sorted(com.items())
         ],
         sem_corretora=sem_corretora,
         conferencia="nao_confere" if falhas else "ok",

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from bot_ezze_producao.conferencia import ARQUIVOS, montar_mes
 from bot_ezze_producao.contrato_crm import LoteEzze, MesEzze
-from bot_ezze_producao.respostas import reduzir
+from bot_ezze_producao.respostas import escrever_propostas, ler_propostas, reduzir
 
 LOTE = "lote.json"
 MAX_ARQUIVO = 8 * 1024 * 1024
@@ -58,6 +58,8 @@ def nomes_do_mes(mes: MesEzze) -> dict[str, str]:
 
 def _canonico(chave: str, dados: bytes) -> bytes:
     """Os bytes como o bot grava: chave repetida ou texto a mais não leva nada escondido."""
+    if chave == "propostas":
+        return escrever_propostas(ler_propostas(dados))
     if not chave.startswith("tela-"):
         return reduzir(dados)
     tela = json.loads(dados)

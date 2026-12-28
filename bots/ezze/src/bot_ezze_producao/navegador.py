@@ -20,6 +20,7 @@ _LEITURA = frozenset({"GET", "HEAD", "OPTIONS"})
 _LIBERADOS = frozenset(
     {
         "/app/api/analytics/getallpropostasdia",
+        "/app/api/analytics/getallpropostasdetalhe",
         "/app/api/grupoacesso/getpermissaotelalogin",
     }
 )

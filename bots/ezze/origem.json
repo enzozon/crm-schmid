@@ -1,23 +1,25 @@
 {
   "repositorio": "lucas-favero027/bot-ezze-produ-o",
-  "revisao": "e76241d3f06c1a9b8812b2b12afb3e56caf4876a",
+  "revisao": "723581a3f0eb898bb21fcc786046a3c418958d8f",
   "finalidade": "Coleta somente leitura da producao da EZZE no Mapa de Producao",
   "sha256": {
-    "README.md": "565f7fd398797d6392501f9189a46be95626de3b353df13b2357b444826f8977",
+    "README.md": "96192c7fc0de1fcc70736b039a3c64b868e933a338a29aec335f8b6200674d6d",
     "pyproject.toml": "acf3640be837a2882ae5739a3f628f73e675c2145f2c4f9561005f186b1f6f77",
     "src/bot_ezze_producao/__init__.py": "bc295d0a077f49d1200880c5be06659cf643483309e9e2b0a4834d6741e5dc2a",
-    "src/bot_ezze_producao/__main__.py": "2e4e2ced28316dd6c056576f0d164ea825e7ee0fe332317016c99e3333775472",
-    "src/bot_ezze_producao/calibracao.py": "3e5be767d503b270bf0d3f68c1be6c17be0b2de0a3293ef99ee8f23329463710",
-    "src/bot_ezze_producao/conferencia.py": "9cdc98f27b66c7e72ce0f061eeb7988e15e1bab9ffebe6355283f13e5b9557d7",
+    "src/bot_ezze_producao/__main__.py": "94dfc024b6a736496153a318ad10467cf1caf7f26c7743e5474826bbb22b5d3d",
+    "src/bot_ezze_producao/calibracao.py": "7b14a643cb402be8a82070762fcf41b3586e95da0a3b8603542682263b9e19ca",
+    "src/bot_ezze_producao/coleta.py": "817ada61b6d7e1981a7b9608575b0882f64fab7a4599eef74dbad5b69425ecb7",
+    "src/bot_ezze_producao/conferencia.py": "347e878bf6542e40932680e7ee39ecc50b54a8a8c293982c92e1c3f1e321e20c",
     "src/bot_ezze_producao/config.py": "69cecf7d758c159514def7fed96e734ed96e740c0e2fad405d438bacb059e6b5",
-    "src/bot_ezze_producao/contrato_crm.py": "27134aa542c51f08084328e6526b68310c2698e17fc6b15d67df370c54d999b0",
-    "src/bot_ezze_producao/navegador.py": "acdd809c8dea1ebdfa6d524de7559497d56a4e5f76546da97fc080478d8ae1d7",
-    "src/bot_ezze_producao/pacote.py": "14d965cdb630e7dc61b67c0fca95566996ddbb213ff2ce2d27f6662c207906c9",
-    "src/bot_ezze_producao/painel.py": "0ec833b2d31abb3a3d23d9183f3b6ad371322746772935eeb71e864f1ef56e53",
+    "src/bot_ezze_producao/contrato_crm.py": "b1fd76e52a53d907e591eeeb24116bd9a7bf6cbf61cdba2d0a98f6c925f684c6",
+    "src/bot_ezze_producao/navegador.py": "a6ef3dd17e63f0aca00b32b512d5075652c4d9f7129c1c78b015756b558e1ac8",
+    "src/bot_ezze_producao/pacote.py": "a67ec26fc015876ef3845023059bc8d012ff3b853ddd31682c3e9b24f6e02738",
+    "src/bot_ezze_producao/painel.py": "7ccd74ea015cc2b1c2f30d872b81c9c15e03f414e2897fbec538f0bc9244e116",
+    "src/bot_ezze_producao/propostas.py": "fc027937f50ee6617b485a80193c81bb7809c8dd8dbe2d658194febb25b15871",
     "src/bot_ezze_producao/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "src/bot_ezze_producao/respostas.py": "3b6073ee5bce39c27bb3fcbf7b8edc9230f966f8506aed4d0548c61c7e78dcf7",
-    "src/bot_ezze_producao/rodada.py": "59c3dd540a6965c99a6f95659772ab6d4edc5d41723d951ca20a5ba2f240a0c1",
-    "src/bot_ezze_producao/sessao.py": "820b70e77caae45b69d29d084ca7f6cd851801f4ee37504e27ee7e886e4e90f5",
-    "src/bot_ezze_producao/ver.py": "82bddea3bc5dea6d402d4c6f5effc707ab28680f44eee1fd88801b14290e680c"
+    "src/bot_ezze_producao/respostas.py": "7faf3e41dfd6f7035a7541a75298aae33192208f760d556d359c3600ecd53d5c",
+    "src/bot_ezze_producao/rodada.py": "f292d69632b31910dc98683146ed14d28cf12d8a1168cc3774e7e7eb9d8a4255",
+    "src/bot_ezze_producao/sessao.py": "2578083118d2c421451058d865a092470a68719febc7b7612d24a1723ad61710",
+    "src/bot_ezze_producao/ver.py": "0403c6cc8c00406603016770808c5a85216a6e5700677dc2e290d07cf27f5569"
   }
 }

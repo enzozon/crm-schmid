@@ -4,8 +4,10 @@ A resposta é uma lista com uma linha por item do agrupamento (status ou correto
 erros trazem só um código: as linhas podem ter nomes de pessoas.
 """
 
+import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -59,8 +61,8 @@ class Mapa:
     dias: tuple[Dia, ...]  # total geral de cada dia, também informado pelo portal
 
 
-def _carregar(dados: bytes) -> list[dict[str, Any]]:
-    """JSON com números em `Decimal`, conferido até ser lista de linhas com lista de dias."""
+def _json(dados: bytes) -> Any:
+    """JSON com números em `Decimal`."""
     corpo: Any = None
     ilegivel = False
     try:
@@ -70,6 +72,12 @@ def _carregar(dados: bytes) -> list[dict[str, Any]]:
     if ilegivel:
         # fora do except: o erro original guarda a resposta inteira
         raise ErroResposta("json")
+    return corpo
+
+
+def _carregar(dados: bytes) -> list[dict[str, Any]]:
+    """A resposta do Mapa, conferida até ser lista de linhas com lista de dias."""
+    corpo = _json(dados)
     if not isinstance(corpo, list):
         raise ErroResposta("estrutura")
     for linha in corpo:
@@ -221,3 +229,133 @@ def reduzir(dados: bytes) -> bytes:
             reduzida["dias"] = [_filtrar(dia, _CAMPOS_DIA, _serve) for dia in linha["dias"]]
         reduzidas.append(reduzida)
     return _canonico(reduzidas).encode("ascii")
+
+
+# --- propostas: daqui para baixo a resposta traz dados do cliente, e nenhum é guardado ------
+
+
+@dataclass(frozen=True)
+class Proposta:
+    """O que se guarda de uma proposta aberta. `codigo` nulo: sem uma corretora clara."""
+
+    numero: int
+    apolice: str | None
+    valor: Decimal  # prêmio líquido
+    codigo: str | None
+    nome: str | None
+    endosso: bool
+    campos: tuple[str, ...] = ()  # nomes dos campos e tipos do quadro Remuneração, para calibrar
+
+
+@dataclass(frozen=True)
+class LinhaProposta:
+    """Uma apólice no pacote: sem número de proposta nem de apólice."""
+
+    dia: date
+    situacao: str
+    valor: Decimal
+    codigo: str | None
+    nome: str | None
+
+
+def ler_lista(dados: bytes) -> tuple[int, list[int]]:
+    """Quantas propostas a lista diz ter e os números das que vieram nesta página."""
+    corpo = _json(dados)
+    if not isinstance(corpo, list) or not all(isinstance(item, dict) for item in corpo):
+        raise ErroResposta("estrutura")
+    if not corpo:
+        return 0, []
+    return _inteiro(corpo[0], "count"), [_inteiro(item, "id_Proposta") for item in corpo]
+
+
+def _texto(objeto: dict[str, Any], nome: str) -> str:
+    bruto = objeto.get(nome)
+    if bruto is None:
+        return ""
+    if isinstance(bruto, bool) or not isinstance(bruto, str | int) or not _gravavel(str(bruto)):
+        raise ErroResposta(f"valor:{nome}")
+    return " ".join(str(bruto).split())
+
+
+def _corretora(agentes: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """Código e nome da líder; sem líder, da única corretora. Na dúvida, nenhuma."""
+    corretoras = [
+        a for a in agentes if _texto(a, "ds_TipoCorretor").casefold().startswith("corretor")
+    ]
+    lideres = [a for a in corretoras if a.get("in_Lider") is True]
+    if len(lideres) != 1 and (lideres or len(corretoras) != 1):
+        return None
+    escolhida = (lideres or corretoras)[0]
+    if not (nome := _texto(escolhida, "ds_NomeRazaoSocial")):
+        return None
+    codigo = escolhida.get("id_Corretor")
+    if type(codigo) is int and codigo > 0:
+        return str(codigo), nome
+    # sem código no quadro, um que é sempre o mesmo para o mesmo nome
+    return "nome-" + hashlib.sha256(nome.casefold().encode()).hexdigest()[:12], nome
+
+
+def ler_proposta(dados: bytes, numero: int) -> Proposta:
+    corpo = _json(dados)
+    if not isinstance(corpo, dict):
+        raise ErroResposta("estrutura")
+    if _inteiro(corpo, "id_Proposta") != numero:
+        raise ErroResposta("outra_proposta")
+    agentes = corpo.get("remuneracao") or []
+    if not isinstance(agentes, list) or not all(isinstance(a, dict) for a in agentes):
+        raise ErroResposta("valor:remuneracao")
+    codigo, nome = _corretora(agentes) or (None, None)
+    return Proposta(
+        numero=numero,
+        apolice=_texto(corpo, "cd_Apolicei4Pro") or None,
+        valor=_decimal(corpo, "vl_Premio"),
+        codigo=codigo,
+        nome=nome,
+        endosso=bool(corpo.get("in_Endosso") or corpo.get("id_Endosso")),
+        campos=tuple(
+            sorted(
+                {campo for agente in agentes for campo in agente}
+                | {"tipo=" + _texto(agente, "ds_TipoCorretor") for agente in agentes}
+            )
+        ),
+    )
+
+
+_CAMPOS_PROPOSTA = {"dia", "situacao", "valor", "codigo", "nome"}
+
+
+def escrever_propostas(linhas: Iterable[LinhaProposta]) -> bytes:
+    """O arquivo do pacote, numa forma só: a ordem não depende da ordem de leitura."""
+    prontas = [
+        {
+            "dia": linha.dia.isoformat(),
+            "situacao": linha.situacao,
+            "valor": linha.valor,
+            "codigo": linha.codigo,
+            "nome": linha.nome,
+        }
+        for linha in linhas
+    ]
+    return _canonico(sorted(prontas, key=_canonico)).encode("ascii")
+
+
+def ler_propostas(dados: bytes) -> list[LinhaProposta]:
+    corpo = _json(dados)
+    if not isinstance(corpo, list):
+        raise ErroResposta("estrutura")
+    linhas: list[LinhaProposta] = []
+    for item in corpo:
+        if not isinstance(item, dict) or item.keys() != _CAMPOS_PROPOSTA:
+            raise ErroResposta("estrutura")
+        dia: date | None = None
+        with suppress(ValueError, TypeError):
+            dia = date.fromisoformat(item["dia"])
+        if dia is None:
+            raise ErroResposta("valor:dia")
+        situacao, codigo, nome = (_texto(item, c) for c in ("situacao", "codigo", "nome"))
+        if not situacao or bool(codigo) != bool(nome):
+            raise ErroResposta("valor:codigo")
+        linhas.append(
+            LinhaProposta(dia, situacao, _decimal(item, "valor"), codigo or None, nome or None)
+        )
+    return linhas

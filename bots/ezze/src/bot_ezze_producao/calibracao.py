@@ -1,28 +1,31 @@
 """Calibração com o portal real: mede o que as regras ainda não provaram.
 
 A saída tem só nomes de filtros, nomes de situação da proposta e respostas de sim ou não.
-Valor, quantidade e nome de corretora nunca saem, e nada é gravado em disco.
+Do Mapa e das propostas saem só contagens de corretoras e nomes de campos: nenhum valor nem nome
+de corretora ou cliente. Nada é gravado em disco.
 """
 
 import calendar
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import cast
 
 from playwright.sync_api import Page
 
+from bot_ezze_producao.coleta import coletar_mes
 from bot_ezze_producao.conferencia import TOLERANCIA, montar_mes
 from bot_ezze_producao.config import Config
 from bot_ezze_producao.painel import (
     Agrupamento,
     ErroPortal,
     Filtro,
-    coletar_mes,
     consultar,
     escolhido,
     fechar_lista,
     opcoes,
 )
+from bot_ezze_producao.propostas import Caderno
 from bot_ezze_producao.respostas import Dia, ErroResposta, Mapa, ler_mapa
 from bot_ezze_producao.sessao import reabrir_mapa
 
@@ -125,10 +128,21 @@ def _medir(page: Page, inicio: date, fim: date, referencias: list[str]) -> dict[
     mapa = _por_status(page, inicio, fim)
     medida |= _pontas_inteiras(page, inicio, fim, mapa)
     medida["agrupamentos"] = _agrupamentos(page, inicio, fim, mapa)
-    mes = montar_mes(inicio, fim, True, coletar_mes(page, inicio, fim).arquivos)
+    caderno = Caderno()
+    coleta = coletar_mes(page, inicio, fim, caderno)
+    mes = montar_mes(inicio, fim, True, coleta.arquivos)
+    partes = [(c.valor, c.quantidade) for c in mes.corretoras]
+    if mes.sem_corretora is not None:
+        partes.append((mes.sem_corretora.valor, mes.sem_corretora.quantidade))
     return medida | {
         "tem_producao": bool(mes.quantidade),
-        "tem_corretoras": bool(mes.corretoras),
+        "corretoras": len(mes.corretoras),
+        "sem_corretora": mes.sem_corretora.quantidade if mes.sem_corretora else 0,
+        "campos_da_remuneracao": list(coleta.campos),
+        "propostas_quantidade_confere": sum(q for _, q in partes) == mes.quantidade,
+        "propostas_valor_confere": abs(sum((v for v, _ in partes), Decimal(0)) - mes.valor)
+        <= TOLERANCIA * max(1, mes.quantidade),
+        "endossos_na_lista": sum(r.proposta.endosso for r in caderno.registros.values()),
         "conferencia": mes.conferencia,
         "regras_falhas": mes.regras_falhas,
         "avisos": mes.avisos,

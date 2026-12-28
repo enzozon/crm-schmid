@@ -1,7 +1,7 @@
 """Mapa de Produção: põe os filtros, clica em Consultar e devolve o que o portal respondeu.
 
-Só leitura: não clica na tabela nem no relatório, e nunca faz login. Do que está na tela, lê só
-o rodapé, porque as linhas têm nomes de corretora.
+Só leitura: não clica no relatório e nunca faz login. Do que está na tela, lê só o rodapé.
+Quem clica nos dias da tabela e abre as propostas é `propostas`.
 """
 
 import json
@@ -31,8 +31,6 @@ from bot_ezze_producao.sessao import (
 FUSO = ZoneInfo("America/Sao_Paulo")
 LIMITE_CONSULTA_MS = 60_000
 LIMITE_OPCAO_MS = 10_000
-TENTATIVAS = 3
-VAZIA = b"[]"
 EMISSAO = re.compile("emiss", re.IGNORECASE)  # a Data Referência; tem que ser uma opção só
 _NUMERO = re.compile(r"(-?)(\d+|\d{1,3}(?:\.\d{3})+)(?:,(\d+))?")
 
@@ -46,6 +44,8 @@ CODIGOS = frozenset(
         "filtro_nao_confere",  # o pedido da tela saiu diferente do filtro
         "tabela_ilegivel",
         "producao_mudando",
+        "lista_incompleta",  # a lista de propostas de um dia veio com falta ou repetição
+        "proposta_erro",  # o portal respondeu com erro à lista do dia ou a uma proposta
     }
 )
 
@@ -103,14 +103,6 @@ class Filtro:
     referencia: re.Pattern[str] = EMISSAO
 
 
-@dataclass(frozen=True)
-class ColetaMes:
-    inicio: date
-    fim: date
-    arquivos: dict[str, bytes]
-    tentativas: int
-
-
 class ErroPortal(RuntimeError):
     """A tela não deu o que se esperava; só o código, nunca texto do portal."""
 
@@ -121,7 +113,7 @@ class ErroPortal(RuntimeError):
         super().__init__(codigo)
 
 
-def _no_dia(valor: object, dia: date) -> bool:
+def no_dia(valor: object, dia: date) -> bool:
     """`valor` é um instante ISO que cai em `dia`, em São Paulo."""
     if not isinstance(valor, str):
         return False
@@ -149,21 +141,21 @@ def corpo_confere(corpo: dict[str, object], filtro: Filtro) -> bool:
             for nome, numero in numeros.items()
         )
         and type(corpo.get("id_TipoAglutinacao")) is int
-        and _no_dia(corpo.get("dt_InicioVigencia"), filtro.inicio)
-        and _no_dia(corpo.get("dt_TerminoVigencia"), filtro.fim)
+        and no_dia(corpo.get("dt_InicioVigencia"), filtro.inicio)
+        and no_dia(corpo.get("dt_TerminoVigencia"), filtro.fim)
         # corretor, assessoria, segmento... e um filtro que o portal venha a criar
         and all(valor is None for nome, valor in corpo.items() if nome not in _CONHECIDOS)
     )
 
 
-class _Consultas(Respostas):
+class Consultas(Respostas):
     """Além das respostas, sabe o que ainda está em andamento."""
 
-    def __init__(self, page: Page) -> None:
-        super().__init__(page, API_CONSULTA)
+    def __init__(self, page: Page, caminho: str = API_CONSULTA, metodo: str = "POST") -> None:
+        super().__init__(page, caminho, metodo)
         self.pendentes: set[Request] = set()
 
-    def __enter__(self) -> "_Consultas":
+    def __enter__(self) -> "Consultas":
         super().__enter__()
         self.page.on("request", self._saiu)
         self.page.on("requestfailed", self._falhou)
@@ -187,7 +179,7 @@ class _Consultas(Respostas):
             self.pendentes.discard(resposta.request)
 
 
-def _ate(page: Page, consultas: _Consultas, pronto: Callable[[], bool], limite_ms: int) -> bool:
+def ate(page: Page, consultas: Consultas, pronto: Callable[[], bool], limite_ms: int) -> bool:
     """Espera, e para se a sessão acabou ou se apareceu algo que o bot não pode responder."""
 
     def conferido() -> bool:
@@ -263,7 +255,7 @@ def _por_filtros(page: Page, filtro: Filtro) -> None:
     escolher(page, "Data Referência", filtro.referencia)
 
 
-def _pedidos(page: Page) -> list[str]:
+def pedidos(page: Page) -> list[str]:
     return [str(texto) for texto in page.evaluate("() => window.__pedidosDoMapa || []")]
 
 
@@ -274,23 +266,23 @@ def _pedido_confere(pedidos: list[str], filtro: Filtro) -> bool:
     return isinstance(corpo, dict) and corpo_confere(corpo, filtro)
 
 
-def _consultar(page: Page, consultas: _Consultas, filtro: Filtro) -> bytes:
+def _consultar(page: Page, consultas: Consultas, filtro: Filtro) -> bytes:
     def parado() -> bool:
         return not consultas.pendentes
 
-    if not _ate(page, consultas, parado, LIMITE_CONSULTA_MS):
+    if not ate(page, consultas, parado, LIMITE_CONSULTA_MS):
         raise ErroPortal("tempo_esgotado")
     _por_filtros(page, filtro)
-    marca, antes = len(consultas.recebidas), len(_pedidos(page))
+    marca, antes = len(consultas.recebidas), len(pedidos(page))
     botao_consultar(page).click()
-    if not _ate(page, consultas, lambda: len(consultas.recebidas) > marca, LIMITE_CONSULTA_MS):
+    if not ate(page, consultas, lambda: len(consultas.recebidas) > marca, LIMITE_CONSULTA_MS):
         # sem pedido nenhum, foi a própria tela que recusou o filtro
-        saiu = len(_pedidos(page)) > antes
+        saiu = len(pedidos(page)) > antes
         raise ErroPortal("tempo_esgotado" if saiu else "filtro_nao_confere")
     status, corpo = consultas.recebidas[marca]
     if status != 200 or corpo is None:
         raise ErroPortal("consulta_erro", status)
-    if not _pedido_confere(_pedidos(page)[antes:], filtro):
+    if not _pedido_confere(pedidos(page)[antes:], filtro):
         raise ErroPortal("filtro_nao_confere")
     return corpo
 
@@ -298,14 +290,14 @@ def _consultar(page: Page, consultas: _Consultas, filtro: Filtro) -> bytes:
 def consultar(page: Page, filtro: Filtro) -> bytes:
     """Uma consulta com o Mapa aberto; devolve a resposta já reduzida."""
     corpo: bytes | None = None
-    with _Consultas(page) as consultas:
+    with Consultas(page) as consultas:
         try:
             corpo = _consultar(page, consultas, filtro)
         except ErroPlaywright:  # o erro dele pode repetir texto da tela: não segue adiante
             pass
         if corpo is None:
             page.wait_for_timeout(ASSENTAR_MS)
-            _ate(page, consultas, lambda: True, ASSENTAR_MS)  # a sessão explica melhor que o tempo
+            ate(page, consultas, lambda: True, ASSENTAR_MS)  # a sessão explica melhor que o tempo
             raise ErroPortal("tempo_esgotado")
     return reduzir(corpo)
 
@@ -352,33 +344,14 @@ def ler_tela(page: Page, exibicao: Exibicao, resposta: bytes) -> bytes:
     return json.dumps({"total": lido[0], "dias": lido[1]}).encode()
 
 
-def _tela(page: Page, exibicao: Exibicao, resposta: bytes) -> bytes:
+def tela(page: Page, exibicao: Exibicao, resposta: bytes) -> bytes:
     lida: bytes | None = None
-    with _Consultas(page) as consultas:
+    with Consultas(page) as consultas:
         try:
             lida = ler_tela(page, exibicao, resposta)
         except ErroPlaywright:
             pass
         if lida is None:
-            _ate(page, consultas, lambda: True, ASSENTAR_MS)
+            ate(page, consultas, lambda: True, ASSENTAR_MS)
             raise ErroPortal("tempo_esgotado")
     return lida
-
-
-def coletar_mes(page: Page, inicio: date, fim: date) -> ColetaMes:
-    """Os dois recortes do mês e a tela; repete tudo se o total mudar no meio."""
-    for tentativa in range(1, TENTATIVAS + 1):
-        status = consultar(page, Filtro(inicio, fim, Agrupamento.STATUS))
-        telas = {f"tela-{e.name.lower()}": _tela(page, e, status) for e in Exibicao}
-        corretor = consultar(page, Filtro(inicio, fim, Agrupamento.CORRETOR))
-        if corretor == VAZIA != status:  # uma falha passageira também responde vazio
-            corretor = consultar(page, Filtro(inicio, fim, Agrupamento.CORRETOR))
-        if consultar(page, Filtro(inicio, fim, Agrupamento.STATUS)) == status:
-            # uma resposta traz os dois números; o pacote segue o formato do bot da Suhai
-            respostas = {
-                f"{origem}-{e.name.lower()}": dados
-                for origem, dados in (("status", status), ("corretor", corretor))
-                for e in Exibicao
-            }
-            return ColetaMes(inicio, fim, respostas | telas, tentativa)
-    raise ErroPortal("producao_mudando")

@@ -4,6 +4,7 @@ python -m bot_ezze_producao coletar [--desde AAAA-MM | --meses AAAA-MM,...]
 python -m bot_ezze_producao sessao [--liberar]           # só confere o login
 python -m bot_ezze_producao calibrar --meses AAAA-MM,...
 python -m bot_ezze_producao ver [--mes AAAA-MM]           # valores do último pacote, na tela
+python -m bot_ezze_producao planilha                      # uma linha por apólice, num arquivo
 
 A linha é feita para ser colada numa conversa: sem senha, usuário, nome de corretora ou de
 cliente, sem caminho de arquivo e sem traceback.
@@ -52,13 +53,19 @@ from bot_ezze_producao.sessao import (
     nome_da_tela,
     saneado,
 )
-from bot_ezze_producao.ver import tabela, ultimo_lote
+from bot_ezze_producao.ver import gravar_planilha, tabela, ultimo_lote
 
 _ARQUIVO = "~/.config/secrets/ezze-producao.env"
 
 
 class _ErroArgumentos(Exception):
     pass
+
+
+def _avisar(texto: str) -> None:
+    """O andamento, só para quem está olhando: a linha JSON continua sozinha no stdout."""
+    if sys.stderr.isatty():
+        print(texto, file=sys.stderr, flush=True)
 
 
 class _Argumentos(argparse.ArgumentParser):
@@ -79,6 +86,7 @@ def _argumentos(argv: list[str] | None) -> argparse.Namespace:
     cal.add_argument("--meses", required=True, help="lista AAAA-MM separada por vírgula")
     ver = sub.add_parser("ver", help="mostra os valores do último pacote")
     ver.add_argument("--mes", help="AAAA-MM; mostra os dias desse mês")
+    sub.add_parser("planilha", help="grava uma linha por apólice, só neste computador")
     return p.parse_args(argv)
 
 
@@ -134,7 +142,7 @@ def _no_portal(config: Config, args: argparse.Namespace, saida: dict[str, object
                 saida["conta_lida"] = bool(ler_conta(page))  # o nome nunca sai
                 return OK
             if args.comando == "coletar":
-                return rodar(page, guarda, config, meses, agora, saida)
+                return rodar(page, guarda, config, meses, agora, saida, avisar=_avisar)
             saida["login_feito"] = garantir_sessao(page, config, guarda)
             resultado: list[dict[str, object]] = []
             saida["meses"] = resultado
@@ -158,6 +166,9 @@ def _executar(args: argparse.Namespace, config: Config, saida: dict[str, object]
     try:
         if args.comando == "ver":
             print(tabela(*ultimo_lote(config.pasta_dados), args.mes))
+            return OK
+        if args.comando == "planilha":
+            saida |= gravar_planilha(config.pasta_dados)
             return OK
         with trava(config.pasta_dados):  # todos os comandos: o perfil do navegador é um só
             if args.comando == "sessao" and args.liberar:

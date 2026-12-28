@@ -25,6 +25,8 @@ MAPA = "/#/app/gestao/mapa.producao"
 TELA_LOGIN = "/#/user/login"
 API_LOGIN = "/app/api/authorization/getToken"
 API_CONSULTA = "/app/api/analytics/getAllPropostasDia"
+API_LISTA = "/app/api/analytics/getAllPropostasDetalhe"
+API_PROPOSTA = "/app/api/proposta/getOne"
 
 SELETORES = {
     "usuario": "input[name=login]",
@@ -207,10 +209,11 @@ def esperar(page: Page, pronto: Callable[[], bool], limite_ms: int) -> bool:
 
 
 class Respostas:
-    """Guarda as respostas dos POSTs a um caminho, lendo o corpo assim que chegam."""
+    """Guarda as respostas dos pedidos a um caminho, lendo o corpo assim que chegam."""
 
-    def __init__(self, page: Page, caminho: str) -> None:
+    def __init__(self, page: Page, caminho: str, metodo: str = "POST") -> None:
         self.page = page
+        self.metodo = metodo
         self.caminho = caminho.lower()
         self.recebidas: list[tuple[int, bytes | None]] = []  # corpo None: não deu para ler
 
@@ -222,7 +225,7 @@ class Respostas:
         self.page.remove_listener("response", self._receber)
 
     def do_caminho(self, pedido: Request) -> bool:
-        return pedido.method == "POST" and urlsplit(pedido.url).path.lower() == self.caminho
+        return pedido.method == self.metodo and urlsplit(pedido.url).path.lower() == self.caminho
 
     def _receber(self, resposta: Response) -> None:
         if not self.do_caminho(resposta.request):
