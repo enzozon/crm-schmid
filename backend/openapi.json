@@ -2962,7 +2962,7 @@
           "producao"
         ],
         "summary": "Consultar",
-        "description": "Meses ativos, acumulado por ano e os meses que n\u00e3o conferiram depois do ativo.",
+        "description": "Meses ativos (portal e arquivo), acumulado por ano e pr\u00e9vias pendentes.",
         "operationId": "consultar_producao_youse_get",
         "responses": {
           "200": {
@@ -14535,7 +14535,14 @@
             "title": "Premio Liquido"
           },
           "apolices_ativas": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Apolices Ativas"
           },
           "vendas_realizadas": {
@@ -14543,7 +14550,14 @@
             "title": "Vendas Realizadas"
           },
           "cotacoes_realizadas": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Cotacoes Realizadas"
           },
           "renovacoes": {
@@ -30362,7 +30376,14 @@
             "title": "Premio Liquido"
           },
           "apolices_ativas": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Apolices Ativas"
           },
           "vendas_realizadas": {
@@ -30370,7 +30391,14 @@
             "title": "Vendas Realizadas"
           },
           "cotacoes_realizadas": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Cotacoes Realizadas"
           },
           "renovacoes": {
@@ -30405,9 +30433,35 @@
             "title": "Fechado"
           },
           "coletado_em": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Coletado Em"
+          },
+          "origem": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "arquivo"
+            ],
+            "title": "Origem"
+          },
+          "cancelamento_liquido": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelamento Liquido"
           },
           "avisos": {
             "items": {
@@ -30433,6 +30487,7 @@
           "periodo_fim",
           "fechado",
           "coletado_em",
+          "origem",
           "avisos"
         ],
         "title": "MesProducaoYouse"

@@ -72,6 +72,72 @@ async function ler(signal?: AbortSignal): Promise<[Producao, Coleta[]]> {
   ]);
 }
 
+function QuadroArquivo({ meses }: { meses: Mes[] }) {
+  const vendas = meses.reduce((soma, m) => soma + m.premio_liquido, 0);
+  const cancelamentos = meses.reduce((soma, m) => soma + (m.cancelamento_liquido ?? 0), 0);
+  const saldo = vendas - cancelamentos;
+  const primeiro = meses[0]!;
+  const ultimo = meses.at(-1)!;
+  const faixa = primeiro.competencia === ultimo.competencia
+    ? formatarCompetencia(primeiro.competencia)
+    : `${formatarCompetencia(primeiro.competencia)} a ${formatarCompetencia(ultimo.competencia)}`;
+
+  return (
+    <section className="surface-card youse-arquivo-card" aria-labelledby="youse-arquivo-titulo">
+      <div>
+        <h2 id="youse-arquivo-titulo" className="surface-card-title">
+          Meses do arquivo da Youse (sem IOF)
+        </h2>
+        <p className="surface-card-desc">
+          Vendas líquidas, cancelamentos líquidos e saldo de {faixa}. Total da assessoria, sem separação por corretora.
+        </p>
+      </div>
+      <div className="summary-strip youse-arquivo-strip">
+        <div className="summary-card">
+          <span className="summary-label">Vendas líquidas</span>
+          <strong className="summary-value youse-num">{formatarMoeda2(vendas)}</strong>
+        </div>
+        <div className="summary-card">
+          <span className="summary-label">Cancelamentos líquidos</span>
+          <strong className="summary-value youse-num">{formatarMoeda2(cancelamentos)}</strong>
+        </div>
+        <div className="summary-card">
+          <span className="summary-label">Saldo sem IOF</span>
+          <strong className="summary-value youse-num">{formatarMoeda2(saldo)}</strong>
+        </div>
+      </div>
+      <div className="table-wrap table-scroll">
+        <table className="data-table youse-arquivo-tabela">
+          <caption className="sr-only">Vendas, cancelamentos e saldo sem IOF dos meses do arquivo</caption>
+          <thead>
+            <tr>
+              <th scope="col">Mês</th>
+              <th scope="col" className="num-col">Vendas líquidas</th>
+              <th scope="col" className="num-col">Cancelamentos líquidos</th>
+              <th scope="col" className="num-col">Saldo sem IOF</th>
+            </tr>
+          </thead>
+          <tbody>
+            {meses.map((m) => {
+              const canc = m.cancelamento_liquido ?? 0;
+              return (
+                <tr key={m.id}>
+                  <th scope="row">{formatarCompetencia(m.competencia)}</th>
+                  <td className="num-col" data-label="Vendas líquidas">{formatarMoeda2(m.premio_liquido)}</td>
+                  <td className="num-col" data-label="Cancelamentos líquidos">{formatarMoeda2(canc)}</td>
+                  <td className="num-col youse-saldo" data-label="Saldo sem IOF">
+                    {formatarMoeda2(m.premio_liquido - canc)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Grafico({ meses, ano }: { meses: Mes[]; ano: number }) {
   const p = getChartPalette();
   const series = [
@@ -99,7 +165,7 @@ function Grafico({ meses, ano }: { meses: Mes[]; ano: number }) {
       <div className="chart-card-head">
         <div>
           <h2 className="chart-card-title">Prêmio e cancelamento por mês</h2>
-          <p className="chart-card-sub">Total da assessoria em {ano}, em reais</p>
+          <p className="chart-card-sub">Total da assessoria em {ano}, em reais (sem separação por corretora)</p>
         </div>
         <div className="chart-legend">
           {series.map((s) => (
@@ -121,13 +187,17 @@ function TabelaMeses({ meses, ano, onBaixar }: {
 }) {
   return (
     <section className="surface-card" style={{ marginBottom: '16px' }}>
-      <div className="table-wrap">
-        <table className="data-table">
-          <caption>Produção Youse por mês em {ano}</caption>
+      <div className="youse-tabela-head">
+        <h2 className="surface-card-title">Produção Youse por mês em {ano}</h2>
+        <p className="surface-card-desc">Meses vindos do arquivo não trazem apólices ativas, cotações nem CSVs.</p>
+      </div>
+      <div className="table-wrap table-scroll">
+        <table className="data-table youse-tabela">
+          <caption className="sr-only">Produção Youse por mês em {ano}</caption>
           <thead>
             <tr>
               <th scope="col">Mês</th>
-              {INDICADORES.map((i) => <th scope="col" key={i.chave}>{i.rotulo}</th>)}
+              {INDICADORES.map((i) => <th scope="col" key={i.chave} className="num-col">{i.rotulo}</th>)}
               <th scope="col">Relatórios</th>
             </tr>
           </thead>
@@ -135,22 +205,34 @@ function TabelaMeses({ meses, ano, onBaixar }: {
             {meses.map((m) => (
               <tr key={m.id}>
                 <th scope="row">
-                  {formatarCompetencia(m.competencia)}
-                  {m.fechado ? null : <> <span className="badge badge-info">parcial até {formatarData(m.periodo_fim)}</span></>}
+                  <div className="youse-mes-cell">
+                    <span>{formatarCompetencia(m.competencia)}</span>
+                    {m.origem === 'arquivo' ? (
+                      <span className="badge badge-neutral">arquivo da Youse</span>
+                    ) : m.fechado ? null : (
+                      <span className="badge badge-info">parcial até {formatarData(m.periodo_fim)}</span>
+                    )}
+                  </div>
                 </th>
                 {INDICADORES.map((i) => (
-                  <td key={i.chave}>{i.dinheiro ? formatarMoeda2(m[i.chave]) : formatarInteiro(m[i.chave])}</td>
+                  <td key={i.chave} className="num-col">
+                    {i.dinheiro ? formatarMoeda2(m[i.chave]) : formatarInteiro(m[i.chave])}
+                  </td>
                 ))}
                 <td>
-                  <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
-                    {RELATORIOS.map((tipo) => (
-                      <button key={tipo} type="button" className="btn btn-secondary btn-sm"
-                        aria-label={`Baixar ${tipo} de ${formatarCompetencia(m.competencia)}`}
-                        onClick={() => onBaixar(m, tipo)}>
-                        {tipo === 'vendas' ? 'Vendas' : 'Cancelamentos'}
-                      </button>
-                    ))}
-                  </div>
+                  {m.origem === 'arquivo' ? (
+                    <span className="youse-sem-relatorio" aria-label="Sem relatório para baixar">—</span>
+                  ) : (
+                    <div className="row-actions" style={{ flexWrap: 'nowrap' }}>
+                      {RELATORIOS.map((tipo) => (
+                        <button key={tipo} type="button" className="btn btn-secondary btn-sm"
+                          aria-label={`Baixar ${tipo} de ${formatarCompetencia(m.competencia)}`}
+                          onClick={() => onBaixar(m, tipo)}>
+                          {tipo === 'vendas' ? 'Vendas' : 'Cancelamentos'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}
@@ -164,9 +246,11 @@ function TabelaMeses({ meses, ano, onBaixar }: {
 function Catalogo({ coletas }: { coletas: Coleta[] }) {
   return (
     <section className="surface-card" aria-labelledby="youse-coletas">
-      <h2 id="youse-coletas">Coletas guardadas</h2>
-      <p>Os números ficam guardados sem prazo. Os relatórios originais, por pelo menos 5 anos a partir da coleta.</p>
-      <div className="table-wrap">
+      <h2 id="youse-coletas" className="surface-card-title">Coletas guardadas</h2>
+      <p className="surface-card-desc">
+        Os números ficam guardados sem prazo. Os relatórios originais, por pelo menos 5 anos a partir da coleta.
+      </p>
+      <div className="table-wrap table-scroll">
         <table className="data-table">
           <thead><tr><th scope="col">Coletada em</th><th scope="col">Importada em</th><th scope="col">Por</th><th scope="col">Meses</th></tr></thead>
           <tbody>
@@ -259,7 +343,24 @@ export function YousePage() {
   const meses = useMemo(
     () => dados?.meses.filter((m) => m.competencia.startsWith(`${ano?.ano}-`)) ?? [], [dados, ano],
   );
+  const mesesArquivo = useMemo(() => meses.filter((m) => m.origem === 'arquivo'), [meses]);
+  const mesesComCotacoes = useMemo(
+    () => meses.filter((m) => m.cotacoes_realizadas !== null).length,
+    [meses],
+  );
   const avisos = meses.flatMap((m) => m.avisos.map((a) => textoAviso(m, a)));
+
+  const notaIndicador = (i: (typeof INDICADORES)[number]): string => {
+    if (i.chave === 'cotacoes_realizadas') {
+      if (mesesComCotacoes === 0) return 'Não informado no arquivo';
+      if (mesesComCotacoes < meses.length) return 'Soma só dos meses com cotações';
+      return 'Soma dos meses importados';
+    }
+    if (i.chave === 'apolices_ativas') {
+      return ano?.apolices_ativas === null ? 'Não informado no arquivo' : 'No último mês';
+    }
+    return i.nota ?? 'Soma dos meses importados';
+  };
 
   if (user && !gestor) {
     return (
@@ -273,17 +374,22 @@ export function YousePage() {
   return (
     <AppShell sectionTitle="Produção" wide>
       <div className="page-header">
-        <h1>Produção Youse</h1>
-        <p>Indicadores mensais da assessoria no portal da Youse.</p>
+        <div>
+          <h1 className="page-title">Produção Youse</h1>
+          <p className="page-desc">
+            Indicadores mensais da assessoria na Youse. Os valores não separam por corretora.
+          </p>
+        </div>
       </div>
       <ProducaoSubnav atualizadoAte={dados ? meses.at(-1)?.periodo_fim ?? null : undefined} />
 
-      <form className="surface-card" style={{ marginBottom: '16px' }} onSubmit={(e) => { void importar(e); }}>
-        <label>Pacote da Youse (.zip){' '}
+      <form className="surface-card youse-importar" onSubmit={(e) => { void importar(e); }}>
+        <label className="youse-importar-campo">
+          <span>Pacote da Youse (.zip)</span>
           <input type="file" accept=".zip,application/zip" disabled={ocupado}
             onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
         </label>
-        <button className="btn btn-primary" style={{ width: 'fit-content' }} disabled={ocupado || !arquivo}>
+        <button className="btn btn-primary" disabled={ocupado || !arquivo}>
           {ocupado ? 'Importando…' : 'Importar pacote'}
         </button>
       </form>
@@ -307,29 +413,33 @@ export function YousePage() {
 
       {dados && ano ? (
         <>
-          <p>
-            <label>Ano{' '}
-              <select value={ano.ano} onChange={(e) => setAnoEscolhido(Number(e.target.value))}>
+          <div className="youse-barra">
+            <label className="youse-ano">
+              <span>Ano</span>
+              <select className="input" value={ano.ano} onChange={(e) => setAnoEscolhido(Number(e.target.value))}>
                 {dados.anos.map((a) => <option key={a.ano}>{a.ano}</option>)}
               </select>
-            </label>{' '}
-            {contar(ano.meses, 'mês importado', 'meses importados')}
-            {dados.coletado_em ? ` · última coleta em ${formatarDataHora(dados.coletado_em)}` : ''}
-          </p>
+            </label>
+            <span className="youse-barra-meta">
+              {contar(ano.meses, 'mês importado', 'meses importados')}
+              {dados.coletado_em ? ` · última coleta em ${formatarDataHora(dados.coletado_em)}` : ''}
+            </span>
+          </div>
           <section className="kpi-grid" aria-label={`Indicadores de ${ano.ano}`}>
-            {INDICADORES.map((i) => (
-              <article key={i.chave} className="kpi-card">
+            {INDICADORES.map((i, idx) => (
+              <article key={i.chave} className={idx === 0 ? 'kpi-card kpi-hero' : 'kpi-card'}>
                 <div className="kpi-label"><span>{i.rotulo}</span></div>
                 <div className="kpi-value">{i.dinheiro ? formatarMoeda(ano[i.chave]) : formatarInteiro(ano[i.chave])}</div>
-                <div className="kpi-sub">{i.nota ?? 'Soma dos meses importados'}</div>
+                <div className="kpi-sub">{notaIndicador(i)}</div>
               </article>
             ))}
           </section>
+          {mesesArquivo.length > 0 ? <QuadroArquivo meses={mesesArquivo} /> : null}
           <Grafico meses={meses} ano={ano.ano} />
           <TabelaMeses meses={meses} ano={ano.ano} onBaixar={(m, t) => void baixar(m, t)} />
           {avisos.length > 0 ? (
             <section className="surface-card" aria-label="Observações" style={{ marginBottom: '16px' }}>
-              <h2>Observações</h2>
+              <h2 className="surface-card-title">Observações</h2>
               <ul>{avisos.map((a) => <li key={a}>{a}</li>)}</ul>
             </section>
           ) : null}

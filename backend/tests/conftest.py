@@ -385,6 +385,7 @@ TABELAS_AUTH = (
     "justos_provas, justos_apolices_movimentos, justos_fechamentos, justos_apolices, "
     "justos_corretoras, justos_corretoras_meses, justos_cotacoes, justos_cotacoes_meses, "
     "justos_coleta_config, justos_renda_competencias, justos_renda_importacoes, "
+    "producao_youse_arquivo, "
     "producao_youse_mensal, producao_youse_relatorios, producao_youse_coletas, "
     "producao_youse_coleta_estado, "
     "suhai_totais, suhai_coletas, "

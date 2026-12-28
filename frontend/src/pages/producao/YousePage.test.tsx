@@ -8,7 +8,8 @@ type Mes = components['schemas']['MesProducaoYouse'];
 
 const mes = (competencia: string, valor: number, extra: Partial<Mes> = {}): Mes => ({
   id: `mes-${competencia}`, competencia, periodo_fim: competencia.replace(/01$/, '28'), fechado: true,
-  coletado_em: '2026-12-21T20:09:04Z', avisos: [], vendas_novas: 100, premio_emitido: valor,
+  coletado_em: '2026-12-21T20:09:04Z', origem: 'portal', cancelamento_liquido: null,
+  avisos: [], vendas_novas: 100, premio_emitido: valor,
   premio_liquido: valor * 0.9, apolices_ativas: 7, vendas_realizadas: 3, cotacoes_realizadas: 20,
   renovacoes: 1, cancelamento_valor: 50, cancelamentos_qtd: 2, ...extra,
 });
@@ -113,5 +114,78 @@ describe('Produção Youse', () => {
     abrir('gestor', VAZIA, { status: 422, corpo: { detail: 'Um relatório do pacote foi alterado' } });
     await enviar();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Um relatório do pacote foi alterado'));
+  });
+
+  it('mostra meses do arquivo com selo, sem botões, traço nos nulos e quadro sem IOF', async () => {
+    const comArquivo: Producao = {
+      coletado_em: '2026-12-21T20:09:04Z',
+      meses: [
+        mes('2026-06-01', 1000, {
+          origem: 'arquivo',
+          coletado_em: null,
+          periodo_fim: '2026-06-30',
+          apolices_ativas: null,
+          cotacoes_realizadas: null,
+          premio_liquido: 900,
+          cancelamento_valor: 110,
+          cancelamento_liquido: 100,
+        }),
+        mes('2026-07-01', 2000),
+      ],
+      anos: [{
+        ...ANO,
+        premio_emitido: 3000,
+        premio_liquido: 2700,
+        apolices_ativas: 7,
+        cotacoes_realizadas: 20,
+      }],
+      previas: [],
+    };
+    abrir('gestor', comArquivo);
+
+    const tabela = await screen.findByRole('table', { name: /Produção Youse por mês em 2026/ });
+    const linhaArquivo = within(tabela).getByRole('row', { name: /jun\/26.*arquivo da Youse/ });
+    expect(within(linhaArquivo).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(linhaArquivo).getAllByText('—').length).toBeGreaterThanOrEqual(2);
+
+    const linhaPortal = within(tabela).getByRole('row', { name: /jul\/26/ });
+    expect(within(linhaPortal).getByRole('button', { name: 'Baixar vendas de jul/26' })).toBeInTheDocument();
+
+    const kpis = screen.getByRole('region', { name: 'Indicadores de 2026' });
+    expect(within(kpis).getByText('Soma só dos meses com cotações')).toBeInTheDocument();
+
+    const quadro = screen.getByRole('region', { name: /Meses do arquivo da Youse \(sem IOF\)/ });
+    expect(within(quadro).getByText(/sem separação por corretora/i)).toBeInTheDocument();
+    expect(within(quadro).getAllByText(/800,00/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('mostra traço nos KPIs do ano quando só há meses do arquivo', async () => {
+    const soArquivo: Producao = {
+      coletado_em: null,
+      meses: [
+        mes('2026-01-01', 1000, {
+          origem: 'arquivo',
+          coletado_em: null,
+          periodo_fim: '2026-01-31',
+          apolices_ativas: null,
+          cotacoes_realizadas: null,
+          premio_liquido: 900,
+          cancelamento_liquido: 100,
+        }),
+      ],
+      anos: [{
+        ...ANO,
+        meses: 1,
+        premio_emitido: 1000,
+        premio_liquido: 900,
+        apolices_ativas: null,
+        cotacoes_realizadas: null,
+      }],
+      previas: [],
+    };
+    abrir('gestor', soArquivo);
+    const kpis = await screen.findByRole('region', { name: 'Indicadores de 2026' });
+    expect(within(kpis).getAllByText('—')).toHaveLength(2);
+    expect(within(kpis).getAllByText('Não informado no arquivo')).toHaveLength(2);
   });
 });

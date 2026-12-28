@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from bot_youse_renda.contrato_crm import CARDS, LoteYouse
+from bot_youse_renda.contrato_crm import CARDS, LoteYouse, MesYouse
 from bot_youse_renda.rodada import meses_da_rodada, ultimo_dia
 from fastapi import HTTPException
 from sqlalchemy import Connection, Engine, create_engine, text
@@ -94,10 +94,28 @@ def _fechados(engine: Engine, tenant: UUID) -> set[date]:
                 text(
                     "SELECT competencia FROM producao_youse_mensal"
                     " WHERE tenant_id = :t AND situacao = 'ativo' AND fechado"
+                    " UNION"
+                    " SELECT competencia FROM producao_youse_arquivo WHERE tenant_id = :t"
                 ),
                 {"t": tenant},
             ).scalars()
         )
+
+
+def _do_arquivo(conn: Connection, tenant: UUID) -> set[date]:
+    return set(
+        conn.execute(
+            text("SELECT competencia FROM producao_youse_arquivo WHERE tenant_id = :t"),
+            {"t": tenant},
+        ).scalars()
+    )
+
+
+def _regras_mes(mes: MesYouse, do_arquivo: set[date]) -> list[str]:
+    regras = list(mes.regras_falhas)
+    if mes.competencia in do_arquivo and "mes_ja_veio_do_arquivo" not in regras:
+        regras.append("mes_ja_veio_do_arquivo")
+    return regras
 
 
 # --- coletor ---
@@ -234,6 +252,7 @@ def _registrar_falha(engine: Engine, tenant: UUID, codigo: str) -> None:
 def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
     """Regra 17. Vale o registro mais novo de cada mês, ativo ou prévia: um mês igual ao ativo
     ainda é novidade se há uma prévia depois dele a resolver, e vice-versa."""
+    do_arquivo = _do_arquivo(db.connection(), tenant)
     atuais = {
         r["competencia"]: dict(r)
         for r in db.execute(
@@ -253,7 +272,7 @@ def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
             "competencia": m.competencia,
             "periodo_fim": m.periodo_fim,
             "fechado": m.fechado,
-            "regras_falhas": m.regras_falhas,
+            "regras_falhas": _regras_mes(m, do_arquivo),
             "assessoria": lote.assessoria,
             **m.cards(),
         }
@@ -417,6 +436,8 @@ def _rodada(
         perdidos.update(faltaram)
         lote = _abrir(dados).lote  # confere os hashes e refaz a conferência
         falha = PERDIDO if perdidos else None  # o coletor só deixa passar perda de mês antigo
+        with engine.begin() as conn:
+            do_arquivo = _do_arquivo(conn, tenant)
         resultado = "ensaio" if dry_run else _gravar(engine, tenant, dados, lote, falha)
     return {
         "resultado": resultado,
@@ -424,8 +445,8 @@ def _rodada(
             {
                 "mes": f"{m.competencia:%Y-%m}",
                 "fechado": m.fechado,
-                "confere": not m.regras_falhas,
-                "motivos": m.regras_falhas,
+                "confere": not (motivos := _regras_mes(m, do_arquivo)),
+                "motivos": motivos,
             }
             for m in lote.meses
         ],

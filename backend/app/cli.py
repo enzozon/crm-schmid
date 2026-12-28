@@ -3,6 +3,7 @@ uv run python -m app.cli anonimizar-corretores  (retenção LGPD da carteira, sp
 uv run python -m app.cli anonimizar-producao  (segurado do prêmio aceito, 5 anos; spec 007).
 uv run python -m app.cli importar-producao <arquivo> --tenant <id>
 uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
+uv run python -m app.cli youse-arquivo-gravar <totais.json> --tenant <id> [--dry-run]  (spec 055)
 uv run python -m app.cli suhai-gravar <pacote.json> --tenant <id> [--dry-run]
     (spec 061; grava o pacote do leitor da Suhai; o ensaio confere e mostra só contagens)
 uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run]
@@ -109,6 +110,7 @@ from app.producao.schemas import (
     ResumoColeta,
 )
 from app.producao.youse import MAX_PACOTE, importar_pacote
+from app.producao.youse_arquivo import youse_arquivo_gravar_cli
 from app.producao.youse_coleta import youse_coleta_cli
 from app.robos.batimento import bater, proxima_do_timer
 from app.robos.catalogo import CATALOGO
@@ -1796,6 +1798,13 @@ def main(argv: list[str] | None = None) -> int:
     youse = comandos.add_parser("importar-youse", help="importa um pacote do coletor da Youse")
     youse.add_argument("arquivo", type=Path)
     youse.add_argument("--tenant", required=True, type=UUID)
+    youse_arq = comandos.add_parser(
+        "youse-arquivo-gravar",
+        help="grava totais mensais históricos da Youse vindos de arquivo (spec 055)",
+    )
+    youse_arq.add_argument("arquivo", type=Path)
+    youse_arq.add_argument("--tenant", required=True)
+    youse_arq.add_argument("--dry-run", action="store_true", help="confere e imprime, sem gravar")
     suhai = comandos.add_parser(
         "suhai-gravar", help="grava um pacote da produção da Suhai (spec 061)"
     )
@@ -2156,6 +2165,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.comando == "importar-youse":
         return importar_youse(args.arquivo, args.tenant)
+    if args.comando == "youse-arquivo-gravar":
+        return youse_arquivo_gravar_cli(
+            get_settings().migration_database_url, args.arquivo, args.tenant, args.dry_run
+        )
     if args.comando == "suhai-gravar":
         return suhai_gravar_cli(
             get_settings().migration_database_url, args.arquivo, args.tenant, args.dry_run
