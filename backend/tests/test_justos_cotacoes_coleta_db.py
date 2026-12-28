@@ -142,9 +142,9 @@ def test_mes_fechado_pronto_nao_e_relido_e_um_mes_passado_por_rodada(
     )
 
     assert cotacoes_coleta.rodar(owner_engine, time_a.tenant, time.monotonic() + 60) is True
-    # Fevereiro pronto nunca foi descoberto nem lido; março começou no dia 5; janeiro foi inteiro.
+    # Fevereiro pronto nunca foi descoberto nem lido; março, do dia 5 até ontem; janeiro, inteiro.
     assert descobertas_chamadas == [
-        (date(2026, 3, 5), date(2026, 3, 10)),
+        (date(2026, 3, 5), date(2026, 3, 9)),
         (date(2026, 1, 1), date(2026, 1, 31)),
     ]
     assert leituras_chamadas == {MAR: ["mar-antigo", "mar-novo"], JAN: ["jan-1"]}
@@ -179,8 +179,68 @@ def test_maximo_um_mes_passado_por_rodada(
     assert chamados == [MAR, FEV]  # janeiro fica para a próxima rodada
     chamados.clear()
     assert cotacoes_coleta.rodar(owner_engine, time_a.tenant, time.monotonic() + 60) is True
-    # Fevereiro completo foi pulado; março parte do dia da última leitura; agora lê janeiro.
-    assert chamados == [date(2026, 3, 10), JAN]
+    # Fevereiro completo foi pulado; março já foi descoberto até ontem; agora lê janeiro.
+    assert chamados == [JAN]
+
+
+def test_mes_que_sempre_falha_nao_segura_os_mais_antigos(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sem_pausa(monkeypatch)
+    monkeypatch.setattr(listas, "_sessao", lambda _p: None)
+    monkeypatch.setattr(listas, "ler_na_aba", lambda _s, leitor, **_: leitor(PaginaFalsa()))
+    tentados: list[date] = []
+
+    def fake_descobrir(
+        _p: Any, inicio: date, _fim: date, **_k: Any
+    ) -> list[tuple[str, str | None]]:
+        if inicio.month == 3:
+            return [("alfa", A)]
+        tentados.append(inicio)
+        raise FalhaLista("paginacao_incompleta")
+
+    monkeypatch.setattr(cotacoes_coleta, "descobrir", fake_descobrir)
+    monkeypatch.setattr(
+        cotacoes_coleta,
+        "ler_cotacoes",
+        lambda _p, slugs, meses, *_: {m: [Leitura(s, 3, 2, 1) for s in slugs[m]] for m in meses},
+    )
+    for dia in (
+        12,
+        13,
+        16,
+        17,
+    ):  # quinta, sexta, segunda e terça: o timer não roda no fim de semana
+        _fixar_agora(monkeypatch, datetime(2026, 3, dia, 14, 0, tzinfo=UTC))
+        assert cotacoes_coleta.rodar(owner_engine, time_a.tenant, time.monotonic() + 60) is False
+    assert sorted(tentados) == [JAN, JAN, FEV, FEV]
+
+
+def test_segunda_rodada_do_dia_rele_as_corretoras_sem_descobrir_de_novo(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixar_agora(monkeypatch)
+    _sem_pausa(monkeypatch)
+    monkeypatch.setattr(listas, "_sessao", lambda _p: None)
+    monkeypatch.setattr(listas, "ler_na_aba", lambda _s, leitor, **_: leitor(PaginaFalsa()))
+    monkeypatch.setattr(cotacoes_coleta, "METAS_DESDE", MAR)
+    descobertas: list[tuple[date, date]] = []
+    lidos: list[list[str]] = []
+
+    def fake_descobrir(_p: Any, inicio: date, fim: date, **_k: Any) -> list[tuple[str, str | None]]:
+        descobertas.append((inicio, fim))
+        return [("alfa", A)]
+
+    def fake_ler(_p: Any, slugs: Any, meses: Any, *_args: Any) -> dict[date, list[Leitura]]:
+        lidos.append(list(slugs[MAR]))
+        return {m: [Leitura(s, 3, 2, 1) for s in slugs[m]] for m in meses}
+
+    monkeypatch.setattr(cotacoes_coleta, "descobrir", fake_descobrir)
+    monkeypatch.setattr(cotacoes_coleta, "ler_cotacoes", fake_ler)
+    for _ in range(2):
+        assert cotacoes_coleta.rodar(owner_engine, time_a.tenant, time.monotonic() + 60) is True
+    assert descobertas == [(MAR, date(2026, 3, 9))]
+    assert lidos == [["alfa"], ["alfa"]]
 
 
 def test_soma_diferente_no_mes_fechado_deixa_incompleto_e_relido_na_proxima(

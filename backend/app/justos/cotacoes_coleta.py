@@ -2,7 +2,7 @@
 
 import time
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from playwright.sync_api import Error as PlaywrightError
@@ -66,20 +66,23 @@ def _planejar(
     )
     estados = {r.competencia: (r.incompleto, r.lida_em, r.tem_pendente) for r in linhas_meses}
     alvos: list[tuple[date, date, date]] = []
-    passado_escolhido = False
+    pendentes: list[date] = []
     for mes in candidatos:
         estado = estados.get(mes)
         if mes == mes_atual:
             ultima = estado[1].astimezone(FUSO).date() if estado else mes
             inicio = max(mes, min(ultima, hoje))
-            alvos.append((mes, inicio, hoje))
+            # só até ontem: cotação nova no meio da paginação derrubaria a descoberta
+            alvos.append((mes, inicio, hoje - timedelta(days=1)))
             continue
         pronto = estado is not None and not estado[0] and not estado[2]
-        if pronto:
-            continue
-        if not passado_escolhido:
-            alvos.append((mes, mes, fim_do_mes(mes)))
-            passado_escolhido = True
+        if not pronto:
+            pendentes.append(mes)
+    if pendentes:
+        # um por dia útil, em rodízio: mês que sempre falha não segura os mais antigos
+        dia_util = hoje.toordinal() // 7 * 5 + hoje.weekday()
+        mes = pendentes[dia_util % len(pendentes)]
+        alvos.append((mes, mes, fim_do_mes(mes)))
     if not alvos:
         return [], {}, {}
     meses_alvo = [m for m, _, _ in alvos]
@@ -133,6 +136,9 @@ def _coletar_na_aba(
         if time.monotonic() >= prazo:
             _registrar_falha(falhas, "sem_tempo")
             break
+        if inicio > fim:  # nada novo a descobrir; as corretoras já guardadas seguem lidas
+            descobertas[mes] = []
+            continue
         if idx > 0:
             pagina.wait_for_timeout(PAUSA_MS)
         try:
