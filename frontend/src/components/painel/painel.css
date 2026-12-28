@@ -24,3 +24,5 @@
   .painel-lista tbody tr td:nth-child(4) { grid-column: 1 / -1; color: var(--text-muted); }
   .painel-lista td[data-rotulo]::before { content: attr(data-rotulo) ' '; }
 }
+.painel-ver-todas { padding: 14px 18px; }
+.painel-ver-todas .btn { width: 100%; min-height: 44px; }

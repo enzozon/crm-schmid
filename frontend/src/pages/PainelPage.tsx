@@ -35,6 +35,23 @@ import { Link, useRouter } from '../router';
 import { formatarData, formatarDataHora } from '../utils/documentos';
 import { formatarInteiro } from '../utils/producaoFormat';
 
+const CELULAR = '(max-width: 640px)';
+
+function useCelular(): boolean {
+  const [celular, setCelular] = useState(
+    () => (typeof window.matchMedia === 'function' ? window.matchMedia(CELULAR).matches : false),
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(CELULAR);
+    const mudou = () => setCelular(mq.matches);
+    mudou();
+    mq.addEventListener('change', mudou);
+    return () => mq.removeEventListener('change', mudou);
+  }, []);
+  return celular;
+}
+
 function formatarDiaCurto(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (match) {
@@ -62,6 +79,8 @@ export function PainelPage() {
   const [dias, setDias] = useState<DiasPainel>(30);
   const [reloadKey, setReloadKey] = useState(0);
   const [forbidden, setForbidden] = useState(false);
+  const celular = useCelular();
+  const [mostrarTodas, setMostrarTodas] = useState(false);
 
   const [resumo, setResumo] = useState<PainelResumo | null>(null);
   const [acessosPorDia, setAcessosPorDia] = useState<PainelAcessosDia[]>([]);
@@ -261,9 +280,10 @@ export function PainelPage() {
   ] as const;
 
   const verLista = () => {
+    setMostrarTodas(true);
     const titulo = document.getElementById('ultimo-acesso-heading');
     titulo?.focus({ preventScroll: true });
-    titulo?.closest('section')?.scrollIntoView({ block: 'start' });
+    titulo?.closest('section')?.scrollIntoView?.({ block: 'start' });
   };
 
   const pendencias: ItemDecisao[] = [];
@@ -303,6 +323,9 @@ export function PainelPage() {
       ),
     });
   }
+
+  const recolhida = celular && !mostrarTodas && ultimoAcesso.length > 5;
+  const pessoasVisiveis = recolhida ? ultimoAcesso.slice(0, 5) : ultimoAcesso;
 
   return (
     <AppShell sectionTitle="Painel" wide>
@@ -469,7 +492,7 @@ export function PainelPage() {
                     </tr>
                   </thead>
                   <tbody role="rowgroup">
-                    {ultimoAcesso.map((item) => (
+                    {pessoasVisiveis.map((item) => (
                       <tr key={item.usuario_id} role="row">
                         <td role="cell">{item.nome}</td>
                         <td className="mono" role="cell">{item.email}</td>
@@ -493,6 +516,17 @@ export function PainelPage() {
                 </table>
               </div>
             )}
+            {recolhida ? (
+              <div className="painel-ver-todas">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setMostrarTodas(true)}
+                >
+                  Ver todas
+                </button>
+              </div>
+            ) : null}
           </section>
         </>
       ) : null}
