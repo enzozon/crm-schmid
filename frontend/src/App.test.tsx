@@ -60,7 +60,14 @@ describe('App — sessão e navegação', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Olá, Ana Gestora' })).toBeInTheDocument();
-    expect(await screen.findByText('API: ok')).toBeInTheDocument();
+    expect(await screen.findByText('Não consegui ler a produção do mês. Recarregue a página.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/health',
+        expect.objectContaining({ method: 'GET', credentials: 'include' }),
+      );
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(document.title).toBe('Início · CRM Schmid');
     expect(screen.getByRole('link', { name: 'Pular para o conteúdo principal' })).toHaveAttribute(
       'href',

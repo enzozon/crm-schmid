@@ -123,10 +123,17 @@ describe('InvitePage (/convite)', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe('/');
     });
-    expect(await screen.findByText('API: ok')).toBeInTheDocument();
+    expect(await screen.findByText('Schmid Corretora · Administrativo')).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'Olá, Carla Administrativa' }),
     ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:8000/health',
+        expect.objectContaining({ method: 'GET', credentials: 'include' }),
+      );
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:8000/auth/convites/aceitar',
