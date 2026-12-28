@@ -116,6 +116,10 @@ class ParDetalhado(Par):
     trava: Literal["sem_aceite", "enviado_por_fora", "divergencia_bloqueia"] | None = None
     enviado_por_fora_em: date | None = None
     historico: list[Historico]
+    # #550: preenchidos só para gestor e administrativo, em par ainda aberto
+    marca_ja_cadastrado: str | None = None
+    sondagem_descartada: bool = False
+    robo_sem_marca: bool = False
 
 
 class Aceite(BaseModel):
@@ -369,6 +373,9 @@ class ItemJaCadastrado(BaseModel):
 class DescartarJaCadastrado(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # a marca que o usuário viu (`marca_ja_cadastrado` do par), devolvida sem interpretar
+    marca: Annotated[str, StringConstraints(max_length=200)]
+
     motivo: Annotated[
         str,
         StringConstraints(
@@ -378,7 +385,7 @@ class DescartarJaCadastrado(BaseModel):
 
 
 class DescarteRecusado(BaseModel):
-    detail: Literal["sem_marca_ja_cadastrado", "execucao_em_andamento"]
+    detail: Literal["sem_marca_ja_cadastrado", "execucao_em_andamento", "marca_mudou"]
 
 
 class Acompanhamento(BaseModel):

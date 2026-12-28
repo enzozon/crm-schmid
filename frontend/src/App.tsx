@@ -78,6 +78,9 @@ const YousePage = lazyPage(() =>
 const SuhaiPage = lazyPage(() =>
   import('./pages/producao/SuhaiPage').then((m) => m.SuhaiPage),
 );
+const ConferenciaPage = lazyPage(() =>
+  import('./pages/producao/ConferenciaPage').then((m) => m.ConferenciaPage),
+);
 const FechamentoPage = lazyPage(() =>
   import('./pages/producao/FechamentoPage').then((m) => m.FechamentoPage),
 );
@@ -121,6 +124,9 @@ const ProducaoRamosInternosPage = lazyPage(() =>
   import('./pages/producao/ProducaoRamosInternosPage').then(
     (m) => m.ProducaoRamosInternosPage,
   ),
+);
+const TermosPage = lazyPage(() =>
+  import('./pages/TermosPage').then((m) => m.TermosPage),
 );
 const ProducaoRegioesPage = lazyPage(() =>
   import('./pages/producao/ProducaoRegioesPage').then((m) => m.ProducaoRegioesPage),
@@ -170,6 +176,8 @@ function AppRoutes() {
   if (location.pathname === '/convite') {
     return <InvitePage />;
   }
+
+  if (location.pathname === '/termos' || location.pathname === '/termos/') return <TermosPage />;
 
   if (status === 'loading') {
     return (
@@ -238,6 +246,7 @@ function AppRoutes() {
   if (alertasPath === '/producao/youse') return <YousePage />;
   if (alertasPath === '/producao/suhai') return <SuhaiPage />;
   if (alertasPath === '/producao/fechamento') return <FechamentoPage />;
+  if (alertasPath === '/producao/conferencia') return <ConferenciaPage />;
   if (alertasPath === '/producao/justos/corretoras') return <JustosCorretorasPage />;
   const fichaJustos = /^\/producao\/justos\/corretoras\/([^/]+)$/.exec(alertasPath);
   if (fichaJustos?.[1]) return <JustosCorretoraFichaPage corretorId={fichaJustos[1]} />;

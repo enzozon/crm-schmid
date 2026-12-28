@@ -143,7 +143,28 @@ def _coletas(db: Session, agora: datetime, papel: str) -> list[Rotina]:
         )
     if papel == "gestor":
         saida.append(_youse(db, agora))
+        saida.append(_ezze(db, agora))
     return saida
+
+
+def _ezze(db: Session, agora: datetime) -> Rotina:
+    r: Any = db.execute(
+        text("""
+        SELECT max(coletada_em) FILTER (WHERE situacao <> 'falha') AS boa,
+               max(coletada_em) AS tentativa,
+               (array_agg(situacao = 'falha'
+                          ORDER BY coletada_em DESC, gravada_em DESC))[1] AS erro,
+               bool_or(contagens ? 'automatica') AS agendada
+          FROM ezze_coletas
+    """)
+    ).one()
+    linha = _rotina(
+        agora, "coleta_ezze", "Coleta de produção · Ezze", r.boa, r.tentativa, bool(r.erro)
+    )
+    # Só gravação à mão: a agenda está desligada, não há atraso a medir.
+    if not r.agendada and r.boa is not None:
+        linha.situacao = "sem_prazo"
+    return linha
 
 
 def _youse(db: Session, agora: datetime) -> Rotina:

@@ -125,6 +125,19 @@ describe('Fechamento mensal', () => {
     expect(await botao()).toBeDisabled();
   });
 
+  it('diferença que cabe no arredondamento segue divergindo, com o valor à vista', async () => {
+    const producao = medida('producao', {
+      periodo: 'ano', produto: 'total', portal: '2003.00', crm: '2003.00', metas: null, segundo_calculo: '2000.00',
+      situacao: 'diverge', motivo: 'arredondamento_possivel',
+    });
+    abrir([{ ...justos([producao]), seguradora: 'bradesco' }]);
+    const linha = await screen.findByRole('row', { name: /Produção do ano, total/ });
+    expect(linha).toHaveTextContent('Diverge');
+    expect(linha).toHaveTextContent('a diferença cabe no arredondamento, mas isso não prova a causa.');
+    expect(linha).toHaveTextContent(/Arquivo: R\$\s3,00 a menos que o CRM/);
+    expect(await botao()).toBeDisabled();
+  });
+
   it('na recusa mostra o motivo e lê os números de novo', async () => {
     const detail = 'Os números mudaram. Confira de novo antes de marcar';
     const chamadas = abrir([justos([medida('emitida')])], { envio: { status: 409, corpo: { detail } } });

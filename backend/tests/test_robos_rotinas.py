@@ -332,3 +332,45 @@ def test_coleta_youse_nao_conta_fim_de_semana_nem_feriado(
     with Session(owner_engine) as db:
         assert _youse(db, datetime(2026, 12, 28, 9, tzinfo=FUSO)).situacao == "em_dia"
         assert _youse(db, datetime(2026, 12, 28, 17, tzinfo=FUSO)).situacao == "atrasada"
+
+
+def _coleta_ezze(
+    engine: Engine, tenant: uuid.UUID, horas: float, falha: str | None = None, agendada: bool = True
+) -> None:
+    _sql(
+        engine,
+        "INSERT INTO ezze_coletas (tenant_id, sha256, coletada_em, periodo_ini, periodo_fim,"
+        " situacao, falha, contagens) VALUES (:t, :s, now() - make_interval(secs => :seg),"
+        " current_date, current_date, :sit, :f, CAST(:c AS jsonb))",
+        t=tenant,
+        s=uuid.uuid4().hex * 2,
+        seg=horas * 3600,
+        sit="falha" if falha else "ok",
+        f=falha,
+        c='{"automatica": 1}' if agendada else "{}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("coletas", "situacao"),
+    [
+        ([], "sem_registro"),
+        ([(240, None, False)], "sem_prazo"),  # só à mão: a agenda está desligada
+        ([(1, None, True)], "em_dia"),
+        ([(240, None, True)], "atrasada"),
+        ([(30, None, True), (1, "erro_portal", True)], "com_erro"),
+        ([(30, "erro_portal", True), (1, None, True)], "em_dia"),
+    ],
+)
+def test_coleta_ezze(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    coletas: list[tuple[float, str | None, bool]],
+    situacao: str,
+) -> None:
+    a = equipe["gestor"]
+    for horas, falha, agendada in coletas:
+        _coleta_ezze(owner_engine, a.tenant, horas, falha, agendada)
+    x = _linhas(a)["coleta_ezze"]
+    assert (x["nome"], x["situacao"]) == ("Coleta de produção · Ezze", situacao)
+    assert (x["ultima_boa"] is None) == all(falha for _, falha, _ in coletas)

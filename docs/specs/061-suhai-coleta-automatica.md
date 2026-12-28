@@ -19,7 +19,7 @@ Trazer para o CRM a produção da Suhai por corretora, lida do portal sem trabal
 | Total para conferir | a mesma, agrupamento Status da proposta | só a soma de quantidade e de valor |
 | Vínculo | `POST api/corretor/getAll` (a mesma de `ler_suhai`) | código e CNPJ de pessoa jurídica, ou `pf-…` de pessoa física |
 
-1. **Códigos do corpo do painel:** agrupamento Corretor = 6, exibição Valores = 2, documento 1 ou 2 (Apólice ou Endosso), aglutinação 4; data de emissão. O código do agrupamento Status da proposta e os nomes dos campos da resposta dele ainda não foram registrados (parte 1).
+1. **Códigos do corpo do painel:** agrupamento Corretor = 6, exibição Valores = 2, documento 1 ou 2 (Apólice ou Endosso), aglutinação 4; data de emissão. A resposta do agrupamento Status da proposta traz `id`, `ds_Descricao`, `nr_Total` e `vl_Total` (visto em 28/12); falta registrar o código dele no corpo (parte 1). **Tem de ser data de emissão:** em novembro, por ela, só há "Emitida"; por data de transmissão entram também recusadas e canceladas, com valor.
 2. O leitor monta o resultado campo a campo (lista fechada). Resposta crua não vai para disco, log ou aviso.
 3. O cadastro da corretora no portal traz dados bancários, contatos e um segredo de cliente (`docs/portais/suhai.md`). Nada disso é copiado.
 4. `corretor/getAll` é pedido para `cd_TipoPessoa` **J e F**, cada um paginado até não vir `id_Corretor` novo. A página traz um número de itens diferente do pedido: não se conclui o fim pela página curta. O total lido tem de ser igual ao `count` do servidor, como `ler_suhai` já confere.
@@ -44,7 +44,7 @@ Trazer para o CRM a produção da Suhai por corretora, lida do portal sem trabal
 16. Além de `GET`, o leitor só deixa sair as chamadas da tabela de fontes e as que a tela faz para se montar (lista fechada, definida na parte 1).
 
 ### Conferência antes de gravar
-17. A soma do agrupamento Corretor é igual à do agrupamento Status da proposta, em quantidade e em valor (centavos), por mês e documento. Diferença **recusa a rodada** (`painel_nao_fecha`). Provado em 26/12 só para apólice em novembro; para endosso e outros meses, a parte 1 confere. A soma por Status é a de todas as linhas de status do mês e documento.
+17. A soma do agrupamento Corretor é igual à do agrupamento Status da proposta, em quantidade e em valor (centavos), por mês e documento. Diferença **recusa a rodada** (`painel_nao_fecha`). Provado para apólice (26/12) e para apólice e endosso (28/12), sempre em novembro; outro mês, a parte 1 confere. A soma por Status é a de todas as linhas de status do mês e documento.
 17a. Só o status "Emitida" (sem diferenciar maiúsculas nem espaços nas pontas) pode ter produção. Outro status com quantidade ou valor diferente de zero **recusa a rodada** (`status_desconhecido`), em apólice e endosso, mesmo com a soma fechando. É conferida antes das regras 17 e 18. O rótulo não vai para saída nem log.
 18. Painel vazio num mês e documento que já tem valor gravado: recusa (`portal_vazio`). Vale também quando todas as linhas vêm zeradas. Sem valor gravado, é mês sem produção.
 19. A rodada também é recusada se alguma chamada falhou, se a lista de corretoras chegou ao limite de páginas ou não bate com o `count`, se o código se repete no painel ou se um valor é ilegível. Rodada recusada não grava total nenhum; registra a coleta com o motivo e avisa. As regras 17, 17a, 18 e 19 não valem para o canário.
@@ -121,12 +121,11 @@ As duas com `tenant_id`, `ENABLE` e `FORCE` RLS e chaves estrangeiras. Valores n
 6. **Para o Enzo:** guardar por 5 anos, como na Ezze?
 8. **`portal_vazio` legítimo:** se o único endosso de um mês for cancelado de verdade, a regra 18 recusa toda rodada seguinte até o mês sair do período. Falta decidir como liberar depois de conferir no portal. **Trava:** ligar a agenda (parte 7).
 7. **Para o Enzo:** a Suhai entra nas Metas? Até o sim, fica fora.
-9. **Nomes reais do status no endosso:** só serão vistos na medição de 28/12. Até lá, qualquer nome fora de "Emitida" com produção recusa a rodada. **Trava:** nada.
 
 ## Depois (fora da versão 1)
 Detalhe de apólices (`proposta/getAll`) e endossos (`endosso/getAll`), com tabelas, rota e conferência próprias. Só se especifica depois de responder:
 1. O `vl_Premio` da apólice é prêmio líquido, ou inclui IOF?
-2. Por que as listas trazem mais itens que o painel (suspeita não provada: a data do filtro)?
+2. Apólice, por que a lista traz mais itens que o painel: a lista filtra pela data da proposta, mistura endossos e cancelamentos, e o painel conta pela emissão (28/12: 96 na lista sem endosso, 95 emitidas no painel por transmissão, 89 por emissão). A lista não mostra a data de emissão. Endosso: 14 na lista e 9 no painel, **sem explicação ainda**.
 3. O painel desconta todos os cancelamentos?
 
 ## Partes (até 1 dia cada)

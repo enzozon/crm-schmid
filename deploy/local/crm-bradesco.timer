@@ -1,10 +1,15 @@
-# Dias úteis às 09:00 e 14:00; Persistent roda no boot se o notebook estava desligado.
+# Segunda a sexta às 09:00 e 14:00. Do dia 28 ao dia 5, também no fim de semana e às 18:30, para
+# não perder a última posição do mês (spec 016). Nada depois disso: o CRM pode sair do ar às 19h.
+# Persistent roda no boot se o notebook estava desligado.
 [Unit]
 Description=CRM Schmid coleta do Bradesco
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 09:00
 OnCalendar=Mon..Fri *-*-* 14:00
+OnCalendar=Sat,Sun *-*-01..05,28..31 09:00
+OnCalendar=Sat,Sun *-*-01..05,28..31 14:00
+OnCalendar=*-*-01..05,28..31 18:30
 Persistent=true
 
 [Install]

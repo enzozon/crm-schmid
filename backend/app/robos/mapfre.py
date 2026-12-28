@@ -118,7 +118,9 @@ def fotografar_html(conteudo: str) -> bytes:
     with sync_playwright() as pw:
         navegador = pw.chromium.launch(headless=True)
         try:
-            contexto = navegador.new_context(viewport={"width": 900, "height": 700})
+            contexto = navegador.new_context(
+                viewport={"width": 900, "height": 700}, service_workers="block"
+            )
             contexto.route("**/*", lambda route: route.abort())
             pagina = contexto.new_page()
             pagina.set_content(conteudo)
@@ -141,7 +143,7 @@ def imagem_para_pdf(conteudo: bytes, mime: str) -> bytes:
     with sync_playwright() as pw:
         navegador = pw.chromium.launch(headless=True)
         try:
-            contexto = navegador.new_context()
+            contexto = navegador.new_context(service_workers="block")
             contexto.route("**/*", lambda route: route.abort())
             pagina = contexto.new_page()
             pagina.set_content(pagina_html)

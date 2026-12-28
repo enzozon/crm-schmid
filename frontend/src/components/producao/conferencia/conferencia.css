@@ -1,0 +1,132 @@
+/* Conferência de valores (spec 062). Cores do CRM; só os quatro estados do modelo são próprios. */
+.conf {
+  --conf-ok: var(--peca-ok);
+  --conf-ruim: var(--peca-ruim);
+  --conf-espera: var(--peca-espera);
+  --conf-no: #8c97a6;
+  --conf-card: var(--bg-surface);
+  --conf-linha: var(--border-hairline);
+  --conf-suave: var(--peca-suave);
+  max-width: 1160px;
+  margin: 0 auto;
+  font-size: 16px;
+  line-height: 1.4;
+}
+:root[data-theme='light'] .conf {
+  --conf-no: #8d949d;
+}
+.conf h1, .conf h2, .conf h3, .conf p { margin: 0; }
+.conf button { font: inherit; color: inherit; cursor: pointer; }
+.conf button:focus-visible, .conf select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.conf-suave { color: var(--conf-suave); }
+
+.conf-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.conf-topo h1 { font-size: 17px; font-weight: 600; }
+.conf-mes { position: relative; display: inline-flex; align-items: center; }
+.conf-mes select {
+  appearance: none; field-sizing: content; min-height: 44px; padding: 0 40px 0 16px; border: 1px solid var(--conf-linha); border-radius: 12px;
+  background: var(--conf-card); color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer;
+}
+.conf-mes select:hover { border-color: var(--border-subtle); }
+.conf-mes option { background: var(--bg-elevated); color: var(--text-primary); }
+.conf-mes svg { position: absolute; right: 14px; width: 16px; height: 16px; pointer-events: none; }
+
+.conf-grade { display: grid; gap: 24px; align-items: start; }
+.conf-coluna-principal { display: grid; gap: 20px; min-width: 0; }
+
+.conf-placar { display: flex; align-items: flex-end; gap: 12px; min-height: 75px; }
+.conf-placar > p { padding-bottom: 6px; font-size: 17px; line-height: 1.25; color: var(--conf-suave); }
+.conf-placar .conf-sem-numero { padding: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); }
+.conf-placar .conf-lendo {
+  align-self: center; padding: 0; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary);
+  animation: conf-respira 1.6s ease-in-out infinite;
+}
+@keyframes conf-respira { 50% { opacity: 0.45; } }
+
+.conf .peca-barra-caixa { margin-top: 16px; }
+.conf-resultado { display: grid; gap: 16px; }
+.conf-resultado:focus { outline: none; }
+
+.conf-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.conf .conf-botao {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px;
+  border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--conf-card); font-weight: 600;
+  transition: background-color 140ms ease, transform 160ms var(--ease-out);
+}
+.conf .conf-botao:hover:not(:disabled) { background: var(--bg-surface-hover); }
+.conf .conf-botao:active:not(:disabled) { transform: scale(0.97); }
+.conf .conf-botao:disabled { cursor: default; opacity: 0.6; }
+.conf .conf-botao-principal { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+.conf .conf-botao-principal:hover:not(:disabled) { background: var(--schmid-dourado-hover); }
+.conf-linha { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.conf-linha > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.conf-linha > span:last-child { white-space: nowrap; }
+.conf-linha small { display: block; font-size: 15px; color: var(--conf-suave); }
+.peca-sanfona-dentro .conf-linha > span:last-child { color: var(--conf-suave); }
+
+.conf-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 15px; color: var(--conf-suave); }
+.conf .conf-refazer { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; color: var(--text-primary); }
+.conf .conf-refazer:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.conf-lateral { min-width: 0; padding: 32px; border: 1px solid var(--conf-linha); border-radius: 24px; background: var(--conf-card); }
+.conf-lateral:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.conf-detalhe { display: grid; gap: 20px; }
+.conf-detalhe-topo { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-weight: 600; color: var(--conf-suave); }
+.conf .conf-fechar { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; border: 0; border-radius: 50%; background: none; color: var(--text-primary); }
+.conf .conf-fechar:hover { background: var(--bg-hover); }
+.conf-fechar svg { width: 20px; height: 20px; }
+.conf-detalhe h2 { margin-top: 4px; font-size: 27px; line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; text-wrap: balance; }
+.conf-detalhe h2 + p { margin-top: 8px; }
+.conf-caminho { position: relative; height: 112px; margin-bottom: 12px; }
+.conf-caminho svg { display: block; width: 100%; height: 100%; }
+.conf-caminho span { position: absolute; padding: 0 18px; font-size: 13px; font-weight: 500; transform: translateY(-50%); text-shadow: 0 0 3px var(--conf-card), 0 0 3px var(--conf-card); }
+.conf-pontos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.conf-pontos div:nth-child(2) { text-align: center; }
+.conf-pontos div:nth-child(3) { text-align: right; }
+.conf-pontos dt { font-size: 15px; color: var(--conf-suave); }
+.conf-pontos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.conf-pontos dd[data-ruim] { color: var(--conf-ruim); }
+.conf .conf-porque { margin-top: 8px; font-size: 15px; color: var(--conf-suave); }
+.conf-detalhe-corretoras { padding-top: 16px; border-top: 1px solid var(--conf-linha); }
+.conf-detalhe-corretoras h3 { margin-bottom: 4px; font-size: 16px; font-weight: 600; }
+.conf-detalhe-corretoras [role='alert'] { display: grid; justify-items: start; gap: 12px; }
+
+@media (min-width: 1180px) {
+  .conf-topo { margin-bottom: 28px; }
+  .conf-topo h1 { font-size: 20px; }
+  .conf-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 40px; }
+  .conf-grade[data-sozinha] { grid-template-columns: minmax(0, 720px); }
+  .conf-coluna-principal { gap: 28px; }
+  .conf-placar { min-height: 114px; }
+  .conf-placar > p { padding-bottom: 16px; font-size: 20px; }
+  .conf-placar .conf-sem-numero, .conf-placar .conf-lendo { font-size: 48px; }
+  .conf-caminho { height: 176px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conf *, .conf *::before { animation: none !important; transition: none !important; }
+}
+
+/* Ações e confirmação */
+.conf .conf-botao[data-larga] { width: 100%; min-height: 52px; border-radius: 16px; font-weight: 700; }
+.conf-feito .peca-glifo { color: var(--conf-ok); }
+.conf-feito { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 12px 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--conf-ok) 14%, transparent); font-weight: 600; color: var(--success-text); }
+.conf-acao-erro { flex-basis: 100%; order: 1; font-size: 15px; color: var(--error-text); }
+.peca-sanfona-dentro .conf-acoes { margin: 8px 0 6px; }
+.conf-previa:focus { outline: none; }
+.conf-previa { display: grid; gap: 18px; }
+.conf-previa .alert { font-size: 15px; }
+.conf-previa h3 { font-size: 16px; font-weight: 600; }
+.conf-antes-depois { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 12px; margin: 0; }
+.conf-antes-depois dt { font-size: 15px; color: var(--conf-suave); }
+.conf-antes-depois dd { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.conf-antes-depois div:last-child { text-align: right; }
+.conf-meses { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.conf-meses caption { padding-bottom: 6px; text-align: left; font-size: 16px; font-weight: 600; }
+.conf-meses th, .conf-meses td { padding: 8px 0 8px 10px; border-top: 1px solid var(--conf-linha); text-align: right; font-weight: 500; vertical-align: top; }
+.conf-meses thead th { border: 0; padding-block: 2px; color: var(--conf-suave); }
+.conf-meses th:first-child { padding-left: 0; text-align: left; }
+.conf-meses strong { display: block; font-size: 13px; font-weight: 700; color: var(--warn-text); }
+.conf-fecha { display: grid; gap: 6px; }
+.conf-fecha label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.conf-fecha input { width: 20px; height: 20px; accent-color: var(--accent); }

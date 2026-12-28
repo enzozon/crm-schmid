@@ -570,7 +570,7 @@ export function ProducaoEscolhaPage() {
         </article>
       </div>
 
-      {/* O comercial só tem fechamento quando é o titular da Justos. */}
+      {/* O comercial só tem fechamento e conferência quando é o titular da Justos. */}
       <div className="row-actions" style={{ marginTop: '16px' }}>
         {podeVerYouse(user?.papel) ? (
           <Link to="/producao/youse" className="btn btn-secondary btn-sm">
@@ -583,9 +583,14 @@ export function ProducaoEscolhaPage() {
           </Link>
         ) : null}
         {user && (user.papel !== 'comercial' || justos.status === 'ok') ? (
-          <Link to="/producao/fechamento" className="btn btn-secondary btn-sm">
-            Abrir fechamento mensal →
-          </Link>
+          <>
+            <Link to="/producao/conferencia" className="btn btn-secondary btn-sm">
+              Abrir conferência de valores →
+            </Link>
+            <Link to="/producao/fechamento" className="btn btn-secondary btn-sm">
+              Abrir fechamento mensal →
+            </Link>
+          </>
         ) : null}
       </div>
     </AppShell>

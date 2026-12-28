@@ -129,10 +129,10 @@ def conteudo(
 
 
 def ler(tenant: UUID, sha256: str) -> bytes | None:
-    """O arquivo da prova, ou None se ele não existe ou não é mais o que foi gravado."""
+    """O arquivo da prova, ou None se ele não existe, não abre ou não é mais o que foi gravado."""
     try:
         dados = (raiz_provas() / str(tenant) / f"{sha256}.json").read_bytes()
-    except FileNotFoundError:
+    except OSError:
         return None
     return dados if hashlib.sha256(dados).hexdigest() == sha256 else None
 
