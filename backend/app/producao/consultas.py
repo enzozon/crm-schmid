@@ -127,9 +127,9 @@ def referencias(db: Session) -> s.ReferenciasProducao:
         for r in ativos
         if r["fonte"] == "premio_aceito_xls"
     ]
-    return s.ReferenciasProducao(
-        mapa=mapa, bi=bi, premio=premio, atual=next(iter(mapa or bi), None)
-    )
+    # O corte mais novo entre as duas fontes; no mesmo dia vale o Mapa, que vem primeiro.
+    atual = max([*mapa, *bi], key=lambda r: r.referencia, default=None)
+    return s.ReferenciasProducao(mapa=mapa, bi=bi, premio=premio, atual=atual)
 
 
 def contexto(
