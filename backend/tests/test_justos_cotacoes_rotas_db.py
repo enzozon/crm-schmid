@@ -356,6 +356,39 @@ def test_so_quem_nao_tem_cadastro_na_justos_nao_impede_o_mes_completo(
     assert "solta" not in str(r)
 
 
+def test_quem_cotou_em_outro_mes_e_zerou_neste_sai_sem_cotacao(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    for nome, documento in (("Alfa", A), ("Beta", B), ("Gama", C)):
+        cadastrar(owner_engine, time_a, nome, documento)
+    cotacoes(owner_engine, time_a, ("alfa", A, 3, DEPOIS))
+    producao(owner_engine, time_a, (A, 1))
+    sql(
+        owner_engine,
+        "INSERT INTO justos_cotacoes_meses(tenant_id,competencia,lida_em,incompleto,"
+        "tem_sem_ligacao) VALUES(:t,'2026-01-01',:em,false,false)",
+        t=time_a.tenant, em=DEPOIS,
+    )  # fmt: skip
+    sql(
+        owner_engine,
+        "INSERT INTO justos_cotacoes(tenant_id,competencia,slug,documento,total,lida_em)"
+        " VALUES(:t,'2026-01-01','beta',:d,2,:em)",
+        t=time_a.tenant, d=B, em=DEPOIS,
+    )  # fmt: skip
+    for quem in ("editor", "davi"):
+        r = ler(time_a, quem)
+        assert (r["completo"], nomes(r)["sem_cotacao"]) == (True, ["Beta"])
+        assert [(i["cotacoes"], i["conversao_bp"]) for i in r["sem_cotacao"]] == [(0, None)]
+        assert r["sem_cotacao"][0]["lida_em"]
+        assert motivos(r) == {"Gama": "sem_cadastro_na_justos"}  # nunca apareceu em mês nenhum
+    # Mês incompleto ou com cadastro solto que cotou não prova o zero.
+    sql(owner_engine, "UPDATE justos_cotacoes_meses SET tem_sem_ligacao=true")
+    assert motivos(ler(time_a, "editor"))["Beta"] == "sem_ligacao"
+    sql(owner_engine, "UPDATE justos_cotacoes_meses SET tem_sem_ligacao=false,incompleto=true")
+    r = ler(time_a, "editor")
+    assert (nomes(r)["sem_cotacao"], "Beta" in motivos(r)) == ([], True)
+
+
 def test_quem_emitiu_sem_cadastro_na_lista_lida_deixa_o_mes_incompleto(
     time_a: Time, owner_engine: Engine
 ) -> None:

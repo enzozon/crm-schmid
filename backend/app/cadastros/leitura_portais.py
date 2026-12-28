@@ -309,6 +309,22 @@ def _renda_justos(engine: Engine, tenant: UUID, prazo: float) -> bool:
         return False
 
 
+def _cotacoes_justos(engine: Engine, tenant: UUID, prazo: float) -> None:
+    """Lê cotações na aba já logada; falha ou falta de tempo nunca muda a renda nem as listas."""
+    from app.justos import cotacoes_coleta
+
+    if not _cabe(prazo):
+        print(f"justos_cotacoes: pulada {SEM_TEMPO}")
+        return
+    try:
+        with _cortar_em(_resta(prazo)):
+            cotacoes_coleta.rodar(engine, tenant, prazo)
+    except _FimDoPrazo:
+        print(f"justos_cotacoes: {SEM_TEMPO}")
+    except Exception:  # noqa: BLE001 — falha aqui nunca muda a renda nem vaza dado do portal
+        print("justos_cotacoes: erro_inesperado")
+
+
 def leitura_portais_cli(
     url: str | None, tenant: str, seguradoras: list[str] | None, dry_run: bool
 ) -> int:
@@ -378,6 +394,8 @@ def leitura_portais_cli(
                 print(f"{seguradora}: {situacao} {motivo_falha or ''} {lp.payload_log(contagem)}")
             if com_justos:
                 justos_ok = _renda_justos(engine, tenant_id, prazo)
+                if justos_ok:
+                    _cotacoes_justos(engine, tenant_id, prazo)
         lidas = all(s in ("concluida", "freio") for s, _ in resultados.values())
         if not dry_run:
             from app.robos.batimento import bater, proxima_do_timer
