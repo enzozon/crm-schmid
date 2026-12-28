@@ -28,7 +28,12 @@ const COM_DADOS: Producao = {
 };
 const VAZIA: Producao = { coletado_em: null, meses: [], anos: [], previas: [] };
 
-function abrir(papel: string, inicial: Producao, envio: { status: number; corpo: unknown } = { status: 200, corpo: {} }) {
+function abrir(
+  papel: string,
+  inicial: Producao,
+  envio: { status: number; corpo: unknown } = { status: 200, corpo: {} },
+  coletas?: components['schemas']['ColetaYouse'][],
+) {
   let atual = inicial;
   const chamadas: string[] = [];
   const json = (corpo: unknown, status = 200) =>
@@ -38,7 +43,7 @@ function abrir(papel: string, inicial: Producao, envio: { status: number; corpo:
     chamadas.push(`${opcoes?.method ?? 'GET'} ${new URL(url).pathname}`);
     if (url.endsWith('/auth/me')) return json({ id: 'u', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel });
     if (url.endsWith('/producao/youse/coletas')) {
-      if (opcoes?.method !== 'POST') return json([{
+      if (opcoes?.method !== 'POST') return json(coletas ?? [{
         id: 'c1', coletado_em: '2026-12-21T20:09:04Z', importado_em: '2026-12-22T12:00:00Z', importado_por: 'Pessoa Teste',
         meses: [{ id: 'mes-2026-11-01', competencia: '2026-11-01', situacao: 'ativo', regras_falhas: [] }],
       }]);
@@ -187,5 +192,79 @@ describe('Produção Youse', () => {
     const kpis = await screen.findByRole('region', { name: 'Indicadores de 2026' });
     expect(within(kpis).getAllByText('—')).toHaveLength(2);
     expect(within(kpis).getAllByText('Não informado no arquivo')).toHaveLength(2);
+  });
+
+  it('trata mes_ja_veio_do_arquivo sozinho sem alerta e com outra regra como não conferiu', async () => {
+    const previas: Producao['previas'] = [
+      {
+        id: 'p-so-arquivo',
+        competencia: '2026-06-01',
+        periodo_fim: '2026-06-30',
+        coletado_em: '2026-12-21T20:09:04Z',
+        regras_falhas: ['mes_ja_veio_do_arquivo'],
+      },
+      {
+        id: 'p-com-outra',
+        competencia: '2026-05-01',
+        periodo_fim: '2026-05-31',
+        coletado_em: '2026-12-21T20:09:04Z',
+        regras_falhas: ['renovacoes_x_csv', 'mes_ja_veio_do_arquivo'],
+      },
+    ];
+    const coletas: components['schemas']['ColetaYouse'][] = [
+      {
+        id: 'c1',
+        coletado_em: '2026-12-21T20:09:04Z',
+        importado_em: '2026-12-22T12:00:00Z',
+        importado_por: 'Pessoa Teste',
+        meses: [
+          {
+            id: 'm1',
+            competencia: '2026-06-01',
+            situacao: 'previa',
+            regras_falhas: ['mes_ja_veio_do_arquivo'],
+          },
+          {
+            id: 'm2',
+            competencia: '2026-05-01',
+            situacao: 'previa',
+            regras_falhas: ['renovacoes_x_csv', 'mes_ja_veio_do_arquivo'],
+          },
+        ],
+      },
+    ];
+    abrir('gestor', { ...COM_DADOS, previas }, {
+      status: 200,
+      corpo: {
+        repetida: false,
+        coletado_em: '2026-12-21T20:09:04Z',
+        meses: [
+          { id: 'a', competencia: '2026-11-01', situacao: 'ativo', regras_falhas: [] },
+          { id: 'b', competencia: '2026-06-01', situacao: 'previa', regras_falhas: ['mes_ja_veio_do_arquivo'] },
+        ],
+      },
+    }, coletas);
+
+    const avisoSoArquivo = (await screen.findByText(/jun\/26 já veio do arquivo da Youse; a coleta do portal ficou só guardada/)).closest('.alert');
+    expect(avisoSoArquivo).not.toHaveClass('alert-warn');
+    expect(avisoSoArquivo).not.toHaveTextContent('não conferiu');
+    expect(avisoSoArquivo).not.toHaveTextContent('não foi publicado');
+
+    const avisoComOutra = screen.getByText(/mai\/26 não conferiu/).closest('.alert');
+    expect(avisoComOutra).toHaveClass('alert-warn');
+    expect(avisoComOutra).toHaveTextContent('Regras: renovacoes_x_csv.');
+    expect(avisoComOutra).not.toHaveTextContent('mes_ja_veio_do_arquivo');
+
+    const badgeSoArquivo = screen.getByText(/jun\/26 · só guardada/);
+    expect(badgeSoArquivo).toHaveClass('badge-neutral');
+    expect(badgeSoArquivo).not.toHaveClass('badge-warn');
+
+    const badgeComOutra = screen.getByText(/mai\/26 · não conferiu/);
+    expect(badgeComOutra).toHaveClass('badge-warn');
+
+    await enviar();
+    const resumo = await screen.findByText(/Pacote importado:/);
+    expect(resumo).toHaveTextContent(/1 mês já veio do arquivo da Youse e ficou só guardado/);
+    expect(resumo).not.toHaveTextContent(/não conferi/);
   });
 });

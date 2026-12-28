@@ -326,8 +326,85 @@ def test_youse_coleta_nao_repete_aviso_nem_pede_mes_antigo_do_arquivo(
     saida2 = json.loads(capsys.readouterr().out)
     assert saida2["resultado"] == "sem_novidade"
     assert _contar(owner_engine, "producao_youse_coletas") == 1
-    assert len([t for t in enviados if "mes_ja_veio_do_arquivo" in t]) == 1
+    assert not any("mes_ja_veio_do_arquivo" in t for t in enviados)
     assert not any("2026-07" in t for t in enviados)
+
+
+def test_previa_anterior_ao_arquivo_sai_de_previas_e_aviso_com_outra_regra(
+    time_a: Time,
+    owner_engine: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    hoje_fixo: None,
+) -> None:
+    gestor = time_a.cliente("gestor")
+    # 1) Prévia coletada ANTES da gravação do arquivo aparece em previas.
+    r1 = gestor.post(
+        "/producao/youse/coletas",
+        files={"arquivo": ("antes.zip", pacote(mes(OUT, confere=False), idade=120))},
+    )
+    assert r1.status_code == 200, r1.text
+    assert [p["regras_falhas"] for p in gestor.get("/producao/youse").json()["previas"]] == [
+        ["renovacoes_x_csv"]
+    ]
+
+    # 2) Ao gravar o arquivo para o mesmo mês, a prévia anterior ao arquivo não aparece mais.
+    assert _rodar_cli(tmp_path, time_a.tenant, {"meses": [_mes_json(OUT)]}, capsys)[0] == 0
+    assert gestor.get("/producao/youse").json()["previas"] == []
+
+    # 3) Coleta posterior ao arquivo que também falha em outra regra mantém previas com ambas.
+    r2 = gestor.post(
+        "/producao/youse/coletas",
+        files={"arquivo": ("depois_falha.zip", pacote(mes(OUT, confere=False), idade=60))},
+    )
+    assert r2.status_code == 200, r2.text
+    assert gestor.get("/producao/youse").json()["previas"][0]["regras_falhas"] == [
+        "renovacoes_x_csv",
+        "mes_ja_veio_do_arquivo",
+    ]
+
+    # 4) Coleta posterior ao arquivo sem outras falhas mostra só mes_ja_veio_do_arquivo.
+    r3 = gestor.post(
+        "/producao/youse/coletas",
+        files={"arquivo": ("depois_ok.zip", pacote(mes(OUT), idade=30))},
+    )
+    assert r3.status_code == 200, r3.text
+    assert gestor.get("/producao/youse").json()["previas"][0]["regras_falhas"] == [
+        "mes_ja_veio_do_arquivo"
+    ]
+
+    # 5) Aviso youse_coleta_nao_confere: ignora mes_ja_veio_do_arquivo, mas avisa outras regras.
+    enviados: list[str] = []
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(avisos, "enviar", lambda texto, *_: enviados.append(texto) or True)
+
+    gravador._avisar_rodada(
+        owner_engine,
+        time_a.tenant,
+        {
+            "resultado": "importada",
+            "meses": [
+                {
+                    "mes": "2026-10",
+                    "fechado": True,
+                    "confere": False,
+                    "motivos": ["mes_ja_veio_do_arquivo"],
+                },
+                {
+                    "mes": "2026-11",
+                    "fechado": True,
+                    "confere": False,
+                    "motivos": ["renovacoes_x_csv", "mes_ja_veio_do_arquivo"],
+                },
+            ],
+            "perdidos": {},
+        },
+    )
+    assert len(enviados) == 1
+    assert "2026-11: renovacoes_x_csv" in enviados[0]
+    assert "mes_ja_veio_do_arquivo" not in enviados[0]
 
 
 # --- GET /producao/youse, conferências e isolamento ---
@@ -494,7 +571,7 @@ def test_delete_update_e_truncate_recusados(
         conn.execute(text(comando))
 
 
-def test_migracao_0124_sobe_desce_e_sobe_e_recusa_com_dados(
+def test_migracao_0125_sobe_desce_e_sobe_e_recusa_com_dados(
     time_a: Time,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -507,11 +584,11 @@ def test_migracao_0124_sobe_desce_e_sobe_e_recusa_com_dados(
 
     assert _rodar_cli(tmp_path, time_a.tenant, {"meses": [_mes_json(JAN)]}, capsys)[0] == 0
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
-    recusa = alembic("downgrade", "0123")
-    assert recusa.returncode != 0 and "0124 recusado" in recusa.stderr
+    recusa = alembic("downgrade", "0124")
+    assert recusa.returncode != 0 and "0125 recusado" in recusa.stderr
 
     monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
-    desce = alembic("downgrade", "0123")
+    desce = alembic("downgrade", "0124")
     assert desce.returncode == 0, desce.stderr
     sobe = alembic("upgrade", "head")
     assert sobe.returncode == 0, sobe.stderr

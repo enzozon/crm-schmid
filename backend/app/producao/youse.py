@@ -313,6 +313,9 @@ def consultar(db: DbDep, usuario: GestorDep) -> ProducaoYouse:
               AND NOT EXISTS (SELECT 1 FROM producao_youse_mensal a
                    WHERE a.tenant_id = p.tenant_id AND a.competencia = p.competencia
                      AND a.situacao = 'ativo' AND a.coletado_em >= p.coletado_em)
+              AND (p.regras_falhas @> '["mes_ja_veio_do_arquivo"]'::jsonb
+                   OR NOT EXISTS (SELECT 1 FROM producao_youse_arquivo arq
+                        WHERE arq.tenant_id = p.tenant_id AND arq.competencia = p.competencia))
             ORDER BY p.competencia, p.coletado_em DESC""",
         t=usuario.tenant_id,
     )

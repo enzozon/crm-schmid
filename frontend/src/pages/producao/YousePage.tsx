@@ -34,11 +34,22 @@ const INDICADORES: { chave: Indicador; rotulo: string; dinheiro?: boolean; nota?
   { chave: 'cotacoes_realizadas', rotulo: 'Cotações realizadas' },
   { chave: 'apolices_ativas', rotulo: 'Apólices ativas', nota: 'No último mês' },
 ];
+const REGRA_ARQUIVO = 'mes_ja_veio_do_arquivo';
+const soArquivo = (regras: string[]) => regras.length === 1 && regras[0] === REGRA_ARQUIVO;
+const outrasRegras = (regras: string[]) => regras.filter((r) => r !== REGRA_ARQUIVO);
+
 const SITUACAO: Record<Situacao, { rotulo: string; classe: string }> = {
   ativo: { rotulo: 'em uso', classe: 'badge-success' },
   previa: { rotulo: 'não conferiu', classe: 'badge-warn' },
   substituido: { rotulo: 'histórico', classe: 'badge-neutral' },
 };
+
+function situacaoDoMes(m: Coleta['meses'][number]): { rotulo: string; classe: string } {
+  if (m.situacao === 'previa' && soArquivo(m.regras_falhas)) {
+    return { rotulo: 'só guardada', classe: 'badge-neutral' };
+  }
+  return SITUACAO[m.situacao];
+}
 const RELATORIOS = ['vendas', 'cancelamentos'] as const;
 
 const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -54,8 +65,23 @@ function textoAviso(mes: Mes, aviso: string): string {
 function textoImportacao(r: Importacao): string {
   if (r.repetida) return 'Este pacote já tinha sido importado. Nada mudou.';
   const n = (s: Situacao) => r.meses.filter((m) => m.situacao === s).length;
+  const nNaoConferiu = r.meses.filter(
+    (m) => m.situacao === 'previa' && !soArquivo(m.regras_falhas),
+  ).length;
+  const nSoArquivo = r.meses.filter(
+    (m) => m.situacao === 'previa' && soArquivo(m.regras_falhas),
+  ).length;
   const partes = [contar(n('ativo'), 'mês publicado', 'meses publicados')];
-  if (n('previa')) partes.push(contar(n('previa'), 'mês não conferiu', 'meses não conferiram'));
+  if (nNaoConferiu) partes.push(contar(nNaoConferiu, 'mês não conferiu', 'meses não conferiram'));
+  if (nSoArquivo) {
+    partes.push(
+      contar(
+        nSoArquivo,
+        'mês já veio do arquivo da Youse e ficou só guardado',
+        'meses já vieram do arquivo da Youse e ficaram só guardados',
+      ),
+    );
+  }
   if (n('substituido')) {
     partes.push(`${contar(n('substituido'), 'mês guardado', 'meses guardados')} só no histórico, porque o mês em uso é mais novo ou mais completo`);
   }
@@ -261,11 +287,14 @@ function Catalogo({ coletas }: { coletas: Coleta[] }) {
                 <td>{c.importado_por}</td>
                 <td>
                   <div className="row-actions">
-                    {c.meses.map((m) => (
-                      <span key={m.id} className={`badge ${SITUACAO[m.situacao].classe}`}>
-                        {formatarCompetencia(m.competencia)} · {SITUACAO[m.situacao].rotulo}
-                      </span>
-                    ))}
+                    {c.meses.map((m) => {
+                      const badge = situacaoDoMes(m);
+                      return (
+                        <span key={m.id} className={`badge ${badge.classe}`}>
+                          {formatarCompetencia(m.competencia)} · {badge.rotulo}
+                        </span>
+                      );
+                    })}
                   </div>
                 </td>
               </tr>
@@ -399,12 +428,21 @@ export function YousePage() {
       {!dados && !erroLeitura ? <ProducaoSkeleton label="Carregando a produção Youse…" /> : null}
 
       {dados?.previas.map((p) => (
-        <div key={p.id} className="alert alert-warn" role="status" style={{ marginBottom: '16px' }}>
-          <span>
-            {formatarCompetencia(p.competencia)} não conferiu na coleta de {formatarDataHora(p.coletado_em)} e não foi
-            publicado. Regras: {p.regras_falhas.join(', ')}.
-          </span>
-        </div>
+        soArquivo(p.regras_falhas) ? (
+          <div key={p.id} className="alert youse-previa-arquivo" role="status" style={{ marginBottom: '16px' }}>
+            <span>
+              {formatarCompetencia(p.competencia)} já veio do arquivo da Youse; a coleta do portal ficou só guardada
+              (coleta de {formatarDataHora(p.coletado_em)}).
+            </span>
+          </div>
+        ) : (
+          <div key={p.id} className="alert alert-warn" role="status" style={{ marginBottom: '16px' }}>
+            <span>
+              {formatarCompetencia(p.competencia)} não conferiu na coleta de {formatarDataHora(p.coletado_em)} e não foi
+              publicado. Regras: {outrasRegras(p.regras_falhas).join(', ')}.
+            </span>
+          </div>
+        )
       ))}
       {dados && !ano ? (
         <ProducaoVazio titulo="Nenhum mês importado"

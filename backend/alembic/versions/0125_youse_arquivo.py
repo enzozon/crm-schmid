@@ -1,7 +1,7 @@
 """Produção Youse vinda de arquivo da seguradora (spec 055, #586).
 
-Revision ID: 0124
-Revises: 0123
+Revision ID: 0125
+Revises: 0124
 Create Date: 2026-12-28
 
 - producao_youse_arquivo: uma linha por tenant e competência, só totais (sem apólice, segurado ou
@@ -17,8 +17,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "0124"
-down_revision = "0123"
+revision = "0125"
+down_revision = "0124"
 branch_labels = None
 depends_on = None
 
@@ -67,7 +67,7 @@ def downgrade() -> None:
     com_dados = op.get_bind().scalar(text(f"SELECT EXISTS (SELECT 1 FROM {TABELA})"))
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0124 recusado: apagaria os meses da Youse importados do arquivo"
+            "Downgrade da 0125 recusado: apagaria os meses da Youse importados do arquivo"
             " (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     op.execute(f"DROP TABLE {TABELA}")

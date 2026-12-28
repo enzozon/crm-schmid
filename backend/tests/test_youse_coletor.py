@@ -571,3 +571,25 @@ def test_tela_lenta_no_login(
     portal.extra_login = "<style>form { display: none }</style>"
     assert rodar(PRINCIPAIS, "--pode-entrar")["codigo"] == "tela_lenta"
     assert portal.envios == 0
+
+
+def test_nao_conferem_ignora_regra_unica_mes_ja_veio_do_arquivo(
+    rodar: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    so_arquivo = mes(ANTERIOR, confere=False)[0].model_copy(
+        update={"regras_falhas": ["mes_ja_veio_do_arquivo"]}
+    )
+    mista = mes(CORRENTE, confere=False)[0].model_copy(
+        update={
+            "periodo_fim": ultimo_dia(),
+            "fechado": False,
+            "regras_falhas": ["renovacoes_x_csv", "mes_ja_veio_do_arquivo"],
+        }
+    )
+    respostas = iter([so_arquivo, mista])
+    monkeypatch.setattr(coletor, "_coletar_mes", lambda *_: next(respostas))
+    monkeypatch.setattr(coletor, "ler_assessoria", lambda *_: "ASSESSORIA FICTICIA")
+    monkeypatch.setattr(coletor, "gravar_pacote", lambda *_: None)
+    saida = rodar(PRINCIPAIS)
+    assert saida["codigo"] == "ok"
+    assert saida["nao_conferem"] == {f"{CORRENTE:%Y-%m}": ["renovacoes_x_csv"]}

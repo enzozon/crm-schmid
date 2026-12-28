@@ -29,7 +29,7 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar cada 
 | `producao_youse_relatorios` | o CSV original, chave (tenant, coleta, SHA-256), e o registro da exclusão | gestor | gestor |
 | `producao_youse_arquivo` | totais mensais vindos de arquivo da Youse (só totais, sem apólice/segurado/corretora) | gestor | operador (`crm_owner`) |
 
-Todas com `ENABLE` e `FORCE` RLS por tenant. Migrações 0092 e 0124, reversíveis; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
+Todas com `ENABLE` e `FORCE` RLS por tenant. Migrações 0092 e 0125, reversíveis; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`.
 
 ## Contrato da API
 | Método | Rota | Permissão | Resposta | Erros |
@@ -42,7 +42,7 @@ Todas com `ENABLE` e `FORCE` RLS por tenant. Migrações 0092 e 0124, reversíve
 
 Operador:
 - `python -m app.cli importar-youse PACOTE.zip --tenant T`. Sai 0 (publicado), 5 (repetido), 6 (algum mês em prévia), 1 (recusado) ou 2 (configuração).
-- `python -m app.cli youse-arquivo-gravar TOTAIS.json --tenant T [--dry-run]`. Recebe JSON estrito (`arquivo_sha256` opcional e `meses[]` com competência encerrada e os 8 totais não negativos: `vendas_qtd`, `vendas_parcela`, `vendas_total`, `vendas_liquido`, `renovacoes`, `cancelamentos_qtd`, `cancelamento_total`, `cancelamento_liquido`). Sai 0 (gravado/repetido/ensaio), 1 (recusado por contrato, valor diferente ou mês já ativo no portal) ou 2 (configuração).
+- `python -m app.cli youse-arquivo-gravar TOTAIS.json --tenant T [--dry-run]`. Recebe JSON estrito (`arquivo_sha256` opcional e `meses[]` com competência encerrada e os 8 totais não negativos: `vendas_qtd`, `vendas_parcela`, `vendas_total`, `vendas_liquido`, `renovacoes`, `cancelamentos_qtd`, `cancelamento_total`, `cancelamento_liquido`). Os quatro campos de vendas (`vendas_qtd`, `vendas_parcela`, `vendas_total`, `vendas_liquido`) contam só `"Venda nova"`, sem renovação, como no portal (`renovacoes` entra separado). Sai 0 (gravado/repetido/ensaio), 1 (recusado por contrato, valor diferente ou mês já ativo no portal) ou 2 (configuração).
 
 `GET /producao/youse` devolve `origem` (`"portal"` ou `"arquivo"`) e `cancelamento_liquido` (nulo no portal) em cada mês; meses do arquivo não entram em `GET /producao/youse/coletas` nem têm CSV para baixar.
 

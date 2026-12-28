@@ -65,6 +65,12 @@ class FalhaArquivoYouse(Exception):
 
 
 class MesArquivoYouse(BaseModel):
+    """Totais mensais do arquivo da Youse.
+
+    `vendas_qtd`, `vendas_parcela`, `vendas_total` e `vendas_liquido` contam só "Venda nova", sem
+    renovação, como no portal (`renovacoes` vem separado).
+    """
+
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     competencia: date

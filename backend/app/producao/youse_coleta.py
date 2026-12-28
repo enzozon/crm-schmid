@@ -361,6 +361,8 @@ def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
         return
     for mes in saida["meses"]:
         for motivo in mes["motivos"]:
+            if motivo == "mes_ja_veio_do_arquivo":
+                continue
             chave = f"{mes['mes']}:{motivo}"
             _avisar(
                 engine, tenant, "youse_coleta_nao_confere", f"{mes['mes']}: {motivo}", chave, SEMPRE

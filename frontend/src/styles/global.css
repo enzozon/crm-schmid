@@ -7069,6 +7069,11 @@ dialog.crm-dialog:not([open]) {
   margin-bottom: 16px;
 }
 
+.youse-previa-arquivo {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
 .youse-arquivo-strip {
   margin-bottom: 0;
 }
