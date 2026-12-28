@@ -7,7 +7,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -15,8 +15,8 @@ from urllib.request import urlopen
 from uuid import UUID
 
 from playwright.async_api import Page as PaginaAsync
+from playwright.sync_api import Browser, Locator, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Locator, Page, sync_playwright
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
@@ -39,6 +39,14 @@ _HOSTS = {
     "justos": "assessorias.justos.com.br",
     "mapfre": "negocios.mapfre.com.br",
 }
+_URLS_INICIAIS = {
+    **{seg: f"https://{host}/" for seg, host in _HOSTS.items()},
+    "zurich": "https://espacoparceiros.zurich.com.br/",
+    "ezze": "https://portal.ezzeseguros.com.br/portal/",
+    "suhai": "https://suhaiseguradoracotacao.com.br/login",
+    "mapfre": "https://negocios.mapfre.com.br/acesso",
+}
+_ESPERA_ABA = 30.0
 # A Suhai mantém a tela de dentro com a sessão vencida no servidor: o login só aparece indo até ele.
 # A Justos também: o 401 só chega à consulta do extrato, com a tela ainda aberta.
 _TELA_LOGIN = {
@@ -541,7 +549,7 @@ def _host_ok(url: str, host: str) -> bool:
     return partes.scheme == "https" and (dominio == host or dominio.endswith(f".{host}"))
 
 
-def _ativar_aba(host: str) -> None:
+def _ativar_aba(host: str) -> bool:
     """Chrome congela abas em segundo plano; ativar a do host a devolve ao Playwright."""
     try:
         with urlopen(f"{_CDP}/json/list", timeout=3) as resp:  # noqa: S310 — só 127.0.0.1
@@ -551,9 +559,45 @@ def _ativar_aba(host: str) -> None:
                 aba_id = quote(str(aba["id"]), safe="")
                 with urlopen(f"{_CDP}/json/activate/{aba_id}", timeout=3):  # noqa: S310
                     pass
-                return
+                return True
     except (OSError, ValueError, KeyError, TypeError):
-        return
+        return False
+    return False
+
+
+def _buscar_aba(browser: Browser, host: str) -> Page | None:
+    for contexto in browser.contexts:
+        for pagina in contexto.pages:
+            if _host_ok(pagina.url, host):
+                return pagina
+    return None
+
+
+def _abrir_aba(browser: Browser, host: str, url: str) -> Page:
+    try:
+        cdp = browser.new_browser_cdp_session()
+    except PlaywrightError:
+        raise FalhaLista("aba_nao_abriu") from None
+    try:
+        try:
+            cdp.send("Target.createTarget", {"url": url, "background": True})
+        except PlaywrightError:
+            raise FalhaLista("aba_nao_abriu") from None
+        fim = time.monotonic() + _ESPERA_ABA
+        while True:
+            if pagina := _buscar_aba(browser, host):
+                return pagina
+            resto = fim - time.monotonic()
+            if resto <= 0:
+                raise FalhaLista("aba_nao_abriu")
+            if browser.contexts:
+                with suppress(PlaywrightError):
+                    browser.contexts[0].wait_for_event("page", timeout=min(500.0, resto * 1000.0))
+            else:
+                time.sleep(min(0.5, resto))
+    finally:
+        with suppress(PlaywrightError):
+            cdp.detach()
 
 
 def _fechar_avisos_mapfre(pagina: Page, senha: Locator) -> None:
@@ -639,34 +683,34 @@ def ler_na_aba[T](
     *,
     reservar_login: Callable[[], None] | None = None,
 ) -> T:
-    """Roda o leitor na aba já aberta da seguradora; o chamador detém a trava do Chrome."""
+    """Roda o leitor na aba da seguradora (abre uma se faltar); o chamador detém a trava."""
     host = _HOSTS[seguradora]
-    _ativar_aba(host)
+    ativou = _ativar_aba(host)
     with sync_playwright() as pw:
         try:
             browser = pw.chromium.connect_over_cdp(_CDP, timeout=15000)
         except PlaywrightError:
             raise FalhaLista("navegador_indisponivel") from None
-        for tentativa in range(5):
-            for contexto in browser.contexts:
-                for pagina in contexto.pages:
-                    if not _host_ok(pagina.url, host):
-                        continue
-                    pagina.set_default_timeout(15000)
-                    try:
-                        pagina.wait_for_function("document.readyState !== 'loading'")
-                        return _ler(
-                            pagina,
-                            leitor,
-                            reservar_login,
-                            _TELA_LOGIN.get(seguradora),
-                        )
-                    except PlaywrightError:
-                        _sessao(pagina)
-                        raise FalhaLista("tela_inesperada_ou_incompleta") from None
-            if tentativa < 4:
+        pagina = _buscar_aba(browser, host)
+        if pagina is None and ativou:
+            for _ in range(4):
                 time.sleep(0.5)
-    raise FalhaLista("navegador_sem_login")
+                if pagina := _buscar_aba(browser, host):
+                    break
+        if pagina is None:
+            pagina = _abrir_aba(browser, host, _URLS_INICIAIS[seguradora])
+        pagina.set_default_timeout(15000)
+        try:
+            pagina.wait_for_function("document.readyState !== 'loading'")
+            return _ler(
+                pagina,
+                leitor,
+                reservar_login,
+                _TELA_LOGIN.get(seguradora),
+            )
+        except PlaywrightError:
+            _sessao(pagina)
+            raise FalhaLista("tela_inesperada_ou_incompleta") from None
 
 
 def processar(

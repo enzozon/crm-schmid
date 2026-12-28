@@ -33,6 +33,7 @@ FALHAS = {
     "login_senha": f"O portal recusou a senha ou pediu a troca dela. {_ENTRAR}",
     "login_campo_vazio": f"O Chrome dos robôs não preencheu o login salvo. {_ENTRAR}",
     "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
+    "aba_nao_abriu": "A aba do portal não abriu no Chrome dos robôs.",
     "tela_inesperada_ou_incompleta": "A tela do portal não respondeu como esperado.",
     "erro_portal": "O portal da Justos está fora do ar ou respondeu com erro.",
     "excesso_de_consultas": "O portal da Justos bloqueou a leitura por excesso de consultas. "

@@ -954,3 +954,160 @@ def test_mapfre_lista_muito_menor_e_recusada(tmp_path: Path, coletar: MagicMock)
     with pytest.raises(listas.FalhaLista, match="total_abaixo_de_80_por_cento"):
         listas.processar("mapfre", _TENANT, False, cruzar, pasta=tmp_path)
     cruzar.assert_called_once()
+
+
+# --- abertura automática da aba do portal ---
+
+
+def _cdp_falso(
+    monkeypatch: pytest.MonkeyPatch, paginas: list[MagicMock]
+) -> tuple[MagicMock, MagicMock, MagicMock]:
+    ctx = MagicMock()
+    ctx.pages = paginas
+    browser = MagicMock(spec=Browser)
+    browser.contexts = [ctx]
+    cdp = MagicMock()
+    browser.new_browser_cdp_session.return_value = cdp
+    pw = MagicMock()
+    pw.chromium.connect_over_cdp.return_value = browser
+    cm = MagicMock()
+    cm.__enter__.return_value = pw
+    cm.__exit__.return_value = False
+    monkeypatch.setattr(listas, "sync_playwright", lambda: cm)
+    monkeypatch.setattr(listas, "_ativar_aba", lambda _host: False)
+    return browser, ctx, cdp
+
+
+def _nova_pagina(url: str) -> MagicMock:
+    pg = MagicMock(spec=Page)
+    pg.url = url
+    pg.locator.return_value.count.return_value = 0
+    return pg
+
+
+def test_urls_iniciais_cobrem_todos_os_hosts() -> None:
+    assert listas._URLS_INICIAIS == {
+        "zurich": "https://espacoparceiros.zurich.com.br/",
+        "ezze": "https://portal.ezzeseguros.com.br/portal/",
+        "suhai": "https://suhaiseguradoracotacao.com.br/login",
+        "justos": "https://assessorias.justos.com.br/",
+        "mapfre": "https://negocios.mapfre.com.br/acesso",
+    }
+
+
+def test_aba_aberta_nao_abre_outra(monkeypatch: pytest.MonkeyPatch) -> None:
+    aberta = _nova_pagina("https://portal.ezzeseguros.com.br/portal/#/home")
+    browser, _, cdp = _cdp_falso(monkeypatch, [aberta])
+    leitor = MagicMock(return_value=([], 4))
+
+    assert listas.ler_na_aba("ezze", leitor) == ([], 4)
+
+    leitor.assert_called_once_with(aberta)
+    browser.new_browser_cdp_session.assert_not_called()
+    cdp.send.assert_not_called()
+    aberta.close.assert_not_called()
+    browser.close.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("seguradora", "url"),
+    [
+        ("zurich", "https://espacoparceiros.zurich.com.br/"),
+        ("ezze", "https://portal.ezzeseguros.com.br/portal/"),
+        ("suhai", "https://suhaiseguradoracotacao.com.br/login"),
+        ("justos", "https://assessorias.justos.com.br/"),
+        ("mapfre", "https://negocios.mapfre.com.br/acesso"),
+    ],
+)
+def test_sem_aba_abre_uma_em_segundo_plano_e_le(
+    monkeypatch: pytest.MonkeyPatch, seguradora: str, url: str
+) -> None:
+    em_branco = _nova_pagina("about:blank")
+    criada = _nova_pagina(url)
+    browser, ctx, cdp = _cdp_falso(monkeypatch, [em_branco])
+
+    def abrir(metodo: str, params: dict[str, object]) -> dict[str, str]:
+        assert metodo == "Target.createTarget"
+        assert params == {"url": url, "background": True}
+        return {"targetId": "novo"}
+
+    cdp.send.side_effect = abrir
+    # simula a página aparecendo no contexto só depois do primeiro wait_for_event
+    ctx.wait_for_event.side_effect = lambda *_a, **_kw: ctx.pages.append(criada)
+    leitor = MagicMock(return_value=([], 9))
+
+    assert listas.ler_na_aba(seguradora, leitor) == ([], 9)
+
+    cdp.send.assert_called_once_with("Target.createTarget", {"url": url, "background": True})
+    leitor.assert_called_once_with(criada)
+    em_branco.close.assert_not_called()
+    criada.close.assert_not_called()
+    browser.close.assert_not_called()
+
+
+def test_aba_que_nao_abre_falha_com_aba_nao_abriu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(listas, "_ESPERA_ABA", 0.01)
+    browser, _, cdp = _cdp_falso(monkeypatch, [_nova_pagina("about:blank")])
+    leitor = MagicMock()
+
+    with pytest.raises(listas.FalhaLista, match="aba_nao_abriu"):
+        listas.ler_na_aba("zurich", leitor)
+
+    cdp.send.assert_called_once_with(
+        "Target.createTarget",
+        {"url": "https://espacoparceiros.zurich.com.br/", "background": True},
+    )
+    leitor.assert_not_called()
+    browser.close.assert_not_called()
+
+
+def test_erro_cdp_ao_abrir_aba_falha_com_aba_nao_abriu(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser, _, cdp = _cdp_falso(monkeypatch, [])
+    cdp.send.side_effect = PlaywrightError("alvo recusado")
+    leitor = MagicMock()
+
+    with pytest.raises(listas.FalhaLista, match="aba_nao_abriu"):
+        listas.ler_na_aba("mapfre", leitor)
+
+    leitor.assert_not_called()
+    browser.close.assert_not_called()
+
+
+@pytest.mark.parametrize("precisa_login", [False, True])
+def test_aba_nova_chama_reserva_de_login_no_maximo_uma_vez(
+    monkeypatch: pytest.MonkeyPatch, precisa_login: bool
+) -> None:
+    url = (
+        listas._URLS_INICIAIS["suhai"]
+        if precisa_login
+        else "https://suhaiseguradoracotacao.com.br/home"
+    )
+    criada = _nova_pagina(url)
+    _, ctx, cdp = _cdp_falso(monkeypatch, [])
+    cdp.send.side_effect = lambda *_a, **_kw: ctx.pages.append(criada) or {"targetId": "novo"}
+    entrar = MagicMock(
+        side_effect=lambda pg: setattr(pg, "url", "https://suhaiseguradoracotacao.com.br/home")
+    )
+    monkeypatch.setattr(listas, "entrar", entrar)
+    reservar = MagicMock()
+    leitor = MagicMock(return_value=([], 3))
+
+    assert listas.ler_na_aba("suhai", leitor, reservar_login=reservar) == ([], 3)
+
+    assert reservar.call_count == (1 if precisa_login else 0)
+    assert entrar.call_count == (1 if precisa_login else 0)
+    leitor.assert_called_once_with(criada)
+
+
+def test_aba_nao_abriu_e_erro_nas_listas_fechadas() -> None:
+    from app.cadastros import leitura_arquivo, leitura_gravador
+    from app.ezze import gravar as ezze_gravar
+    from app.justos import configuracao as justos_config
+    from app.robos import fontes
+
+    assert leitura_gravador.situacao_da_falha("aba_nao_abriu") == "falha"
+    assert "aba_nao_abriu" in leitura_arquivo.MOTIVOS_NAVEGADOR
+    assert "aba_nao_abriu" in ezze_gravar.FALHAS_DO_LEITOR
+    esperado = "A aba do portal não abriu no Chrome dos robôs."
+    assert fontes._MOTIVOS_LEITURA["aba_nao_abriu"] == esperado
+    assert justos_config.texto_falha("aba_nao_abriu") == esperado
