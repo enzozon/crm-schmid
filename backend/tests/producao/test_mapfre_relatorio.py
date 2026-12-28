@@ -249,6 +249,33 @@ def test_xlsx_poucas_colunas_sem_data_movto_gera_aviso() -> None:
         ler(dados, nome="relatorio.xlsx")
 
 
+def test_sem_numero_apolice_avisa_e_ainda_separa_linha_de_total() -> None:
+    colunas = [
+        "Data Emissão",
+        "$ Premio Emitido Líquido",
+        "Código Corretor",
+        "Nome Corretor",
+        "Data Movto",
+    ]
+    venda: dict[str, CelulaTeste] = {
+        "Data Emissão": date(2026, 6, 1),
+        "$ Premio Emitido Líquido": 500,
+        "Código Corretor": 42,
+        "Nome Corretor": "Corretora Alfa",
+        "Data Movto": 202606,
+    }
+    total: dict[str, CelulaTeste] = {"$ Premio Emitido Líquido": 500}
+    resultado = ler(
+        _xlsx_mapfre([venda, total], colunas=colunas), nome="r.xlsx", mes=date(2026, 6, 1)
+    )
+    assert (resultado.lancamentos, resultado.total_centavos) == (1, 50000)
+    assert resultado.avisos == ("Coluna Número Apólice ausente.",)
+
+    incompleta = {k: v for k, v in venda.items() if k != "Código Corretor"}
+    with pytest.raises(ErroImportacao, match=r"Linha 3 com campos incompletos"):
+        ler(_xlsx_mapfre([venda, incompleta], colunas=colunas), nome="r.xlsx", mes=date(2026, 6, 1))
+
+
 @pytest.mark.parametrize("datemode_1904", [False, True])
 def test_xls_com_datemode_zeros_e_abas_semanais(datemode_1904: bool) -> None:
     dados = _xls_mapfre(

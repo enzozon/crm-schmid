@@ -42,19 +42,19 @@ CHAVE_NOME = "nome corretor"
 CHAVE_DATA_MOVTO = "data movto"
 
 ORDEM_OBRIGATORIAS: tuple[str, ...] = (
-    CHAVE_APOLICE,
     CHAVE_DATA,
     CHAVE_VALOR,
     CHAVE_CODIGO,
     CHAVE_NOME,
 )
 OBRIGATORIAS: dict[str, str] = {
-    CHAVE_APOLICE: "Número Apólice",
     CHAVE_DATA: "Data Emissão",
     CHAVE_VALOR: "$ Premio Emitido Líquido",
     CHAVE_CODIGO: "Código Corretor",
     CHAVE_NOME: "Nome Corretor",
 }
+# A apólice só ajuda a reconhecer linha incompleta: há mês real em que a coluna não vem.
+RECONHECIDAS = {CHAVE_APOLICE: "Número Apólice", **OBRIGATORIAS}
 SEMANA_RE = re.compile(r"^semana \d+$")
 MES_ARQUIVO_RE = re.compile(r"\bemissao\s+([a-z]+)\s+(20\d{2})\s+mapfre\b")
 DATA_BR_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$")
@@ -195,7 +195,7 @@ def _analisar_cabecalho(valores: Sequence[object]) -> tuple[dict[str, int], tupl
         chave = normalizar(valor)
         if chave == CHAVE_DATA_MOVTO:
             tem_data_movto = True
-        if chave not in OBRIGATORIAS:
+        if chave not in RECONHECIDAS:
             continue
         if chave in indices:
             if chave not in repetidas:
@@ -232,11 +232,11 @@ def _escolher_aba(
             )
             if melhor is None or len(atual.indices) > len(melhor.indices):
                 melhor = atual
-            if len(atual.indices) == len(OBRIGATORIAS) or nao_vazias >= MAX_LINHAS_CABECALHO:
+            if OBRIGATORIAS.keys() <= atual.indices.keys() or nao_vazias >= MAX_LINHAS_CABECALHO:
                 break
         if melhor is None:
             continue
-        if len(melhor.indices) == len(OBRIGATORIAS):
+        if OBRIGATORIAS.keys() <= melhor.indices.keys():
             candidatas.append(melhor)
         elif melhor.indices:
             parciais.append(melhor)
@@ -246,7 +246,7 @@ def _escolher_aba(
     if len(candidatas) == 1:
         escolhida = candidatas[0]
         if escolhida.repetidas:
-            nome_col = OBRIGATORIAS[escolhida.repetidas[0]]
+            nome_col = RECONHECIDAS[escolhida.repetidas[0]]
             raise ErroImportacao(f"Coluna obrigatória repetida: {nome_col}.")
         return escolhida, semanais_ignoradas
 
@@ -365,10 +365,13 @@ def _processar_linhas(
     *,
     mes_escolhido: date,
     sha256: str,
+    tem_apolice: bool,
     tem_data_movto: bool,
     semanais_ignoradas: int,
 ) -> RelatorioMapfre:
     avisos: list[str] = []
+    if not tem_apolice:
+        avisos.append("Coluna Número Apólice ausente.")
     if not tem_data_movto:
         avisos.append("Coluna Data Movto ausente.")
 
@@ -391,33 +394,33 @@ def _processar_linhas(
             continue
         vazias_seguidas = 0
 
-        cel_apolice = campos[CHAVE_APOLICE]
+        cel_apolice = campos.get(CHAVE_APOLICE)
         cel_data = campos[CHAVE_DATA]
         cel_valor = campos[CHAVE_VALOR]
         cel_codigo = campos[CHAVE_CODIGO]
         cel_nome = campos[CHAVE_NOME]
 
+        apolice_presente = cel_apolice is not None and not cel_apolice.vazia
         presentes = (
-            not cel_apolice.vazia,
             not cel_data.vazia,
             not cel_valor.vazia,
             not cel_codigo.vazia,
             not cel_nome.vazia,
         )
-        if not any(presentes):
+        if not apolice_presente and not any(presentes):
             continue
 
         # Linha de total: só valor preenchido (regra 5).
-        if presentes == (False, False, True, False, False):
+        if not apolice_presente and presentes == (False, True, False, False):
             if total_linha is not None:
                 raise ErroImportacao(f"Mais de uma linha de total encontrada na linha {ordinal}.")
             total_linha = (ordinal, _ler_centavos(cel_valor, ordinal))
             continue
 
-        if not all(presentes):
+        if not all(presentes) or (cel_apolice is not None and not apolice_presente):
             raise ErroImportacao(f"Linha {ordinal} com campos incompletos.")
 
-        if cel_apolice.erro or cel_nome.erro:
+        if (cel_apolice is not None and cel_apolice.erro) or cel_nome.erro:
             raise ErroImportacao(f"Linha {ordinal} com célula inválida.")
 
         data_emissao = _ler_data(cel_data, ordinal)
@@ -552,6 +555,7 @@ def _ler_xlsx(dados: bytes, *, mes_escolhido: date, sha256: str) -> RelatorioMap
             iter_linhas(),
             mes_escolhido=mes_escolhido,
             sha256=sha256,
+            tem_apolice=CHAVE_APOLICE in escolhida.indices,
             tem_data_movto=escolhida.tem_data_movto,
             semanais_ignoradas=semanais_ignoradas,
         )
@@ -613,6 +617,7 @@ def _ler_xls(dados: bytes, *, mes_escolhido: date, sha256: str) -> RelatorioMapf
             iter_linhas(),
             mes_escolhido=mes_escolhido,
             sha256=sha256,
+            tem_apolice=CHAVE_APOLICE in escolhida.indices,
             tem_data_movto=escolhida.tem_data_movto,
             semanais_ignoradas=semanais_ignoradas,
         )
