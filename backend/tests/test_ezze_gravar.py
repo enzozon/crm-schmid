@@ -1295,9 +1295,11 @@ def test_restituicao_desconta_no_total_do_mes(
     gravar: Any, owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     endossos = ((0, "Apólice", 300.3, (300.3,)), (3, "Restituição", 50.05, (50.05,)))
-    codigo, saida = gravar(pacote(ap(endossos=endossos)))
+    antigo = pacote(ap(endossos=endossos))
+    antigo["apolices"][A]["a_conferir"] = ["tipo_endosso_desconhecido"]
+    codigo, saida = gravar(antigo)
     assert (codigo, saida["contagens"]["endossos_divergentes"]) == (0, 0)
-    assert saida["contagens"]["tipo_endosso_desconhecido"] == 1
+    assert saida["contagens"]["tipo_endosso_desconhecido"] == 0
 
     monkeypatch.setattr(rotas, "_hoje", lambda: DIA)
     criar_usuario(owner_engine, tenant, "gestora@exemplo.test", "gestor")

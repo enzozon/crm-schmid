@@ -4220,6 +4220,11 @@ export interface components {
             /** Ramo */
             ramo: string;
             /**
+             * Classificacao Ramo
+             * @enum {string}
+             */
+            classificacao_ramo: "com_iof" | "sem_iof" | "transporte" | "a_parte";
+            /**
              * Emissao
              * Format: date
              */
@@ -8945,7 +8950,9 @@ export interface components {
          * MesEzze
          * @description Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o mês.
          *
-         *     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês.
+         *     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês
+         *     (só produção: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,
+         *     com `liquido_centavos` igual a 0.
          */
         MesEzze: {
             atual: components["schemas"]["NumeroEzze"];
@@ -8969,6 +8976,8 @@ export interface components {
             /** Sem Corretora */
             sem_corretora: components["schemas"]["LinhaSemCorretoraEzze"][];
             lider_a_conferir: components["schemas"]["LinhaEzze"] | null;
+            transporte: components["schemas"]["LinhaEzze"] | null;
+            a_parte: components["schemas"]["LinhaEzze"] | null;
             /** Endossos Divergentes */
             endossos_divergentes: number;
             /** Apolices A Conferir */
@@ -9237,7 +9246,7 @@ export interface components {
         };
         /**
          * NumeroEzze
-         * @description Endossos, apólices distintas e valor total (não é prêmio líquido).
+         * @description Endossos, apólices distintas, valor do portal (com IOF) e prêmio líquido.
          */
         NumeroEzze: {
             /** Endossos */
@@ -9246,6 +9255,8 @@ export interface components {
             apolices: number;
             /** Valor Total Centavos */
             valor_total_centavos: number;
+            /** Liquido Centavos */
+            liquido_centavos: number;
         };
         /** NumeroSuhai */
         NumeroSuhai: {
@@ -15673,7 +15684,7 @@ export interface operations {
                 mes: string;
                 pagina?: number;
                 corretor_id?: string | null;
-                grupo?: ("sem_corretora" | "lider_a_conferir") | null;
+                grupo?: ("sem_corretora" | "lider_a_conferir" | "transporte" | "a_parte") | null;
             };
             header?: never;
             path?: never;
