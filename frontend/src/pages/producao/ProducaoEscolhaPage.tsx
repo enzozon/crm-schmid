@@ -17,6 +17,7 @@ import {
   formatarInteiro,
   formatarMoeda,
   formatarPctPontos,
+  podeVerSuhai,
   podeVerYouse,
 } from '../../utils/producaoFormat';
 import { lerConfiguracao, reais } from '../metas/api';
@@ -574,6 +575,11 @@ export function ProducaoEscolhaPage() {
         {podeVerYouse(user?.papel) ? (
           <Link to="/producao/youse" className="btn btn-secondary btn-sm">
             Abrir Youse →
+          </Link>
+        ) : null}
+        {podeVerSuhai(user?.papel) ? (
+          <Link to="/producao/suhai" className="btn btn-secondary btn-sm">
+            Abrir Suhai →
           </Link>
         ) : null}
         {user && (user.papel !== 'comercial' || justos.status === 'ok') ? (
