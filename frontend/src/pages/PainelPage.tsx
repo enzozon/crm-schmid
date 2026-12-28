@@ -88,7 +88,8 @@ export function PainelPage() {
 
   const [settledPeriodoKey, setSettledPeriodoKey] = useState<string | null>(null);
   const [settledUltimoKey, setSettledUltimoKey] = useState<number | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null);
+  const [erroPeriodo, setErroPeriodo] = useState<string | null>(null);
+  const [erroLista, setErroLista] = useState<string | null>(null);
 
   // Período dos números na tela: só muda quando a resposta chega.
   const [resumoDias, setResumoDias] = useState<DiasPainel>(30);
@@ -123,7 +124,7 @@ export function PainelPage() {
         setResumoDias(dias);
         setAcessosPorDia(acessosData);
         setForbidden(false);
-        setPageError(null);
+        setErroPeriodo(null);
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -138,7 +139,7 @@ export function PainelPage() {
             return;
           }
         }
-        setPageError('Não foi possível carregar os indicadores do painel.');
+        setErroPeriodo('Não foi possível carregar os indicadores do painel.');
       })
       .finally(() => {
         if (!active) return;
@@ -164,6 +165,7 @@ export function PainelPage() {
         if (!active) return;
         setUltimoAcesso(itens);
         setLidoEm(Date.now());
+        setErroLista(null);
         setForbidden(false);
       })
       .catch((error: unknown) => {
@@ -180,7 +182,7 @@ export function PainelPage() {
           }
         }
         setLidoEm(null);
-        setPageError((prev) => prev ?? 'Não foi possível carregar o último acesso dos usuários.');
+        setErroLista('Não foi possível carregar o último acesso dos usuários.');
       })
       .finally(() => {
         if (!active) return;
@@ -273,8 +275,11 @@ export function PainelPage() {
     : [];
   const nunca = semEntrar.filter((item) => !item.ultimo_acesso_em).length;
   const cadastradas = listaLida ? ultimoAcesso.length : 0;
+  // Número e barra saem da mesma leitura; sem a lista, vale o resumo.
+  const entraram =
+    cadastradas > 0 ? cadastradas - semEntrar.length : (resumo?.usuarios_ativos ?? 0);
   const situacoes = [
-    { id: 'ok', rotulo: 'Entraram', n: cadastradas - semEntrar.length },
+    { id: 'ok', rotulo: 'Entraram', n: entraram },
     { id: 'espera', rotulo: 'Não entraram no período', n: semEntrar.length - nunca },
     { id: 'ruim', rotulo: 'Nunca entraram', n: nunca },
   ] as const;
@@ -358,11 +363,12 @@ export function PainelPage() {
         </div>
       </div>
 
-      {pageError ? (
+      {erroPeriodo || erroLista ? (
         <ProducaoErro
-          mensagem={pageError}
+          mensagem={[erroPeriodo, erroLista].filter(Boolean).join(' ')}
           onRetry={() => {
-            setPageError(null);
+            setErroPeriodo(null);
+            setErroLista(null);
             setReloadKey((prev) => prev + 1);
           }}
         />
@@ -375,14 +381,14 @@ export function PainelPage() {
           <div className="painel-topo">
             <section className="painel-quem" aria-label="Indicadores do painel">
               <h2>Quem entrou no CRM</h2>
-              <Numero texto={formatarInteiro(resumo.usuarios_ativos)} />
+              <Numero texto={formatarInteiro(entraram)} />
               <p className="painel-frase">
                 {cadastradas > 0
                   ? `de ${plural(cadastradas, 'pessoa cadastrada', 'pessoas cadastradas')} `
-                  : resumo.usuarios_ativos === 1
+                  : entraram === 1
                     ? 'pessoa '
                     : 'pessoas '}
-                {resumo.usuarios_ativos === 1 ? 'entrou' : 'entraram'} nos últimos {resumoDias} dias
+                {entraram === 1 ? 'entrou' : 'entraram'} nos últimos {resumoDias} dias
               </p>
               {cadastradas > 0 ? (
                 <BarraValor
@@ -463,6 +469,7 @@ export function PainelPage() {
                 </h2>
                 <p className="chart-card-sub">
                   Data e hora do acesso mais recente de cada usuário cadastrado
+                  {erroLista && ultimoAcesso.length > 0 ? ' (leitura anterior)' : null}
                 </p>
               </div>
             </div>
@@ -521,7 +528,7 @@ export function PainelPage() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setMostrarTodas(true)}
+                  onClick={verLista}
                 >
                   Ver todas
                 </button>
