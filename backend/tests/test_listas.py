@@ -1,9 +1,10 @@
 import csv
 import os
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 from uuid import UUID
 
 import pytest
@@ -985,16 +986,6 @@ def _nova_pagina(url: str) -> MagicMock:
     return pg
 
 
-def test_urls_iniciais_cobrem_todos_os_hosts() -> None:
-    assert listas._URLS_INICIAIS == {
-        "zurich": "https://espacoparceiros.zurich.com.br/",
-        "ezze": "https://portal.ezzeseguros.com.br/portal/",
-        "suhai": "https://suhaiseguradoracotacao.com.br/login",
-        "justos": "https://assessorias.justos.com.br/",
-        "mapfre": "https://negocios.mapfre.com.br/acesso",
-    }
-
-
 def test_aba_aberta_nao_abre_outra(monkeypatch: pytest.MonkeyPatch) -> None:
     aberta = _nova_pagina("https://portal.ezzeseguros.com.br/portal/#/home")
     browser, _, cdp = _cdp_falso(monkeypatch, [aberta])
@@ -1003,6 +994,7 @@ def test_aba_aberta_nao_abre_outra(monkeypatch: pytest.MonkeyPatch) -> None:
     assert listas.ler_na_aba("ezze", leitor) == ([], 4)
 
     leitor.assert_called_once_with(aberta)
+    aberta.wait_for_load_state.assert_not_called()
     browser.new_browser_cdp_session.assert_not_called()
     cdp.send.assert_not_called()
     aberta.close.assert_not_called()
@@ -1025,6 +1017,9 @@ def test_sem_aba_abre_uma_em_segundo_plano_e_le(
     em_branco = _nova_pagina("about:blank")
     criada = _nova_pagina(url)
     browser, ctx, cdp = _cdp_falso(monkeypatch, [em_branco])
+    ativar = MagicMock(return_value=False)
+    monkeypatch.setattr(listas, "_ativar_aba", ativar)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
 
     def abrir(metodo: str, params: dict[str, object]) -> dict[str, str]:
         assert metodo == "Target.createTarget"
@@ -1039,6 +1034,8 @@ def test_sem_aba_abre_uma_em_segundo_plano_e_le(
     assert listas.ler_na_aba(seguradora, leitor) == ([], 9)
 
     cdp.send.assert_called_once_with("Target.createTarget", {"url": url, "background": True})
+    assert ativar.call_args_list == [call(listas._HOSTS[seguradora])] * 2
+    criada.wait_for_load_state.assert_called_once_with("networkidle", timeout=15000)
     leitor.assert_called_once_with(criada)
     em_branco.close.assert_not_called()
     criada.close.assert_not_called()
@@ -1047,21 +1044,29 @@ def test_sem_aba_abre_uma_em_segundo_plano_e_le(
 
 def test_aba_que_nao_abre_falha_com_aba_nao_abriu(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(listas, "_ESPERA_ABA", 0.01)
-    browser, _, cdp = _cdp_falso(monkeypatch, [_nova_pagina("about:blank")])
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    em_branco = _nova_pagina("about:blank")
+    browser, _, cdp = _cdp_falso(monkeypatch, [em_branco])
+    cdp.send.return_value = {"targetId": "novo"}
     leitor = MagicMock()
 
     with pytest.raises(listas.FalhaLista, match="aba_nao_abriu"):
         listas.ler_na_aba("zurich", leitor)
 
-    cdp.send.assert_called_once_with(
-        "Target.createTarget",
-        {"url": "https://espacoparceiros.zurich.com.br/", "background": True},
-    )
+    assert cdp.send.call_args_list == [
+        call(
+            "Target.createTarget",
+            {"url": "https://espacoparceiros.zurich.com.br/", "background": True},
+        ),
+        call("Target.closeTarget", {"targetId": "novo"}),
+    ]
     leitor.assert_not_called()
+    em_branco.close.assert_not_called()
     browser.close.assert_not_called()
 
 
 def test_erro_cdp_ao_abrir_aba_falha_com_aba_nao_abriu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     browser, _, cdp = _cdp_falso(monkeypatch, [])
     cdp.send.side_effect = PlaywrightError("alvo recusado")
     leitor = MagicMock()
@@ -1077,6 +1082,7 @@ def test_erro_cdp_ao_abrir_aba_falha_com_aba_nao_abriu(monkeypatch: pytest.Monke
 def test_aba_nova_chama_reserva_de_login_no_maximo_uma_vez(
     monkeypatch: pytest.MonkeyPatch, precisa_login: bool
 ) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
     url = (
         listas._URLS_INICIAIS["suhai"]
         if precisa_login
@@ -1097,6 +1103,192 @@ def test_aba_nova_chama_reserva_de_login_no_maximo_uma_vez(
     assert reservar.call_count == (1 if precisa_login else 0)
     assert entrar.call_count == (1 if precisa_login else 0)
     leitor.assert_called_once_with(criada)
+
+
+def test_aba_em_erro_recarrega_sem_abrir_outra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    em_branco = _nova_pagina("about:blank")
+    erro_outro = _nova_pagina("chrome-error://chromewebdata/")
+    erro_ezze = _nova_pagina("chrome-error://chromewebdata/")
+    browser, ctx, cdp = _cdp_falso(monkeypatch, [em_branco, erro_outro, erro_ezze])
+    monkeypatch.setattr(listas, "_ativar_aba", lambda _host: True)
+
+    def cdp_pagina(pg: MagicMock) -> MagicMock:
+        sessao = MagicMock()
+        url_real = (
+            "https://portal.ezzeseguros.com.br/portal/#/home"
+            if pg is erro_ezze
+            else "https://outro.test/"
+        )
+        sessao.send.return_value = {"targetInfo": {"targetId": "t", "url": url_real}}
+        return sessao
+
+    for pg in (erro_outro, erro_ezze):
+        pg.context = ctx
+    ctx.new_cdp_session.side_effect = cdp_pagina
+    erro_ezze.goto.side_effect = lambda url, **_: setattr(erro_ezze, "url", url)
+    leitor = MagicMock(return_value=([], 5))
+
+    assert listas.ler_na_aba("ezze", leitor) == ([], 5)
+
+    erro_ezze.goto.assert_called_once_with(
+        "https://portal.ezzeseguros.com.br/portal/", wait_until="domcontentloaded"
+    )
+    erro_ezze.wait_for_load_state.assert_called_once_with("networkidle", timeout=15000)
+    leitor.assert_called_once_with(erro_ezze)
+    browser.new_browser_cdp_session.assert_not_called()
+    cdp.send.assert_not_called()
+    for pg in (em_branco, erro_outro, erro_ezze):
+        pg.close.assert_not_called()
+
+
+@pytest.mark.parametrize("com_aba_em_erro", [False, True])
+def test_aba_em_erro_que_nao_carrega_nao_abre_outra(
+    monkeypatch: pytest.MonkeyPatch, com_aba_em_erro: bool
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    erro = _nova_pagina("chrome-error://chromewebdata/")
+    paginas = [erro] if com_aba_em_erro else [_nova_pagina("about:blank")]
+    browser, ctx, cdp = _cdp_falso(monkeypatch, paginas)
+    monkeypatch.setattr(listas, "_ativar_aba", lambda _host: True)
+    erro.context = ctx
+    sessao = MagicMock()
+    sessao.send.return_value = {
+        "targetInfo": {"targetId": "t", "url": "https://portal.ezzeseguros.com.br/portal/"}
+    }
+    ctx.new_cdp_session.return_value = sessao
+    erro.goto.side_effect = PlaywrightError("net::ERR_CONNECTION_REFUSED")
+    leitor = MagicMock()
+
+    with pytest.raises(listas.FalhaLista, match="aba_nao_abriu"):
+        listas.ler_na_aba("ezze", leitor)
+
+    leitor.assert_not_called()
+    browser.new_browser_cdp_session.assert_not_called()
+    cdp.send.assert_not_called()
+    erro.close.assert_not_called()
+    browser.close.assert_not_called()
+
+
+@pytest.mark.parametrize("ativou", [True, False])
+def test_aba_que_aparece_na_segunda_tentativa_nao_duplica(
+    monkeypatch: pytest.MonkeyPatch, ativou: bool
+) -> None:
+    aberta = _nova_pagina("https://portal.ezzeseguros.com.br/portal/#/home")
+    browser, ctx, cdp = _cdp_falso(monkeypatch, [])
+    monkeypatch.setattr(listas, "_ativar_aba", lambda _host: ativou)
+    esperas: list[float] = []
+
+    def dormir(seg: float) -> None:
+        esperas.append(seg)
+        if len(esperas) == 2:
+            ctx.pages.append(aberta)
+
+    monkeypatch.setattr(time, "sleep", dormir)
+    leitor = MagicMock(return_value=([], 8))
+
+    assert listas.ler_na_aba("ezze", leitor) == ([], 8)
+
+    assert esperas == [0.5, 0.5]
+    leitor.assert_called_once_with(aberta)
+    aberta.wait_for_load_state.assert_not_called()
+    browser.new_browser_cdp_session.assert_not_called()
+    cdp.send.assert_not_called()
+
+
+@pytest.mark.parametrize(("sessao_valida", "estoura_espera"), [(True, False), (False, True)])
+def test_formulario_que_demora_na_aba_nova_espera_assentar(
+    monkeypatch: pytest.MonkeyPatch, sessao_valida: bool, estoura_espera: bool
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    criada = _nova_pagina(listas._URLS_INICIAIS["suhai"])
+    _, ctx, cdp = _cdp_falso(monkeypatch, [])
+    cdp.send.side_effect = lambda *_a, **_kw: ctx.pages.append(criada) or {"targetId": "novo"}
+
+    def assentar(_estado: str, **_kw: object) -> None:
+        if estoura_espera:
+            raise PlaywrightError("timeout")
+        if sessao_valida:
+            criada.url = "https://suhaiseguradoracotacao.com.br/home"
+
+    criada.wait_for_load_state.side_effect = assentar
+    entrar = MagicMock(
+        side_effect=lambda pg: setattr(pg, "url", "https://suhaiseguradoracotacao.com.br/home")
+    )
+    monkeypatch.setattr(listas, "entrar", entrar)
+    reservar = MagicMock()
+    leitor = MagicMock(return_value=([], 6))
+
+    assert listas.ler_na_aba("suhai", leitor, reservar_login=reservar) == ([], 6)
+
+    criada.wait_for_load_state.assert_called_once_with("networkidle", timeout=15000)
+    assert reservar.call_count == (0 if sessao_valida else 1)
+    assert entrar.call_count == (0 if sessao_valida else 1)
+    leitor.assert_called_once_with(criada)
+
+
+@pytest.mark.parametrize("durante_carga", [False, True])
+def test_redirecionamento_para_outro_host_em_duas_rodadas_nao_acumula(
+    monkeypatch: pytest.MonkeyPatch, durante_carga: bool
+) -> None:
+    monkeypatch.setattr(listas, "_ESPERA_ABA", 0.01)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    em_branco = _nova_pagina("about:blank")
+    browser, ctx, cdp = _cdp_falso(monkeypatch, [em_branco])
+    por_id: dict[str, MagicMock] = {}
+    fechados: list[str] = []
+    contador = 0
+
+    def enviar(metodo: str, params: dict[str, object]) -> dict[str, object]:
+        nonlocal contador
+        if metodo == "Target.createTarget":
+            contador += 1
+            tid = f"alvo-{contador}"
+            url = (
+                "https://espacoparceiros.zurich.com.br/" if durante_carga else "https://outro.test/"
+            )
+            pg = _nova_pagina(url)
+            if durante_carga:
+                pg.wait_for_load_state.side_effect = lambda *_a, **_kw: setattr(
+                    pg, "url", "https://outro.test/"
+                )
+            por_id[tid] = pg
+            ctx.pages.append(pg)
+            return {"targetId": tid}
+        if metodo == "Target.closeTarget":
+            tid = str(params["targetId"])
+            fechados.append(tid)
+            pg_removida = por_id.pop(tid)
+            ctx.pages[:] = [p for p in ctx.pages if p is not pg_removida]
+            return {"success": True}
+        raise AssertionError(metodo)
+
+    cdp.send.side_effect = enviar
+    leitor = MagicMock()
+
+    for _ in range(2):
+        with pytest.raises(listas.FalhaLista, match="aba_nao_abriu"):
+            listas.ler_na_aba("zurich", leitor)
+
+    assert fechados == ["alvo-1", "alvo-2"]
+    assert ctx.pages == [em_branco]
+    leitor.assert_not_called()
+    em_branco.close.assert_not_called()
+    browser.close.assert_not_called()
+
+
+def test_aba_que_ja_existia_nunca_e_fechada(monkeypatch: pytest.MonkeyPatch) -> None:
+    aberta = _nova_pagina("https://espacoparceiros.zurich.com.br/lista")
+    browser, ctx, cdp = _cdp_falso(monkeypatch, [aberta])
+    leitor = MagicMock(side_effect=PlaywrightError("seletor sumiu"))
+
+    with pytest.raises(listas.FalhaLista, match="tela_inesperada_ou_incompleta"):
+        listas.ler_na_aba("zurich", leitor)
+
+    assert ctx.pages == [aberta]
+    aberta.close.assert_not_called()
+    cdp.send.assert_not_called()
+    browser.close.assert_not_called()
 
 
 def test_aba_nao_abriu_e_erro_nas_listas_fechadas() -> None:

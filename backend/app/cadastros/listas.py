@@ -15,7 +15,7 @@ from urllib.request import urlopen
 from uuid import UUID
 
 from playwright.async_api import Page as PaginaAsync
-from playwright.sync_api import Browser, Locator, Page, sync_playwright
+from playwright.sync_api import Browser, CDPSession, Locator, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -573,20 +573,89 @@ def _buscar_aba(browser: Browser, host: str) -> Page | None:
     return None
 
 
-def _abrir_aba(browser: Browser, host: str, url: str) -> Page:
+def _target_info(pagina: Page) -> tuple[str, str]:
+    try:
+        cdp = pagina.context.new_cdp_session(pagina)
+    except PlaywrightError:
+        return "", ""
+    try:
+        info = cdp.send("Target.getTargetInfo")
+    except PlaywrightError:
+        return "", ""
+    finally:
+        with suppress(PlaywrightError):
+            cdp.detach()
+    alvo = info.get("targetInfo") if isinstance(info, dict) else None
+    if not isinstance(alvo, dict):
+        return "", ""
+    return str(alvo.get("targetId", "")), str(alvo.get("url", ""))
+
+
+def _paginas_em_erro(browser: Browser) -> Iterator[Page]:
+    for contexto in browser.contexts:
+        for pagina in contexto.pages:
+            if pagina.url.startswith("chrome-error://"):
+                yield pagina
+
+
+def _buscar_aba_em_erro(browser: Browser, host: str) -> Page | None:
+    for pagina in _paginas_em_erro(browser):
+        if _host_ok(_target_info(pagina)[1], host):
+            return pagina
+    return None
+
+
+def _target_em_erro(browser: Browser, target_id: str | None) -> bool:
+    if not target_id:
+        return False
+    return any(_target_info(pagina)[0] == target_id for pagina in _paginas_em_erro(browser))
+
+
+def _fechar_target(cdp: CDPSession, target_id: str | None) -> None:
+    if target_id:
+        with suppress(PlaywrightError):
+            cdp.send("Target.closeTarget", {"targetId": target_id})
+
+
+def _fechar_target_browser(browser: Browser, target_id: str | None) -> None:
+    if not target_id:
+        return
+    with suppress(PlaywrightError):
+        cdp = browser.new_browser_cdp_session()
+        try:
+            _fechar_target(cdp, target_id)
+        finally:
+            with suppress(PlaywrightError):
+                cdp.detach()
+
+
+def _garantir_aba_do_host(
+    browser: Browser, pagina: Page, host: str, target_criado: str | None
+) -> None:
+    if not _host_ok(pagina.url, host):
+        _fechar_target_browser(browser, target_criado)
+        raise FalhaLista("aba_nao_abriu")
+
+
+def _abrir_aba(browser: Browser, host: str, url: str) -> tuple[Page, str | None]:
     try:
         cdp = browser.new_browser_cdp_session()
     except PlaywrightError:
         raise FalhaLista("aba_nao_abriu") from None
+    target_id: str | None = None
     try:
         try:
-            cdp.send("Target.createTarget", {"url": url, "background": True})
+            resposta = cdp.send("Target.createTarget", {"url": url, "background": True})
         except PlaywrightError:
             raise FalhaLista("aba_nao_abriu") from None
+        if isinstance(resposta, dict) and isinstance(resposta.get("targetId"), str):
+            target_id = resposta["targetId"]
         fim = time.monotonic() + _ESPERA_ABA
         while True:
             if pagina := _buscar_aba(browser, host):
-                return pagina
+                return pagina, target_id
+            if _target_em_erro(browser, target_id):
+                raise FalhaLista("aba_nao_abriu")
             resto = fim - time.monotonic()
             if resto <= 0:
                 raise FalhaLista("aba_nao_abriu")
@@ -595,6 +664,9 @@ def _abrir_aba(browser: Browser, host: str, url: str) -> Page:
                     browser.contexts[0].wait_for_event("page", timeout=min(500.0, resto * 1000.0))
             else:
                 time.sleep(min(0.5, resto))
+    except BaseException:
+        _fechar_target(cdp, target_id)
+        raise
     finally:
         with suppress(PlaywrightError):
             cdp.detach()
@@ -692,16 +764,44 @@ def ler_na_aba[T](
         except PlaywrightError:
             raise FalhaLista("navegador_indisponivel") from None
         pagina = _buscar_aba(browser, host)
-        if pagina is None and ativou:
+        if pagina is None:
             for _ in range(4):
                 time.sleep(0.5)
                 if pagina := _buscar_aba(browser, host):
                     break
+        target_criado: str | None = None
+        recarregada = False
         if pagina is None:
-            pagina = _abrir_aba(browser, host, _URLS_INICIAIS[seguradora])
+            pagina = _buscar_aba_em_erro(browser, host)
+            if pagina is not None:
+                pagina.set_default_timeout(15000)
+                try:
+                    pagina.goto(_URLS_INICIAIS[seguradora], wait_until="domcontentloaded")
+                except PlaywrightError:
+                    raise FalhaLista("aba_nao_abriu") from None
+                recarregada = True
+            elif ativou:
+                raise FalhaLista("aba_nao_abriu")
+            else:
+                pagina, target_criado = _abrir_aba(browser, host, _URLS_INICIAIS[seguradora])
+                _ativar_aba(host)
+                recarregada = True
         pagina.set_default_timeout(15000)
+        if recarregada:
+            with suppress(PlaywrightError):
+                pagina.wait_for_load_state("networkidle", timeout=15000)
+            _garantir_aba_do_host(browser, pagina, host, target_criado)
         try:
             pagina.wait_for_function("document.readyState !== 'loading'")
+        except PlaywrightError:
+            if recarregada:
+                _fechar_target_browser(browser, target_criado)
+                raise FalhaLista("aba_nao_abriu") from None
+            _sessao(pagina)
+            raise FalhaLista("tela_inesperada_ou_incompleta") from None
+        if recarregada:
+            _garantir_aba_do_host(browser, pagina, host, target_criado)
+        try:
             return _ler(
                 pagina,
                 leitor,
@@ -709,6 +809,8 @@ def ler_na_aba[T](
                 _TELA_LOGIN.get(seguradora),
             )
         except PlaywrightError:
+            if target_criado:
+                _garantir_aba_do_host(browser, pagina, host, target_criado)
             _sessao(pagina)
             raise FalhaLista("tela_inesperada_ou_incompleta") from None
 
