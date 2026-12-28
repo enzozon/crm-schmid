@@ -1,10 +1,9 @@
 """Suhai: coletas e totais por corretora lidos do painel do portal (spec 061, parte 2, #603)
 
-Revision ID: 0121
-Revises: 0119
+Revision ID: 0123
+Revises: 0122
 Create Date: 2026-12-26
 
-- A 0120 é da Ezze (#589), ainda fora da main: quem mesclar por último religa o down_revision.
 - suhai_coletas: uma linha por pacote gravado, inclusive canário e rodada que falhou.
 - suhai_totais: cada mudança é uma linha nova na coleta que a viu; vale a mais recente. Valor e
   quantidade negativos são aceitos; código sem corretor_id é "sem corretora".
@@ -18,8 +17,8 @@ from sqlalchemy import text
 
 from alembic import op
 
-revision = "0121"
-down_revision = "0119"
+revision = "0123"
+down_revision = "0122"
 branch_labels = None
 depends_on = None
 
@@ -83,7 +82,7 @@ def downgrade() -> None:
     com_dados = op.get_bind().scalar(text("SELECT EXISTS (SELECT 1 FROM suhai_coletas)"))
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0121 recusado: apagaria a produção da Suhai"
+            "Downgrade da 0123 recusado: apagaria a produção da Suhai"
             " (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     op.execute(f"DROP TABLE {', '.join(reversed(TABELAS))}")

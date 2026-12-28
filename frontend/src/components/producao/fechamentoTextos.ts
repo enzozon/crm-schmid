@@ -92,6 +92,7 @@ const MOTIVO: Record<string, string> = {
   so_o_crm_exclui: 'Há cancelamento que só o CRM deixou de fora.',
   cancelamentos_sem_conferir: 'A coleta não conferiu os cancelamentos.',
   historico_incompleto: 'Falta ler um mês do histórico.',
+  estorno_instavel: 'Um estorno sumiu do extrato e voltou, ou trocou de parcela, ou foi reativada uma apólice com cancelamento em mês lançado à mão, e o valor cancelado pode estar errado. O mês não fecha até alguém conferir no portal.',
   parcelas_mudaram: 'O número de parcelas de uma apólice mudou.',
   original_desconhecido: 'Não se sabe o número original de parcelas de uma apólice.',
   lista_nao_lida: 'A lista de apólices do portal não foi lida.',
@@ -99,6 +100,7 @@ const MOTIVO: Record<string, string> = {
   // Bradesco
   guardado_diferente: 'O valor do CRM é diferente do total do arquivo.',
   dentro_da_tolerancia_da_importacao: 'As corretoras não somam o total, por uma diferença que a importação aceitou.',
+  arredondamento_possivel: 'As corretoras não somam o total. O arquivo não traz centavos, e a diferença cabe no arredondamento, mas isso não prova a causa.',
   // Youse
   diferente: 'A soma refeita é diferente do valor do CRM.',
   linhas_fora_do_indicador: 'O portal não contou vendas ou cancelamentos que estão no relatório.',

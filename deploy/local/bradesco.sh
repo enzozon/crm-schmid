@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Coleta automática do Bradesco (spec 016): exporta Mapa de Produção e Prêmio Aceito do portal
 # (Chrome do Windows já logado) e publica no CRM pelo CLI de operador.
-#   bradesco.sh agenda   — crm-bradesco.timer (dias úteis 09:00 e 14:00)
+#   bradesco.sh agenda   — crm-bradesco.timer (dias úteis 09:00 e 14:00; na virada do mês, mais horários)
 #   bradesco.sh pedidos  — crm-bradesco-pedidos.timer (2 min): botão do CRM e nova tentativa de
 #                          login a cada 15 min até 18h
 #   bradesco.sh agora    — comando manual (atalho crm-bradesco-atualizar)

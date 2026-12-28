@@ -72,9 +72,13 @@ PASSO_MS = 500
 PRAZO_S = 25 * 60  # rodada inteira, login incluído
 COGNITO = "cognito-idp.sa-east-1.amazonaws.com"  # a região que o portal usa
 # A rota da aba não vale para popup: nada abre aba nova.
+# `_self` fica na própria aba, sob a guarda: é assim que o portal abre o CSV.
 # shortcut: link fora do documento e form.submit() escapam; o evento "popup" fecha e para a rodada
 SEM_POPUP = """
-window.open = () => null;
+window.open = (url, alvo) => {
+  if (url && alvo === '_self') location.assign(url);
+  return null;
+};
 for (const tipo of ['click', 'auxclick', 'submit'])
   addEventListener(tipo, (e) => {
     const alvo = e.target.closest?.('a, area, form');
@@ -82,6 +86,8 @@ for (const tipo of ['click', 'auxclick', 'submit'])
   }, true);
 """
 TITULO = "h1:has-text('Relatórios')"
+# `filtrar` procura a consulta entre as requisições da página: o padrão guarda só as 250 primeiras
+SEM_LIMITE_DE_REGISTRO = "performance.setResourceTimingBufferSize(10000);"
 
 
 class FalhaColeta(RuntimeError):
@@ -279,6 +285,8 @@ def _abrir_relatorios(page: Page, sem_sessao: str) -> None:
         if (
             page.locator(TITULO).first.is_visible()
             and page.locator(SELETORES["data_inicial"]).first.is_visible()
+            # ao abrir, o portal consulta sozinho o mês corrente: filtrar antes do fim se perde
+            and "Carregando..." not in page.locator("body").inner_text()
         ):
             return
         if _pede_login(page):
@@ -339,6 +347,7 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
         page.set_viewport_size({"width": 1280, "height": 900})
         page.set_default_timeout(TELA_MS)
         page.add_init_script(SEM_POPUP)
+        page.add_init_script(SEM_LIMITE_DE_REGISTRO)
 
         def fechar(popup: Page) -> None:
             popups.append(popup)

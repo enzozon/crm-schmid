@@ -290,6 +290,7 @@ export function RoboExcelsior({
   onRecarregar,
   revisao = 0,
   onCorrigir,
+  semMarcaAtiva = false,
 }: {
   seguradora?: SeguradoraRobo;
   parId: string;
@@ -307,6 +308,8 @@ export function RoboExcelsior({
   revisao?: number;
   /** Só a tela do pedido sabe levar ao lugar da correção; sem ele não há conferência. */
   onCorrigir?: (correcao: Correcao) => void;
+  /** #550: o pedido diz que nenhuma execução marca este par como já cadastrado. */
+  semMarcaAtiva?: boolean;
 }) {
   const { user } = useAuth();
   const catalogo = useCatalogo();
@@ -475,14 +478,22 @@ export function RoboExcelsior({
     previaValida &&
     !enviando &&
     canario?.saudavel === true;
+  // #550: execução que dizia "já cadastrado" e não marca mais (descartada ou superada)
+  const semEfeito = (x: { situacao: string; motivo?: string | null }) =>
+    semMarcaAtiva && (x.situacao === 'ja_cadastrado' || x.motivo === 'ja_cadastrado');
+  const marcaSemEfeito = <span className="badge badge-neutral">Marca “já cadastrado” sem efeito</span>;
   return (
     <div className="cad-robo" aria-label={`Robô ${nome}`}>
       <p>
         <strong>Robô {nome}</strong>{' '}
         {execucao ? (
-          <span className={SITUACAO[execucao.situacao].cls}>{SITUACAO[execucao.situacao].label}</span>
+          semEfeito(execucao) ? (
+            marcaSemEfeito
+          ) : (
+            <span className={SITUACAO[execucao.situacao].cls}>{SITUACAO[execucao.situacao].label}</span>
+          )
         ) : null}
-        {execucao?.motivo ? (
+        {execucao?.motivo && !semEfeito(execucao) ? (
           <span className="cad-sub"> · {motivoTexto(catalogo, execucao.motivo, roboDoCatalogo(seguradora))}</span>
         ) : null}
       </p>
@@ -508,8 +519,12 @@ export function RoboExcelsior({
       ) : null}
       {envio ? (
         <p>
-          <span className={SITUACAO_ENVIO[envio.situacao].cls}>{SITUACAO_ENVIO[envio.situacao].label}</span>
-          {envio.motivo ? (
+          {semEfeito(envio) ? (
+            marcaSemEfeito
+          ) : (
+            <span className={SITUACAO_ENVIO[envio.situacao].cls}>{SITUACAO_ENVIO[envio.situacao].label}</span>
+          )}
+          {envio.motivo && !semEfeito(envio) ? (
             <span className="cad-sub"> · {motivoTexto(catalogo, envio.motivo, roboDoCatalogo(seguradora))}</span>
           ) : null}
           <span className="cad-sub">
@@ -617,7 +632,7 @@ export function RoboExcelsior({
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : semEfeito(execucao) ? null : (
             <p>{motivoFalha(catalogo, execucao.motivo, seguradora)}</p>
           )}
           {execucao.diagnostico ? (

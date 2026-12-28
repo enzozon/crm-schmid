@@ -18,15 +18,16 @@ Ver onde a produção acontece, corretora por corretora, num mapa familiar, com 
 6. Os totais batem com a Visão Geral pelas invariantes da 041.
 7. **Localização:** vem do CNEFE do IBGE (Censo 2022, ES), processada no computador do CRM. O CRM não chama serviço de geocodificação.
    - **CNPJ:** endereço exato.
+   - **Origem (26/12/2026):** rua, número e CEP vêm sempre da mesma fonte: o cadastro, se tiver rua; senão, a Receita. O cadastro nunca é sobrescrito. Se a cidade do cadastro difere da cidade da Receita, a rua do cadastro não é usada.
    - **CPF:** só o centro da localidade. O ponto exato nunca é gravado nem aparece em log.
 8. **Níveis de precisão:** (1) CEP, rua e número; (2) rua e número no município; (3) mesma rua; (4) localidade; (5) município. Os níveis 1 e 2 são "exatos" e os demais aparecem como "aproximado". CPF começa no 4.
-9. Mudou endereço ou tipo de pessoa → a coordenada antiga é apagada e recalculada. Anonimizou → é apagada na mesma transação.
+9. Mudou endereço (do cadastro ou da Receita) ou tipo de pessoa → a coordenada antiga é apagada e recalculada na próxima conferência semanal da Receita, se ligada. Anonimizou → é apagada na mesma transação.
 10. **Google:** uma única instância do mapa por sessão da tela. Trocar filtro, aba, calor ou pino não abre outra.
 11. **Limite:** 300 aberturas por dia na cota do Google e um contador no CRM. A API não avisa de forma documentada quando a cota acaba, por isso o contador decide antes.
 12. Sem cota, chave, internet ou placa gráfica compatível, a tela abre o 3D e diz o motivo.
 13. O Google e o 3D **nunca aparecem juntos**: os termos proíbem usar o mapa do Google com outro mapa ao lado. Logo e créditos ficam sempre visíveis, inclusive no celular.
 14. O CRM não manda ao Google nome, endereço, documento nem produção. Calor e pinos são desenhados no navegador. O Google recebe o IP de quem usa e a área olhada.
-15. O calor usa a deck.gl, com peso normalizado a partir de R$.
+15. O calor abre em Áreas por bairro, com a Mancha como opção (decisão do Enzo, 26/12/2026). A Mancha usa a deck.gl, com peso normalizado a partir de R$.
 16. **CSP:** só os domínios exigidos na documentação do Google, só na SPA. `'unsafe-inline'` em script não entra. `'unsafe-eval'` só se o teste provar que é necessário, e nesse caso volta para decisão.
 17. Os termos de uso e a política de privacidade do CRM passam a citar o Google Maps.
 
@@ -43,6 +44,7 @@ Ver onde a produção acontece, corretora por corretora, num mapa familiar, com 
 | | precisao | smallint 1 a 5 | restrição: CPF só com 4 ou 5 |
 | | endereco_hash | text | detecta mudança sem repetir o endereço |
 | | calculado_em | timestamptz | |
+| corretores | logradouro_receita, numero_receita, cep_receita | text | só CNPJ, gravados pela conferência da Receita; o gatilho os esvazia se virar CPF, trocar de documento ou for anonimizada |
 | mapa_aberturas | tenant_id, dia, total | | contador da regra 11, incremento atômico |
 
 O arquivo do IBGE fica fora do repositório e do banco. Migração reversível; aplicar em produção espera o ok do Enzo.
@@ -50,11 +52,19 @@ O arquivo do IBGE fica fora do repositório e do banco. Migração reversível; 
 ## Contrato da API
 | Método | Rota | Permissão | Response |
 |---|---|---|---|
-| GET | regiões da produção (existente) | a atual | acrescenta a lista completa, posições, coordenada e precisão |
+| GET | regiões da produção (existente) | a atual | acrescenta a lista completa, posições, coordenada, precisão, `endereco`, `bairro` e `falta` |
 | POST | abertura do mapa | quem vê a aba | `{pode_abrir, motivo}` e a chave pública do navegador só quando pode |
+
+- `lat` e `lng` são nulas quando só se sabe o município (precisão 5).
+- `endereco`: rua, número e bairro, só de CNPJ; em CPF é sempre nulo. `bairro` vale para os dois.
+- `falta`: `cidade`, `rua`, `numero`, `rua_nao_achada` ou `cpf`. Nulo na posição exata e em "Fora do ES". `cidade` inclui a cidade do cadastro diferente da cidade da Receita. `rua_nao_achada` é quem tem rua e número, mas o arquivo do IBGE não confirmou o ponto, ou ele ainda não foi calculado.
 
 ## Comando de localização
 `crm localizar-corretoras --arquivo <csv do IBGE>` simula e mostra **só contagens**: exatas, aproximadas por nível e sem localização. `--gravar` salva. O Enzo roda com os dados reais e vê o resultado antes da publicação. Nenhum nome, documento ou endereço sai na tela ou no log.
+
+O resultado também conta, em cada nível aproximado, o motivo (`sem_rua`, `sem_numero`, `rua_nao_achada`, `numero_nao_achado`, `cep_unico`, `cidade_diverge`, `cpf`) e, por origem do endereço, quantas ficaram exatas.
+
+**Recalcular sozinho:** com `CNEFE_ARQUIVO` definido, a conferência semanal da Receita termina recalculando, se houver corretora do ES sem posição ou com endereço mudado. Desligado por padrão. Sem o arquivo, avisa uma vez e não falha.
 
 ## Telas
 - **Computador:** busca, Bradesco ou Justos, mês ou ano, região e ranking à esquerda; mapa à direita com Calor, Pinos e 3D.
@@ -88,6 +98,13 @@ Endereço e posição de corretora. CPF nunca com ponto exato. Acesso pela RLS d
 1. **a:** tabela, comando de localização e API com ranking completo.
 2. **b:** tela com Google Maps, calor, pinos e reserva 3D.
 3. **c:** CSP, termos e política. Publica junto com a b.
+
+## Notas da entrega b e c (24/12/2026)
+- Mapa em modo raster, sem Map ID: a API só entrega a chave. O calor e os pinos usam a deck.gl em canvas próprio.
+- `'unsafe-eval'` não foi preciso: o script real do Google, sem chave, abriu com a CSP do Caddyfile e sem violação. Repetir com a chave.
+- Em script, a CSP libera só `maps.googleapis.com` e `maps.gstatic.com`, mais estreito que a lista do Google.
+- Sem placa gráfica, o 3D também não abre: a tela mostra o motivo e fica o ranking.
+- Os termos do CRM ficam em `/termos`, sem login.
 
 ## Fora do escopo
 - Rotas, Street View, busca de lugares e localização do usuário.
