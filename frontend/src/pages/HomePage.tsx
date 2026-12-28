@@ -13,6 +13,11 @@ import { Link } from '../router';
 import './HomePage.css';
 import { ProducaoEmpresa, ProducaoMinha } from './InicioProducao';
 
+function desativarAnuncioDoTitulo(bloco: HTMLDivElement | null) {
+  // O status persistente do Início já anuncia a quantidade.
+  bloco?.querySelector('.peca-decisoes-topo')?.removeAttribute('aria-live');
+}
+
 export function HomePage() {
   useDocumentTitle('Início');
 
@@ -88,6 +93,8 @@ export function HomePage() {
     });
   }
 
+  const tituloAvisos = avisos.length === 1 ? '1 aviso para você' : `${avisos.length} avisos para você`;
+
   return (
     <AppShell sectionTitle="Início">
       <div className="inicio">
@@ -105,14 +112,14 @@ export function HomePage() {
 
         {user.papel === 'comercial' ? <ProducaoMinha /> : <ProducaoEmpresa />}
 
+        <div className="sr-only" role="status" aria-label="Quantidade de avisos">
+          {avisos.length > 0 ? tituloAvisos : ''}
+        </div>
         {/* Sem item o bloco some: os avisos não distinguem "nada" de "não consegui ler". */}
         {avisos.length > 0 ? (
-          <Decisoes
-            rotulo="Avisos"
-            titulo={avisos.length === 1 ? '1 aviso para você' : `${avisos.length} avisos para você`}
-            vazio=""
-            itens={avisos}
-          />
+          <div ref={desativarAnuncioDoTitulo}>
+            <Decisoes rotulo="Avisos" titulo={tituloAvisos} vazio="" itens={avisos} />
+          </div>
         ) : null}
       </div>
     </AppShell>

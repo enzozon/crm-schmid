@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
@@ -106,6 +106,22 @@ describe('HomePage (/) — aviso de inativações', () => {
     );
   });
 
+  it('mantém uma única região de anúncio e atualiza a quantidade de avisos', async () => {
+    let responder!: (resposta: Response) => void;
+    const pendencias = new Promise<Response>((resolve) => { responder = resolve; });
+    abrirHome('gestor', () => pendencias);
+
+    const status = await screen.findByRole('status', { name: 'Quantidade de avisos' });
+    expect(status).toBeEmptyDOMElement();
+    expect(status).toHaveClass('sr-only');
+
+    await act(async () => { responder(json([itemFicticio(1), itemFicticio(2)])); });
+    const avisos = await screen.findByRole('region', { name: 'Avisos' });
+    expect(screen.getByRole('status', { name: 'Quantidade de avisos' })).toBe(status);
+    expect(status).toHaveTextContent('1 aviso para você');
+    expect(avisos.querySelector('[aria-live], [role="status"]')).toBeNull();
+  });
+
   it('não mostra aviso quando há 0 pendentes', async () => {
     const spy = abrirHome('gestor', () => json([]));
 
@@ -199,7 +215,7 @@ describe('HomePage (/) — lembrete da Justos', () => {
 describe('HomePage (/) — produção do mês e resiliência', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function abrirComRotas(papel: string, rotas: Record<string, () => Response>) {
+  function abrirComRotas(papel: string, rotas: Record<string, () => Response | Promise<Response>>) {
     window.history.replaceState(null, '', '/');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input));
@@ -273,8 +289,10 @@ describe('HomePage (/) — produção do mês e resiliência', () => {
     });
 
     expect(await screen.findByText(/R\$\s*60\.000,00/)).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Valor por seguradora' })).toHaveTextContent('Suhai');
-    expect(screen.getByText('Seguradora Nova')).toBeInTheDocument();
+    const tabela = within(screen.getByRole('table', { name: 'Valor por seguradora' }));
+    expect(tabela.getByRole('row', { name: /Suhai/ })).toBeInTheDocument();
+    expect(tabela.getByRole('row', { name: /Seguradora Nova/ })).toHaveTextContent('Falta conferir');
+    expect(tabela.queryByRole('row', { name: /Ezze/ })).not.toBeInTheDocument();
     expect(screen.getByText('Fora da conta: Ezze.')).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/R\$\s*0,00/);
     expect(document.body).not.toHaveTextContent('sem dado');
@@ -307,11 +325,57 @@ describe('HomePage (/) — produção do mês e resiliência', () => {
     });
 
     expect(await screen.findByText(/R\$\s*148\.300,00/)).toBeInTheDocument();
-    expect(screen.getByText('Bradesco')).toBeInTheDocument();
+    expect(await screen.findByText('Bradesco')).toBeInTheDocument();
     expect(screen.getByText(/76,8% da meta de R\$\s*120\.000,00/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir minhas metas' })).toHaveAttribute('href', '/metas');
     expect(screen.queryByRole('table', { name: 'Valor por seguradora' })).not.toBeInTheDocument();
     expect(screen.queryByText(/meta do Bradesco/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['em falha', () => json({ detail: 'erro' }, 500)],
+    ['pendente', () => new Promise<Response>(() => {})],
+  ])('comercial vê a produção com o código da seguradora se a configuração está %s', async (_caso, configurar) => {
+    abrirComRotas('comercial', {
+      '/health': () => json({ status: 'ok' }),
+      '/metas/minhas': () => json({
+        data: mesAtualIso(),
+        linhas: [{
+          realizado: 12000,
+          seguradoras: [{ seguradora_codigo: 'seguradora_teste', realizado: 12000, percentual_barra: '0' }],
+        }],
+      }),
+      '/metas/configuracao': configurar,
+    });
+
+    expect(await screen.findByText('seguradora_teste')).toBeInTheDocument();
+    expect(screen.getAllByText(/R\$\s*120,00/)).toHaveLength(2);
+  });
+
+  it('falha do relatório comercial mostra mensagem para recarregar', async () => {
+    abrirComRotas('comercial', {
+      '/health': () => json({ status: 'ok' }),
+      '/metas/minhas': () => json({ detail: 'erro' }, 500),
+      '/metas/configuracao': () => json({ seguradoras: [] }),
+    });
+
+    expect(await screen.findByText('Não consegui ler a sua produção. Recarregue a página.')).toBeInTheDocument();
+  });
+
+  it('usa o mês do relatório no título quando difere do mês do navegador', async () => {
+    const hoje = new Date();
+    const mesAnterior = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 27);
+    const ano = mesAnterior.getFullYear();
+    const mes = String(mesAnterior.getMonth() + 1).padStart(2, '0');
+    const nome = mesAnterior.toLocaleDateString('pt-BR', { month: 'long' });
+    const titulo = ano === hoje.getFullYear() ? nome : `${nome} de ${ano}`;
+    abrirComRotas('comercial', {
+      '/health': () => json({ status: 'ok' }),
+      '/metas/minhas': () => json({ data: `${ano}-${mes}-27`, linhas: [{ realizado: 12000, seguradoras: [] }] }),
+      '/metas/configuracao': () => json({ seguradoras: [] }),
+    });
+
+    expect(await screen.findByRole('heading', { name: `Sua produção em ${titulo}` })).toBeInTheDocument();
   });
 
   it('quem recebe 403 das Metas não vê valor nenhum', async () => {

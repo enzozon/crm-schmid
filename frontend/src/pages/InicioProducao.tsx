@@ -1,15 +1,15 @@
 /* Número do mês no Início (#120, proposta B). Só mostra o que a rota devolve a quem está olhando. */
 import { MotionConfig } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { apiFetch } from '../api/client';
+import { ApiError, apiFetch } from '../api/client';
 import type { components } from '../api/schema';
 import { Numero } from '../components/comum/Numero';
 import { BarraValor } from '../components/producao/conferencia/BarraValor';
 import {
-  centavos, maiuscula, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
+  centavos, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
 } from '../components/producao/conferencia/textos';
 import { Link } from '../router';
-import { lerConfiguracao, type Linha } from './metas/api';
+import { lerConfiguracao } from './metas/api';
 
 type Schemas = components['schemas'];
 
@@ -64,7 +64,10 @@ export function ProducaoEmpresa() {
 
   const total = centavos(dados.valor_total);
   const temLeitura = (s: Seguradora) => s.estado !== 'fora' && centavos(s.valor) !== null;
-  const contam = dados.seguradoras.filter(temLeitura);
+  const contam = dados.seguradoras.filter(temLeitura).map((s): Seguradora => ({
+    ...s,
+    estado: s.estado === 'bate' || s.estado === 'nao_bate' ? s.estado : 'falta_conferir',
+  }));
   const fora = dados.seguradoras.filter((s) => !temLeitura(s));
   const ritmo = visao?.ritmo_meta;
   // Meta de outro mês não entra: seria comparar coisas diferentes.
@@ -92,7 +95,7 @@ export function ProducaoEmpresa() {
           ) : null}
         </div>
         <div>
-          <BarraValor seguradoras={dados.seguradoras} />
+          <BarraValor seguradoras={contam} />
           {contam.length > 0 ? (
             <ul className="inicio-lista">
               {contam.map((s: Seguradora) => {
@@ -122,25 +125,29 @@ export function ProducaoEmpresa() {
 export function ProducaoMinha() {
   const mes = mesesDaLista()[0]!;
   const dados = useLeitura(true, async (s) => {
-    const [relatorio, config] = await Promise.all([
-      ler<Schemas['Relatorio']>('/metas/minhas', s), lerConfiguracao(s),
-    ]);
-    return { relatorio, config };
+    try {
+      return { relatorio: await ler<Schemas['Relatorio']>('/metas/minhas', s) };
+    } catch (erro) {
+      if (erro instanceof ApiError && erro.status === 403) return { relatorio: null };
+      throw erro;
+    }
   });
+  const config = useLeitura(true, lerConfiguracao);
 
   if (dados === undefined) return <Aviso texto={`Lendo a sua produção de ${nomeDoMes(mes)}`} />;
-  const linha: Linha | undefined = dados?.relatorio.linhas[0];
-  // 403 (sem código comercial) e falha caem aqui: nenhum valor na tela.
-  if (!dados || !linha) return <Aviso texto="Sem valores das Metas para mostrar no seu acesso." />;
-  const nome = (codigo: string) => dados.config.seguradoras.find((s) => s.codigo === codigo)?.nome ?? maiuscula(codigo);
+  if (dados === null) return <Aviso texto="Não consegui ler a sua produção. Recarregue a página." />;
+  const relatorio = dados.relatorio;
+  const linha = relatorio?.linhas[0];
+  if (!relatorio || !linha) return <Aviso texto="Sem valores das Metas para mostrar no seu acesso." />;
+  const nome = (codigo: string) => config?.seguradoras.find((s) => s.codigo === codigo)?.nome ?? codigo;
 
   return (
     <MotionConfig reducedMotion="user">
       <Quadro>
         <div>
-          <h2>Sua produção em {nomeDoMes(mes)}</h2>
+          <h2>Sua produção em {nomeDoMes(relatorio.data)}</h2>
           <p className="inicio-valor"><Numero texto={reais(linha.realizado)} /></p>
-          <p className="inicio-nota">Lançado nas Metas, consulta de {diaMes(dados.relatorio.data)}.</p>
+          <p className="inicio-nota">Lançado nas Metas, consulta de {diaMes(relatorio.data)}.</p>
         </div>
         <div>
           {linha.seguradoras.length > 0 ? (
