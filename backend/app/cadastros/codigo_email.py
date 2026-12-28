@@ -13,7 +13,7 @@ from collections.abc import Buffer, Callable, Iterator, Sequence
 from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email import policy
 from email.headerregistry import AddressHeader
 from email.message import MIMEPart
@@ -29,6 +29,9 @@ _MESES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _TOKEN_AUTH = re.compile(r'"(?:[^"\\]|\\.)*"|[();=]|[^\s"();=]+')
 _DOMINIO = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
 _MAX_LITERAL = 1024 * 1024
+_MAX_CABECALHO = 64 * 1024
+_FOLGA_INTERNALDATE = timedelta(minutes=5)
+_UID_FETCH = re.compile(rb"(?i)\bUID ([0-9]+)(?=[ )])")
 
 
 class ErroCodigoEmail(RuntimeError):
@@ -249,14 +252,38 @@ def _fetch(caixa: _IMAP, uid: int, campos: str) -> tuple[bytes, bytes] | None:
         raise ErroCodigoEmail()
     if dados == [None]:  # A mensagem pode ter sumido entre SEARCH e FETCH.
         return None
-    if len(dados) != 2 or not isinstance(dados[0], tuple) or not isinstance(dados[1], bytes):
-        raise ErroCodigoEmail()
-    inicio, literal = dados[0]
-    meta = inicio + b" " + dados[1]
-    uids = re.findall(rb"(?i)\bUID ([0-9]+)(?=[ )])", meta)
-    if uids != [str(uid).encode("ascii")]:
-        raise ErroCodigoEmail()
-    return meta, literal
+    resposta = None
+    uid_pedido = str(uid).encode("ascii")
+    partes = iter(dados)
+    for parte in partes:
+        if isinstance(parte, bytes):
+            if re.fullmatch(
+                rb"(?i)[0-9]+ \((?:UID [0-9]+ )?FLAGS \([^()]*\)(?: UID [0-9]+)?\)", parte
+            ):
+                continue
+            uids = _UID_FETCH.findall(parte)
+            if (
+                len(uids) == 1
+                and uids[0] != uid_pedido
+                and re.fullmatch(rb"[0-9]+ \([^\r\n]*\)", parte)
+            ):
+                continue
+        if not isinstance(parte, tuple):
+            raise ErroCodigoEmail()
+        inicio, literal = parte
+        # imaplib entrega cada literal em uma tupla seguida pela cauda do FETCH.
+        fim = next(partes, None)
+        if not isinstance(fim, bytes) or not re.fullmatch(rb"(?: [^\r\n]*)?\)", fim):
+            raise ErroCodigoEmail()
+        meta = inicio + b" " + fim
+        uids = _UID_FETCH.findall(meta)
+        if len(uids) != 1:
+            raise ErroCodigoEmail()
+        if uids[0] == uid_pedido:
+            if resposta is not None:
+                raise ErroCodigoEmail()
+            resposta = (meta, literal)
+    return resposta
 
 
 def _cabecalho_autentico(caixa: _IMAP, uid: int, depois_de: datetime, config: _Config) -> bool:
@@ -273,24 +300,29 @@ def _cabecalho_autentico(caixa: _IMAP, uid: int, depois_de: datetime, config: _C
         raise ErroCodigoEmail()
     dia, mes, resto = data[1].decode("ascii").split("-", 2)
     recebida = parsedate_to_datetime(f"{dia} {mes} {resto}")
-    if recebida < depois_de:
+    if recebida < depois_de - _FOLGA_INTERNALDATE or len(literal) > _MAX_CABECALHO:
         return False
     cabecalhos = BytesParser(policy=policy.default).parsebytes(literal, headersonly=True)
-    remetentes = cabecalhos.get_all("From", [])
-    if len(remetentes) != 1:
-        return False
-    de = remetentes[0]
-    if (
-        not isinstance(de, AddressHeader)
-        or getattr(de, "defects", True)
-        or len(de.addresses) != 1
-        or de.addresses[0].addr_spec != config.remetente
-    ):
-        return False
     for nome, valor in cabecalhos.raw_items():
         if nome.lower() == "authentication-results":
-            return _autentico(valor, config)
-    raise ErroCodigoEmail()
+            if not _autentico(valor, config):
+                return False
+            break
+    else:
+        raise ErroCodigoEmail()
+    try:
+        remetentes = cabecalhos.get_all("From", [])
+        if len(remetentes) != 1:
+            return False
+        de = remetentes[0]
+        return (
+            isinstance(de, AddressHeader)
+            and not getattr(de, "defects", True)
+            and len(de.addresses) == 1
+            and de.addresses[0].addr_spec == config.remetente
+        )
+    except Exception:
+        return False
 
 
 def _textos(parte: MIMEPart) -> Iterator[str]:
@@ -365,7 +397,7 @@ class LeitorCodigoEmail:
         with self._caixa() as caixa:
             if _numero(caixa.response("UIDVALIDITY")) != marca.uidvalidity:
                 raise ErroCodigoEmail()
-            data = marca.instante
+            data = marca.instante - timedelta(days=1)
             dia = f"{data.day:02}-{_MESES[data.month - 1]}-{data.year}"
             remetente = _imprimir_argumento(self._config.remetente)
             while True:
@@ -377,9 +409,11 @@ class LeitorCodigoEmail:
                 uids = {_numero(("UID", [uid])) for uid in dados[0].split()}
                 autentico = None
                 for uid in sorted(uids):
-                    if uid >= marca.uidnext and _cabecalho_autentico(
-                        caixa, uid, data, self._config
-                    ):
+                    if uid < marca.uidnext:
+                        continue
+                    candidato = _cabecalho_autentico(caixa, uid, marca.instante, self._config)
+                    _restante(self._prazo)
+                    if candidato:
                         if autentico is not None:
                             raise ErroCodigoEmail()
                         autentico = uid

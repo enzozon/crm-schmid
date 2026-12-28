@@ -19,9 +19,9 @@ Permitir que o robô leia automaticamente o código de acesso enviado por e-mail
 2. **Teto único e avisos:** teto único de **180 s**, **incluindo a conexão IMAP** (conferindo antes o prazo restante da rodada). Preenche o código uma única vez; se falhar ou expirar, para com `login_codigo`, bloqueia novo login no dia e emite **um só aviso por portal por dia** (corrigindo o aviso duplo da Justos em `leitura_gravador.py:286` e `justos/coleta.py:578`).
 3. **Modo só leitura do robô:** apenas IMAP (`SSL/TLS`, porta `993`, sem SMTP), abrindo somente `INBOX` com `EXAMINE` sem marcar `\Seen`, mover, responder ou apagar.
 4. **Janela, remetente e ordem de leitura:** antes do envio do formulário (`t0`), guardar `UIDNEXT`. Cada portal aceita **apenas o próprio remetente** exato. Ordem obrigatória no IMAP (sem reaproveitar `backend/app/robos/transporte.py:237-251`):
-   1) `EXAMINE INBOX` e `SEARCH` (`UID >= UIDNEXT`, `SINCE` do dia e remetente do portal); se `SEARCH` falhar, **parar** (`login_codigo`).
-   2) Baixar cabeçalhos com `BODY.PEEK[HEADER.FIELDS (...)]` e `INTERNALDATE` (conferência complementar após `t0`).
-   3) Conferir remetente e autenticidade, **descartando todo não autêntico antes de contar candidatos**; com **dois ou mais autênticos**, recusar e parar (`login_codigo`).
+   1) `EXAMINE INBOX` e `SEARCH` (`UID >= UIDNEXT`, `SINCE` a partir da véspera da marca UTC e remetente do portal); se `SEARCH` falhar, **parar** (`login_codigo`).
+   2) Baixar cabeçalhos com `BODY.PEEK[HEADER.FIELDS (...)]` e `INTERNALDATE` (conferência complementar com folga de cinco minutos em relação ao relógio local em `t0`).
+   3) Conferir autenticidade antes de interpretar o remetente, **descartando todo não autêntico antes de contar candidatos**; com **dois ou mais autênticos**, recusar e parar (`login_codigo`).
    4) Baixar o corpo (`BODY.PEEK[...]`) **só para o único candidato autêntico**.
 5. **Autenticidade:** aceitar apenas o `Authentication-Results` do servidor receptor (authserv-id conhecido, o **do topo**), exigindo **`dmarc=pass` ou DKIM alinhado** ao domínio esperado. **Sem esse cabeçalho no Titan: parar e rever.** No leitor, o domínio de `header.d` deve ser igual ao domínio configurado do remetente. Se o resultado DMARC informar `header.from`, esse domínio também deve conferir.
 6. **Tela, sigilo e falha ao preencher:** antes de digitar, exigir **campo de código único** e **origem do portal conferida**; depois de enviar, **reconferir captcha e sessão** (`listas.py:85-87,138-139,180-182`; `motivo_login` em `listas.py:95-100`). Em falha ao preencher: trocar o erro do Playwright pelo motivo (`login_codigo`), **limpar o campo** e **nenhum print na tela de código**. Código usado em memória uma única vez, nunca em log, banco, exceção ou aviso.
@@ -44,6 +44,7 @@ Sem alteração; `/robos` e a coleta Justos seguem exibindo `login_codigo`, sem 
 ## Casos de borda
 - Captcha antes ou depois do código → para (`login_captcha`), 1 aviso no dia e bloqueio.
 - Estouro do teto único de 180 s (com conexão), falha de `SEARCH` ou ausência de `Authentication-Results` do topo → para (`login_codigo`), 1 aviso no dia e bloqueio.
+- Mensagem autêntica apenas em HTML → para com `login_codigo` e bloqueia o login do dia.
 - Não autênticos descartados antes da contagem; 2+ autênticos → recusa (`login_codigo`).
 - Erro do Playwright ao preencher → limpa o campo, sem print, retorna `login_codigo`.
 
@@ -57,7 +58,7 @@ Remetente, data e código temporário só em memória transitória; nunca em ban
 Mensagens de código da Justos e da Youse na caixa da empresa (Opção A), via IMAP com TLS (porta `993`).
 
 ## Escopo de implementação
-1. **Leitor IMAP (t138c).** `LeitorCodigoEmail(caminho, portal, prazo)` recebe um instante limite absoluto de `time.monotonic()`. O pai chama `marcar()` antes do envio e passa a marca retornada a `ler(marca)` após o envio. O leitor registra `UIDNEXT` e `UIDVALIDITY`, busca com `SINCE` no dia UTC e compara `INTERNALDATE` com a marca na precisão do IMAP (segundos). As duas conexões usam o mesmo prazo.
+1. **Leitor IMAP (t138c).** `LeitorCodigoEmail(caminho, portal, prazo)` recebe um instante limite absoluto de `time.monotonic()`. O pai chama `marcar()` antes do envio e passa a marca retornada a `ler(marca)` após o envio. O leitor registra `UIDNEXT` e `UIDVALIDITY`, busca com `SINCE` a partir da véspera da marca UTC para cobrir o fuso do servidor e compara `INTERNALDATE` com a marca na precisão do IMAP (segundos), aceitando até cinco minutos antes dela. O `UIDNEXT` permanece obrigatório. As duas conexões usam o mesmo prazo.
    - A configuração fica em arquivo JSON local, regular e do usuário atual, com permissões limitadas a `0600`. Chaves: `servidor`, `porta`, `usuario`, `senha`, `authserv_id` e `portais`. Cada portal tem `remetente` e `padrao`. Os remetentes exatos ficam exclusivamente nessa configuração, fora do git.
    - O formato real das mensagens ainda precisa ser confirmado. Cada `padrao` é uma expressão regular local aplicada ao texto MIME `text/plain` fora de anexos. Se houver um grupo nomeado `codigo`, ele fornece o valor; senão, vale a correspondência inteira. São exigidos exatamente um candidato e um valor preenchido.
 2. **Ligação com os coletores.** Integrar os processos pai e filho, respeitar a trava de login e o limite diário de avisos, e validar o fluxo com portal falso.
@@ -72,3 +73,9 @@ Quebra de captcha, uso em outros portais e alterações nas Regras da caixa.
 
 ## Informação pendente para a configuração local
 Os remetentes exatos e o formato do corpo devem ser conferidos com amostras legítimas em ambiente autorizado. Registrar remetentes e expressões no arquivo local do leitor.
+
+Antes de habilitar o leitor, conferir com e-mail real em ambiente autorizado:
+
+- Como o Titan escreve o cabeçalho do topo para um remetente hostil com `;` e `)` no envelope. Esses caracteres não podem alterar a interpretação dos resultados.
+- Se o Titan acrescenta `Authentication-Results` no topo com o `authserv-id` esperado.
+- Se as mensagens dos dois portais incluem uma parte MIME `text/plain` com o código fora de anexos.

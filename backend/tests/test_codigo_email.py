@@ -6,14 +6,18 @@ import socketserver
 import ssl
 import subprocess
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from email.message import Message
+from email.parser import BytesParser
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
+from typing import Self
 
 import pytest
 
+from app.cadastros import codigo_email
 from app.cadastros.codigo_email import ErroCodigoEmail, LeitorCodigoEmail
 
 REMETENTE = "portal@seguradora.example"
@@ -27,6 +31,7 @@ class Caixa(socketserver.ThreadingTCPServer):
     commands: list[str]
     tls: ssl.SSLContext
     modo: str = ""
+    datas: dict[int, datetime]
 
 
 class IMAP(socketserver.StreamRequestHandler):
@@ -61,8 +66,12 @@ class IMAP(socketserver.StreamRequestHandler):
                             sleep(0.05)
                             conn.sendall(bytes([byte]))
                     else:
-                        uids = " ".join(map(str, sorted(caixa.messages)))
-                        resposta = f"* SEARCH {uids}\r\n".encode()
+                        uids = sorted(caixa.messages)
+                        if caixa.datas:
+                            desde = datetime.strptime(comando.split()[5], "%d-%b-%Y").date()
+                            uids = [uid for uid in uids if caixa.datas[uid].date() >= desde]
+                        uids_texto = " ".join(map(str, uids))
+                        resposta = f"* SEARCH {uids_texto}\r\n".encode()
                 elif busca := re.fullmatch(r"UID FETCH (\d+) \((.*)\)", comando):
                     uid = int(busca[1])
                     remetente, autenticacoes, corpo, antigo = caixa.messages[uid]
@@ -73,19 +82,31 @@ class IMAP(socketserver.StreamRequestHandler):
                         )
                         dados = (cabecalhos + "\r\n").encode()
                         data = datetime.now(UTC) - (timedelta(days=1) if antigo else timedelta())
-                        data_imap = data.strftime("%d-%b-%Y %H:%M:%S +0000")
+                        data = caixa.datas.get(uid, data)
+                        data_imap = data.strftime("%d-%b-%Y %H:%M:%S %z")
                         campos = (
                             f'UID {uid} INTERNALDATE "{data_imap}" '
                             "BODY[HEADER.FIELDS (FROM AUTHENTICATION-RESULTS)]"
                         )
                     elif busca[2] == "UID BODY.PEEK[]":
-                        dados = f"Content-Type: text/plain; charset=utf-8\r\n\r\n{corpo}".encode()
+                        tipo = "text/html" if caixa.modo == "so_html" else "text/plain"
+                        dados = f"Content-Type: {tipo}; charset=utf-8\r\n\r\n{corpo}".encode()
                         campos = f"UID {uid} BODY[]"
                     else:
                         raise AssertionError(comando)
                     resposta = (
                         f"* 1 FETCH ({campos} {{{len(dados)}}}\r\n".encode() + dados + b")\r\n"
                     )
+                    if caixa.modo == "fetch_nao_solicitado":
+                        resposta = (
+                            b"* 2 FETCH (FLAGS ())\r\n"
+                            b"* 3 FETCH (BODY[] {3}\r\nabc UID 99)\r\n"
+                            b"* 4 FETCH (UID 98 RFC822.SIZE 8)\r\n"
+                            + resposta
+                            + f"* 1 FETCH (UID {uid} FLAGS ())\r\n".encode()
+                        )
+                    elif caixa.modo == "fetch_duplicado":
+                        resposta *= 2
                 else:
                     raise AssertionError(comando)
                 conn.sendall(resposta + f"{tag} {status} resposta simulada\r\n".encode())
@@ -128,6 +149,7 @@ def caixa(tls: tuple[ssl.SSLContext, ssl.SSLContext]) -> Iterator[Caixa]:
     with Caixa(("127.0.0.1", 0), IMAP) as servidor:
         servidor.tls = tls[0]
         servidor.messages = {}
+        servidor.datas = {}
         servidor.commands = []
         thread = Thread(target=servidor.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
@@ -232,10 +254,11 @@ def test_autenticacao(caixa: Caixa, config: Path, auth: tuple[str, ...], aceita:
 @pytest.mark.parametrize(
     ("mensagens", "modo"),
     [
-        ({20: mensagem(())}, ""),
+        ({20: mensagem((), remetente="outro@example"), 21: mensagem()}, ""),
         ({20: mensagem(), 21: mensagem()}, ""),
         ({20: mensagem()}, "search_falhou"),
         ({20: mensagem(corpo="sem código")}, ""),
+        ({20: mensagem()}, "so_html"),
         ({20: mensagem(corpo="Código: 123456 e Código: 123456")}, ""),
     ],
 )
@@ -290,3 +313,103 @@ def test_recusa_outro_dono(config: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         contexto.setattr(os, "fstat", outro_dono)
         with pytest.raises(ErroCodigoEmail, match="^login_codigo$"):
             LeitorCodigoEmail(config, "teste", monotonic() + 3)
+
+
+@pytest.mark.parametrize("sufixo", [', "', ", a@["])
+@pytest.mark.parametrize("auth", [(AUTH,), ("mx.example; dmarc=fail",)])
+def test_from_malformado(caixa: Caixa, config: Path, sufixo: str, auth: tuple[str, ...]) -> None:
+    caixa.messages = {20: mensagem(auth, remetente=REMETENTE + sufixo), 21: mensagem()}
+    leitor = LeitorCodigoEmail(config, "teste", monotonic() + 3)
+    assert leitor.ler(leitor.marcar()) == "123456"
+    assert caixa.commands[-1] == "UID FETCH 21 (UID BODY.PEEK[])"
+
+
+def test_cabecalho_grande(caixa: Caixa, config: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    caixa.messages = {
+        20: mensagem(remetente=REMETENTE + ", " + "a" * (140 * 1024)),
+        21: mensagem(),
+    }
+    parsebytes = BytesParser.parsebytes
+
+    def conferir_tamanho(parser: BytesParser, literal: bytes, headersonly: bool = False) -> Message:
+        assert len(literal) <= 64 * 1024
+        return parsebytes(parser, literal, headersonly)
+
+    monkeypatch.setattr(BytesParser, "parsebytes", conferir_tamanho)
+    leitor = LeitorCodigoEmail(config, "teste", monotonic() + 3)
+    assert leitor.ler(leitor.marcar()) == "123456"
+    assert caixa.commands[-1] == "UID FETCH 21 (UID BODY.PEEK[])"
+
+
+@pytest.fixture
+def agora(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    class Relogio(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            assert tz is UTC
+            return cls(2026, 1, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(codigo_email, "datetime", Relogio)
+    return Relogio.now(UTC)
+
+
+def test_since_no_fuso_do_servidor(caixa: Caixa, config: Path, agora: datetime) -> None:
+    caixa.messages = {20: mensagem()}
+    caixa.datas = {20: agora.astimezone(timezone(timedelta(hours=-3)))}
+    leitor = LeitorCodigoEmail(config, "teste", monotonic() + 3)
+    assert leitor.ler(leitor.marcar()) == "123456"
+    assert "SINCE 31-Dec-2025" in caixa.commands[6]
+
+
+@pytest.mark.parametrize("modo", ["fetch_nao_solicitado", "fetch_duplicado"])
+def test_fetch_escolhe_uid_e_recusa_corpo_duplicado(caixa: Caixa, config: Path, modo: str) -> None:
+    caixa.messages = {20: mensagem()}
+    caixa.modo = modo
+    leitor = LeitorCodigoEmail(config, "teste", monotonic() + 3)
+    marca = leitor.marcar()
+    if modo == "fetch_duplicado":
+        with pytest.raises(ErroCodigoEmail, match="^login_codigo$"):
+            leitor.ler(marca)
+        assert not any("BODY.PEEK[]" in cmd for cmd in caixa.commands)
+    else:
+        assert leitor.ler(marca) == "123456"
+
+
+def test_folga_do_internaldate_preserva_uidnext(
+    caixa: Caixa, config: Path, agora: datetime
+) -> None:
+    caixa.messages = {19: mensagem(), 20: mensagem(), 21: mensagem()}
+    caixa.datas = {
+        19: agora,
+        20: agora - timedelta(minutes=5, seconds=1),
+        21: agora - timedelta(minutes=5),
+    }
+    leitor = LeitorCodigoEmail(config, "teste", monotonic() + 3)
+    assert leitor.ler(leitor.marcar()) == "123456"
+    assert not any(cmd.startswith("UID FETCH 19 ") for cmd in caixa.commands)
+    assert caixa.commands[-1] == "UID FETCH 21 (UID BODY.PEEK[])"
+
+
+def test_prazo_conferido_entre_candidatos(
+    caixa: Caixa, config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caixa.messages = {20: mensagem(("mx.example; dmarc=fail",)), 21: mensagem()}
+    prazo = monotonic() + 3
+    verificar_cabecalho = codigo_email._cabecalho_autentico
+
+    verificados: list[int] = []
+
+    def verificar_e_expirar(
+        imap: codigo_email._IMAP, uid: int, depois_de: datetime, cfg: codigo_email._Config
+    ) -> bool:
+        verificados.append(uid)
+        resultado = verificar_cabecalho(imap, uid, depois_de, cfg)
+        monkeypatch.setattr(codigo_email, "monotonic", lambda: prazo)
+        return resultado
+
+    monkeypatch.setattr(codigo_email, "_cabecalho_autentico", verificar_e_expirar)
+    leitor = LeitorCodigoEmail(config, "teste", prazo)
+    marca = leitor.marcar()
+    with pytest.raises(ErroCodigoEmail, match="^login_codigo$"):
+        leitor.ler(marca)
+    assert verificados == [20]
