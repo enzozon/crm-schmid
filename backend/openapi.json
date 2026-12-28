@@ -3739,7 +3739,9 @@
                 {
                   "enum": [
                     "sem_corretora",
-                    "lider_a_conferir"
+                    "lider_a_conferir",
+                    "transporte",
+                    "a_parte"
                   ],
                   "type": "string"
                 },
@@ -14597,6 +14599,16 @@
             "type": "string",
             "title": "Ramo"
           },
+          "classificacao_ramo": {
+            "type": "string",
+            "enum": [
+              "com_iof",
+              "sem_iof",
+              "transporte",
+              "a_parte"
+            ],
+            "title": "Classificacao Ramo"
+          },
           "emissao": {
             "type": "string",
             "format": "date",
@@ -14686,6 +14698,7 @@
           "numero",
           "produto",
           "ramo",
+          "classificacao_ramo",
           "emissao",
           "vigencia_ini",
           "vigencia_fim",
@@ -30188,6 +30201,26 @@
               }
             ]
           },
+          "transporte": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinhaEzze"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "a_parte": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinhaEzze"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "endossos_divergentes": {
             "type": "integer",
             "title": "Endossos Divergentes"
@@ -30214,12 +30247,14 @@
           "corretoras",
           "sem_corretora",
           "lider_a_conferir",
+          "transporte",
+          "a_parte",
           "endossos_divergentes",
           "apolices_a_conferir",
           "apolices_fora_da_lista"
         ],
         "title": "MesEzze",
-        "description": "Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o m\u00eas.\n\nOs tr\u00eas grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do m\u00eas."
+        "description": "Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o m\u00eas.\n\nOs tr\u00eas grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do m\u00eas\n(s\u00f3 produ\u00e7\u00e3o: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,\ncom `liquido_centavos` igual a 0."
       },
       "MesJustos": {
         "properties": {
@@ -30995,16 +31030,21 @@
           "valor_total_centavos": {
             "type": "integer",
             "title": "Valor Total Centavos"
+          },
+          "liquido_centavos": {
+            "type": "integer",
+            "title": "Liquido Centavos"
           }
         },
         "type": "object",
         "required": [
           "endossos",
           "apolices",
-          "valor_total_centavos"
+          "valor_total_centavos",
+          "liquido_centavos"
         ],
         "title": "NumeroEzze",
-        "description": "Endossos, ap\u00f3lices distintas e valor total (n\u00e3o \u00e9 pr\u00eamio l\u00edquido)."
+        "description": "Endossos, ap\u00f3lices distintas, valor do portal (com IOF) e pr\u00eamio l\u00edquido."
       },
       "NumeroSuhai": {
         "properties": {
