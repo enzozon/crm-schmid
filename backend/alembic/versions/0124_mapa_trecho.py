@@ -1,13 +1,13 @@
 """Marca quem está no trecho da rua (número aproximado) em corretor_localizacao (spec 049).
 
-Revision ID: 0123
-Revises: 0122
+Revision ID: 0124
+Revises: 0123
 """
 
 from alembic import op
 
-revision = "0123"
-down_revision = "0122"
+revision = "0124"
+down_revision = "0123"
 branch_labels = None
 depends_on = None
 

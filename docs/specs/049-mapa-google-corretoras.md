@@ -21,8 +21,8 @@ Ver onde a produção acontece, corretora por corretora, num mapa familiar, com 
    - **Origem (26/12/2026):** rua, número e CEP vêm sempre da mesma fonte: o cadastro, se tiver rua; senão, a Receita. O cadastro nunca é sobrescrito. Se a cidade do cadastro difere da cidade da Receita, a rua do cadastro não é usada.
    - **CPF:** só o centro da localidade. O ponto exato nunca é gravado nem aparece em log.
 8. **Níveis de precisão:** (1) CEP, rua e número; (2) rua e número no município; (3) mesma rua; (4) localidade; (5) município. Os níveis 1 e 2 são "exatos" e os demais aparecem como "aproximado". CPF começa no 4.
-   - **CEP único (27/12/2026, proposta, não publicada):** a posição vira exata (nível 2) só quando rua, número e bairro da mesma origem batem com o CNEFE, com coordenada medida (NV 1 ou 2). O ponto não muda. Sem o bairro confirmado, continua no nível 3. CPF fica fora.
-   - **Trecho da rua (27/12/2026, proposta, não publicada):** CNPJ cujo número o arquivo não tem vai para o trecho entre o número menor e o maior mais próximos, com coordenada medida (NV 1 ou 2), no mesmo CEP (não único) e na mesma rua, se os dois diferem em até 200 números e ficam a até cerca de 200 m um do outro. O ponto é a interpolação pelo número. Continua no nível 3, "aproximado", nunca exata. Só esta, entre as de nível 3, é marcada (`trecho`) e ganha pino **vazado** (só o contorno, na cor do responsável), com o texto "número aproximado" no cartão, no ranking, no nome acessível e na legenda; sai da lista "Sem endereço exato" e tem parcela própria na conta com a Visão Geral.
+   - **CEP único (27/12/2026, aprovada em 27/12/2026):** a posição vira exata (nível 2) só quando rua, número e bairro da mesma origem batem com o CNEFE, com coordenada medida (NV 1 ou 2). O ponto não muda. Sem o bairro confirmado, continua no nível 3. CPF fica fora.
+   - **Trecho da rua (27/12/2026, aprovada em 27/12/2026):** CNPJ cujo número o arquivo não tem vai para o trecho entre o número menor e o maior mais próximos, com coordenada medida (NV 1 ou 2), no mesmo CEP (não único) e na mesma rua, se os dois diferem em até 200 números e ficam a até cerca de 200 m um do outro. O ponto é a interpolação pelo número. Continua no nível 3, "aproximado", nunca exata. Só esta, entre as de nível 3, é marcada (`trecho`) e ganha pino **vazado** (só o contorno, na cor do responsável), com o texto "número aproximado" no cartão, no ranking, no nome acessível e na legenda; sai da lista "Sem endereço exato" e tem parcela própria na conta com a Visão Geral.
 9. Mudou endereço (do cadastro ou da Receita) ou tipo de pessoa → a coordenada antiga é apagada e recalculada na próxima conferência semanal da Receita, se ligada. Anonimizou → é apagada na mesma transação.
 10. **Google:** uma única instância do mapa por sessão da tela. Trocar filtro, aba, calor ou pino não abre outra.
 11. **Limite:** 300 aberturas por dia na cota do Google e um contador no CRM. A API não avisa de forma documentada quando a cota acaba, por isso o contador decide antes.
@@ -44,7 +44,7 @@ Ver onde a produção acontece, corretora por corretora, num mapa familiar, com 
 | corretor_localizacao | corretor_id, tenant_id | uuid | um por corretor; RLS com o mesmo filtro da corretora |
 | | latitude, longitude | numeric | |
 | | precisao | smallint 1 a 5 | restrição: CPF só com 4 ou 5 |
-| | trecho | boolean, padrão falso | ponto no trecho da rua (migração 0123); só com precisão 3 |
+| | trecho | boolean, padrão falso | ponto no trecho da rua (migração 0124); só com precisão 3 |
 | | endereco_hash | text | detecta mudança sem repetir o endereço |
 | | calculado_em | timestamptz | |
 | corretores | logradouro_receita, numero_receita, cep_receita | text | só CNPJ, gravados pela conferência da Receita; o gatilho os esvazia se virar CPF, trocar de documento ou for anonimizada |
