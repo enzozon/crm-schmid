@@ -30,6 +30,43 @@ def test_painel_exige_gestor(
         assert cliente.get(rota).status_code == (403 if papel else 401)
 
 
+def test_corretor_nao_acessa_painel(cliente: TestClient, mundo: Mundo) -> None:
+    cliente.cookies.set(nome_cookie(), mundo.tokens["a"])
+    for rota in ROTAS:
+        assert cliente.get(rota).status_code == 403
+
+
+def test_painel_exclui_desativado_e_corretor_do_portal(
+    cliente: TestClient, owner_engine: Engine, mundo: Mundo
+) -> None:
+    desativado = criar_usuario(
+        owner_engine, mundo.tenant, "desativado@exemplo.test", "comercial", ativo=False
+    )
+    pendente = criar_usuario(
+        owner_engine, mundo.tenant, "pendente@exemplo.test", "comercial", senha=None
+    )
+    with owner_engine.begin() as conn:
+        auditar(conn, mundo.tenant, mundo.gestor.id, "login_ok", 1)
+        auditar(conn, mundo.tenant, desativado, "login_ok", 1)
+        auditar(conn, mundo.tenant, mundo.usuarios["a"], "login_ok", 1)
+    cliente.cookies.set(nome_cookie(), mundo.gestor.token)
+
+    ultimos = cliente.get("/painel/ultimo-acesso")
+    assert ultimos.status_code == 200
+    ids = {item["usuario_id"] for item in ultimos.json()}
+    assert ids == {
+        str(mundo.gestor.id),
+        str(mundo.administrativo.id),
+        str(mundo.comercial.id),
+        str(pendente),
+    }
+
+    resumo = cliente.get("/painel/resumo", params={"dias": 30})
+    assert resumo.status_code == 200
+    assert resumo.json()["usuarios_ativos"] == 1
+    assert resumo.json()["usuarios_ativos"] <= len(ids)
+
+
 @pytest.mark.parametrize(
     "rota",
     [
