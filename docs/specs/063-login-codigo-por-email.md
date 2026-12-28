@@ -1,6 +1,6 @@
 # Spec 063 — Login automático com código por e-mail (Justos e Youse)
 
-- **Status:** rascunho
+- **Status:** opção A aprovada em 2026-12-28
 - **Tarefa:** tarefa 138 da fila
 - **Tamanho (/maestro):** média
 - **Autor / data:** agy — 2026-12-28
@@ -23,16 +23,13 @@ Permitir que o robô leia automaticamente o código de acesso enviado por e-mail
    2) Baixar cabeçalhos com `BODY.PEEK[HEADER.FIELDS (...)]` e `INTERNALDATE` (conferência complementar após `t0`).
    3) Conferir remetente e autenticidade, **descartando todo não autêntico antes de contar candidatos**; com **dois ou mais autênticos**, recusar e parar (`login_codigo`).
    4) Baixar o corpo (`BODY.PEEK[...]`) **só para o único candidato autêntico**.
-5. **Autenticidade:** aceitar apenas o `Authentication-Results` do servidor receptor (authserv-id conhecido, o **do topo**), exigindo **`dmarc=pass` ou DKIM alinhado** ao domínio esperado. **Sem esse cabeçalho no Titan: parar e rever.**
+5. **Autenticidade:** aceitar apenas o `Authentication-Results` do servidor receptor (authserv-id conhecido, o **do topo**), exigindo **`dmarc=pass` ou DKIM alinhado** ao domínio esperado. **Sem esse cabeçalho no Titan: parar e rever.** No leitor, o domínio de `header.d` deve ser igual ao domínio configurado do remetente. Se o resultado DMARC informar `header.from`, esse domínio também deve conferir.
 6. **Tela, sigilo e falha ao preencher:** antes de digitar, exigir **campo de código único** e **origem do portal conferida**; depois de enviar, **reconferir captcha e sessão** (`listas.py:85-87,138-139,180-182`; `motivo_login` em `listas.py:95-100`). Em falha ao preencher: trocar o erro do Playwright pelo motivo (`login_codigo`), **limpar o campo** e **nenhum print na tela de código**. Código usado em memória uma única vez, nunca em log, banco, exceção ou aviso.
 7. **Credencial no WSL e revogação:** senha gravada pelo Enzo em arquivo próprio em `~/.config/secrets/` (`0700`/`0600`), **fora do `crm-robo.env`**, lida só pelo processo pai. **`0600` não protege contra outro processo do mesmo usuário.** **Revogação no Titan:** Webmail → Segurança e Acesso → 2FA → Gerenciar → Senha de Aplicativo → *Revogar acesso* (ou trocar senha e desativar *Habilitar o Titan em outros apps*) e apagar o arquivo no WSL.
 8. **Documentação oficial do Titan (`https://support.titan.email`):**
    - **Confirmado:** IMAP (`imap.titan.email`, `993`, SSL/TLS, com *Enable Titan on Other Apps*); **Application Password** separada com 2FA; **Regras de encaminhamento** em planos pagos com verificação.
    - **Não confirmado:** links diretos dos artigos; se o plano inclui Regras; servidor regional numerado; se 2FA já está ligada; se emite `Authentication-Results` com `authserv-id` conhecido; se respeita `EXAMINE` + `BODY.PEEK[]` sem efeito colateral.
-9. **Comparação das opções:**
-   - **Opção A — IMAP direto na caixa da empresa:** sem segunda conta nem plano com Regras. *Contra:* **senha de aplicativo NÃO é só leitura** — vazando, permite **ler, apagar e enviar** em toda a caixa (`EXAMINE` limita o robô, não a senha).
-   - **Opção B — Regra no Titan para caixa exclusiva no mesmo domínio:** filtra **remetente e assunto** (Justos/Youse) para caixa dedicada no **mesmo domínio**. *Contra:* **muda a configuração da caixa de trabalho**, depende de plano com Regras (não confirmado) e exige segunda caixa; **cópia na origem, remetente preservado e ARC no encaminhamento são não confirmados**.
-   - **Recomendação:** **Opção B** pelo menor privilégio, se confirmada; senão, **Opção A** com 2FA, senha de aplicativo e todas as travas. Decisão final do Enzo.
+9. **Decisão de 28/12 (Enzo):** adotar a **Opção A**, com IMAP direto na caixa da empresa e sem Regras de encaminhamento. O fluxo trata a verificação em duas etapas como ligada e usa uma **Senha de Aplicativo**. A operação de leitura do robô usa `EXAMINE` e `BODY.PEEK`; a credencial de aplicativo mantém as permissões da conta.
 10. **Captcha e validação simulada:** qualquer captcha para (`login_captcha` / `captcha_no_portal`), avisa uma vez e bloqueia o dia. Testar ponta a ponta contra servidor IMAP falso (`UIDNEXT`, `INTERNALDATE`, falha de `SEARCH`, `Authentication-Results` falso/ausente/válido, descarte de não autêntico, dois autênticos, teto de 180 s com conexão) e portal falso antes de habilitar nos portais reais.
 
 ## Modelo de dados
@@ -57,16 +54,21 @@ Arquivo próprio em `~/.config/secrets/` (`0600`, fora de `crm-robo.env`), cient
 Remetente, data e código temporário só em memória transitória; nunca em banco, logs ou prints. Fixtures usam apenas domínios e códigos fictícios.
 
 ## Fonte de dados
-Mensagens de código da Justos e da Youse na caixa da empresa (Opção A) ou caixa exclusiva no mesmo domínio (Opção B), via IMAP `SSL/TLS` (porta `993`).
+Mensagens de código da Justos e da Youse na caixa da empresa (Opção A), via IMAP com TLS (porta `993`).
+
+## Escopo de implementação
+1. **Leitor IMAP (t138c).** `LeitorCodigoEmail(caminho, portal, prazo)` recebe um instante limite absoluto de `time.monotonic()`. O pai chama `marcar()` antes do envio e passa a marca retornada a `ler(marca)` após o envio. O leitor registra `UIDNEXT` e `UIDVALIDITY`, busca com `SINCE` no dia UTC e compara `INTERNALDATE` com a marca na precisão do IMAP (segundos). As duas conexões usam o mesmo prazo.
+   - A configuração fica em arquivo JSON local, regular e do usuário atual, com permissões limitadas a `0600`. Chaves: `servidor`, `porta`, `usuario`, `senha`, `authserv_id` e `portais`. Cada portal tem `remetente` e `padrao`. Os remetentes exatos ficam exclusivamente nessa configuração, fora do git.
+   - O formato real das mensagens ainda precisa ser confirmado. Cada `padrao` é uma expressão regular local aplicada ao texto MIME `text/plain` fora de anexos. Se houver um grupo nomeado `codigo`, ele fornece o valor; senão, vale a correspondência inteira. São exigidos exatamente um candidato e um valor preenchido.
+2. **Ligação com os coletores.** Integrar os processos pai e filho, respeitar a trava de login e o limite diário de avisos, e validar o fluxo com portal falso.
+3. **Comando da senha.** Implementar o comando local que grava a configuração com a Senha de Aplicativo em arquivo protegido.
 
 ## Critérios de aceite
-- **Dado** caixa IMAP falsa com mensagens anteriores a `UIDNEXT`, falsificadas e uma única autêntica `>= UIDNEXT` **quando** o pai busca no teto de 180 s (incluindo conexão) **então** executa `EXAMINE` + `SEARCH` + `BODY.PEEK[HEADER.FIELDS]` + `BODY.PEEK[]` uma vez, descarta não autênticos antes de contar e entrega o código ao filho só por `stdin`.
+- **Dado** caixa IMAP falsa com mensagens anteriores a `UIDNEXT`, falsificadas e uma única autêntica `>= UIDNEXT` **quando** o pai busca no teto de 180 s (incluindo conexão) **então** usa `EXAMINE`, `UID SEARCH` e `BODY.PEEK[HEADER.FIELDS]`, descarta não autênticos antes de contar e baixa o corpo de apenas um candidato com `BODY.PEEK[]`. Na integração, o pai entrega o código ao filho só por `stdin`.
 - **Dado** portal falso na tela de código **quando** origem e campo único conferem **então** preenche uma vez, reconferindo captcha e sessão; **quando** há erro do Playwright, captcha, dois autênticos ou estouro de 180 s **então** limpa o campo sem print, emite no máximo 1 aviso por portal no dia e bloqueia o dia.
 
 ## Fora do escopo
-Implementação do cliente IMAP, alterações nos coletores reais, quebra de captcha ou uso em outros portais.
+Quebra de captcha, uso em outros portais e alterações nas Regras da caixa.
 
-## Perguntas para o Enzo
-1. O plano atual da caixa da empresa no Titan inclui **Regras** condicionais (para avaliar a Opção B)?
-2. A **verificação em duas etapas (2FA)** já está ligada na caixa da empresa no Titan?
-3. Quais são os **remetentes exatos** (e assuntos, se aplicável) dos códigos da Justos e da Youse — enviados em privado, fora do git?
+## Informação pendente para a configuração local
+Os remetentes exatos e o formato do corpo devem ser conferidos com amostras legítimas em ambiente autorizado. Registrar remetentes e expressões no arquivo local do leitor.
