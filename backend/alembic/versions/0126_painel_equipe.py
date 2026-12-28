@@ -1,7 +1,7 @@
 """Painel do gestor: total e último acesso contam apenas contas ativas da equipe (#121)
 
 Revision ID: 0126
-Revises: 0124
+Revises: 0125
 Create Date: 2026-12-28
 
 - painel_gestor_resumo e painel_gestor_ultimo_acesso (0014 / 0099): excluem contas desativadas
@@ -19,7 +19,7 @@ from types import ModuleType
 from alembic import op
 
 revision: str = "0126"
-down_revision: str | None = "0124"
+down_revision: str | None = "0125"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

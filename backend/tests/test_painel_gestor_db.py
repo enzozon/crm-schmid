@@ -492,7 +492,7 @@ def test_migracao_0126_desce_e_sobe(
         auditar(conn, tenant, desativado, "login_ok", 1)
     token = criar_sessao(owner_engine, tenant, gestor)
 
-    alembic("downgrade", "0124")
+    alembic("downgrade", "0125")
     embaixo_ultimos = {r["usuario_id"] for r in consultar(app_engine, tenant, token, ULTIMO)}
     assert desativado in embaixo_ultimos
     [embaixo_resumo] = consultar(app_engine, tenant, token, RESUMO, d=7)
