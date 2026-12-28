@@ -568,17 +568,9 @@ def _ler_xls(dados: bytes, *, mes_escolhido: date, sha256: str) -> RelatorioMapf
         file_contents=dados, on_demand=True, formatting_info=True, logfile=StringIO()
     )
     try:
-        nomes = livro.sheet_names()
         analises = [
-            (
-                indice,
-                nome_aba,
-                (
-                    (row_idx + 1, livro.sheet_by_index(indice).row_values(row_idx))
-                    for row_idx in range(livro.sheet_by_index(indice).nrows)
-                ),
-            )
-            for indice, nome_aba in enumerate(nomes)
+            (indice, folha.name, enumerate(map(folha.row_values, range(folha.nrows)), 1))
+            for indice, folha in enumerate(livro.sheets())
         ]
         escolhida, semanais_ignoradas = _escolher_aba(analises)
         aba = livro.sheet_by_index(escolhida.indice_aba)

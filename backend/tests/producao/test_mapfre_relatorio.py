@@ -100,6 +100,7 @@ def _xls_mapfre(
     ),
     datemode_1904: bool = False,
     abas_semanais: bool = False,
+    aba_notas: bool = False,
     linha_total: object | None = None,
     linhas_vazias_formatadas: int = 0,
 ) -> bytes:
@@ -143,6 +144,9 @@ def _xls_mapfre(
             sem.write(1, 3, "999")
             sem.write(1, 4, "Semanal")
             sem.write(1, 5, date(2026, 3, 1), estilo_data)
+
+    if aba_notas:
+        livro.add_sheet("Notas").write(0, 0, "Observação")
 
     buf = BytesIO()
     livro.save(buf)
@@ -296,6 +300,12 @@ def test_xls_com_datemode_zeros_e_abas_semanais(datemode_1904: bool) -> None:
         TotalCorretorMapfre(codigo="116624", nome="Corretora Beta", lancamentos=1, centavos=-25025),
     )
     assert any("abas semanais ignoradas" in c for c in resultado.conferencias)
+
+
+def test_xls_com_aba_de_notas_no_fim_le_o_relatorio() -> None:
+    venda = (APOLICE_FICTICIA, date(2026, 3, 5), 10.0, 42, "Corretora Alfa", date(2026, 3, 6))
+    dados = _xls_mapfre([venda], aba_notas=True)
+    assert ler(dados, nome="3 - Emissao Marco - 2026 - MAPFRE.xls").total_centavos == 1000
 
 
 def test_valores_negativos_e_residuo_excel_vs_mais_de_duas_casas() -> None:
