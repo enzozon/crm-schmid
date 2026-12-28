@@ -66,7 +66,7 @@ def verificar_no_navegador(url: str, app_env: str) -> Verificar:
         with sync_playwright() as pw:
             navegador = pw.chromium.launch(headless=True)
             try:
-                contexto = navegador.new_context()
+                contexto = navegador.new_context(service_workers="block")
                 contexto.set_default_timeout(TIMEOUT_MS)
 
                 def guarda(route: Route) -> None:

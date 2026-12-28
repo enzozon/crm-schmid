@@ -194,6 +194,36 @@ def acompanhamento(db: Session, filtros: s.FiltrosAcompanhamento) -> s.Acompanha
     return s.Acompanhamento.model_validate(resultado)
 
 
+# #550: identifica a marca ativa; a tela devolve no descarte para provar qual marca viu
+MARCA_JA_CADASTRADO = (
+    "concat_ws(':', execucao_id, extract(epoch FROM execucao_em), extract(epoch FROM sondagem_em))"
+)
+STATUS_FINAIS = ("concluido", "recusado", "cancelado")
+
+
+def marcar_ja_cadastrado(db: Session, pedido: UUID, pares: list[s.ParDetalhado]) -> None:
+    marcas = {
+        m.par_id: m
+        for m in db.execute(
+            text(
+                f"SELECT par_id, {MARCA_JA_CADASTRADO} AS marca, execucao_id IS NOT NULL AS robo,"
+                " sondagem_em IS NOT NULL AS sondagem"
+                " FROM cadastro_pares_ja_cadastrado() WHERE pedido_id = :id"
+            ),
+            {"id": pedido},
+        )
+    }
+    for par in pares:
+        if par.status in STATUS_FINAIS:
+            continue  # a função não lista par final: não dá para saber se houve descarte
+        marca = marcas.get(par.id)
+        par.marca_ja_cadastrado = marca.marca if marca else None
+        par.robo_sem_marca = not (marca and marca.robo)
+        par.sondagem_descartada = par.sondagem_resultado == "ja_cadastrado" and not (
+            marca and marca.sondagem
+        )
+
+
 def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
     pedido = (
         db.execute(
@@ -244,6 +274,7 @@ def detalhe(db: Session, id: UUID, *, pode_ver_aceite: bool) -> s.Pedido | None:
     ]
     aceite, documentos, socios = None, None, None
     if pode_ver_aceite:
+        marcar_ja_cadastrado(db, id, pares)
         # spec 026: só o resumo (a política de coluna não deixa ler CPF, RG, nascimento...)
         socios = (
             db.execute(
@@ -319,8 +350,14 @@ SELECT count(*) FILTER (WHERE situacao = 'pendente') AS na_fila,
            AS concluidos,
        count(*) FILTER (WHERE situacao = 'envio_indeterminado' AND reconciliada_em IS NULL)
            AS indeterminados,
-       count(*) FILTER (WHERE situacao IN ('ja_cadastrado', 'revisao_manual', 'abortada')
+       count(*) FILTER (WHERE (situacao IN ('ja_cadastrado', 'revisao_manual', 'abortada')
                           OR situacao = 'faltam_documentos' AND reconciliada_em IS NULL)
+           -- #550: marca "já cadastrado" sem efeito (descartada ou superada) sai da revisão
+           AND NOT ((situacao = 'ja_cadastrado' OR motivo IS NOT DISTINCT FROM 'ja_cadastrado')
+                    AND par_id IN (SELECT id FROM pedido_seguradoras
+                                    WHERE status NOT IN ('concluido', 'recusado', 'cancelado'))
+                    AND id NOT IN (SELECT execucao_id FROM cadastro_pares_ja_cadastrado()
+                                    WHERE execucao_id IS NOT NULL)))
            AS em_revisao
   FROM cadastro_envios_robo()
 """

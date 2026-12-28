@@ -5,15 +5,11 @@ import '@fontsource/hanken-grotesk/latin-700.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { tentarRecarregarAposDeploy } from './utils/lazyPage';
+import { aoFalharPedaco } from './utils/lazyPage';
 import './styles/tokens.css';
 import './styles/global.css';
 
-window.addEventListener('vite:preloadError', (event) => {
-  if (tentarRecarregarAposDeploy()) {
-    event.preventDefault();
-  }
-});
+window.addEventListener('vite:preloadError', (evento) => aoFalharPedaco(evento));
 
 const rootElement = document.getElementById('root');
 

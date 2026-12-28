@@ -7,15 +7,18 @@ está aqui não sai. A falha leva só o código, nunca conteúdo da resposta.
 import json
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 from app.cadastros.listas import FalhaLista, _linha
 
 SEM_REGISTRO = "Não existe registro"
+SEM_PARCELAS = "Não existem parcelas para serem listadas."
 STATUS_CONHECIDOS = frozenset({"Emitida"})
 TIPOS_ENDOSSO_CONHECIDOS = frozenset({"Apólice", "Cobrança", "Sem Movimento"})
+# o portal a manda positiva; fica fora dos conhecidos: descontar é leitura do nome, não prova
+RESTITUICAO = "Restituição"
 
 
 class Falha(Exception):
@@ -28,6 +31,10 @@ class Falha(Exception):
 class Resposta:
     status: int | None  # None: tempo esgotado
     corpo: str = ""  # texto cru: o número da apólice não pode passar por float
+
+
+Periodo = tuple[date, date]
+Partes = Mapping[Periodo, Sequence[Resposta]]  # período → páginas, quando a tela corta a lista
 
 
 @dataclass(frozen=True)
@@ -162,24 +169,61 @@ def _corretoras(resposta: Resposta) -> dict[str, str]:
     return codigos
 
 
-def _lista(paginas: Sequence[Resposta]) -> dict[str, dict[str, Any]]:
-    """Apólices de uma corretora, com todas as páginas."""
+def _lista(
+    lista: Sequence[Resposta] | Partes, periodo: Periodo | None = None, *, cortada: bool = False
+) -> dict[str, dict[str, Any]]:
+    """Apólices de uma corretora: todas as páginas, ou as partes que cobrem o período.
+
+    Com `cortada` (o teto parou a divisão) podem faltar partes, nunca sobrar.
+    """
+    if not isinstance(lista, Mapping):
+        return _paginas(lista)
+    if periodo is None:
+        raise Falha("resposta_faltando")
+    seguinte, um_dia = periodo[0], timedelta(days=1)
+    for ini, fim in sorted(lista):
+        if not seguinte <= ini <= fim <= periodo[1] or (ini != seguinte and not cortada):
+            raise Falha("resposta_faltando")
+        seguinte = fim + um_dia
+    if seguinte != periodo[1] + um_dia and not cortada:
+        raise Falha("resposta_faltando")
+    apolices: dict[str, dict[str, Any]] = {}
+    for paginas in lista.values():
+        for numero, linha in _paginas(paginas).items():
+            if apolices.setdefault(numero, linha) != linha:
+                raise Falha("apolice_repetida")
+    return apolices
+
+
+def _paginas(paginas: Sequence[Resposta], total: int | None = None) -> dict[str, dict[str, Any]]:
+    """Apólices de uma consulta; `total` é o anunciado, se a tela não mostrou todas as páginas."""
+    total = len(paginas) if total is None else total
     if not paginas:
         raise Falha("resposta_faltando")
     primeira = paginas[0]
     if primeira.status == 400 and len(paginas) == 1:
-        dados = _json(primeira.corpo)
-        mensagem = dados.get("mensagemRetorno") if isinstance(dados, dict) else None
-        if isinstance(mensagem, str) and SEM_REGISTRO in mensagem:
+        if SEM_REGISTRO in _mensagem_400(primeira):
             return {}
     apolices: dict[str, dict[str, Any]] = {}
-    for pagina in paginas:
+    anterior = True  # a página anterior tinha apólice
+    for i, pagina in enumerate(paginas):
         itens, objeto = _itens(pagina, "Apolices")
         paginacao = objeto.get("Paginacao")
-        if not (isinstance(paginacao, list) and len(paginacao) == 1 and itens):
+        if not (isinstance(paginacao, list) and len(paginacao) == 1):
             raise Falha("formato_novo")
-        total = paginacao[0].get("NumeroTotalPaginas") if isinstance(paginacao[0], dict) else None
-        if _inteiro(total) != len(paginas):
+        # o portal conta uma linha por endosso, mas mostra cada apólice uma vez: podem sobrar
+        # páginas vazias no fim, nunca no começo nem no meio
+        if itens and not anterior or not itens and i == 0:
+            raise Falha("formato_novo")
+        # a página vazia do fim repete a mensagem da primeira: outra é erro, e faltaria apólice
+        mensagem = _json(pagina.corpo).get("mensagemRetorno")
+        if i == 0:
+            normal = mensagem
+        elif not itens and mensagem != normal:
+            raise Falha("erro_portal")
+        anterior = bool(itens)
+        visto = paginacao[0].get("NumeroTotalPaginas") if isinstance(paginacao[0], dict) else None
+        if _inteiro(visto) != total:
             raise Falha("paginacao_incompleta")
         for item in itens:
             numero = _texto(item.get("NumeroApolice"))
@@ -189,6 +233,12 @@ def _lista(paginas: Sequence[Resposta]) -> dict[str, dict[str, Any]]:
                 raise Falha("apolice_repetida")
             apolices[numero] = {"NumeroApolice": numero, **_so(item, LISTA)}
     return apolices
+
+
+def _mensagem_400(resposta: Resposta) -> str:
+    dados = _json(resposta.corpo) if resposta.status == 400 else None
+    mensagem = dados.get("mensagemRetorno") if isinstance(dados, dict) else None
+    return mensagem if isinstance(mensagem, str) else ""
 
 
 def _sem_repetir(itens: list[dict[str, Any]], chave: str) -> list[dict[str, Any]]:
@@ -205,10 +255,15 @@ def _endosso(
     resposta = parcelas.get(_inteiro(item.get("IdEndosso")))
     if resposta is None:
         raise Falha("resposta_faltando")
-    itens, _ = _itens(resposta, "Parcelas")
+    # endosso sem parcela: o portal responde 400, só nesta chamada (spec 060, regra 12)
+    itens = [] if _mensagem_400(resposta) == SEM_PARCELAS else _itens(resposta, "Parcelas")[0]
     if any(i.get("NumeroEndosso") != endosso["NumeroEndosso"] for i in itens):
         raise Falha("formato_novo")
     endosso["parcelas"] = _sem_repetir([_so(i, PARCELA) for i in itens], "NumeroParcela")
+    if endosso["NomeTipoEndosso"] == RESTITUICAO and Decimal(endosso["ValorTotal"]) > 0:
+        endosso["ValorTotal"] = str(-Decimal(endosso["ValorTotal"]))
+        for parcela in endosso["parcelas"]:
+            parcela["ValorParcela"] = str(-Decimal(parcela["ValorParcela"]))
     soma = sum((Decimal(p["ValorParcela"]) for p in endosso["parcelas"]), Decimal(0))
     endosso["diverge"] = soma != Decimal(endosso["ValorTotal"])  # regra 16: não recusa
     return endosso
@@ -279,26 +334,31 @@ def _apolice(
 
 def montar_pacote(
     corretoras: Resposta,
-    listas: Mapping[str, Sequence[Resposta]],  # CodigoPessoa → páginas, na ordem
+    # CodigoPessoa → páginas, na ordem, ou partes do `periodo`
+    listas: Mapping[str, Sequence[Resposta] | Partes],
     apolices: Mapping[str, RespostasApolice],  # NumeroApolice → as quatro chamadas
     *,
     conhecidas: Set[str] = frozenset(),
     crm_tem_apolice: bool = False,  # o CRM já tem apólice no período (regra 13)
     incompleta: bool = False,  # o teto cortou (regra 7)
+    periodo: Periodo | None = None,
+    listas_cortadas: bool = False,  # o teto cortou antes do fim das listas: faltam apólices
 ) -> dict[str, Any]:
     """Pacote serializável em JSON; `Falha` recusa a rodada inteira (regra 15)."""
     codigos = _corretoras(corretoras)
     listadas: dict[str, dict[str, Any]] = {}
     for pessoa, codigo in codigos.items():
-        for numero, linha in _lista(listas.get(pessoa, ())).items():
+        lista = listas.get(pessoa, {} if listas_cortadas else ())
+        for numero, linha in _lista(lista, periodo, cortada=listas_cortadas).items():
             listadas.setdefault(numero, {**linha, "listada_em": []})["listada_em"].append(codigo)
-    if not listadas and crm_tem_apolice:
+    if not listadas and crm_tem_apolice and not listas_cortadas:
         raise Falha("portal_vazio")
     if not incompleta and listadas.keys() - apolices.keys() - conhecidas:
         raise Falha("resposta_faltando")
     return {
         "corretoras": len(codigos),
         "incompleta": incompleta,
+        "listas_cortadas": listas_cortadas,
         "listadas": listadas,
         "apolices": {numero: _apolice(numero, r, codigos) for numero, r in apolices.items()},
     }

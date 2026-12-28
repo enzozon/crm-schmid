@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Chave do Google Maps para o navegador (spec 049): pública, restrita por site e API no
     # console do Google. Sem ela, o mapa não abre.
     google_maps_browser_key: str | None = None
+    # CSV do CNEFE (IBGE) no computador do CRM (spec 049). Com ele, a conferência semanal da
+    # Receita recalcula as posições do mapa; sem a variável, não recalcula.
+    cnefe_arquivo: str | None = None
 
 
 @lru_cache

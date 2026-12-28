@@ -25,6 +25,33 @@ export function ModalDialog({
   const titleId = useId();
   const descId = useId();
 
+  // Antes do efeito que abre: a limpeza segue a ordem, e o `close()` dele não pode achar este ouvinte ligado.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+
+    const handleCancel = (event: Event) => {
+      event.preventDefault();
+      onClose();
+    };
+
+    // O Chrome fecha sozinho no Esc repetido, sem deixar barrar: quem decide fechar é `open`.
+    const handleClose = () => {
+      if (!open || dialog.open) return;
+      dialog.showModal();
+      onClose();
+    };
+
+    dialog.addEventListener('cancel', handleCancel);
+    dialog.addEventListener('close', handleClose);
+    return () => {
+      dialog.removeEventListener('cancel', handleCancel);
+      dialog.removeEventListener('close', handleClose);
+    };
+  }, [open, onClose]);
+
   // O cleanup fecha e devolve o foco tanto ao passar `open` para false quanto ao desmontar.
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -52,23 +79,6 @@ export function ModalDialog({
       previousFocusRef.current = null;
     };
   }, [open]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) {
-      return;
-    }
-
-    const handleCancel = (event: Event) => {
-      event.preventDefault();
-      onClose();
-    };
-
-    dialog.addEventListener('cancel', handleCancel);
-    return () => {
-      dialog.removeEventListener('cancel', handleCancel);
-    };
-  }, [onClose]);
 
   const handleBackdropClick = (event: MouseEvent<HTMLDialogElement>) => {
     // detail > 1: 2º clique de um duplo; a janela encolheu e ele caiu no fundo

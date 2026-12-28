@@ -8,6 +8,7 @@ import { SeguradoraLogoBox } from '../../components/baseCorretores/SeguradoraHea
 import '../../components/cadastros/cadastros.css';
 import {
   AvisoDialog,
+  DescartarMarcaDialog,
   BancariosCard,
   MudarStatusDialog,
 } from '../../components/cadastros/dialogos';
@@ -119,7 +120,7 @@ function texto(valor: string | null | undefined): string {
 type AnexarPreset = { tipo?: string; socioId?: string };
 
 type Dialogo =
-  | { tipo: 'status' | 'aviso'; parId: string }
+  | { tipo: 'status' | 'aviso' | 'descartar-marca'; parId: string }
   | { tipo: 'editar' | 'perguntas' | 'socios'; campo?: string }
   | null;
 
@@ -276,7 +277,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
   }
 
   const parAberto =
-    dialogo && (dialogo.tipo === 'status' || dialogo.tipo === 'aviso')
+    dialogo && 'parId' in dialogo
       ? pedido.pares.find((p) => p.id === dialogo.parId) ?? null
       : null;
   // Um 409 pode levar o par a status final: aí o diálogo de status some.
@@ -368,6 +369,7 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
               onUnauthorized={handleUnauthorized}
               onStatus={() => setDialogo({ tipo: 'status', parId: par.id })}
               onAviso={() => setDialogo({ tipo: 'aviso', parId: par.id })}
+              onDescartarMarca={() => setDialogo({ tipo: 'descartar-marca', parId: par.id })}
               onRecarregar={recarregar}
               onCorrigir={corrigir}
             />
@@ -583,6 +585,15 @@ export function CadastroPedidoPage({ pedidoId }: { pedidoId: string }) {
       ) : null}
       {parAberto && dialogo?.tipo === 'aviso' ? (
         <AvisoDialog
+          par={parAberto}
+          seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
+          onClose={() => setDialogo(null)}
+          onRecarregar={recarregarTudo}
+          onUnauthorized={handleUnauthorized}
+        />
+      ) : null}
+      {parAberto && dialogo?.tipo === 'descartar-marca' ? (
+        <DescartarMarcaDialog
           par={parAberto}
           seguradoraNome={obterMarcaSeguradora(parAberto.seguradora).nome}
           onClose={() => setDialogo(null)}
@@ -1051,6 +1062,7 @@ function ParCard({
   onUnauthorized,
   onStatus,
   onAviso,
+  onDescartarMarca,
   onRecarregar,
   onCorrigir,
 }: {
@@ -1068,6 +1080,7 @@ function ParCard({
   onUnauthorized: () => void;
   onStatus: () => void;
   onAviso: () => void;
+  onDescartarMarca: () => void;
   onRecarregar: () => void;
   onCorrigir: (correcao: Correcao) => void;
 }) {
@@ -1127,6 +1140,16 @@ function ParCard({
         </div>
       ) : null}
 
+      {podeEditar && par.marca_ja_cadastrado ? (
+        <div className="alert alert-warn cad-marca" role="status">
+          {IconWarning}
+          <span>Marcado como já cadastrado nesta seguradora; o robô não dispara.</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onDescartarMarca}>
+            Descartar marca
+          </button>
+        </div>
+      ) : null}
+
       <dl className="detail-grid">
         <Campo rotulo="Corretor avisado em">
           {par.corretor_avisado_em ? formatarDataHora(par.corretor_avisado_em) : 'Ainda não'}
@@ -1144,7 +1167,9 @@ function ParCard({
 
       {par.seguradora === 'bradesco' && par.sondagem_resultado ? (
         <p className="cad-sub" role="status">
-          Sondagem no Bradesco: <span className="badge badge-neutral">{SONDAGEM[par.sondagem_resultado]}</span>
+          Sondagem no Bradesco: <span className="badge badge-neutral">
+            {par.sondagem_descartada ? 'marca descartada' : SONDAGEM[par.sondagem_resultado]}
+          </span>
           {par.sondagem_em ? ` em ${formatarDataHora(par.sondagem_em)}` : ''}
         </p>
       ) : null}
@@ -1166,6 +1191,7 @@ function ParCard({
           pedidoId={par.pedido_id}
           status={par.status}
           origem={origem}
+          semMarcaAtiva={par.robo_sem_marca}
           resumoPar={resumoPar}
           canarioResumo={canarioResumo}
           carregandoResumo={carregandoResumo}

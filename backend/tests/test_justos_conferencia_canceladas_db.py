@@ -5,7 +5,7 @@ dados fictícios, PostgreSQL com RLS e disco temporário (CRM_RAIZ do conftest).
 import json
 import os
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import pytest
@@ -15,7 +15,11 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app.justos import apolices, coleta, conferencia, prova
-from tests.test_justos_coleta_db import portal  # noqa: F401
+from app.justos.coletor import FUSO
+from tests.test_justos_coleta_db import (
+    configurar,
+    portal,  # noqa: F401
+)
 from tests.test_justos_coletor import linha, pagas
 from tests.test_justos_db import sql
 from tests.test_justos_fechamento_db import DEZ, JAN, NOV, UTIL, Cenario
@@ -131,6 +135,68 @@ def test_estorno_ou_pagamento_sem_prova_e_parcial(c: Cenario) -> None:
     assert ver(c, DEZ)[:2] == ("parcial", "pagamento_sem_prova")
 
 
+VIRADA = date(2027, 1, 2)  # dezembro só fecha no dia 4
+
+
+@pytest.mark.parametrize("a_vista", [False, True])
+def test_prova_perdida_com_o_mes_aberto_devolve_no_proprio_mes(c: Cenario, a_vista: bool) -> None:
+    com, sem = [*ENCOLHIDA], ENCOLHIDA[:2]
+    cancelado, motivo = 7000, "pagamento_sem_prova"
+    lista = CANCELADA
+    if a_vista:
+        com, sem = [*INTEIRA, A_VISTA, voltou("30.00", "2026-12-20")], [*INTEIRA, A_VISTA]
+        cancelado, motivo = 3000, "a_vista"
+        lista = ATIVA | {"b": "cancelada"}
+        assert c.coletar(date(2026, 12, 30), sem, ATIVA | {"b": "ativa"})
+    assert c.coletar(date(2026, 12, 31), com, lista)
+    assert ver(c, DEZ) == certo(cancelado)
+    for dia in (VIRADA, UTIL, date(2027, 1, 5)):
+        assert c.coletar(dia, sem, lista)
+        assert (ver(c, DEZ), ver(c, JAN)) == (("parcial", motivo, 0, 0),) * 2
+    # a prova volta em janeiro, com dezembro já fechado: o desconto é de janeiro
+    for n in (6, 7):
+        assert c.coletar(date(2027, 1, n), com, lista)
+        assert ver(c, DEZ) == ("parcial", "historico_incompleto", 0, 0)
+        assert ver(c, JAN) == ("parcial", "historico_incompleto", 0, cancelado)
+    assert c.coletar(date(2027, 2, 2), com, lista)
+    assert ver(c, FEV) == certo(0)
+    assert (ver(c, DEZ)[0], ver(c, JAN)[0]) == ("parcial", "parcial")
+
+
+def test_prova_perdida_e_reativada_antes_da_ultima_coleta_do_mes_e_parcial(c: Cenario) -> None:
+    assert c.coletar(date(2026, 12, 31), ENCOLHIDA, CANCELADA)
+    assert c.coletar(VIRADA, ENCOLHIDA[:2], CANCELADA)
+    for dia in (UTIL, date(2027, 1, 5), date(2027, 2, 1), date(2027, 2, 2)):
+        assert c.coletar(dia, INTEIRA, ATIVA)
+        parcial = ("parcial", "historico_incompleto", 0, 0)
+        assert (ver(c, DEZ), ver(c, JAN)) == (parcial, parcial)
+    assert ver(c, FEV) == certo(0)
+
+
+def test_prova_perdida_com_o_mes_fechado_nao_muda_o_mes(c: Cenario) -> None:
+    assert c.coletar(date(2026, 12, 31), ENCOLHIDA, CANCELADA)
+    assert c.coletar(UTIL, ENCOLHIDA, CANCELADA) and c.aberta == JAN
+    for dia in (5, 6):
+        assert c.coletar(date(2027, 1, dia), ENCOLHIDA[:2], CANCELADA)
+        assert ver(c, DEZ) == ("parcial", "historico_incompleto", 7000, 7000)
+        assert ver(c, JAN) == ("parcial", "pagamento_sem_prova", 0, 0)
+
+
+@pytest.mark.parametrize("erro", ["mes_seguinte", "nao_devolveu"])
+def test_prova_perdida_que_o_crm_nao_devolve_no_proprio_mes_diverge(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, erro: str
+) -> None:
+    assert c.coletar(date(2026, 12, 31), ENCOLHIDA, CANCELADA)
+    if erro == "nao_devolveu":
+        marcar(monkeypatch, MOVIMENTO.format("2026-12-30", 7000))
+    else:
+        marcar(
+            monkeypatch, MOVIMENTO.format("2026-12-30", 7000), MOVIMENTO.format("2027-01-02", -7000)
+        )
+    assert c.coletar(VIRADA, ENCOLHIDA[:2], CANCELADA)
+    assert ver(c, DEZ) == ("diverge", "calculo", 0, 7000)
+
+
 def test_apolice_fora_da_lista_e_parcial(c: Cenario) -> None:
     assert c.coletar(date(2026, 12, 30), ENCOLHIDA, {"outra": "ativa"})
     assert ver(c, DEZ) == ("parcial", "fora_da_lista", 0, 0)
@@ -196,6 +262,87 @@ def test_cancelada_sem_valor_provado_e_parcial_so_no_mes_em_que_aparece(
     assert ver(c, DEZ) == ("parcial", motivo, 0, 0)
     assert c.coletar(date(2027, 1, 5), [*INTEIRA, *depois], lista)
     assert (ver(c, DEZ)[1], ver(c, JAN)) == (motivo, certo(0))
+
+
+A_VISTA = linha("b", "50.00", "2026-12-11", (1, 1))
+
+
+def voltou(valor: str, dia: str = "2027-01-04", parcela: tuple[int, int] = (1, 1)) -> Any:
+    return linha("b", f"-{valor}", dia, parcela)
+
+
+@pytest.mark.parametrize(
+    ("antes", "estornos", "cancelado"),
+    [
+        ([A_VISTA], [voltou("50.00")], 5000),
+        ([A_VISTA], [voltou("30.00")], 3000),
+        ([A_VISTA], [voltou("30.00", "2026-12-20")], 3000),  # no extrato da própria cobrança
+        ([A_VISTA], [voltou("20.00", "2026-12-20"), voltou("30.00")], 5000),
+        (pagas("b", "50.00", "2026-12-11", 4), [voltou("50.00", parcela=(4, 4))], 5000),
+        (pagas("b", "50.00", "2026-12-11", 4), [voltou("20.00", parcela=(1, 4))], 2000),
+    ],
+    ids=["total", "parcial", "no_mesmo_mes", "em_duas_vezes", "sem_reducao", "da_parcela_1"],
+)
+def test_cancelada_sem_reducao_com_estorno_confere(
+    c: Cenario, antes: Any, estornos: Any, cancelado: int
+) -> None:
+    lista = ATIVA | {"b": "ativa"}
+    assert c.coletar(UTIL, [*INTEIRA, *antes], lista) and c.aberta == JAN
+    dezembro = c.nas_metas(DEZ)
+    # devolvida com a apólice ativa: não desconta
+    linhas = [*INTEIRA, *antes, *estornos]
+    assert c.coletar(date(2027, 1, 5), linhas, lista)
+    assert (c.nas_metas(JAN), ver(c, JAN)) == (0, certo(0))
+    for dia in (6, 7):  # repetir a coleta não desconta de novo
+        assert c.coletar(date(2027, 1, dia), linhas, lista | {"b": "cancelada"})
+        assert (c.nas_metas(DEZ), c.nas_metas(JAN)) == (dezembro, -cancelado)
+        assert (ver(c, DEZ), ver(c, JAN)) == (certo(0), certo(cancelado))
+    # sem o estorno, com o mês do desconto já fechado: nada muda
+    assert c.coletar(date(2027, 2, 1), linhas, lista | {"b": "cancelada"}) and c.aberta == FEV
+    assert c.coletar(date(2027, 2, 2), [*INTEIRA, *antes], lista | {"b": "cancelada"})
+    assert [c.nas_metas(m) for m in (DEZ, JAN, FEV)] == [dezembro, -cancelado, 0]
+    assert ver(c, JAN) == ("parcial", "historico_incompleto", cancelado, cancelado)
+    assert ver(c, FEV)[0] == "parcial"
+
+
+@pytest.mark.parametrize(
+    "linhas",
+    [
+        [A_VISTA],
+        [A_VISTA, voltou("20.00", "2026-12-20"), voltou("40.00")],
+        pagas("b", "50.00", "2026-12-11", 4)[:3] + [voltou("50.00", parcela=(3, 4))],
+    ],
+    ids=["sem_estorno", "passa_do_pago", "falta_uma_parcela"],
+)
+def test_cancelada_sem_reducao_sem_prova_fica_a_conferir(c: Cenario, linhas: Any) -> None:
+    n = int(linhas[0]["parcela"][1])
+    primeira = linhas[:1]
+    lista = ATIVA | {"b": "ativa"}
+    assert c.coletar(UTIL, [*INTEIRA, *primeira], lista) and c.aberta == JAN
+    motivo = "a_vista" if n == 1 else "sem_reducao"
+    for dia in (5, 6):
+        assert c.coletar(date(2027, 1, dia), [*INTEIRA, *linhas], lista | {"b": "cancelada"})
+        assert c.nas_metas(JAN) == 0
+        assert ver(c, JAN) == ("parcial", motivo, 0, 0)
+
+
+def test_estorno_que_o_crm_so_passou_a_descontar_depois_e_parcial(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Estorno já no extrato antes da regra da #557: o arquivo prova o valor, não o mês."""
+    lista = ATIVA | {"b": "ativa"}
+    assert c.coletar(UTIL, [*INTEIRA, A_VISTA], lista) and c.aberta == JAN
+    linhas, lista = [*INTEIRA, A_VISTA, voltou("30.00")], lista | {"b": "cancelada"}
+    with monkeypatch.context() as mp:
+        mp.setattr(apolices, "devolvido", lambda _: 0)
+        assert c.coletar(date(2027, 1, 5), linhas, lista)
+        assert ver(c, JAN) == ("diverge", "calculo", 3000, 0)
+        assert c.coletar(date(2027, 2, 1), linhas, lista) and c.aberta == FEV
+    for dia in (2, 3):
+        assert c.coletar(date(2027, 2, dia), linhas, lista)
+        assert (c.nas_metas(JAN), c.nas_metas(FEV)) == (0, -3000)
+        parcial = ("parcial", "historico_incompleto", 0)
+        assert (ver(c, JAN), ver(c, FEV)) == ((*parcial, 0), (*parcial, 3000))
 
 
 def test_fim_do_contrato_e_suspensa_nao_sao_canceladas(c: Cenario) -> None:
@@ -346,6 +493,10 @@ MARCAS = {
         MOVIMENTO.format("2027-01-02", 1),
         MOVIMENTO.format("2027-01-03", -1),
     ],
+    "emissao": [  # novembro nunca foi publicado
+        "UPDATE justos_apolices SET emissao='2026-11-10'"
+        " WHERE tenant_id=:t AND parcelas_originais=10",
+    ],
 }
 
 
@@ -367,6 +518,18 @@ def test_valor_provado_que_so_uma_marca_do_crm_exclui_e_parcial(
     esperado = ("diverge", "calculo") if erro else ("parcial", "so_o_crm_exclui")
     assert ver(c, mes) == (*esperado, 7000, -erro)
     assert ver(c, mes, "liquida")[0] == esperado[0]
+
+
+def test_cancelamento_que_so_conta_pela_emissao_do_crm_e_parcial(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O arquivo a põe em novembro, nunca publicado; o CRM, em dezembro, e desconta."""
+    c = Cenario(owner_engine, time_a, portal, monkeypatch, aberta=DEZ)
+    novembro = [linha("a", "10.00", "2026-11-10", (1, 10))]
+    assert c.coletar(date(2026, 12, 29), novembro, ATIVA)
+    marcar(monkeypatch, "UPDATE justos_apolices SET emissao='2026-12-10' WHERE tenant_id=:t")
+    assert c.coletar(date(2026, 12, 30), pagas("a", "10.00", "2026-11-10", 3), CANCELADA)
+    assert ver(c, DEZ) == ("parcial", "so_o_crm_prova", 7000, 7000)
 
 
 def test_apolice_que_o_extrato_mostra_fora_nao_depende_da_marca(c: Cenario) -> None:
@@ -404,6 +567,24 @@ def test_o_que_muda_depois_da_primeira_coleta_com_a_lista_confere(
         assert (ver(c, JAN), ver(c, FEV)) == (antes, fevereiro)
 
 
+def test_ausente_da_primeira_coleta_com_a_lista_ja_descontada_no_mes_confere(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O desconto de 06/01 é anterior à primeira coleta com a lista, mas é do mês dela: a apólice
+    que faltou nessa coleta e voltou ainda precisa dele."""
+    nova = {n: pagas("b", "50.00", "2027-01-05", n) for n in (10, 1)}
+    lista = ATIVA | {"b": "ativa"}
+    with monkeypatch.context() as mp:
+        antigo(mp)
+        c = publicado(owner_engine, time_a, portal, monkeypatch)
+        assert c.coletar(date(2027, 1, 5), [*INTEIRA, *nova[10][:1]], lista) and c.aberta == JAN
+        lista["b"] = "cancelada"
+        assert c.coletar(date(2027, 1, 6), [*INTEIRA, *nova[1]], lista)
+    assert c.coletar(date(2027, 1, 7), INTEIRA, ATIVA)
+    assert c.coletar(date(2027, 1, 8), [*INTEIRA, *nova[1]], lista)
+    assert (c.nas_metas(JAN), ver(c, JAN)) == (5000, certo(45000))
+
+
 @pytest.mark.parametrize("erro_do_crm", [False, True])
 def test_cancelada_vista_na_ultima_coleta_do_mes_sem_prova_e_parcial(
     c: Cenario, monkeypatch: pytest.MonkeyPatch, erro_do_crm: bool
@@ -421,6 +602,345 @@ def test_cancelada_vista_na_ultima_coleta_do_mes_sem_prova_e_parcial(
         else:
             esperado = ("parcial", "historico_incompleto")
             assert (ver(c, DEZ), ver(c, JAN)) == ((*esperado, 0, 7000), (*esperado, 0, 0))
+
+
+MAR = date(2027, 3, 1)
+
+
+@pytest.mark.parametrize("caso", ["cancelada", "reativada", "erro_do_crm", "nao_devolveu"])
+def test_apolice_que_some_na_ultima_coleta_do_mes_e_volta_no_seguinte(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    """Nenhuma ponta de janeiro a mostra: o arquivo prova o valor, não o mês."""
+    nova = {n: [*INTEIRA, *pagas("b", "50.00", "2027-01-05", n)] for n in (10, 1)}
+    nova[10] = nova[10][:2]
+    ativa, cancelada = ATIVA | {"b": "ativa"}, ATIVA | {"b": "cancelada"}
+    if caso == "erro_do_crm":
+        monkeypatch.setattr(apolices, "pago_comprovado", lambda *_: 4900)
+    assert c.coletar(date(2027, 1, 5), nova[10], ativa) and c.aberta == JAN
+    assert c.coletar(date(2027, 1, 6), nova[1], cancelada)
+    assert c.coletar(date(2027, 1, 29), INTEIRA, ATIVA)
+    if caso == "nao_devolveu":
+        marcar(
+            monkeypatch,
+            "UPDATE justos_apolices_movimentos SET centavos=0"
+            " WHERE tenant_id=:t AND dia>='2027-02-01'",
+        )
+    ativa_de_novo = caso in ("reativada", "nao_devolveu")
+    volta = (nova[10], ativa) if ativa_de_novo else (nova[1], cancelada)
+    fevereiro = -45000 if caso == "reativada" else 0
+    for dia in (FEV, date(2027, 2, 2), date(2027, 3, 2)):
+        assert c.coletar(dia, *volta)
+        if caso == "erro_do_crm":
+            assert ver(c, JAN) == ("diverge", "calculo", 0, 45100)
+            assert ver(c, FEV) == ("diverge", "calculo", 45000, 0)
+            continue
+        if caso == "nao_devolveu":
+            assert ver(c, JAN) == ("diverge", "calculo", 0, 45000)
+            continue
+        parcial = ("parcial", "historico_incompleto", 0)
+        assert (ver(c, JAN), ver(c, FEV)) == ((*parcial, 45000), (*parcial, fevereiro))
+    assert ver(c, MAR) == certo(0)
+
+
+def as_(dia: date, hora: int) -> datetime:
+    return datetime(dia.year, dia.month, dia.day, hora, tzinfo=FUSO)
+
+
+ULTIMO = date(2026, 12, 31)
+
+
+@pytest.mark.parametrize("troca_titular", [False, True])
+@pytest.mark.parametrize("caso", ["cancelada", "estorno", "reativada", "erro_do_crm"])
+def test_segunda_coleta_do_dia_sem_prova_e_parcial(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, caso: str, troca_titular: bool
+) -> None:
+    """A ponta de dezembro é a das 8h; só a das 15h, sem prova, viu a mudança."""
+    estornada = [*ENCOLHIDA, linha("a", "-10.00", "2026-12-30", (3, 3))]
+    cedo, tarde, dezembro, provado = {
+        "cancelada": ((INTEIRA, ATIVA), (ENCOLHIDA, CANCELADA), 7000, 0),
+        "estorno": ((ENCOLHIDA, CANCELADA), (estornada, CANCELADA), 8000, 7000),
+        "reativada": ((ENCOLHIDA, CANCELADA), (INTEIRA, ATIVA), 0, 0),
+        "erro_do_crm": ((INTEIRA, ATIVA), (ENCOLHIDA, CANCELADA), 7100, 0),
+    }[caso]
+    if caso == "erro_do_crm":
+        monkeypatch.setattr(apolices, "pago_comprovado", lambda *_: 2900)
+    if caso == "reativada":  # o desconto é de um dia, e a volta de outro
+        assert c.coletar(date(2026, 12, 30), *cedo)
+    assert c.coletar(as_(ULTIMO, 8), *cedo)
+    if troca_titular:
+        assert configurar(c.time, "davi").status_code == 200
+    with monkeypatch.context() as mp:
+        mp.setattr(prova, "conteudo", lambda *_: 1 / 0)
+        assert c.coletar(as_(ULTIMO, 15), *tarde)
+    if troca_titular:
+        assert configurar(c.time, "lia").status_code == 200
+    for dia in (UTIL, date(2027, 1, 5), date(2027, 2, 2)):
+        assert c.coletar(dia, *tarde)
+        situacao, motivo, arquivo, banco = ver(c, DEZ)
+        if caso == "erro_do_crm":
+            assert (situacao, ver(c, JAN)[0], banco) == ("diverge", "diverge", dezembro)
+        else:
+            assert (situacao, arquivo, banco) == ("parcial", provado, dezembro)
+            assert motivo == "historico_incompleto"
+            assert ver(c, JAN) == ("parcial", "historico_incompleto", 0, 0)
+    assert ver(c, FEV) == certo(0)
+
+
+def test_apolice_que_some_depois_da_segunda_coleta_do_dia_e_parcial(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert c.coletar(UTIL, INTEIRA, ATIVA) and c.aberta == JAN
+    dia = date(2027, 1, 29)
+    assert c.coletar(as_(dia, 8), INTEIRA, ATIVA)
+    with monkeypatch.context() as mp:
+        mp.setattr(prova, "conteudo", lambda *_: 1 / 0)
+        assert c.coletar(as_(dia, 15), ENCOLHIDA, CANCELADA)
+    for dia in (FEV, date(2027, 2, 2)):
+        assert c.coletar(dia, [], {})
+        assert ver(c, JAN) == ("parcial", "fora_do_extrato", 0, 7000)
+        assert ver(c, FEV) == ("parcial", "fora_do_extrato", 0, 0)
+
+
+@pytest.mark.parametrize("erro_do_crm", [False, True])
+def test_desconto_errado_das_8h_diverge_mesmo_com_outra_coleta_no_dia(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, erro_do_crm: bool
+) -> None:
+    if erro_do_crm:
+        monkeypatch.setattr(apolices, "pago_comprovado", lambda *_: 2900)
+    assert c.coletar(as_(ULTIMO, 8), ENCOLHIDA, CANCELADA)
+    outra = [*ENCOLHIDA, linha("m", "30.00", "2026-12-20")]
+    with monkeypatch.context() as mp:
+        mp.setattr(prova, "conteudo", lambda *_: 1 / 0)
+        assert c.coletar(as_(ULTIMO, 15), outra, CANCELADA)
+    for dia in (UTIL, date(2027, 2, 2)):
+        assert c.coletar(dia, outra, CANCELADA)
+        dezembro = ("diverge", "calculo", 7000, 7100) if erro_do_crm else certo(7000)
+        assert (ver(c, DEZ), ver(c, JAN)) == (dezembro, certo(0))
+
+
+def sem_prova(c: Cenario, mp: pytest.MonkeyPatch, quando: Any, *lido: Any) -> None:
+    with mp.context() as m:
+        m.setattr(prova, "conteudo", lambda *_: 1 / 0)
+        assert c.coletar(quando, *lido)
+
+
+def pago(mp: pytest.MonkeyPatch, centavos: int) -> None:
+    """O primeiro cálculo erra o pago comprovado, e com ele o desconto que guarda."""
+    mp.setattr(apolices, "pago_comprovado", lambda *_: centavos)
+
+
+DEPOIS = (UTIL, date(2027, 1, 5), date(2027, 2, 2))
+HISTORICO = ("parcial", "historico_incompleto")
+COM_ESTORNO = [*ENCOLHIDA, linha("a", "-10.00", "2026-12-31", (3, 3))]
+
+
+@pytest.mark.parametrize("outra", [True, False])
+def test_erro_provado_as_8h_que_o_crm_corrige_depois_continua_divergente(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, outra: bool
+) -> None:
+    lido = ([*ENCOLHIDA, linha("m", "30.00", "2026-12-20")], CANCELADA)
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        assert c.coletar(as_(ULTIMO, 8), ENCOLHIDA, CANCELADA)
+        if outra:
+            sem_prova(c, mp, as_(ULTIMO, 15), *lido)
+    for dia in DEPOIS:
+        assert c.coletar(dia, *lido)
+        assert ver(c, DEZ) == ("diverge", "calculo", 7000, 7100)
+        assert ver(c, JAN) == ("diverge", "calculo", 0, -100)
+    assert ver(c, FEV) == certo(0)
+
+
+def test_erro_das_8h_corrigido_junto_com_um_estorno_novo_continua_divergente(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mensal = linha("m", "30.00", "2026-12-20")  # sem ela a segunda coleta não grava posição
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        assert c.coletar(as_(ULTIMO, 8), ENCOLHIDA, CANCELADA)
+        sem_prova(c, mp, as_(ULTIMO, 15), [*ENCOLHIDA, mensal], CANCELADA)
+    estornada = [*ENCOLHIDA, mensal, linha("a", "-10.00", "2027-01-04", (3, 3))]
+    for dia in DEPOIS:
+        assert c.coletar(dia, estornada, CANCELADA)
+        assert ver(c, DEZ) == ("diverge", "calculo", 7000, 7100)
+        assert ver(c, JAN) == ("diverge", "calculo", 1000, 900)
+
+
+@pytest.mark.parametrize("volta", [False, True])
+def test_erro_das_8h_da_apolice_que_some_depois_continua_divergente(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, volta: bool
+) -> None:
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        assert c.coletar(as_(ULTIMO, 8), ENCOLHIDA, CANCELADA)
+        sem_prova(
+            c, mp, as_(ULTIMO, 15), [*ENCOLHIDA, linha("m", "30.00", "2026-12-20")], CANCELADA
+        )
+        assert c.coletar(UTIL, ENCOLHIDA, {})
+        assert c.coletar(date(2027, 1, 29), ENCOLHIDA, {})
+        assert c.coletar(FEV, ENCOLHIDA, CANCELADA if volta else {})
+    assert ver(c, DEZ) == ("diverge", "calculo", 7000, 7100)
+    assert ver(c, FEV)[0] != "diverge"
+
+
+@pytest.mark.parametrize("caso", ["outro_estorno", "some_e_volta"])
+def test_estorno_das_15h_que_os_arquivos_confirmam_depois_e_parcial(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    """A data do estorno no extrato separa o das 15h do que veio em janeiro."""
+    assert c.coletar(as_(ULTIMO, 8), ENCOLHIDA, CANCELADA)
+    sem_prova(c, monkeypatch, as_(ULTIMO, 15), COM_ESTORNO, CANCELADA)
+    dia, lido, janeiro = date(2027, 1, 5), COM_ESTORNO, 0
+    if caso == "some_e_volta":
+        assert c.coletar(date(2027, 1, 29), COM_ESTORNO, {})
+        dia = FEV
+    else:
+        lido, janeiro = [*COM_ESTORNO, linha("a", "-10.00", "2027-01-05", (2, 3))], 1000
+    for quando in (dia, date(2027, 2, 2)):
+        assert c.coletar(quando, *(lido, CANCELADA))
+        assert ver(c, DEZ) == (*HISTORICO, 7000, 8000)
+        assert (ver(c, JAN)[0], ver(c, JAN)[3]) == ("parcial", janeiro)
+
+
+@pytest.mark.parametrize("corrige", [False, True])
+def test_erro_das_8h_com_estorno_as_15h_nao_culpa_o_mes_seguinte(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, corrige: bool
+) -> None:
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        assert c.coletar(as_(ULTIMO, 8), ENCOLHIDA, CANCELADA)
+        pago(mp, 1900)
+        sem_prova(c, mp, as_(ULTIMO, 15), COM_ESTORNO, CANCELADA)
+        if not corrige:
+            for dia in DEPOIS:
+                assert c.coletar(dia, COM_ESTORNO, CANCELADA)
+                assert ver(c, DEZ) == ("diverge", "calculo", 8000, 8100)
+                assert ver(c, JAN) == (*HISTORICO, 0, 0)
+            return
+    for dia in DEPOIS:
+        assert c.coletar(dia, COM_ESTORNO, CANCELADA)
+        assert (ver(c, DEZ)[0], ver(c, DEZ)[3]) == ("diverge", 8100)
+
+
+@pytest.mark.parametrize("estorno_as", [8, 15])
+def test_erro_de_mes_sem_prova_fica_nele_e_nao_nos_meses_certos(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, estorno_as: int
+) -> None:
+    """Dezembro só tem a coleta sem prova, com 100 a mais; o estorno de janeiro está certo."""
+    dia = date(2027, 1, 29)
+    estornada = [*ENCOLHIDA, linha("a", "-10.00", "2027-01-29", (3, 3))]
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        sem_prova(c, mp, ULTIMO, ENCOLHIDA, CANCELADA)
+        if estorno_as == 8:
+            pago(mp, 1900)
+        assert c.coletar(as_(dia, 8), estornada if estorno_as == 8 else ENCOLHIDA, CANCELADA)
+        pago(mp, 1900)
+        com_mensal = [*estornada, linha("m", "30.00", "2027-01-20")]
+        sem_prova(c, mp, as_(dia, 15), com_mensal, CANCELADA)
+        for depois in (FEV, date(2027, 2, 2), date(2027, 3, 2)):
+            assert c.coletar(depois, com_mensal, CANCELADA)
+            assert ver(c, DEZ) == ("diverge", "calculo", 7000, 7100)
+            assert (ver(c, JAN)[0], ver(c, JAN)[3]) == ("parcial", 1000)
+            assert ver(c, FEV)[0] != "diverge"
+    assert ver(c, MAR) == certo(0)
+
+
+def test_erro_de_mes_sem_prova_corrigido_depois_continua_divergente(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dia = date(2027, 1, 29)
+    estornada = [*ENCOLHIDA, linha("a", "-10.00", "2027-01-29", (3, 3))]
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        sem_prova(c, mp, ULTIMO, ENCOLHIDA, CANCELADA)
+        assert c.coletar(as_(dia, 8), ENCOLHIDA, CANCELADA)
+        pago(mp, 1900)
+        sem_prova(c, mp, as_(dia, 15), estornada, CANCELADA)
+    for depois in (FEV, date(2027, 2, 2)):
+        assert c.coletar(depois, estornada, CANCELADA)
+        assert ver(c, DEZ) == ("diverge", "calculo", 7000, 7100)
+        assert (ver(c, JAN)[0], ver(c, JAN)[3]) == ("parcial", 1000)
+        assert ver(c, FEV) == ("diverge", "calculo", 0, -100)
+
+
+def test_erro_de_mes_sem_prova_da_apolice_que_some_depois_continua_divergente(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dia = date(2027, 1, 29)
+    estornada = [*ENCOLHIDA, linha("a", "-10.00", "2027-01-29", (3, 3))]
+    with monkeypatch.context() as mp:
+        pago(mp, 2900)
+        sem_prova(c, mp, ULTIMO, ENCOLHIDA, CANCELADA)
+        assert c.coletar(as_(dia, 8), ENCOLHIDA, CANCELADA)
+        pago(mp, 1900)
+        sem_prova(c, mp, as_(dia, 15), estornada, CANCELADA)
+        assert c.coletar(FEV, estornada, {})
+    assert ver(c, DEZ) == ("diverge", "calculo", 7000, 7100)
+    assert (ver(c, JAN)[0], ver(c, FEV)[0]) == ("parcial", "parcial")
+
+
+@pytest.mark.parametrize("caso", ["certo", "erro", "erro_e_estorno", "reativada_e_recancelada"])
+def test_apolice_que_faltou_e_volta_em_dia_de_duas_coletas(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    """A "b" falta na ponta de janeiro e volta em 01/02 às 8h, com outra coleta às 15h."""
+    inteira = ([*INTEIRA, *pagas("b", "50.00", "2027-01-05", 10)[:1]], ATIVA | {"b": "ativa"})
+    paga = [*INTEIRA, *pagas("b", "50.00", "2027-01-05", 1)]
+    encolhida = (paga, ATIVA | {"b": "cancelada"})
+    estornada = ([*paga, linha("b", "-10.00", "2027-02-01", (1, 1))], encolhida[1])
+    tarde = encolhida if caso in ("erro", "reativada_e_recancelada") else estornada
+    errado = 100 if caso.startswith("erro") else 0
+    with monkeypatch.context() as mp:
+        assert c.coletar(date(2027, 1, 5), *inteira)
+        if errado:
+            pago(mp, 4900)
+        assert c.coletar(date(2027, 1, 6), *encolhida)
+        assert c.coletar(date(2027, 1, 29), INTEIRA, ATIVA)
+        assert c.coletar(as_(FEV, 8), *(inteira if caso.startswith("reativada") else encolhida))
+        if caso == "erro_e_estorno":
+            pago(mp, 3900)
+        sem_prova(c, mp, as_(FEV, 15), *tarde)
+        fevereiro = 1000 if tarde is estornada else 0
+        for dia in (MAR, date(2027, 3, 2)):
+            assert c.coletar(dia, *tarde)
+            assert (ver(c, JAN)[0], ver(c, JAN)[3]) == (
+                "diverge" if errado else "parcial", 45000 + errado,
+            )  # fmt: skip
+            assert ver(c, FEV)[3] == fevereiro
+            if caso != "erro":  # sem a sobra do dia, o mês da volta também fica a ver (t061d)
+                assert (ver(c, FEV)[0], ver(c, MAR)[0]) == ("parcial", "parcial")
+
+
+def test_movimentos_do_dia_que_se_anulam_contam_como_movimento(
+    c: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert c.coletar(date(2026, 12, 30), ENCOLHIDA, CANCELADA)
+    assert c.coletar(as_(ULTIMO, 8), INTEIRA, ATIVA)
+    sem_prova(c, monkeypatch, as_(ULTIMO, 15), ENCOLHIDA, CANCELADA)
+    for dia in DEPOIS:
+        assert c.coletar(dia, ENCOLHIDA, CANCELADA)
+        assert ver(c, DEZ) == (*HISTORICO, 0, 7000)
+        assert ver(c, JAN) == (*HISTORICO, 0, 0)
+    assert ver(c, FEV) == certo(0)
+
+
+def test_estorno_na_segunda_coleta_do_dia_da_primeira_com_a_lista(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as mp:
+        antigo(mp)
+        c = publicado(owner_engine, time_a, portal, monkeypatch)
+        assert c.coletar(UTIL, INTEIRA, ATIVA) and c.aberta == JAN
+        assert c.coletar(date(2027, 1, 5), ENCOLHIDA, CANCELADA)
+        assert c.coletar(FEV, ENCOLHIDA, CANCELADA) and c.aberta == FEV
+    dia = date(2027, 2, 10)
+    assert c.coletar(as_(dia, 8), ENCOLHIDA, CANCELADA)
+    for quando in (as_(dia, 15), as_(date(2027, 2, 11), 8), as_(date(2027, 3, 2), 8)):
+        assert c.coletar(quando, ESTORNADA, CANCELADA)
+        assert ver(c, JAN) == ("parcial", "historico_incompleto", 0, 7000)
+        assert ver(c, FEV) == certo(1000)
 
 
 def test_desconto_da_regra_antiga_e_parcial(c: Cenario) -> None:

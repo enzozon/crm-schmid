@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHUNK_RELOAD_KEY,
   ChunkErrorBoundary,
+  aoFalharPedaco,
   lazyPage,
+  semRecarga,
   tentarRecarregarAposDeploy,
 } from './lazyPage';
 
@@ -75,5 +77,28 @@ describe('lazyPage e recuperação de chunk após deploy', () => {
     vi.advanceTimersByTime(20_000);
     expect(tentarRecarregarAposDeploy(recarregar)).toBe(true);
     expect(recarregar).toHaveBeenCalledTimes(2);
+  });
+
+  it('não recarrega pela falha de um pedaço com reserva, mas recarrega pelas outras', async () => {
+    vi.useFakeTimers();
+    const recarregar = vi.fn();
+    // Como o Vite: avisa a janela primeiro e só depois rejeita o import, com o mesmo erro.
+    const importar = async () => {
+      const erro = new TypeError('Failed to fetch dynamically imported module');
+      const evento = Object.assign(new Event('vite:preloadError', { cancelable: true }), {
+        payload: erro,
+      });
+      aoFalharPedaco(evento, recarregar);
+      throw erro;
+    };
+
+    await expect(semRecarga(importar())).rejects.toThrow('Failed to fetch');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(recarregar).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+
+    await expect(importar()).rejects.toThrow('Failed to fetch');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(recarregar).toHaveBeenCalledTimes(1);
   });
 });

@@ -381,6 +381,7 @@ TABELAS_AUTH = (
     "cadastro_marcas_descartadas, "
     "metlife_acoes, metlife_dados, metlife_auditoria, "
     "conferencia_marcas, conferencia_faltas, conferencias, "
+    "ezze_parcelas, ezze_endossos, ezze_apolices, ezze_coletas, "
     "justos_provas, justos_apolices_movimentos, justos_fechamentos, justos_apolices, "
     "justos_corretoras, justos_corretoras_meses, justos_cotacoes, justos_cotacoes_meses, "
     "justos_coleta_config, justos_renda_competencias, justos_renda_importacoes, "
