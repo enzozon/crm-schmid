@@ -679,6 +679,13 @@ def test_percentual_na_coluna_de_dinheiro_recusa(valor: str) -> None:
         ler(_xlsx_mapfre([_linha(valor)]), nome=NOME_ARQUIVO)
 
 
+@pytest.mark.parametrize("valor", [True, False])
+def test_booleano_do_xls_na_coluna_de_dinheiro_recusa(valor: bool) -> None:
+    dados = _xls_mapfre([tuple(_linha(valor).values())])
+    with pytest.raises(ErroImportacao, match=r"linha 2.*\$ Premio Emitido Líquido"):
+        ler(dados, nome="3 - Emissão Março - 2026 - MAPFRE.xls")
+
+
 def test_busca_do_cabecalho_para_depois_de_muitas_linhas_vazias() -> None:
     livro = load_workbook(BytesIO(_xlsx_mapfre([_linha(100.0)])))
     livro.worksheets[0].insert_rows(1, 300)

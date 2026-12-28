@@ -600,7 +600,10 @@ def _ler_xls(dados: bytes, *, mes_escolhido: date, sha256: str) -> RelatorioMapf
                             xf = livro.xf_list[aba.cell_xf_index(row_idx, col_idx)]
                             formato = livro.format_map[xf.format_key].format_str
                         campos[chave] = _Celula(
-                            valor=valores[col_idx],
+                            # o xlrd entrega VERDADEIRO e FALSO como 1 e 0
+                            valor=bool(valores[col_idx])
+                            if tipo == xlrd.XL_CELL_BOOLEAN
+                            else valores[col_idx],
                             erro=tipo == xlrd.XL_CELL_ERROR,
                             formato=formato,
                             xls_date=tipo == xlrd.XL_CELL_DATE,
