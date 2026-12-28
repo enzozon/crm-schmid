@@ -80,6 +80,8 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
         f"""SELECT
             (SELECT NOT incompleto FROM justos_cotacoes_meses
               WHERE tenant_id = :tenant AND competencia = :mes) AS cotacoes,
+            (SELECT lida_em FROM justos_cotacoes_meses
+              WHERE tenant_id = :tenant AND competencia = :mes) AS lida_em,
             (SELECT tem_sem_ligacao FROM justos_cotacoes_meses
               WHERE tenant_id = :tenant AND competencia = :mes) AS tem_sem_ligacao,
             (SELECT atualizado_em {LIDA_DEPOIS_DO_FIM} FROM justos_corretoras_meses
@@ -99,23 +101,29 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
         mes=mes,
     ).one()
     sem_contagem = comercial or lido.cotacoes is None
+    # Mês completo: a soma das corretoras lidas é o total do portal. Quem cotou em outro mês e não
+    # está na lista deste teve zero cotações; falta de cadastro é só de quem nunca apareceu.
+    fechado = bool(lido.cotacoes) and not lido.tem_sem_ligacao
     lidas = [
         (
-            None if r["lida"] else _motivo(r, lido),
+            None if r["lida"] or r["zerada"] else _motivo(r, lido),
             CotacoesCorretoraJustos(
                 corretor_id=r["corretor_id"],
                 nome=r["nome"],
-                cotacoes=r["cotacoes"],
+                cotacoes=0 if r["zerada"] else r["cotacoes"],
                 emitidas=r["emitidas"],
                 conversao_bp=conversao(
                     r["emitidas"] or 0, r["cotacoes"], incompleto=not (r["lida"] and lido.producao)
                 ),
-                lida_em=r["lida_em"],
+                lida_em=lido.lida_em if r["zerada"] else r["lida_em"],
             ),
         )
         for r in ctx.sql(
             f"""SELECT c.id AS corretor_id,c.nome,q.cotacoes,q.lida_em,
                 coalesce(q.lida,false) AS lida, q.documento IS NOT NULL AS ligada,
+                :fechado AND q.documento IS NULL AND coalesce(j.quantidade,0) = 0
+                    AND EXISTS (SELECT 1 FROM justos_cotacoes o WHERE o.tenant_id = c.tenant_id
+                        AND o.documento = c.documento) AS zerada,
                 CASE WHEN :producao_lida THEN coalesce(j.quantidade,0) END AS emitidas
             FROM corretores c
             LEFT JOIN justos_corretoras j ON j.tenant_id = c.tenant_id
@@ -136,6 +144,7 @@ def cotacoes(ctx: Ctx, usuario: UsuarioAtualDep, competencia: date) -> CotacoesJ
             tenant=ctx.tenant,
             mes=mes,
             producao_lida=lido.producao is not None,
+            fechado=fechado,
             comercial=comercial,
             usuario=ctx.usuario,
         ).mappings()
