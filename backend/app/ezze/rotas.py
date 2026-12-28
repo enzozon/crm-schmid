@@ -86,6 +86,8 @@ def _fotos(
         ),
         {"t": tenant, "meses": list(cortes), "cortes": list(cortes.values())},
     ):
+        if r.numero not in apolices:  # coleta gravada entre as duas consultas
+            continue
         classificacao = classificar_ramo(apolices[r.numero].ramo)
         valores: list[int] = r.valores
         fotos[r.mes, r.numero] = Endossos(

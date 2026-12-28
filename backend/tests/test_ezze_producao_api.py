@@ -577,6 +577,23 @@ def test_troca_de_ramo_depois_do_fechamento_vale_tambem_no_fechado(
     assert numeros(mes["transporte"]) == (n(1, 1, 10738, 0), n(1, 1, 10738, 0), n(0, 0, 0))
 
 
+def test_coleta_gravada_no_meio_da_leitura_fica_para_a_proxima(
+    gravar: Gravar, ler: Ler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dia = ("2026-11-10", 10738)
+    gravar("2026-12-02", ap(AP1, dia, ramo="AUTOMÓVEL"))
+    original = rotas._fotos
+
+    def com_coleta_no_meio(*args: Any) -> Any:
+        monkeypatch.setattr(rotas, "_fotos", original)
+        gravar("2026-12-03", ap(AP2, dia, ramo="AUTOMÓVEL"))
+        return original(*args)
+
+    monkeypatch.setattr(rotas, "_fotos", com_coleta_no_meio)
+    assert mes_de(ler())["atual"] == n(1, 1, 10738, 10000)
+    assert mes_de(ler())["atual"] == n(2, 2, 21476, 20000)
+
+
 def test_apolices_filtros_classificacao_e_paginacao(
     gravar: Gravar, apolices: Ler, ler: Ler, corretora: Any
 ) -> None:
