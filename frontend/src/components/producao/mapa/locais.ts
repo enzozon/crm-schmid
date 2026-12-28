@@ -32,8 +32,15 @@ function localizada(c: Corretora, ate: number): c is Localizada {
   );
 }
 
-/** Rua e número achados: só estas viram pino. */
+/** Rua e número achados. */
 export const exata = (c: Corretora): c is Localizada => localizada(c, 2);
+
+/** Ponto entre os números vizinhos da rua: pino vazado, nunca exata. */
+export const doTrecho = (c: Corretora) => c.trecho && localizada(c, 3);
+
+export const temPino = (c: Corretora): c is Localizada => exata(c) || doTrecho(c);
+
+export const APROXIMADO = 'número aproximado';
 
 /** No calor entram também a rua e o bairro. O centro da cidade, nunca. */
 const noCalor = (c: Corretora): c is Localizada => localizada(c, 4);
@@ -183,7 +190,7 @@ export function oQueFalta(c: Corretora) {
 }
 
 const soma = (lista: Corretora[]) => lista.reduce((s, c) => s + (c.realizado ?? 0), 0);
-const semPino = (c: Corretora) => c.grupo !== 'fora_es' && !exata(c);
+const semPino = (c: Corretora) => c.grupo !== 'fora_es' && !temPino(c);
 
 export function semEndereco(ranking: Corretora[]) {
   const cidades = new Map<string, Corretora[]>();
@@ -204,8 +211,10 @@ export function semEndereco(ranking: Corretora[]) {
 export function conta({ ranking, faixas, kpis, escopo }: RegioesProducao): [string, number | null][] {
   const naoVinculada = faixas.sem_localizacao.nao_vinculado;
   const diferenca = escopo === 'grupo' ? faixas.diferenca_nao_discriminada : null;
+  const trecho = ranking.filter(doTrecho);
   return [
     ['Nos pinos', soma(ranking.filter(exata))],
+    ...(trecho.length ? [['Nos pinos com número aproximado', soma(trecho)] as [string, number]] : []),
     ['Sem endereço exato', soma(ranking.filter(semPino))],
     ['Fora do ES', soma(ranking.filter((c) => c.grupo === 'fora_es'))],
     ...(naoVinculada ? [['Não vinculada', naoVinculada] as [string, number]] : []),
