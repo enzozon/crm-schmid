@@ -204,7 +204,8 @@ def _ler_youse(db: Session, usuario: UsuarioAtual, mes: date) -> _Leitura:
     linhas, ate = _youse(db, usuario, mes)
     return _Leitura(
         linhas,
-        next(li for li in linhas if li.medida == "premio_emitido"),
+        # Líquido, sem o IOF, como nas outras seguradoras; sem arquivo vem só a linha do aviso.
+        next((li for li in linhas if li.medida == "premio_liquido"), linhas[0]),
         ate,
         ate is None or ate + timedelta(1) >= _proximo_mes(mes),
         vai_para_metas=False,
