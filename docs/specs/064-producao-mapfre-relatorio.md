@@ -1,6 +1,6 @@
 # Spec 064 — Produção da MAPFRE pelo relatório mensal
 
-- **Status:** rascunho; a programação espera o Enzo aprovar a imagem da tela
+- **Status:** aprovada; imagem da tela aprovada em 28/12/2026
 - **Issue:** #632
 - **Tamanho (/maestro):** crítica (dinheiro, dados pessoais no arquivo, migração)
 - **Autor / data:** maestro — 2026-12-28
