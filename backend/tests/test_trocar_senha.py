@@ -405,9 +405,9 @@ def test_migracao_desce_e_sobe(limpa_auth: None, owner_engine: Engine, volta_ao_
             capture_output=True,
         )
 
+    alembic("downgrade", "0099")
     antes = definicoes()
     assert len(antes) == 4
-    alembic("downgrade", "0099")
     alembic("downgrade", "-1")
     embaixo = definicoes()
     assert len(embaixo) == 2
