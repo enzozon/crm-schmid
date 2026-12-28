@@ -19,7 +19,7 @@ Trazer para o CRM a produção da Suhai por corretora, lida do portal sem trabal
 | Total para conferir | a mesma, agrupamento Status da proposta | só a soma de quantidade e de valor |
 | Vínculo | `POST api/corretor/getAll` (a mesma de `ler_suhai`) | código e CNPJ de pessoa jurídica, ou `pf-…` de pessoa física |
 
-1. **Códigos do corpo do painel:** agrupamento Corretor = 6, exibição Valores = 2, documento 1 ou 2 (Apólice ou Endosso), aglutinação 4; data de emissão. A resposta do agrupamento Status da proposta traz `id`, `ds_Descricao`, `nr_Total` e `vl_Total` (visto em 28/12); falta registrar o código dele no corpo (parte 1). **Tem de ser data de emissão:** em novembro, por ela, só há "Emitida"; por data de transmissão entram também recusadas e canceladas, com valor.
+1. **Códigos do corpo do painel:** agrupamento Corretor = 6, exibição Valores = 2, documento 1 ou 2 (Apólice ou Endosso), aglutinação 4; data de emissão. A resposta do agrupamento Status da proposta traz `id`, `ds_Descricao`, `nr_Total` e `vl_Total` (visto em 28/12); falta registrar o código dele no corpo (parte 1). **O mês é o da emissão, igual ao painel (decisão de 28/12/2026):** em novembro, por ela, só há "Emitida"; por data de transmissão entram também recusadas e canceladas, com valor.
 2. O leitor monta o resultado campo a campo (lista fechada). Resposta crua não vai para disco, log ou aviso.
 3. O cadastro da corretora no portal traz dados bancários, contatos e um segredo de cliente (`docs/portais/suhai.md`). Nada disso é copiado.
 4. `corretor/getAll` é pedido para `cd_TipoPessoa` **J e F**, cada um paginado até não vir `id_Corretor` novo. A página traz um número de itens diferente do pedido: não se conclui o fim pela página curta. O total lido tem de ser igual ao `count` do servidor, como `ler_suhai` já confere.
@@ -53,7 +53,7 @@ Trazer para o CRM a produção da Suhai por corretora, lida do portal sem trabal
 20. **Aberto:** o mês corrente e, até o 5º dia útil, o anterior. **Fechado:** os demais.
 21. **Coleta boa** é a de `tipo` `coleta` e `situacao` `ok`. **Número fechado:** o da última coleta boa do mês feita depois do último dia dele (dia em São Paulo) e até o 5º dia útil do mês seguinte. Se não houve, o da primeira coleta boa posterior, **marcado** como tal (é o caso das cargas com `--mes` feitas depois do prazo). Coleta feita antes de o mês acabar nunca o fecha: sem nenhuma depois, o mês fica encerrado, sem número fechado nem ajuste, até uma carga com `--mes`. Mudança depois do número fechado é gravada e aparece à parte, como ajuste. Em mês fechado, os números são os da coleta que fechou e a corretora mostrada é a da ligação mais recente do código, a mesma para o fechado e para o ajuste. Mês que a coleta diária já não cobre só refaz a ligação com nova carga `--mes`.
 22. **Nada é sobrescrito.** Cada mudança é uma linha nova ligada à coleta que a viu; vale a mais recente. Corretora que sumiu do painel ganha linha com zero. Pacote repetido (mesmo sha256), ou mais antigo que a última coleta boa que cobre o mesmo mês, não grava total nenhum. Canário e falha não entram nessa comparação.
-23. Os números da Suhai **não entram em Metas** nem em comissão sem o sim do Enzo.
+23. A Suhai fica **fora das Metas** até os valores baterem com o painel e o Enzo aprovar a entrada. Comissão também depende do sim do Enzo. Decisão de 28/12/2026.
 
 ## Processos e papel do banco
 - **Leitor** (`app.suhai_producao.leitura`): fala com o Chrome e não recebe credencial de banco (spec 057, regra 1). Grava um pacote JSON em pasta 0700, apagado em 30 dias, também quando falha, com o código do motivo.
@@ -109,18 +109,16 @@ As duas com `tenant_id`, `ENABLE` e `FORCE` RLS e chaves estrangeiras. Valores n
 - Nenhum dado de segurado é lido: o painel só traz totais.
 - CPF de corretora pessoa física: usado só na memória, para o `pf-…`.
 - `pf-…` é **pseudônimo**, não anônimo (o CPF se recupera por força bruta): só no pacote e no banco, fora de log e aviso.
-- Retenção: pergunta 6. Sem exclusão automática nas tabelas.
+- Retenção dos dados gravados: 5 anos (decisão de 28/12/2026). Sem exclusão automática nas tabelas.
 
 ## Fonte de dados
 - Portal de cotação da Suhai, API JSON da própria tela. Uma coleta por dia útil.
 - Exemplos só fictícios, em `backend/tests/fixtures/suhai_producao/`.
 
 ## Em aberto (não supor)
-4. **As consultas podem ser repetidas pelo `$http` da própria tela**, e o que acontece com o termo? Também: código e campos do agrupamento Status. **Trava:** partes 3 e 6.
+4. **As consultas podem ser repetidas pelo `$http` da própria tela**, e o que acontece com o termo? Também falta o código do agrupamento Status no corpo do pedido. **Trava:** parte 6.
 5. **Quem não aparece em `corretor/getAll`** (inativa ou pessoa física)? Contar os códigos do painel ausentes dela. **Trava:** nada; a regra 8 cobre.
-6. **Para o Enzo:** guardar por 5 anos, como na Ezze?
 8. **`portal_vazio` legítimo:** se o único endosso de um mês for cancelado de verdade, a regra 18 recusa toda rodada seguinte até o mês sair do período. Falta decidir como liberar depois de conferir no portal. **Trava:** ligar a agenda (parte 7).
-7. **Para o Enzo:** a Suhai entra nas Metas? Até o sim, fica fora.
 
 ## Depois (fora da versão 1)
 Detalhe de apólices (`proposta/getAll`) e endossos (`endosso/getAll`), com tabelas, rota e conferência próprias. Só se especifica depois de responder:
@@ -133,7 +131,7 @@ Detalhe de apólices (`proposta/getAll`) e endossos (`endosso/getAll`), com tabe
 |---|---|---|---|---|
 | 1 | Leitura de 28/12 (só leitura no portal, já autorizada em 25/12; até 60 chamadas, sem dado pessoal nem valor na saída) | `backend/scripts/sondar_suhai_producao.py`, esta spec | Perguntas 1 a 5 com resposta ou "não provado"; códigos, campos e chamadas permitidas registrados; regra 17 conferida para endosso e outro mês | 28/12, sessão aberta |
 | 2 | Migração | `backend/alembic/versions/<n>_suhai_producao.py`, `backend/tests/test_suhai_producao_rls.py` | Sobe e desce; descida com dados recusa; outro tenant, comercial e administrativo não leem | **já, sem portal** |
-| 3 | Interpretação pura e pacote | `backend/app/suhai_producao/coletor.py`, testes, `backend/tests/fixtures/suhai_producao/` | Gera pacote que o modelo da parte 4 aceita; resposta com CPF → pacote sem CPF; pessoa física sai `pf-…`; documento ruim não derruba; campo ausente → `formato_novo`; lista de corretores vazia com totais no painel → `lista_incompleta` | depois da 1 e da 4 |
+| 3 | Interpretação pura e pacote | `backend/app/suhai_producao/coletor.py`, testes, `backend/tests/fixtures/suhai_producao/` | Gera pacote que o modelo da parte 4 aceita; resposta com CPF → pacote sem CPF; pessoa física sai `pf-…`; documento ruim não derruba; campo ausente → `formato_novo`; lista de corretores vazia com totais no painel → `lista_incompleta` | campos do Status já vistos em 28/12 e modelo da parte 4 |
 | 4 | Gravador: modelo do pacote, validação, conferência e versões | `backend/app/suhai_producao/__init__.py`, `gravar.py`, `backend/app/cli.py`, `backend/tests/test_suhai_producao_gravar.py` | Regras 17, 17a, 18, 19 e 22 com pacotes fictícios; o mesmo pacote duas vezes não grava nada; duas falhas iguais em dias diferentes geram duas linhas; canário ou falha mais nova não barra coleta boa pendente; canário só registra a coleta | **já, sem portal**, depois da 2 |
 | 5 | Vínculo no gravador | `gravar.py` e seu teste | Os três passos da regra 7, inclusive pessoa física; anonimizado ignorado; dois candidatos → "sem corretora" | **já, sem portal**, depois da 4 |
 | 6 | Leitor no Chrome, com `--mes` e `--canario` | `backend/app/suhai_producao/leitura.py`, `backend/tests/test_suhai_producao_leitura.py`, `backend/tests/fixtures/suhai_falsa/` | Portal falso: J e F paginados; um 500 é repetido e três falham; 401 ou termo gera pacote de falha, sem login nem clique no aceite; chamada fora da lista é barrada | depois da 1 e da 3 |
