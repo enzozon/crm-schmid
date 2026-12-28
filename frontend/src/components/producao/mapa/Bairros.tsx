@@ -1,7 +1,7 @@
 import type { Ref } from 'react';
 import { formatarCurto, formatarMoeda2 as moeda } from '../../../utils/producaoFormat';
 import { raioArea } from './camadas';
-import { exata, type Area, type porBairro } from './locais';
+import { APROXIMADO, doTrecho, temPino, type Area, type porBairro } from './locais';
 
 const quantas = (n: number) => `${n} ${n === 1 ? 'corretora' : 'corretoras'}`;
 
@@ -23,12 +23,16 @@ export function ListaArea({
         {area.itens.slice(0, 3).map((c) => {
           const linha = (
             <>
-              <span>{c.nome}</span> <strong>{moeda(c.realizado)}</strong>
+              <span>
+                {c.nome}
+                {doTrecho(c) && <small>{APROXIMADO}</small>}
+              </span>{' '}
+              <strong>{moeda(c.realizado)}</strong>
             </>
           );
           return (
             <li key={c.id}>
-              {exata(c) ? (
+              {temPino(c) ? (
                 <button type="button" onClick={() => selecionar(c.id)}>
                   {linha}
                 </button>

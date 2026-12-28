@@ -298,3 +298,27 @@ def test_contador_indisponivel_nao_abre(
             with owner_engine.begin() as db:
                 db.execute(text("GRANT EXECUTE ON FUNCTION mapa_abrir() TO crm_app"))
         assert c.post(URL + "/mapa").json()["pode_abrir"]
+
+
+def test_marca_do_trecho_no_ranking_so_da_carteira(
+    dados: dict[str, Pessoa], owner_engine: Engine
+) -> None:
+    with owner_engine.begin() as c:
+        c.execute(
+            text("UPDATE corretores SET tipo = 'pj', documento = :d WHERE nome = :n"),
+            {"d": gerar_cnpj("710000000001"), "n": "Corretora Ficticia Beta"},
+        )
+    localizar(owner_engine, "Corretora Ficticia Alfa", 4, -20.111111)
+    localizar(owner_engine, "Corretora Ficticia Beta", 3, -20.222222)
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE corretor_localizacao SET trecho = true WHERE precisao = 3"))
+    with novo_cliente() as c:
+        entrar(c, dados["gestor"])
+        ranking = {x["nome"]: x for x in pedir(c, produto="auto")["ranking"]}
+        beta = ranking.pop("Corretora Ficticia Beta")
+        assert (beta["trecho"], beta["precisao"]) == (True, 3)
+        assert not any(x["trecho"] for x in ranking.values())
+        entrar(c, dados["comercial"])  # a carteira é só a Alfa: a marca da Beta não chega
+        assert [x["trecho"] for x in pedir(c, produto="auto")["ranking"]] == [False]
+        entrar(c, dados["comercial_b"])
+        assert [x["trecho"] for x in pedir(c, produto="auto")["ranking"] if x["trecho"]] == [True]

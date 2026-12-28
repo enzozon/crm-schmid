@@ -20957,6 +20957,10 @@
             ],
             "title": "Precisao"
           },
+          "trecho": {
+            "type": "boolean",
+            "title": "Trecho"
+          },
           "endereco": {
             "anyOf": [
               {
@@ -21017,6 +21021,7 @@
           "lat",
           "lng",
           "precisao",
+          "trecho",
           "endereco",
           "bairro",
           "falta"

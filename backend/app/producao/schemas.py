@@ -665,6 +665,8 @@ class CorretoraRanking(BaseModel):
     lng: float | None
     # 1 e 2 exatos; 3 a 5 aproximados (rua, localidade, município)
     precisao: int | None = Field(ge=1, le=5)
+    # precisão 3 no trecho da rua: ponto entre os números vizinhos, nunca exato
+    trecho: bool
     endereco: str | None  # rua, número e bairro, só de CNPJ
     bairro: str | None
     # o que impede a posição exata; nula na exata e na de fora do ES. "rua_nao_achada": tem rua
