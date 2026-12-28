@@ -4,6 +4,7 @@ O CRM não acessa o portal nem confia no pacote: `ler_pacote` confere os hashes 
 conferência de cada mês. Nada do conteúdo vai para log ou mensagem de erro.
 """
 
+import calendar
 import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
@@ -43,9 +44,9 @@ class IndicadoresYouse(BaseModel):
     vendas_novas: float
     premio_emitido: float
     premio_liquido: float
-    apolices_ativas: int
+    apolices_ativas: int | None
     vendas_realizadas: int
-    cotacoes_realizadas: int
+    cotacoes_realizadas: int | None
     renovacoes: int
     cancelamento_valor: float
     cancelamentos_qtd: int
@@ -56,7 +57,9 @@ class MesProducaoYouse(IndicadoresYouse):
     competencia: date
     periodo_fim: date
     fechado: bool
-    coletado_em: datetime
+    coletado_em: datetime | None
+    origem: Literal["portal", "arquivo"]
+    cancelamento_liquido: float | None = None
     avisos: list[str]
 
 
@@ -189,10 +192,19 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
             t=tenant,
         )
     }
+    do_arquivo = set(
+        db.execute(
+            text("SELECT competencia FROM producao_youse_arquivo WHERE tenant_id = :t"),
+            {"t": tenant},
+        ).scalars()
+    )
     for mes in lote.meses:
+        regras_falhas = list(mes.regras_falhas)
+        if mes.competencia in do_arquivo and "mes_ja_veio_do_arquivo" not in regras_falhas:
+            regras_falhas.append("mes_ja_veio_do_arquivo")
         atual = ativos.get(mes.competencia)
         situacao: SituacaoYouse = "ativo"
-        if mes.regras_falhas:
+        if regras_falhas:
             situacao = "previa"
         # o parcial que vai menos longe que o ativo, ou até o mesmo dia de um fechado, não o
         # substitui, mesmo coletado depois
@@ -223,7 +235,7 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
                 "periodo_fim": mes.periodo_fim,
                 "fechado": mes.fechado,
                 **mes.cards(),
-                "regras": json.dumps(mes.regras_falhas),
+                "regras": json.dumps(regras_falhas),
                 "avisos": json.dumps(mes.avisos),
                 "vendas": mes.csv_vendas_sha256,
                 "cancelamentos": mes.csv_cancelamentos_sha256,
@@ -237,19 +249,60 @@ def importar_pacote(db: Session, tenant: UUID, dados: bytes) -> ImportacaoYouse:
     )
 
 
+def _fim_do_mes(competencia: date) -> date:
+    return competencia.replace(day=calendar.monthrange(competencia.year, competencia.month)[1])
+
+
 @router.get("")
 def consultar(db: DbDep, usuario: GestorDep) -> ProducaoYouse:
-    """Meses ativos, acumulado por ano e os meses que não conferiram depois do ativo."""
-    meses = _linhas(
-        db,
-        "SELECT * FROM producao_youse_mensal WHERE tenant_id = :t AND situacao = 'ativo'"
-        " ORDER BY competencia",
-        t=usuario.tenant_id,
-    )
+    """Meses ativos (portal e arquivo), acumulado por ano e prévias pendentes."""
+    meses_portal = [
+        m | {"origem": "portal", "cancelamento_liquido": None}
+        for m in _linhas(
+            db,
+            "SELECT * FROM producao_youse_mensal WHERE tenant_id = :t AND situacao = 'ativo'"
+            " ORDER BY competencia",
+            t=usuario.tenant_id,
+        )
+    ]
+    meses_arquivo = [
+        {
+            "id": r["id"],
+            "competencia": r["competencia"],
+            "periodo_fim": _fim_do_mes(r["competencia"]),
+            "fechado": True,
+            "coletado_em": None,
+            "origem": "arquivo",
+            "vendas_novas": r["vendas_parcela"],
+            "premio_emitido": r["vendas_total"],
+            "premio_liquido": r["vendas_liquido"],
+            "apolices_ativas": None,
+            "vendas_realizadas": r["vendas_qtd"],
+            "cotacoes_realizadas": None,
+            "renovacoes": r["renovacoes"],
+            "cancelamento_valor": r["cancelamento_total"],
+            "cancelamento_liquido": r["cancelamento_liquido"],
+            "cancelamentos_qtd": r["cancelamentos_qtd"],
+            "avisos": [],
+        }
+        for r in _linhas(
+            db,
+            "SELECT * FROM producao_youse_arquivo WHERE tenant_id = :t ORDER BY competencia",
+            t=usuario.tenant_id,
+        )
+    ]
+    meses = sorted([*meses_portal, *meses_arquivo], key=lambda m: m["competencia"])
     anos = []
     for ano in sorted({m["competencia"].year for m in meses}, reverse=True):
         do_ano = [m for m in meses if m["competencia"].year == ano]
-        soma = {c: sum(m[c] for m in do_ano) for c in CARDS} | {ESTOQUE: do_ano[-1][ESTOQUE]}
+        cotacoes = [
+            m["cotacoes_realizadas"] for m in do_ano if m["cotacoes_realizadas"] is not None
+        ]
+        soma: dict[str, Any] = {
+            c: sum(m[c] for m in do_ano) for c in CARDS if c not in (ESTOQUE, "cotacoes_realizadas")
+        }
+        soma["cotacoes_realizadas"] = sum(cotacoes) if cotacoes else None
+        soma[ESTOQUE] = do_ano[-1][ESTOQUE]
         anos.append(AnoProducaoYouse.model_validate({"ano": ano, "meses": len(do_ano)} | soma))
     previas = _linhas(
         db,
@@ -260,11 +313,14 @@ def consultar(db: DbDep, usuario: GestorDep) -> ProducaoYouse:
               AND NOT EXISTS (SELECT 1 FROM producao_youse_mensal a
                    WHERE a.tenant_id = p.tenant_id AND a.competencia = p.competencia
                      AND a.situacao = 'ativo' AND a.coletado_em >= p.coletado_em)
+              AND (p.regras_falhas @> '["mes_ja_veio_do_arquivo"]'::jsonb
+                   OR NOT EXISTS (SELECT 1 FROM producao_youse_arquivo arq
+                        WHERE arq.tenant_id = p.tenant_id AND arq.competencia = p.competencia))
             ORDER BY p.competencia, p.coletado_em DESC""",
         t=usuario.tenant_id,
     )
     return ProducaoYouse(
-        coletado_em=max((m["coletado_em"] for m in meses), default=None),
+        coletado_em=max((m["coletado_em"] for m in meses_portal), default=None),
         meses=[MesProducaoYouse.model_validate(m) for m in meses],
         anos=anos,
         previas=[PreviaYouse.model_validate(p) for p in previas],

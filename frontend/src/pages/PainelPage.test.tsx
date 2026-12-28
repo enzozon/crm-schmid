@@ -45,13 +45,15 @@ const ACESSOS_DIA = [
   { dia: '2026-12-03', acessos: 15 },
 ];
 
+const ONTEM = new Date(Date.now() - 86_400_000).toISOString();
+
 const ULTIMO_ACESSO = [
   {
     usuario_id: 'u-gestor',
     email: 'ana@exemplo.test',
     nome: 'Ana Gestora',
     papel: 'gestor',
-    ultimo_acesso_em: '2026-12-03T13:10:00Z',
+    ultimo_acesso_em: ONTEM,
   },
   {
     usuario_id: 'u-pendente',
@@ -64,6 +66,7 @@ const ULTIMO_ACESSO = [
 
 describe('PainelPage (/painel)', () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -99,31 +102,40 @@ describe('PainelPage (/painel)', () => {
     expect(screen.getByRole('link', { name: 'Painel' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Auditoria' })).toBeInTheDocument();
 
-    // 5 cards renderizados com valores de 30 dias
+    // Indicadores e bloco Precisa de você renderizados com valores de 30 dias
     const kpis = await screen.findByRole('region', { name: 'Indicadores do painel' });
     expect(within(kpis).getByText('128')).toBeInTheDocument();
-    expect(within(kpis).getByText('9')).toBeInTheDocument();
-    expect(within(kpis).getByText('2')).toBeInTheDocument();
-    expect(within(kpis).getByText('4')).toBeInTheDocument();
-    expect(within(kpis).getByText('3')).toBeInTheDocument();
+    // Com a lista lida, o número sai dela (1), igual à barra, e não do resumo (9).
+    expect(await within(kpis).findByText('1', { selector: '.sr-only' })).toBeInTheDocument();
+    expect(within(kpis).getAllByText('Entraram: 1')).not.toHaveLength(0);
+    expect(within(kpis).getByText('4', { selector: 'dd' })).toBeInTheDocument();
+
+    const decisoes = screen.getByRole('region', { name: 'Precisa de você' });
+    expect(within(decisoes).getByRole('heading', { name: '3 eventos de segurança' })).toBeInTheDocument();
+    expect(within(decisoes).getByRole('heading', { name: '2 convites esperando aceite' })).toBeInTheDocument();
 
     // Gráfico renderizado
     expect(
       screen.getByRole('img', { name: 'Gráfico de acessos por dia nos últimos 30 dias' }),
     ).toBeInTheDocument();
 
-    // Tabela de último acesso
-    const tabela = await screen.findByRole('table');
+    // Tabela de último acesso (sem botão Ver todas no computador)
+    const tabela = await screen.findByRole('table', { name: 'Último acesso de cada usuário' });
     expect(within(tabela).getByText('ana@exemplo.test')).toBeInTheDocument();
     expect(within(tabela).getByText('diego@exemplo.test')).toBeInTheDocument();
     expect(within(tabela).getByText('Nunca acessou')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver todas' })).not.toBeInTheDocument();
 
-    // Troca o filtro para 7 dias
+    // Troca o filtro para 7 dias; a lista é relida para o número não ficar velho
+    const leiturasDaLista = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/painel/ultimo-acesso')).length;
+    const antes = leiturasDaLista();
     const btn7 = screen.getByRole('button', { name: '7 dias' });
     fireEvent.click(btn7);
     expect(btn7).toHaveAttribute('aria-pressed', 'true');
 
     expect(await within(kpis).findByText('31')).toBeInTheDocument();
+    expect(leiturasDaLista()).toBe(antes + 1);
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:8000/painel/resumo?dias=7',
       expect.objectContaining({ method: 'GET', credentials: 'include' }),
@@ -239,5 +251,75 @@ describe('PainelPage (/painel)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
 
     expect(await screen.findByText('128')).toBeInTheDocument();
+  });
+
+  it('mantém o aviso da lista que falhou quando os indicadores carregam', async () => {
+    window.history.replaceState(null, '', '/painel');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('dias=7') && url.includes('/painel/resumo')) return jsonResponse(RESUMO_7);
+      if (url.includes('/painel/resumo')) return jsonResponse(RESUMO_30);
+      if (url.includes('/painel/acessos-por-dia')) return jsonResponse(ACESSOS_DIA);
+      return jsonResponse({ detail: 'Erro interno' }, 500);
+    });
+
+    render(<App />);
+    const kpis = await screen.findByRole('region', { name: 'Indicadores do painel' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível carregar o último acesso dos usuários.',
+    );
+    expect(within(kpis).getByText('9', { selector: '.sr-only' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '7 dias' }));
+    expect(await within(kpis).findByText('31')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('último acesso');
+  });
+
+  it('no celular mostra 5 pessoas em Último acesso e expande com Ver todas ou Ver na lista', async () => {
+    window.history.replaceState(null, '', '/painel');
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('640px'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const setePessoas = Array.from({ length: 7 }, (_, i) => ({
+      usuario_id: `u-${i + 1}`,
+      email: `pessoa${i + 1}@exemplo.test`,
+      nome: `Pessoa ${i + 1}`,
+      papel: i === 0 ? 'gestor' : 'comercial',
+      ultimo_acesso_em: i < 5 ? ONTEM : null,
+    }));
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.includes('/painel/resumo')) return jsonResponse({ ...RESUMO_30, usuarios_ativos: 5 });
+      if (url.includes('/painel/acessos-por-dia')) return jsonResponse(ACESSOS_DIA);
+      if (url.endsWith('/painel/ultimo-acesso')) return jsonResponse(setePessoas);
+      return new Response(null, { status: 404 });
+    });
+
+    const { unmount } = render(<App />);
+    const tabela = await screen.findByRole('table', { name: 'Último acesso de cada usuário' });
+    expect(tabela.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(within(tabela).queryByText('Pessoa 6')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver todas' }));
+    expect(tabela.querySelectorAll('tbody tr')).toHaveLength(7);
+    expect(within(tabela).getByText('Pessoa 7')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Último acesso' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Ver todas' })).not.toBeInTheDocument();
+
+    unmount();
+    render(<App />);
+    const tabela2 = await screen.findByRole('table', { name: 'Último acesso de cada usuário' });
+    expect(tabela2.querySelectorAll('tbody tr')).toHaveLength(5);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver na lista' }));
+    expect(tabela2.querySelectorAll('tbody tr')).toHaveLength(7);
+    expect(within(tabela2).getByText('Pessoa 7')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver todas' })).not.toBeInTheDocument();
   });
 });

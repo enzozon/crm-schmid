@@ -1,14 +1,26 @@
 """Cotações da Justos por corretora e mês (#564): página falsa, só dados fictícios."""
 
+import json
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from playwright.sync_api import Browser, Page, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+from app.cadastros.listas import FalhaLista
 from app.justos import cotacoes
-from app.justos.cotacoes import REGRA_CONVERSAO, Leitura, conversao, ler_cotacoes
+from app.justos.cotacoes import (
+    REGRA_CONVERSAO,
+    Leitura,
+    _ligar,
+    conversao,
+    descobrir,
+    ler_cotacoes,
+)
 
 MES, HOJE = date(2026, 2, 1), date(2026, 3, 10)
 
@@ -259,3 +271,275 @@ def test_conversao(
 def test_regra_diz_que_e_sobre_cotacoes_e_nao_liga_a_apolice() -> None:
     for trecho in ("sobre cotações", "repetição", "não liga"):
         assert trecho in REGRA_CONVERSAO
+
+
+class ApiCotacoes:
+    def __init__(self) -> None:
+        self.cotacoes: list[dict[str, Any]] = []
+        self.brokerages: list[dict[str, Any]] = []
+        self.pedidos: list[tuple[str, dict[str, str]]] = []
+        self.status_cotacoes: dict[int, int] = {}
+        self.status_brokerages: dict[int, int] = {}
+        self.total_cotacoes_pagina_2: int | None = None
+        self.cortar_cotacoes_pagina_2 = False
+        self.cortar_has_more_pagina_1 = False
+        self.cortar_brokerages_pagina_2 = False
+        self.formato_errado_cotacoes = False
+        self.formato_errado_brokerages = False
+        self.meta_divisao = (99, 99)
+        self.summary_divisao = (3, 2)
+
+    def responder(self, rota: Route) -> None:
+        url = urlsplit(rota.request.url)
+        if url.hostname == "assessorias.justos.com.br":
+            rota.fulfill(content_type="text/html", body="<p>Cotações</p>")
+            return
+        if url.hostname != "api.justos.com.br":
+            rota.abort()
+            return
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        self.pedidos.append((url.path, q))
+        pagina = int(q.get("page", "1"))
+        per_page = int(q.get("per_page", "100"))
+        if url.path == "/consulting/cotacoes":
+            if status := self.status_cotacoes.get(pagina):
+                rota.fulfill(status=status, headers={"access-control-allow-origin": "*"}, body="{}")
+                return
+            if self.formato_errado_cotacoes:
+                rota.fulfill(
+                    headers={"access-control-allow-origin": "*"},
+                    content_type="application/json",
+                    body=json.dumps({"data": [{"partner": {"slug": "a"}}], "meta": {"total": 1}}),
+                )
+                return
+            if "partner" in q:
+                itens = [i for i in self.cotacoes if i["partner"]["slug"] == q["partner"]]
+                total = len(itens)
+                corpo: dict[str, Any] = {
+                    "data": itens[:per_page],
+                    "meta": {
+                        "page": pagina,
+                        "per_page": per_page,
+                        "has_more": total > per_page,
+                        "total": total,
+                        "monthly": self.meta_divisao[0],
+                        "annual": self.meta_divisao[1],
+                    },
+                    "summary": {
+                        "by_policy_type": {
+                            "monthly": self.summary_divisao[0],
+                            "annual": self.summary_divisao[1],
+                        }
+                    },
+                }
+            else:
+                dados = self.cotacoes[(pagina - 1) * per_page : pagina * per_page]
+                if self.cortar_cotacoes_pagina_2 and pagina == 2:
+                    dados = []
+                total = (
+                    self.total_cotacoes_pagina_2
+                    if pagina == 2 and self.total_cotacoes_pagina_2 is not None
+                    else len(self.cotacoes)
+                )
+                has_more = (
+                    False
+                    if self.cortar_has_more_pagina_1 and pagina == 1
+                    else pagina * per_page < total
+                )
+                corpo = {
+                    "data": dados,
+                    "meta": {
+                        "page": pagina,
+                        "per_page": per_page,
+                        "has_more": has_more,
+                        "total": total,
+                    },
+                    "summary": {
+                        "by_policy_type": {
+                            "monthly": self.summary_divisao[0],
+                            "annual": self.summary_divisao[1],
+                        }
+                    },
+                }
+            rota.fulfill(
+                headers={"access-control-allow-origin": "*"},
+                content_type="application/json",
+                body=json.dumps(corpo),
+            )
+            return
+        if url.path == "/consulting/brokerages":
+            if status := self.status_brokerages.get(pagina):
+                rota.fulfill(status=status, headers={"access-control-allow-origin": "*"}, body="{}")
+                return
+            if self.formato_errado_brokerages:
+                rota.fulfill(
+                    headers={"access-control-allow-origin": "*"},
+                    content_type="application/json",
+                    body=json.dumps({"data": [{"legal_name": "Alfa"}], "meta": {"total": 1}}),
+                )
+                return
+            dados = self.brokerages[(pagina - 1) * per_page : pagina * per_page]
+            if self.cortar_brokerages_pagina_2 and pagina == 2:
+                dados = []
+            corpo = {
+                "data": dados,
+                "meta": {"page": pagina, "per_page": per_page, "total": len(self.brokerages)},
+            }
+            rota.fulfill(
+                headers={"access-control-allow-origin": "*"},
+                content_type="application/json",
+                body=json.dumps(corpo),
+            )
+
+
+@pytest.fixture(scope="module")
+def navegador() -> Iterator[Browser]:
+    with sync_playwright() as pw:
+        try:
+            nav = pw.chromium.launch(headless=True)
+        except Exception:
+            pytest.skip("chromium indisponível")
+        yield nav
+        nav.close()
+
+
+@pytest.fixture
+def api_cotacoes() -> ApiCotacoes:
+    return ApiCotacoes()
+
+
+@pytest.fixture
+def pagina_cotacoes(navegador: Browser, api_cotacoes: ApiCotacoes) -> Iterator[Page]:
+    contexto = navegador.new_context()
+    contexto.route("**/*", api_cotacoes.responder)
+    pg = contexto.new_page()
+    pg.goto("https://assessorias.justos.com.br/relatorios")
+    pg.evaluate("localStorage.setItem('token', 'token-ficticio')")
+    yield pg
+    contexto.close()
+
+
+def _cotacao(slug: str, razao: str | None) -> dict[str, Any]:
+    return {
+        "id": f"id-{slug}",
+        "partner": {"slug": slug, "legal_name": razao},
+        "customer": {"name": "Segurado Sigiloso", "cpf": "12345678909"},
+        "vehicle": {"plate": "ABC1D23"},
+        "broker": {"email": "sigilo@exemplo.test"},
+    }
+
+
+def test_divisao_vem_do_summary_nao_do_meta(
+    pagina_cotacoes: Page, api_cotacoes: ApiCotacoes
+) -> None:
+    assert "shortcut" not in cotacoes._LER_TOTAL
+    api_cotacoes.cotacoes = [_cotacao("alfa", "Alfa Ltda") for _ in range(5)]
+    api_cotacoes.meta_divisao = (99, 99)
+    api_cotacoes.summary_divisao = (3, 2)
+    assert ler_cotacoes(pagina_cotacoes, ["alfa"], [MES], HOJE, {})[MES] == [
+        Leitura("alfa", 5, 3, 2)
+    ]
+
+
+def test_descobrir_percorre_duas_paginas_com_pausa_e_sem_dado_pessoal(
+    pagina_cotacoes: Page, api_cotacoes: ApiCotacoes
+) -> None:
+    cnpj_1 = "11222333000181"
+    cpf_pf = "12345678909"
+    api_cotacoes.cotacoes = [_cotacao("alfa", "Alfa Seguros Ltda") for _ in range(104)] + [
+        _cotacao("pf-1", "Corretora PF")
+    ]
+    api_cotacoes.brokerages = [
+        {"legal_name": f"Outra {n} Ltda", "cpf_cnpj": f"{n:014d}"} for n in range(103)
+    ] + [
+        {"legal_name": "Alfa Seguros Ltda", "cpf_cnpj": cnpj_1},
+        {"legal_name": "Corretora PF", "cpf_cnpj": cpf_pf},
+    ]
+    pares = descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=10)
+    assert pares == [("alfa", cnpj_1), ("pf-1", "pf")]
+    texto = json.dumps(pares, ensure_ascii=False)
+    for proibido in ("Segurado", "12345678909", "ABC1D23", "sigilo@", "Alfa Seguros"):
+        assert proibido not in texto
+    assert api_cotacoes.pedidos == [
+        (
+            "/consulting/cotacoes",
+            {
+                "created_from": "2026-02-01",
+                "created_to": "2026-02-28",
+                "page": "1",
+                "per_page": "100",
+                "with_total": "true",
+            },
+        ),
+        (
+            "/consulting/cotacoes",
+            {
+                "created_from": "2026-02-01",
+                "created_to": "2026-02-28",
+                "page": "2",
+                "per_page": "100",
+                "with_total": "true",
+            },
+        ),
+        ("/consulting/brokerages", {"page": "1", "per_page": "100"}),
+        ("/consulting/brokerages", {"page": "2", "per_page": "100"}),
+    ]
+
+
+def test_descobrir_razao_social_repetida_devolve_um_par_por_documento(
+    pagina_cotacoes: Page, api_cotacoes: ApiCotacoes
+) -> None:
+    cnpj_a, cnpj_b = "11222333000181", "00000000000191"
+    api_cotacoes.cotacoes = [_cotacao("repetida", "Mesma Razao Ltda")]
+    api_cotacoes.brokerages = [
+        {"legal_name": "Mesma Razao Ltda", "cpf_cnpj": cnpj_a},
+        {"legal_name": "Mesma Razao Ltda", "cpf_cnpj": cnpj_b},
+    ]
+    pares = descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)
+    assert set(pares) == {("repetida", cnpj_a), ("repetida", cnpj_b)}
+    assert _ligar(pares) == {"repetida": (None, "mais_de_um_documento")}
+
+
+def test_descobrir_sem_correspondencia_devolve_documento_nulo(
+    pagina_cotacoes: Page, api_cotacoes: ApiCotacoes
+) -> None:
+    api_cotacoes.cotacoes = [_cotacao("perdida", "Sem Correspondencia Ltda")]
+    api_cotacoes.brokerages = [{"legal_name": "Outra Ltda", "cpf_cnpj": "11222333000181"}]
+    pares = descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)
+    assert pares == [("perdida", None)]
+    assert _ligar(pares) == {}
+
+
+def test_descobrir_pagina_faltando_ou_formato_novo_falha_sem_lista_parcial(
+    pagina_cotacoes: Page, api_cotacoes: ApiCotacoes
+) -> None:
+    api_cotacoes.cotacoes = [_cotacao("alfa", "Alfa Ltda") for _ in range(101)]
+    api_cotacoes.brokerages = [{"legal_name": "Alfa Ltda", "cpf_cnpj": "11222333000181"}]
+
+    api_cotacoes.cortar_cotacoes_pagina_2 = True
+    with pytest.raises(FalhaLista, match="^paginacao_incompleta$"):
+        descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)
+
+    api_cotacoes.cortar_cotacoes_pagina_2 = False
+    api_cotacoes.cortar_has_more_pagina_1 = True
+    with pytest.raises(FalhaLista, match="^paginacao_incompleta$"):
+        descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)
+
+    api_cotacoes.cortar_has_more_pagina_1 = False
+    api_cotacoes.formato_errado_cotacoes = True
+    with pytest.raises(FalhaLista, match="^formato_novo$"):
+        descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)
+
+    api_cotacoes.formato_errado_cotacoes = False
+    api_cotacoes.cotacoes = [_cotacao("alfa", "Alfa Ltda")]
+    api_cotacoes.brokerages = [
+        {"legal_name": f"B {n}", "cpf_cnpj": "11222333000181"} for n in range(101)
+    ]
+    api_cotacoes.cortar_brokerages_pagina_2 = True
+    with pytest.raises(FalhaLista, match="^paginacao_incompleta$"):
+        descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)
+
+    api_cotacoes.cortar_brokerages_pagina_2 = False
+    api_cotacoes.status_brokerages = {1: 429}
+    with pytest.raises(FalhaLista, match="^excesso_de_consultas$"):
+        descobrir(pagina_cotacoes, date(2026, 2, 1), date(2026, 2, 28), pausa_ms=0)

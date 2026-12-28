@@ -1,0 +1,18 @@
+{
+  "corretor": [
+    {"id": 71, "ds_Descricao": "Corretora Fictícia", "nr_Total": 2, "vl_Total": 90071992547409.93},
+    {"id": "072", "ds_Descricao": "Pessoa Fictícia", "nr_Total": -1, "vl_Total": -0.03}
+  ],
+  "status": [
+    {"id": 1, "ds_Descricao": "Emitida", "nr_Total": 1, "vl_Total": 90071992547409.90}
+  ],
+  "J": [
+    [{"id_Corretor": 71, "count": 1, "cd_Cnpj": "11.222.333/0001-81", "contato": "ficticio@example.invalid"}],
+    []
+  ],
+  "F": [
+    [{"id_Corretor": "072", "count": 2, "cd_Cpf": "529.982.247-25"}],
+    [{"id_Corretor": 73, "count": 2, "cd_Cpf": "000.000.000-00"}],
+    [{"id_Corretor": 73, "count": 2, "cd_Cpf": "000.000.000-00"}]
+  ]
+}

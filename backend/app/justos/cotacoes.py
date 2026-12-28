@@ -36,8 +36,7 @@ REGRA_CONVERSAO = (
     " cliente pode ser cotado várias vezes. O portal não liga a cotação à apólice."
 )
 
-# shortcut: `meta.total`, `meta.monthly` e `meta.annual` são nomes supostos, e só aparecem aqui. Sem
-# o total a leitura falha; sem a divisão ela fica vazia. Conferir na primeira leitura real.
+# Sem o total a leitura falha; sem a divisão ela fica vazia.
 _LER_TOTAL = """async (consulta) => {
     const token = localStorage.getItem('token');
     if (!token) return {status: 401};
@@ -48,9 +47,136 @@ _LER_TOTAL = """async (consulta) => {
             {headers: {Authorization: `Bearer ${token}`}, redirect: 'error',
              signal: AbortSignal.timeout(30000)});
         if (!resposta.ok) return {status: resposta.status};
-        const meta = (await resposta.json())?.meta;
-        return {status: resposta.status, total: num(meta?.total),
-            mensais: num(meta?.monthly), anuais: num(meta?.annual)};
+        const corpo = await resposta.json();
+        const porTipo = corpo?.summary?.by_policy_type;
+        return {status: resposta.status, total: num(corpo?.meta?.total),
+            mensais: num(porTipo?.monthly), anuais: num(porTipo?.annual)};
+    } catch (e) {
+        return {erro: e instanceof SyntaxError ? 'formato_novo'
+            : e?.name === 'TimeoutError' ? 'tempo_esgotado' : 'erro_portal'};
+    }
+}"""
+
+# Descobre os slugs e documentos do período dentro da página: ao Python só chegam [slug, doc].
+_DESCOBRIR = """async ({created_from, created_to, pausa_ms}) => {
+    const token = localStorage.getItem('token');
+    if (!token) return {status: 401};
+    const esperar = () => pausa_ms > 0
+        ? new Promise(r => setTimeout(r, pausa_ms))
+        : Promise.resolve();
+    const cnpj = v => typeof v !== 'string' ? null
+        : /^[0-9]{14}$/.test(v) ? v : /^[0-9]{11}$/.test(v) ? 'pf' : null;
+    const norm = v => typeof v === 'string' ? v.trim().replace(/\\s+/g, ' ').toUpperCase() : '';
+    const pedir = async (caminho, params) => {
+        const r = await fetch(
+            'https://api.justos.com.br/consulting/' + caminho + '?' + new URLSearchParams(params),
+            {headers: {Authorization: `Bearer ${token}`}, redirect: 'error',
+             signal: AbortSignal.timeout(30000)});
+        if (!r.ok) return {status: r.status};
+        return {status: 200, corpo: await r.json()};
+    };
+    try {
+        const nomesPorSlug = new Map();
+        let total = null, vistas = 0, completo = false;
+        for (let pagina = 1; pagina <= 1000; pagina++) {
+            if (pagina > 1) await esperar();
+            const res = await pedir('cotacoes', {
+                created_from, created_to, page: String(pagina), per_page: '100', with_total: 'true'
+            });
+            if (res.status !== 200) return {status: res.status};
+            const corpo = res.corpo, meta = corpo?.meta;
+            if (!Array.isArray(corpo?.data) || !meta || typeof meta.has_more !== 'boolean'
+                    || !Number.isInteger(meta.total) || meta.total < 0
+                    || (meta.page !== undefined && !Number.isInteger(meta.page))
+                    || (meta.per_page !== undefined
+                        && (!Number.isInteger(meta.per_page) || meta.per_page <= 0))) {
+                return {erro: 'formato_novo'};
+            }
+            if (pagina === 1) total = meta.total;
+            const porPagina = meta.per_page ?? 100;
+            if (meta.total !== total || (meta.page !== undefined && meta.page !== pagina)
+                    || corpo.data.length !== Math.min(porPagina, total - vistas)) {
+                return {erro: 'paginacao_incompleta'};
+            }
+            for (const l of corpo.data) {
+                const p = l?.partner;
+                if (!l || typeof l !== 'object' || !p || typeof p !== 'object'
+                        || typeof p.slug !== 'string' || !p.slug
+                        || (typeof p.legal_name !== 'string' && p.legal_name !== null)) {
+                    return {erro: 'formato_novo'};
+                }
+                let nomes = nomesPorSlug.get(p.slug);
+                if (!nomes) { nomes = new Set(); nomesPorSlug.set(p.slug, nomes); }
+                const nome = norm(p.legal_name);
+                if (nome) nomes.add(nome);
+            }
+            vistas += corpo.data.length;
+            if (!meta.has_more) {
+                if (vistas !== total) return {erro: 'paginacao_incompleta'};
+                completo = true;
+                break;
+            }
+            if (vistas >= total) return {erro: 'paginacao_incompleta'};
+        }
+        if (!completo) return {erro: 'paginacao_incompleta'};
+        if (nomesPorSlug.size === 0) return {status: 200, pares: []};
+
+        const docsPorNome = new Map();
+        let totalB = null, vistasB = 0, completoB = false;
+        for (let pagina = 1; pagina <= 1000; pagina++) {
+            await esperar();
+            const res = await pedir('brokerages', {page: String(pagina), per_page: '100'});
+            if (res.status !== 200) return {status: res.status};
+            const corpo = res.corpo, meta = corpo?.meta;
+            if (!Array.isArray(corpo?.data) || !meta
+                    || !Number.isInteger(meta.total) || meta.total < 0
+                    || (meta.page !== undefined && !Number.isInteger(meta.page))
+                    || (meta.per_page !== undefined
+                        && (!Number.isInteger(meta.per_page) || meta.per_page <= 0))) {
+                return {erro: 'formato_novo'};
+            }
+            if (pagina === 1) totalB = meta.total;
+            const porPagina = meta.per_page ?? 100;
+            if (meta.total !== totalB || (meta.page !== undefined && meta.page !== pagina)
+                    || corpo.data.length !== Math.min(porPagina, totalB - vistasB)) {
+                return {erro: 'paginacao_incompleta'};
+            }
+            for (const b of corpo.data) {
+                if (!b || typeof b !== 'object'
+                        || (typeof b.legal_name !== 'string' && b.legal_name !== null)
+                        || (typeof b.cpf_cnpj !== 'string' && b.cpf_cnpj !== null)) {
+                    return {erro: 'formato_novo'};
+                }
+                const nome = norm(b.legal_name);
+                if (!nome) continue;
+                let docs = docsPorNome.get(nome);
+                if (!docs) { docs = new Set(); docsPorNome.set(nome, docs); }
+                docs.add(cnpj(b.cpf_cnpj));
+            }
+            vistasB += corpo.data.length;
+            if (vistasB === totalB) {
+                completoB = true;
+                break;
+            }
+        }
+        if (!completoB) return {erro: 'paginacao_incompleta'};
+
+        const pares = [];
+        for (const [slug, nomes] of nomesPorSlug) {
+            const docs = new Set();
+            for (const nome of nomes) {
+                const encontrados = docsPorNome.get(nome);
+                if (encontrados) {
+                    for (const d of encontrados) docs.add(d);
+                }
+            }
+            if (docs.size === 0) {
+                pares.push([slug, null]);
+            } else {
+                for (const d of docs) pares.push([slug, d]);
+            }
+        }
+        return {status: 200, pares};
     } catch (e) {
         return {erro: e instanceof SyntaxError ? 'formato_novo'
             : e?.name === 'TimeoutError' ? 'tempo_esgotado' : 'erro_portal'};
@@ -91,15 +217,12 @@ def _interpretar(slug: str, bruto: Any) -> Leitura:
     return Leitura(slug, total, mensais, anuais)
 
 
-def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
-    fim = (mes + timedelta(days=31)).replace(day=1) - timedelta(days=1)
-    consulta = {
-        "partner": slug,
-        "created_from": str(mes),
-        "created_to": str(min(fim, hoje)),
-        "per_page": "1",
-        "with_total": "true",
-    }
+def fim_do_mes(mes: date) -> date:
+    """Último dia do mês de `mes`."""
+    return (mes + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+
+
+def _consultar_consulta(pagina: Page, slug: str, consulta: dict[str, str]) -> Leitura:
     try:
         bruto = pagina.evaluate(_LER_TOTAL, consulta)
     except PlaywrightTimeout:
@@ -107,6 +230,79 @@ def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
     except PlaywrightError:  # a mensagem pode trazer a corretora
         return Leitura(slug, falha="erro_portal")
     return _interpretar(slug, bruto)
+
+
+def _consultar(pagina: Page, slug: str, mes: date, hoje: date) -> Leitura:
+    consulta = {
+        "partner": slug,
+        "created_from": str(mes),
+        "created_to": str(min(fim_do_mes(mes), hoje)),
+        "per_page": "1",
+        "with_total": "true",
+    }
+    return _consultar_consulta(pagina, slug, consulta)
+
+
+def consultar_total_mes(pagina: Page, mes: date, hoje: date) -> Leitura:
+    """Total de cotações do mês sem filtro de corretora, para conferência do mês fechado."""
+    consulta = {
+        "created_from": str(mes),
+        "created_to": str(min(fim_do_mes(mes), hoje)),
+        "per_page": "1",
+        "with_total": "true",
+    }
+    return _consultar_consulta(pagina, "", consulta)
+
+
+def _interpretar_descoberta(bruto: Any) -> list[tuple[str, str | None]]:
+    from app.cadastros.listas import FalhaLista
+
+    if not isinstance(bruto, dict):
+        raise FalhaLista("formato_novo")
+    if "erro" in bruto:
+        erro = bruto["erro"]
+        raise FalhaLista(erro if isinstance(erro, str) and erro.isidentifier() else "formato_novo")
+    status = bruto.get("status")
+    if status != 200:
+        if not isinstance(status, int):
+            raise FalhaLista("formato_novo")
+        raise FalhaLista(_POR_STATUS.get(status, "erro_portal"))
+    pares = bruto.get("pares")
+    if not isinstance(pares, list):
+        raise FalhaLista("formato_novo")
+    resultado: list[tuple[str, str | None]] = []
+    for item in pares:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise FalhaLista("formato_novo")
+        slug, doc = item
+        if not isinstance(slug, str) or not (1 <= len(slug) <= 200):
+            raise FalhaLista("formato_novo")
+        if (
+            doc is not None
+            and doc != PESSOA_FISICA
+            and not (isinstance(doc, str) and len(doc) == 14 and doc.isdigit())
+        ):
+            raise FalhaLista("formato_novo")
+        resultado.append((slug, doc))
+    return resultado
+
+
+def descobrir(
+    pagina: Page, inicio: date, fim: date, *, pausa_ms: int = PAUSA_MS
+) -> list[tuple[str, str | None]]:
+    """Slugs e documentos (14 dígitos, 'pf' ou None) das corretoras que cotaram no período."""
+    from app.cadastros.listas import FalhaLista
+
+    try:
+        bruto = pagina.evaluate(
+            _DESCOBRIR,
+            {"created_from": str(inicio), "created_to": str(fim), "pausa_ms": pausa_ms},
+        )
+    except PlaywrightTimeout:
+        raise FalhaLista("tempo_esgotado") from None
+    except PlaywrightError:
+        raise FalhaLista("erro_portal") from None
+    return _interpretar_descoberta(bruto)
 
 
 def lidas_sem_falha(
@@ -122,8 +318,8 @@ def lidas_sem_falha(
 
 
 def ler_cotacoes(
-    pagina: Page, slugs: Iterable[str], meses: Iterable[date], hoje: date,
-    lidas: Mapping[tuple[date, str], datetime], teto: int = TETO,
+    pagina: Page, slugs: Iterable[str] | Mapping[date, Iterable[str]], meses: Iterable[date],
+    hoje: date, lidas: Mapping[tuple[date, str], datetime], teto: int = TETO,
 ) -> dict[date, list[Leitura]]:  # fmt: skip
     """Uma leitura por corretora em cada mês; cada mês é o dia 1.
 
@@ -134,9 +330,14 @@ def ler_cotacoes(
     faltam, também nos meses seguintes, saem com o mesmo código. Só o teto não marca falha em quem
     já tem leitura boa: ela fica de fora do resultado."""
     nunca = datetime.min.replace(tzinfo=UTC)
-    ordem = sorted(
-        product(dict.fromkeys(meses), dict.fromkeys(slugs)), key=lambda par: lidas.get(par, nunca)
-    )
+    meses_unicos = list(dict.fromkeys(meses))
+    if isinstance(slugs, Mapping):
+        pares_base = [
+            (mes, slug) for mes in meses_unicos for slug in dict.fromkeys(slugs.get(mes, ()))
+        ]
+    else:
+        pares_base = list(product(meses_unicos, dict.fromkeys(slugs)))
+    ordem = sorted(pares_base, key=lambda par: lidas.get(par, nunca))
     faltam = [par for par in ordem if par not in lidas]
     boas = [par for par in ordem if par in lidas]
     # Duas que faltam e uma boa: a boa zera as falhas seguidas, e corretora que sempre falha não
