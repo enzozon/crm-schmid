@@ -808,6 +808,10 @@ def ler_na_aba[T](
                 reservar_login,
                 _TELA_LOGIN.get(seguradora),
             )
+        except FalhaLista:
+            if not _host_ok(pagina.url, host):  # sem isso sobraria uma aba por rodada
+                _fechar_target_browser(browser, target_criado)
+            raise
         except PlaywrightError:
             if target_criado:
                 _garantir_aba_do_host(browser, pagina, host, target_criado)

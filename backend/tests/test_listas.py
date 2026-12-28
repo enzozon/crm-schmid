@@ -1277,6 +1277,46 @@ def test_redirecionamento_para_outro_host_em_duas_rodadas_nao_acumula(
     browser.close.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("etapa", "motivo", "fecha"),
+    [
+        ("carga", "aba_nao_abriu", True),
+        ("leitor_playwright", "aba_nao_abriu", True),
+        ("leitor_falha", "lista_vazia", True),
+        ("leitor_falha_no_portal", "lista_vazia", False),
+    ],
+)
+def test_aba_nova_que_falha_na_leitura_so_fica_aberta_no_portal(
+    monkeypatch: pytest.MonkeyPatch, etapa: str, motivo: str, fecha: bool
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    criada = _nova_pagina("https://espacoparceiros.zurich.com.br/")
+    browser, ctx, cdp = _cdp_falso(monkeypatch, [])
+
+    def enviar(metodo: str, _params: dict[str, object]) -> dict[str, object]:
+        if metodo == "Target.createTarget":
+            ctx.pages.append(criada)
+        return {"targetId": "novo"}
+
+    cdp.send.side_effect = enviar
+    if etapa == "carga":
+        criada.wait_for_function.side_effect = PlaywrightError("timeout")
+
+    def ler(pagina: MagicMock) -> None:
+        if etapa != "leitor_falha_no_portal":
+            pagina.url = "https://outro.test/"
+        if etapa == "leitor_playwright":
+            raise PlaywrightError("seletor sumiu")
+        raise listas.FalhaLista("lista_vazia")
+
+    with pytest.raises(listas.FalhaLista, match=f"^{motivo}$"):
+        listas.ler_na_aba("zurich", MagicMock(side_effect=ler))
+
+    fechamentos = [c for c in cdp.send.call_args_list if c.args[0] == "Target.closeTarget"]
+    assert fechamentos == ([call("Target.closeTarget", {"targetId": "novo"})] if fecha else [])
+    browser.close.assert_not_called()
+
+
 def test_aba_que_ja_existia_nunca_e_fechada(monkeypatch: pytest.MonkeyPatch) -> None:
     aberta = _nova_pagina("https://espacoparceiros.zurich.com.br/lista")
     browser, ctx, cdp = _cdp_falso(monkeypatch, [aberta])
