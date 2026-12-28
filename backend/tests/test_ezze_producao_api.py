@@ -15,6 +15,7 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
 
 from app.ezze import gravar as gravador
 from app.ezze import rotas
+from app.ezze.valor import ClassificacaoRamo, liquido_endosso
 from tests.conftest import criar_inquilino, criar_usuario, logar, novo_cliente
 from tests.test_carteira_db import inserir_corretor
 
@@ -155,8 +156,19 @@ def corretora(owner_engine: Engine, tenant: uuid.UUID) -> Callable[..., uuid.UUI
     return criar
 
 
-def n(endossos: int, apolices: int, valor: int) -> dict[str, int]:
-    return {"endossos": endossos, "apolices": apolices, "valor_total_centavos": valor}
+def n(
+    endossos: int,
+    apolices: int,
+    valor: int,
+    liquido: int | None = None,
+    classe: ClassificacaoRamo = "com_iof",
+) -> dict[str, int]:
+    return {
+        "endossos": endossos,
+        "apolices": apolices,
+        "valor_total_centavos": valor,
+        "liquido_centavos": liquido_endosso(valor, classe) if liquido is None else liquido,
+    }
 
 
 def numeros(linha: dict[str, Any]) -> tuple[Any, Any, Any]:
@@ -196,7 +208,7 @@ def test_cada_endosso_conta_no_mes_da_sua_emissao(gravar: Gravar, ler: Ler) -> N
         ap(AP2, ("2026-11-11", -80)),  # estorno
     )
     corpo = ler()
-    assert numeros(mes_de(corpo)) == (n(3, 2, 270), n(3, 2, 270), n(0, 0, 0))
+    assert numeros(mes_de(corpo)) == (n(3, 2, 270, 251), n(3, 2, 270, 251), n(0, 0, 0))
     assert numeros(mes_de(corpo, "2026-12-01")) == (n(1, 1, 7), None, None)
 
 
@@ -225,9 +237,9 @@ def test_fechado_no_prazo_e_a_ultima_ok_com_a_foto_e_o_ajuste(gravar: Gravar, le
         "2026-12-07T22:00:00-03:00"
     )
     assert mes["fechado_depois_do_prazo"] is False
-    assert numeros(mes) == (n(3, 3, 800), n(2, 2, 600), n(1, 1, 200))
+    assert numeros(mes) == (n(3, 3, 800, 745), n(2, 2, 600, 559), n(1, 1, 200, 186))
     assert {s["codigo"]: numeros(s) for s in mes["sem_corretora"]} == {
-        A: (n(2, 2, 600), n(1, 1, 400), n(1, 1, 200)),
+        A: (n(2, 2, 600, 559), n(1, 1, 400, 373), n(1, 1, 200, 186)),
         B: (n(1, 1, 200), n(1, 1, 200), n(0, 0, 0)),
     }
 
@@ -283,7 +295,7 @@ def test_endosso_novo_em_apolice_antiga_vira_ajuste_e_mes_sem_coleta_aparece(
         ap(AP1, ("2026-11-10", 300), ("2026-11-25", 40), ("2026-08-05", 9)),
     )
     corpo = ler()
-    assert numeros(mes_de(corpo)) == (n(2, 1, 340), n(1, 1, 300), n(1, 0, 40))
+    assert numeros(mes_de(corpo)) == (n(2, 1, 340, 316), n(1, 1, 300), n(1, 0, 40))
     agosto = mes_de(corpo, "2026-08-01")
     assert (agosto["dados_em"], agosto["fechado_em"]) == (None, None)
     assert numeros(agosto) == (n(1, 1, 9), None, None)
@@ -293,7 +305,7 @@ def test_endosso_novo_em_apolice_antiga_vira_ajuste_e_mes_sem_coleta_aparece(
 def test_endosso_que_sumiu_da_versao_nova_nao_conta(gravar: Gravar, ler: Ler) -> None:
     gravar("2026-12-02", ap(AP1, ("2026-11-10", 300), ("2026-11-20", 50)))
     gravar("2026-12-10", ap(AP1, ("2026-11-10", 300)))
-    assert numeros(mes_de(ler())) == (n(1, 1, 300), n(2, 1, 350), n(-1, 0, -50))
+    assert numeros(mes_de(ler())) == (n(1, 1, 300), n(2, 1, 350, 326), n(-1, 0, -50))
 
 
 def test_troca_de_lider_nao_altera_o_total(gravar: Gravar, ler: Ler, corretora: Any) -> None:
@@ -328,7 +340,7 @@ def test_grupos_somam_o_total(
     [sem] = mes["sem_corretora"]
     assert (sem["codigo"], sem["codigo_pf"], sem["atual"]) == (None, True, n(1, 1, 20))
     assert mes["lider_a_conferir"]["atual"] == n(1, 1, 3)
-    assert mes["atual"] == n(3, 3, 123)
+    assert mes["atual"] == n(3, 3, 123, 115)
     assert mes["apolices_a_conferir"] == 1
     assert "Nome Que Some" not in json.dumps(corpo) and str(some) not in json.dumps(corpo)
 
@@ -358,7 +370,7 @@ def test_virada_de_ano(gravar: Gravar, ler: Ler, hoje: Any) -> None:
     hoje(date(2027, 1, 11))
     mes = mes_de(ler(), "2026-12-01")
     assert mes["fechado_depois_do_prazo"] is False
-    assert numeros(mes) == (n(1, 1, 400), n(1, 1, 300), n(0, 0, 100))
+    assert numeros(mes) == (n(1, 1, 400), n(1, 1, 300), n(0, 0, 100, 94))
     [jan] = ler(2027)["meses"]
     assert (jan["mes"], jan["aberto"], jan["atual"]) == ("2027-01-01", True, n(1, 1, 100))
 
@@ -435,3 +447,201 @@ def test_apolice_que_perdeu_o_endosso_do_mes_sai_da_lista(gravar: Gravar, apolic
     gravar("2026-12-02", ap(AP1, ("2026-10-01", 100), ("2026-11-10", 300)))
     gravar("2026-12-10", ap(AP1, ("2026-10-01", 100)))
     assert apolices() == {"total": 0, "pagina": 1, "por_pagina": 50, "apolices": []}
+
+
+def test_liquido_arredondado_por_endosso_restituicao_e_garantia_sem_iof(
+    gravar: Gravar, ler: Ler
+) -> None:
+    # dois endossos de 1000: cada um dá 931 -> soma 1862 (somar antes daria 2000 / 1.0738 = 1863)
+    # restituição negativa de -50 arredonda meio para longe do zero (-47)
+    num_rest, versao_rest = ap(
+        AP2,
+        ("2026-11-10", 1000),
+        ("2026-11-15", -50),
+        ramo="ATIVIDADES",
+        codigo=B,
+    )
+    versao_rest["endossos"]["1"]["tipo"] = "Restituição"
+    gravar(
+        "2026-12-02",
+        ap(AP1, ("2026-11-10", 1000), ("2026-11-20", 1000), ramo="Patrimonial"),
+        (num_rest, versao_rest),
+        ap(AP3, ("2026-11-12", 10738), ramo="Seguro Garantia", codigo=None),
+    )
+    mes = mes_de(ler())
+    assert mes["transporte"] is None
+    assert mes["a_parte"] is None
+    # AP1: 1862; AP2: 931 - 47 = 884; AP3 (garantia): 10738 -> total líquido 13484
+    assert mes["atual"] == n(5, 3, 13688, 13484)
+    assert mes["lider_a_conferir"]["atual"] == n(1, 1, 10738, 10738)
+    por_codigo = {s["codigo"]: s["atual"] for s in mes["sem_corretora"]}
+    assert por_codigo == {
+        A: n(2, 1, 2000, 1862),
+        B: n(2, 1, 950, 884),
+    }
+
+
+def test_transporte_e_a_parte_fora_do_total_com_fechado_ajuste_e_contagens(
+    gravar: Gravar, ler: Ler, corretora: Any
+) -> None:
+    c = corretora("Corretora Inventada")
+    num_tr, tr_fechada = ap(
+        "10000000000000010",
+        ("2026-11-10", 5000),
+        ramo="R.C. Trans. Desvio de Carga - RC-DC",
+        corretor_id=c,
+        na_lista=False,
+        a_conferir=["status_desconhecido"],
+    )
+    tr_fechada["endossos"]["0"]["diverge"] = True
+    num_vd, vd_fechada = ap(
+        "10000000000000011",
+        ("2026-11-11", 2000),
+        ramo="Vida em Grupo",
+        codigo=B,
+        na_lista=False,
+    )
+    vd_fechada["endossos"]["0"]["diverge"] = True
+    gravar(
+        "2026-12-02",
+        ap(AP1, ("2026-11-10", 10738), ramo="Patrimonial", corretor_id=c),
+        ap(AP2, ("2026-11-10", 500), ramo="Rural", codigo=B),
+        ap(AP3, ("2026-11-10", 10738), ramo="Seguro Garantia", codigo=None),
+        (num_tr, tr_fechada),
+        (num_vd, vd_fechada),
+    )
+    # após o fechamento: ajuste em transporte e em vida, além de um novo endosso de garantia
+    _, tr_atual = ap(
+        "10000000000000010",
+        ("2026-11-10", 5000),
+        ("2026-11-25", 1000),
+        ramo="R.C. Trans. Desvio de Carga - RC-DC",
+        corretor_id=c,
+        na_lista=False,
+        a_conferir=["status_desconhecido"],
+    )
+    tr_atual["endossos"]["0"]["diverge"] = True
+    gravar(
+        "2026-12-10",
+        ap(AP3, ("2026-11-10", 10738), ("2026-11-20", 2000), ramo="Seguro Garantia", codigo=None),
+        (num_tr, tr_atual),
+        ap(
+            "10000000000000011",
+            ("2026-11-11", 2000),
+            ("2026-11-28", 300),
+            ramo="Habitacional",
+            codigo=B,
+        ),
+    )
+    mes = mes_de(ler())
+    # total e grupos contam apenas com_iof e sem_iof, somando exatamente
+    esperado_atual = n(4, 3, 23976, 23238)
+    esperado_fechado = n(3, 3, 21976, 21238)
+    esperado_ajuste = n(1, 0, 2000, 2000)
+    assert numeros(mes) == (esperado_atual, esperado_fechado, esperado_ajuste)
+    # os três grupos somam o total em atual, fechado e ajuste
+    for campo in ("atual", "fechado", "ajuste"):
+        linhas = [*mes["corretoras"], *mes["sem_corretora"], mes["lider_a_conferir"]]
+        assert mes[campo] == {
+            k: sum(linha[campo][k] for linha in linhas)
+            for k in ("endossos", "apolices", "valor_total_centavos", "liquido_centavos")
+        }
+    # transporte e à parte ficam separados com liquido_centavos == 0
+    assert numeros(mes["transporte"]) == (
+        n(2, 1, 6000, 0),
+        n(1, 1, 5000, 0),
+        n(1, 0, 1000, 0),
+    )
+    assert numeros(mes["a_parte"]) == (
+        n(2, 1, 2300, 0),
+        n(1, 1, 2000, 0),
+        n(1, 0, 300, 0),
+    )
+    # contagens excluem transporte e à parte (só AP3 tem líder a conferir)
+    assert (
+        mes["endossos_divergentes"],
+        mes["apolices_a_conferir"],
+        mes["apolices_fora_da_lista"],
+    ) == (0, 1, 0)
+
+
+def test_troca_de_ramo_depois_do_fechamento_vale_tambem_no_fechado(
+    gravar: Gravar, ler: Ler
+) -> None:
+    transporte, auto = "R.C. Trans. Rodoviário Carga - RCTR-C", "AUTOMÓVEL"
+    dia = ("2026-11-10", 10738)
+    gravar("2026-12-02", ap(AP1, dia, ramo=transporte), ap(AP2, dia, ramo=auto))
+    gravar("2026-12-20", ap(AP1, dia, ramo=auto), ap(AP2, dia, ramo=transporte))
+    mes = mes_de(ler())
+    assert numeros(mes) == (n(1, 1, 10738, 10000), n(1, 1, 10738, 10000), n(0, 0, 0))
+    assert numeros(mes["transporte"]) == (n(1, 1, 10738, 0), n(1, 1, 10738, 0), n(0, 0, 0))
+
+
+def test_coleta_gravada_no_meio_da_leitura_fica_para_a_proxima(
+    gravar: Gravar, ler: Ler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dia = ("2026-11-10", 10738)
+    gravar("2026-12-02", ap(AP1, dia, ramo="AUTOMÓVEL"))
+    original = rotas._fotos
+
+    def com_coleta_no_meio(*args: Any) -> Any:
+        monkeypatch.setattr(rotas, "_fotos", original)
+        gravar("2026-12-03", ap(AP2, dia, ramo="AUTOMÓVEL"))
+        return original(*args)
+
+    monkeypatch.setattr(rotas, "_fotos", com_coleta_no_meio)
+    assert mes_de(ler())["atual"] == n(1, 1, 10738, 10000)
+    assert mes_de(ler())["atual"] == n(2, 2, 21476, 20000)
+
+
+def test_apolices_filtros_classificacao_e_paginacao(
+    gravar: Gravar, apolices: Ler, ler: Ler, corretora: Any
+) -> None:
+    c = corretora("Corretora Inventada")
+    prod = [
+        ap(f"{i:017}", ("2026-11-10", 10738), ramo="Patrimonial", corretor_id=c)
+        for i in range(1, 52)
+    ]
+    gravar(
+        "2026-12-02",
+        *prod,
+        ap("20000000000000001", ("2026-11-10", 500), ramo="RCTR-C", corretor_id=c),
+        ap("20000000000000002", ("2026-11-10", 600), ramo="Acidentes Pessoais", corretor_id=c),
+        ap("20000000000000003", ("2026-11-10", 700), ramo="Seguro Rural", codigo=B),
+        ap("20000000000000004", ("2026-11-10", 800), ramo="Transporte Nacional", codigo=B),
+        ap("20000000000000005", ("2026-11-10", 900), ramo="Garantia", codigo=None),
+        ap("20000000000000006", ("2026-11-10", 1000), ramo="Prestamista", codigo=None),
+    )
+    mes = mes_de(ler())
+    # filtro por corretora exclui transporte e à parte e bate com o total da corretora
+    p1 = apolices(corretor_id=c, pagina=1)
+    p2 = apolices(corretor_id=c, pagina=2)
+    assert (p1["total"], len(p1["apolices"]), len(p2["apolices"])) == (51, 50, 1)
+    assert p1["total"] == mes["corretoras"][0]["atual"]["apolices"]
+    assert all(a["classificacao_ramo"] == "com_iof" for a in p1["apolices"] + p2["apolices"])
+
+    # sem_corretora e lider_a_conferir excluem transporte e à parte
+    sem = apolices(grupo="sem_corretora")
+    assert [(a["numero"], a["classificacao_ramo"]) for a in sem["apolices"]] == [
+        ("20000000000000003", "sem_iof")
+    ]
+    lider = apolices(grupo="lider_a_conferir")
+    assert [(a["numero"], a["classificacao_ramo"]) for a in lider["apolices"]] == [
+        ("20000000000000005", "sem_iof")
+    ]
+
+    # grupos novos de transporte e a_parte
+    tr = apolices(grupo="transporte")
+    assert [(a["numero"], a["classificacao_ramo"]) for a in tr["apolices"]] == [
+        ("20000000000000001", "transporte"),
+        ("20000000000000004", "transporte"),
+    ]
+    parte = apolices(grupo="a_parte")
+    assert [(a["numero"], a["classificacao_ramo"]) for a in parte["apolices"]] == [
+        ("20000000000000002", "a_parte"),
+        ("20000000000000006", "a_parte"),
+    ]
+
+    # sem filtro continua trazendo tudo com paginação exata
+    todas_p1, todas_p2 = apolices(pagina=1), apolices(pagina=2)
+    assert (todas_p1["total"], len(todas_p1["apolices"]), len(todas_p2["apolices"])) == (57, 50, 7)

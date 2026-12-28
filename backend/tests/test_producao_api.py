@@ -497,6 +497,25 @@ def snapshot_bi(
         db.publicar(conn, importacao, motivo="Conferência sintética")
 
 
+def test_mapa_antigo_nao_vira_a_ultima_posicao(
+    app_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    gestor = equipe["gestor"]
+    total: dict[str, tuple[float, float | None]] = {"ano": (1000.0, None)}
+
+    def atual() -> tuple[str, str]:
+        r = cliente.get(f"{BASE}/referencias").json()["atual"]
+        return r["referencia"], r["fonte"]
+
+    with novo_cliente() as cliente:
+        entrar(cliente, gestor)
+        snapshot_bi(app_engine, gestor, "2026-12-24", total, [])
+        snapshot_bi(app_engine, gestor, "2026-11-27", total, [], "mapa_pdf")
+        assert atual() == ("2026-12-24", "bi_xlsx")
+        snapshot_bi(app_engine, gestor, "2026-12-24", total, [], "mapa_pdf")
+        assert atual() == ("2026-12-24", "mapa_pdf")
+
+
 ANTIGA, NOVA = "Corretora Antiga Ficticia", "Corretora Nova Ficticia"
 ATUAIS: list[tuple[str, float]] = [(ANTIGA, 11_619_951.0), (NOVA, 100_000.0)]
 

@@ -3,12 +3,14 @@ import type { RegioesProducao } from '../../../api/producao';
 import {
   agrupar,
   conta,
+  doTrecho,
   exata,
   pico,
   pixel,
   porBairro,
   rotular,
   semEndereco,
+  temPino,
   tocado,
   separar,
   zoomDeRua,
@@ -34,6 +36,18 @@ describe('pinos do mapa', () => {
     const lista = [1, 2, 3, 4, 5, null].map((precisao, i) => um(`p${i}`, { precisao }));
     lista.push(um('fora', { grupo: 'fora_es' }), um('sem', { lat: null, lng: null } as never));
     expect(lista.filter(exata).map((c) => c.precisao)).toEqual([1, 2]);
+  });
+
+  it('na mesma rua, só as do trecho ganham pino, e não contam como exatas', () => {
+    const lista = [um('rua', { precisao: 3 }), um('trecho', { precisao: 3, trecho: true })];
+    expect(lista.filter(temPino).map((c) => c.id)).toEqual(['trecho']);
+    expect(lista.filter(doTrecho).map((c) => c.id)).toEqual(['trecho']);
+    expect(lista.filter(exata)).toEqual([]);
+  });
+
+  it('cheios e vazados se agrupam juntos', () => {
+    const lista = [um('a'), um('b', { precisao: 3, trecho: true })];
+    expect(agrupar(lista, 18).map((g) => g.itens.length)).toEqual([2]);
   });
 
   it('junta o que se encosta, separa ao aproximar e marca o endereço da maior', () => {
@@ -131,6 +145,30 @@ describe('sem endereço exato', () => {
     expect(linhas.map(([, valor]) => valor)).toEqual([1000, 600, 300, 50, -0.55, 1949.45]);
     const parcelas = linhas.slice(0, -1).reduce((s, [, valor]) => s + valor!, 0);
     expect(parcelas).toBeCloseTo(linhas.at(-1)![1]!, 2);
+  });
+});
+
+describe('contas com o trecho da rua', () => {
+  it('cada corretora entra em uma parcela só, e a do trecho sai da lista', () => {
+    const ranking = [
+      um('a', { realizado: 1000 }),
+      um('t', { realizado: 200, precisao: 3, trecho: true, falta: 'rua_nao_achada' }),
+      um('r', { realizado: 70, precisao: 3, falta: 'rua_nao_achada' }),
+    ];
+    expect(semEndereco(ranking).cidades.flatMap((c) => c.itens.map((i) => i.id))).toEqual(['r']);
+    const linhas = conta({
+      ranking,
+      escopo: 'carteira',
+      kpis: { total: { valor: 1270, fonte: 'mapa_pdf' } },
+      faixas: { sem_localizacao: { nao_vinculado: 0 }, diferenca_nao_discriminada: null },
+    } as RegioesProducao);
+    expect(linhas).toEqual([
+      ['Nos pinos', 1000],
+      ['Nos pinos com número aproximado', 200],
+      ['Sem endereço exato', 70],
+      ['Fora do ES', 0],
+      ['Total da Visão Geral', 1270],
+    ]);
   });
 });
 

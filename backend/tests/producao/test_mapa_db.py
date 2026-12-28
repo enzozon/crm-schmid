@@ -427,3 +427,31 @@ def test_desce_e_sobe_com_dados(
         c.execute(text("UPDATE corretores SET bairro = 'Livre'"))
     alembic("upgrade", "head")
     assert total(owner_engine) == 0
+
+
+def test_marca_do_trecho_so_na_mesma_rua(
+    owner_engine: Engine, app_engine: Engine, equipe: dict[str, d.Pessoa], volta_ao_head: None
+) -> None:
+    with owner_engine.begin() as c:
+        id = com_receita(c, equipe)
+        localizar(c, id, 3)
+        ler = text("SELECT trecho FROM corretor_localizacao")
+        assert c.scalar(ler) is False
+        c.execute(text("UPDATE corretor_localizacao SET trecho = true"))
+        for precisao in (2, 4):
+            mudar = f"UPDATE corretor_localizacao SET precisao = {precisao}"
+            assert d.erro_sql(c, mudar) == "23514"
+    with app_engine.begin() as c:
+        d.entrar(c, equipe["gestor"])
+        assert c.scalar(ler) is True
+        assert d.erro_sql(c, "UPDATE corretor_localizacao SET trecho = false") == "42501"
+    owner_engine.dispose()
+    app_engine.dispose()
+    alembic("downgrade", "0122")
+    with owner_engine.begin() as c:
+        assert d.erro_sql(c, "SELECT trecho FROM corretor_localizacao") == "42703"
+        assert total(owner_engine) == 1
+    owner_engine.dispose()
+    alembic("upgrade", "head")
+    with owner_engine.begin() as c:
+        assert c.scalar(ler) is False

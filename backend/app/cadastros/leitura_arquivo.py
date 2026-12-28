@@ -45,6 +45,7 @@ MOTIVOS_NAVEGADOR = frozenset(
     {
         LOGIN_NECESSARIO,
         RESPOSTA_INVALIDA,
+        "aba_nao_abriu",
         "arquivo_formato",
         "arquivo_grande",
         "captcha_no_portal",

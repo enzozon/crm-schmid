@@ -151,6 +151,16 @@
   font-style: normal;
   font-weight: 700;
 }
+.google-vazado {
+  width: 13px;
+  height: 13px;
+  border: 3px solid var(--text-secondary);
+  border-radius: 50%;
+}
+.google-aproximado {
+  margin: 6px 0 0;
+  font-weight: 600;
+}
 .google-lista small {
   display: block;
   margin-top: 2px;

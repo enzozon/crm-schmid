@@ -16,9 +16,9 @@ from app.cadastros.listas import FalhaLista, _linha
 SEM_REGISTRO = "Não existe registro"
 SEM_PARCELAS = "Não existem parcelas para serem listadas."
 STATUS_CONHECIDOS = frozenset({"Emitida"})
-TIPOS_ENDOSSO_CONHECIDOS = frozenset({"Apólice", "Cobrança", "Sem Movimento"})
-# o portal a manda positiva; fica fora dos conhecidos: descontar é leitura do nome, não prova
+# o portal a manda positiva; o leitor troca o sinal e ela não é mais "a conferir" (Ezze 28/12)
 RESTITUICAO = "Restituição"
+TIPOS_ENDOSSO_CONHECIDOS = frozenset({"Apólice", "Cobrança", "Sem Movimento", RESTITUICAO})
 
 
 class Falha(Exception):

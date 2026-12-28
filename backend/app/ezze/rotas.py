@@ -14,6 +14,7 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.ezze import schemas as s
 from app.ezze.gravar import _VIGENTE
 from app.ezze.leitura import FUSO
+from app.ezze.valor import ClassificacaoRamo, classificar_ramo, liquido_endosso
 from app.logs import mascarar
 from app.producao.ritmo import uteis
 
@@ -33,6 +34,7 @@ class Endossos(NamedTuple):
 
     quantidade: int
     valor: int
+    liquido: int
     divergentes: int
 
 
@@ -57,30 +59,44 @@ def _prazo(mes: date) -> date:
     return uteis(inicio, inicio + timedelta(27))[4]
 
 
-def _fotos(db: Session, tenant: UUID, cortes: dict[date, datetime]) -> Foto:
-    """Por mês, os endossos dele na última versão de cada apólice até o corte do mês."""
-    return {
-        (r.mes, r.numero): Endossos(r.quantidade, int(r.valor), r.divergentes)
-        for r in db.execute(
-            text(
-                "SELECT k.mes, v.numero, count(*) AS quantidade,"
-                " sum(e.valor_total_centavos) AS valor,"
-                " count(*) FILTER (WHERE e.diverge) AS divergentes"
-                " FROM unnest(CAST(:meses AS date[]), CAST(:cortes AS timestamptz[]))"
-                " AS k (mes, corte)"
-                " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.coleta_id"
-                " FROM ezze_apolices a"
-                " JOIN ezze_coletas c ON (c.tenant_id, c.id) = (a.tenant_id, a.coleta_id)"
-                " WHERE a.tenant_id = :t AND c.coletada_em <= k.corte"
-                " ORDER BY a.numero, c.coletada_em DESC) v"
-                " JOIN ezze_endossos e ON e.tenant_id = :t AND e.numero_apolice = v.numero"
-                " AND e.coleta_id = v.coleta_id AND e.emissao >= k.mes"
-                " AND e.emissao < k.mes + interval '1 month'"
-                " GROUP BY k.mes, v.numero"
-            ),
-            {"t": tenant, "meses": list(cortes), "cortes": list(cortes.values())},
+def _fotos(
+    db: Session, tenant: UUID, cortes: dict[date, datetime], apolices: dict[str, Any]
+) -> Foto:
+    """Por mês, os endossos dele na última versão de cada apólice até o corte do mês.
+
+    O ramo é o da versão atual, também no corte: é ele que decide o grupo do fechado.
+    """
+    fotos: Foto = {}
+    for r in db.execute(
+        text(
+            "SELECT k.mes, v.numero,"
+            " array_agg(e.valor_total_centavos) AS valores,"
+            " count(*) FILTER (WHERE e.diverge) AS divergentes"
+            " FROM unnest(CAST(:meses AS date[]), CAST(:cortes AS timestamptz[]))"
+            " AS k (mes, corte)"
+            " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.coleta_id"
+            " FROM ezze_apolices a"
+            " JOIN ezze_coletas c ON (c.tenant_id, c.id) = (a.tenant_id, a.coleta_id)"
+            " WHERE a.tenant_id = :t AND c.coletada_em <= k.corte"
+            " ORDER BY a.numero, c.coletada_em DESC) v"
+            " JOIN ezze_endossos e ON e.tenant_id = :t AND e.numero_apolice = v.numero"
+            " AND e.coleta_id = v.coleta_id AND e.emissao >= k.mes"
+            " AND e.emissao < k.mes + interval '1 month'"
+            " GROUP BY k.mes, v.numero"
+        ),
+        {"t": tenant, "meses": list(cortes), "cortes": list(cortes.values())},
+    ):
+        if r.numero not in apolices:  # coleta gravada entre as duas consultas
+            continue
+        classificacao = classificar_ramo(apolices[r.numero].ramo)
+        valores: list[int] = r.valores
+        fotos[r.mes, r.numero] = Endossos(
+            quantidade=len(valores),
+            valor=sum(valores),
+            liquido=sum(liquido_endosso(v, classificacao) for v in valores),
+            divergentes=r.divergentes,
         )
-    }
+    return fotos
 
 
 def _soma(foto: Sequence[Endossos | None]) -> s.NumeroEzze:
@@ -89,6 +105,7 @@ def _soma(foto: Sequence[Endossos | None]) -> s.NumeroEzze:
         endossos=sum(e.quantidade for e in vistos),
         apolices=len(vistos),
         valor_total_centavos=sum(e.valor for e in vistos),
+        liquido_centavos=sum(e.liquido for e in vistos),
     )
 
 
@@ -103,6 +120,7 @@ def _numeros(
         endossos=atual.endossos - fechado.endossos,
         apolices=atual.apolices - fechado.apolices,
         valor_total_centavos=atual.valor_total_centavos - fechado.valor_total_centavos,
+        liquido_centavos=atual.liquido_centavos - fechado.liquido_centavos,
     )
     return {"atual": atual, "fechado": fechado, "ajuste": ajuste}
 
@@ -122,12 +140,23 @@ def _montar_mes(
     fechado_em: datetime | None,
 ) -> s.MesEzze:
     foto = None if fechado_em is None else fechados
-    # a corretora é a da versão atual, também para o fechado: troca de líder não muda o total
+    # a corretora e a classificação são as da versão atual, também para o fechado
     do_mes = sorted({n for m, n in (*atuais, *(foto or {})) if m == mes})
+    producao: list[str] = []
+    transporte: list[str] = []
+    a_parte: list[str] = []
+    for numero in do_mes:
+        classe = classificar_ramo(apolices[numero].ramo)
+        if classe == "transporte":
+            transporte.append(numero)
+        elif classe == "a_parte":
+            a_parte.append(numero)
+        else:
+            producao.append(numero)
     corretoras: dict[tuple[str, UUID], list[str]] = defaultdict(list)
     sem_corretora: dict[str, list[str]] = defaultdict(list)
     lider = []
-    for numero in do_mes:
+    for numero in producao:
         a = apolices[numero]
         if a.ligado_id:
             # razão social de MEI traz o CPF
@@ -136,7 +165,7 @@ def _montar_mes(
             sem_corretora[a.corretor_codigo].append(numero)
         else:
             lider.append(numero)
-    no_mes = [n for n in do_mes if (mes, n) in atuais]
+    no_mes = [n for n in producao if (mes, n) in atuais]
     return s.MesEzze(
         mes=mes,
         aberto=aberto,
@@ -154,10 +183,12 @@ def _montar_mes(
             for codigo, numeros in sorted(sem_corretora.items())
         ],
         lider_a_conferir=s.LinhaEzze(**_numeros(mes, lider, atuais, foto)) if lider else None,
+        transporte=s.LinhaEzze(**_numeros(mes, transporte, atuais, foto)) if transporte else None,
+        a_parte=s.LinhaEzze(**_numeros(mes, a_parte, atuais, foto)) if a_parte else None,
         endossos_divergentes=sum(atuais[mes, n].divergentes for n in no_mes),
         apolices_a_conferir=sum(bool(apolices[n].a_conferir) for n in no_mes),
         apolices_fora_da_lista=sum(not apolices[n].na_lista for n in no_mes),
-        **_numeros(mes, do_mes, atuais, foto),
+        **_numeros(mes, producao, atuais, foto),
     )
 
 
@@ -193,9 +224,9 @@ def consultar(
             no_prazo = [q for q in completas if _dia(q) <= prazo]
             if completas:
                 fechamentos[mes] = no_prazo[-1] if no_prazo else completas[0]
-    atuais = _fotos(db, tenant, dict.fromkeys(meses, AGORA))
-    fechados = _fotos(db, tenant, fechamentos)
     apolices = {r.numero: r for r in db.execute(text(_ATUAIS), {"t": tenant})}
+    atuais = _fotos(db, tenant, dict.fromkeys(meses, AGORA), apolices)
+    fechados = _fotos(db, tenant, fechamentos, apolices)
     com_endosso = {mes for mes, _ in atuais}
     return s.ProducaoEzze(
         ano=ano,
@@ -232,11 +263,28 @@ def listar_apolices(
     if corretor_id and grupo:
         raise HTTPException(422, detail="Use corretor_id ou grupo, não os dois")
     inicio = date.fromisoformat(f"{mes}-01")
-    filtro = {
+    ramos_filtrados: list[str] | None = None
+    if corretor_id is not None or grupo is not None:
+        desejadas: set[ClassificacaoRamo] = (
+            {grupo} if grupo in ("transporte", "a_parte") else {"com_iof", "sem_iof"}
+        )
+        ramos_no_banco = db.scalars(
+            text(f"SELECT DISTINCT v.ramo FROM ({_VIGENTE}) v"),
+            {"t": usuario.tenant_id},
+        ).all()
+        ramos_filtrados = [r for r in ramos_no_banco if classificar_ramo(r) in desejadas]
+    filtro_base = {
         None: "true" if corretor_id is None else "v.ligado_id = :corretor",
         "sem_corretora": "v.ligado_id IS NULL AND v.corretor_codigo IS NOT NULL",
         "lider_a_conferir": "v.corretor_codigo IS NULL",
+        "transporte": "true",
+        "a_parte": "true",
     }[grupo]
+    filtro = (
+        filtro_base
+        if ramos_filtrados is None
+        else f"{filtro_base} AND v.ramo = ANY(CAST(:ramos AS text[]))"
+    )
     de = (
         f" FROM ({_ATUAIS}) v WHERE {filtro} AND EXISTS (SELECT 1 FROM ezze_endossos e"
         " WHERE (e.tenant_id, e.numero_apolice, e.coleta_id)"
@@ -247,6 +295,7 @@ def listar_apolices(
         "ini": inicio,
         "fim": _seguinte(inicio),
         "corretor": corretor_id,
+        "ramos": ramos_filtrados or [],
     }
     total = db.execute(text(f"SELECT count(*){de}"), p).scalar_one()
     linhas = db.execute(
@@ -292,6 +341,7 @@ def listar_apolices(
                 r._asdict()
                 | _codigo(r.corretor_codigo)
                 | {
+                    "classificacao_ramo": classificar_ramo(r.ramo),
                     "corretor_id": r.ligado_id,
                     "corretora": mascarar(r.ligado_nome) if r.ligado_id else None,
                     "endossos": endossos[r.numero],

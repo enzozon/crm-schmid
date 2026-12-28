@@ -997,6 +997,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/suhai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar
+         * @description Produção no painel da Suhai: o que vale hoje, o número fechado e o ajuste de cada mês.
+         */
+        get: operations["consultar_producao_suhai_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/conferencia": {
         parameters: {
             query?: never;
@@ -4200,6 +4220,11 @@ export interface components {
             /** Ramo */
             ramo: string;
             /**
+             * Classificacao Ramo
+             * @enum {string}
+             */
+            classificacao_ramo: "com_iof" | "sem_iof" | "transporte" | "a_parte";
+            /**
              * Emissao
              * Format: date
              */
@@ -6059,6 +6084,8 @@ export interface components {
             lng: number | null;
             /** Precisao */
             precisao: number | null;
+            /** Trecho */
+            trecho: boolean;
             /** Endereco */
             endereco: string | null;
             /** Bairro */
@@ -8513,6 +8540,24 @@ export interface components {
             /** Nome */
             nome: string;
         };
+        /** LinhaCorretoraSuhai */
+        LinhaCorretoraSuhai: {
+            /**
+             * Documento
+             * @enum {string}
+             */
+            documento: "apolice" | "endosso";
+            atual: components["schemas"]["NumeroSuhai"];
+            fechado: components["schemas"]["NumeroSuhai"] | null;
+            ajuste: components["schemas"]["NumeroSuhai"] | null;
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+        };
         /**
          * LinhaEzze
          * @description `fechado` e `ajuste` (atual menos fechado) só existem se uma coleta fechou o mês.
@@ -8534,6 +8579,33 @@ export interface components {
             codigo: string | null;
             /** Codigo Pf */
             codigo_pf: boolean;
+        };
+        /** LinhaSemCorretoraSuhai */
+        LinhaSemCorretoraSuhai: {
+            /**
+             * Documento
+             * @enum {string}
+             */
+            documento: "apolice" | "endosso";
+            atual: components["schemas"]["NumeroSuhai"];
+            fechado: components["schemas"]["NumeroSuhai"] | null;
+            ajuste: components["schemas"]["NumeroSuhai"] | null;
+            /** Codigo */
+            codigo: string;
+        };
+        /**
+         * LinhaSuhai
+         * @description `fechado` e `ajuste` (atual menos fechado) só existem se uma coleta fechou o mês.
+         */
+        LinhaSuhai: {
+            /**
+             * Documento
+             * @enum {string}
+             */
+            documento: "apolice" | "endosso";
+            atual: components["schemas"]["NumeroSuhai"];
+            fechado: components["schemas"]["NumeroSuhai"] | null;
+            ajuste: components["schemas"]["NumeroSuhai"] | null;
         };
         /**
          * LinkContinuar
@@ -8878,7 +8950,9 @@ export interface components {
          * MesEzze
          * @description Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o mês.
          *
-         *     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês.
+         *     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês
+         *     (só produção: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,
+         *     com `liquido_centavos` igual a 0.
          */
         MesEzze: {
             atual: components["schemas"]["NumeroEzze"];
@@ -8902,6 +8976,8 @@ export interface components {
             /** Sem Corretora */
             sem_corretora: components["schemas"]["LinhaSemCorretoraEzze"][];
             lider_a_conferir: components["schemas"]["LinhaEzze"] | null;
+            transporte: components["schemas"]["LinhaEzze"] | null;
+            a_parte: components["schemas"]["LinhaEzze"] | null;
             /** Endossos Divergentes */
             endossos_divergentes: number;
             /** Apolices A Conferir */
@@ -8991,6 +9067,34 @@ export interface components {
             coletado_em: string;
             /** Avisos */
             avisos: string[];
+        };
+        /**
+         * MesSuhai
+         * @description Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta viu o mês inteiro.
+         */
+        MesSuhai: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Aberto */
+            aberto: boolean;
+            /**
+             * Dados Em
+             * Format: date-time
+             */
+            dados_em: string;
+            /** Fechado Em */
+            fechado_em: string | null;
+            /** Fechado Depois Do Prazo */
+            fechado_depois_do_prazo: boolean;
+            /** Totais */
+            totais: components["schemas"]["LinhaSuhai"][];
+            /** Corretoras */
+            corretoras: components["schemas"]["LinhaCorretoraSuhai"][];
+            /** Sem Corretora */
+            sem_corretora: components["schemas"]["LinhaSemCorretoraSuhai"][];
         };
         /** Meta */
         Meta: {
@@ -9142,7 +9246,7 @@ export interface components {
         };
         /**
          * NumeroEzze
-         * @description Endossos, apólices distintas e valor total (não é prêmio líquido).
+         * @description Endossos, apólices distintas, valor do portal (com IOF) e prêmio líquido.
          */
         NumeroEzze: {
             /** Endossos */
@@ -9151,6 +9255,15 @@ export interface components {
             apolices: number;
             /** Valor Total Centavos */
             valor_total_centavos: number;
+            /** Liquido Centavos */
+            liquido_centavos: number;
+        };
+        /** NumeroSuhai */
+        NumeroSuhai: {
+            /** Quantidade */
+            quantidade: number;
+            /** Valor Centavos */
+            valor_centavos: number;
         };
         /** Orientacao */
         Orientacao: {
@@ -10202,6 +10315,16 @@ export interface components {
             corretor: components["schemas"]["CorretorPortal"] | null;
             /** Kpis */
             kpis: components["schemas"]["KpiProdutoPortal"][];
+        };
+        /** ProducaoSuhai */
+        ProducaoSuhai: {
+            /** Ano */
+            ano: number;
+            /** Dados Em */
+            dados_em: string | null;
+            ultima_coleta: components["schemas"]["UltimaColetaSuhai"] | null;
+            /** Meses */
+            meses: components["schemas"]["MesSuhai"][];
         };
         /** ProducaoYouse */
         ProducaoYouse: {
@@ -11671,6 +11794,21 @@ export interface components {
              * @enum {string}
              */
             situacao: "ok" | "incompleta" | "falha";
+            /** Falha */
+            falha: string | null;
+        };
+        /** UltimaColetaSuhai */
+        UltimaColetaSuhai: {
+            /**
+             * Coletada Em
+             * Format: date-time
+             */
+            coletada_em: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "ok" | "falha";
             /** Falha */
             falha: string | null;
         };
@@ -15189,6 +15327,51 @@ export interface operations {
             };
         };
     };
+    consultar_producao_suhai_get: {
+        parameters: {
+            query: {
+                ano: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducaoSuhai"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     consultar_producao_conferencia_get: {
         parameters: {
             query: {
@@ -15501,7 +15684,7 @@ export interface operations {
                 mes: string;
                 pagina?: number;
                 corretor_id?: string | null;
-                grupo?: ("sem_corretora" | "lider_a_conferir") | null;
+                grupo?: ("sem_corretora" | "lider_a_conferir" | "transporte" | "a_parte") | null;
             };
             header?: never;
             path?: never;

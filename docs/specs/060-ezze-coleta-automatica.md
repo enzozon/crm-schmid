@@ -23,11 +23,14 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 
 1. **Não se guarda** nome, CPF, CNPJ, endereço ou contato do segurado, nem a proposta: nenhum uso foi demonstrado. O leitor monta o resultado campo a campo (lista fechada); resposta crua do portal não vai para disco, log ou aviso.
 2. A corretora é ligada por `vinculos_seguradora.codigo_na_seguradora`, com o mesmo código que a leitura de corretoras gera (`cadastros/listas.py`, `_linha`, inclusive o `pf-…`). Sem vínculo, a linha entra com o código e fica marcada "sem corretora"; não cria corretora.
-3. Apólice que aparece em mais de uma corretora conta uma vez, na líder: a corretora com `CorretorLider` verdadeiro na chamada de corretoras da apólice. Nenhuma ou mais de uma líder, valor diferente de "true"/"false", ou código fora da lista de corretoras da assessoria: líder "a conferir".
+3. Apólice que aparece em mais de uma corretora conta uma vez, na líder: a corretora com `CorretorLider` verdadeiro na chamada de corretoras da apólice. Nenhuma ou mais de uma líder, valor diferente de "true"/"false", ou código fora da lista de corretoras da assessoria: líder "a conferir" (segue "a conferir" até haver prova do percentual).
 
-### Valor
+### Valor (fonte: resposta da Ezze em 28/12/2026)
 - O valor da apólice é a **soma do `ValorTotal` dos endossos** (`valor_endossos`). O `ValorTotal` do detalhe não é o valor da apólice: fica só como informação (`valor_detalhe_informativo`) e não gera divergência.
-- O endosso "Restituição" **desconta**: o portal o manda com valor positivo, e o leitor troca o sinal dele e das parcelas (endosso que já vier negativo fica como veio). O gravador recusa pacote com Restituição positiva. O tipo continua "a conferir", porque o desconto é leitura do nome, com um caso visto em 2026. "Cancelamento" só foi visto com valor zero: não muda de sinal e fica "a conferir".
+- **IOF e líquido (calculados na consulta, sem mudar o que é gravado):** o `ValorTotal` do portal inclui IOF de 7,38% em todos os ramos, menos **rural** e **garantia**. O líquido é `valor ÷ 1,0738`, arredondado ao centavo **por endosso** (meio para longe do zero, também no negativo); rural e garantia ficam iguais ao valor. Ramo desconhecido é tratado como com IOF.
+- **Ramo de transporte** (`RCTR-C`, `RC-DC` e os demais ramos de transporte): fica **fora da produção** e das contagens de divergentes, a conferir e fora da lista, mostrado à parte por mês (`transporte`, sem líquido). Nada lido é apagado.
+- **Ramo de pessoas e habitacional** (vida, acidentes, prestamista e habitacional): também fica à parte por mês, em grupo próprio (`a_parte`), fora da produção e sem calcular líquido.
+- O endosso "Restituição" **desconta** e deixa de ser "a conferir": o portal o manda com valor positivo, e o leitor troca o sinal dele e das parcelas (endosso que já vier negativo fica como veio). O gravador recusa pacote com Restituição positiva; pacote antigo que ainda traz a marca continua aceito. "Cancelamento" só foi visto com valor zero: não muda de sinal e continua "a conferir".
 - Cada endosso entra no mês da **sua** emissão, não no da emissão da apólice.
 - O detalhe traz uma linha por endosso. As linhas têm de ser iguais nos campos guardados, menos emissão e início da vigência (vale o menor). Outra diferença ou lista vazia: `formato_novo`.
 
@@ -83,7 +86,7 @@ Migração: nova, no próximo número livre na hora de implementar; inclui `ezze
 | GET | `/producao/ezze/apolices` | gestor | mês, corretora, página | apólices com endossos e parcelas | 403 |
 
 ## Telas
-- **Produção → Ezze:** mês e ano, por corretora, com a data dos dados e o aviso "sem total do portal". Vazio: "nenhuma coleta ainda". Erro: último dado mantido, com o motivo. Enquanto a parte 1 não responder, o valor aparece como "Valor total (Ezze)", nunca como "prêmio líquido". Não soma com outras seguradoras (spec 050).
+- **Produção → Ezze:** mês e ano, por corretora, com a data dos dados e o aviso "sem total do portal". Vazio: "nenhuma coleta ainda". Erro: último dado mantido, com o motivo. Os rótulos de valor são **"Líquido"** e **"Valor no portal (com IOF)"**; transporte e pessoas/habitacional aparecem à parte no mês, fora da produção. Não soma com outras seguradoras (spec 050).
 
 ## Avisos, rotina e canário
 | Situação | Código | Aviso |
@@ -114,12 +117,11 @@ Migração: nova, no próximo número livre na hora de implementar; inclui `ezze
 ## Em aberto (não supor)
 A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, imprimindo só nomes de campo, contagens e razões entre valores.
 
-1. **`ValorTotal` é prêmio líquido ou com IOF?** Pegar 5 apólices de ramos e formas de pagamento diferentes. Listar os campos do detalhe e das parcelas (há prêmio líquido ou IOF separado?). Calcular soma das parcelas ÷ `ValorTotal`, e comissão bruta do recibo (`/recibos`) ÷ % de comissão ÷ `ValorTotal`. Razão 1 no recibo indica líquido; cerca de 1 ÷ (1 + IOF do ramo) indica com IOF. Outra razão: continua em aberto, perguntar à Ezze.
-2. **Como o cancelamento aparece?** Listar 6 meses de algumas corretoras e rodar `listar-endossos` até achar tipo ou status de cancelamento. Registrar tipo, sinal do valor, `DescricaoStatus`, situação das parcelas e se a apólice continua na lista. Não achou: o código desconhecido vai para "a conferir", sem descontar (exceção: "Restituição", ver Valor).
-3. O filtro de período usa a emissão da apólice ou também a do endosso?
-4. Consultar sem ramo traz todos os ramos?
-5. Existe total no portal (widget de prêmio, exportação)?
-6. A consulta pode ser repetida de dentro da página (como na Suhai) ou só pela tela? Quanto dura a sessão e quanto dura uma rodada?
+1. **Como o cancelamento aparece?** Listar 6 meses de algumas corretoras e rodar `listar-endossos` até achar tipo ou status de cancelamento. Registrar tipo, sinal do valor, `DescricaoStatus`, situação das parcelas e se a apólice continua na lista. Não achou: o código desconhecido vai para "a conferir", sem descontar (exceção: "Restituição", ver Valor).
+2. O filtro de período usa a emissão da apólice ou também a do endosso?
+3. Consultar sem ramo traz todos os ramos?
+4. Existe total no portal (widget de prêmio, exportação)?
+5. A consulta pode ser repetida de dentro da página (como na Suhai) ou só pela tela? Quanto dura a sessão e quanto dura uma rodada?
 
 ### Respostas da parte 1 (teste de leitura, 25/12/2026)
 **Provado**
@@ -132,11 +134,12 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 - A consulta foi feita só pela tela, com a sessão aberta. O detalhe pode demorar: usar espera de 15 s.
 
 **Não provado**
-- Se `ValorTotal` é líquido ou com IOF (provável com IOF, por ser o que o cliente paga).
 - Como o cancelamento com valor aparece (até 27/12, um só visto, de valor zero).
 - Se o período usa a emissão do endosso; se a consulta sem ramo traz todos; total no portal.
 - Se a consulta pode ser repetida de dentro da página; duração da sessão e da rodada.
 - Os valores de `NomeTipoEndosso`, `NomeStatusParcela` e `CorretorLider`, e se `CodigoCorretor` é o mesmo código de `CodigoPessoa`.
+
+(O IOF foi respondido pela Ezze em 28/12/2026; ver seção Valor.)
 
 ### Respostas da 2ª sonda (25 e 26/12/2026)
 **Provado**
@@ -147,7 +150,7 @@ A parte 1 responde com um **teste de leitura**, com no máximo 60 chamadas, impr
 - `CorretorLider` vem como texto "true"; `CodigoCorretor` é o `CodigoPessoa` da corretora.
 - A página não expõe cliente HTTP próprio: **o leitor usa só a tela**, sem copiar cabeçalho nem token.
 
-**Não provado:** cancelamento com valor, IOF e mais de uma corretora na mesma apólice.
+**Não provado:** cancelamento com valor e mais de uma corretora na mesma apólice.
 
 **Efeito na parte 2** (`app.ezze.coletor`)
 - Os três tipos vistos são conhecidos; outro vai para "a conferir".

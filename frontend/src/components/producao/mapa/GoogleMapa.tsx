@@ -9,10 +9,12 @@ import { Cartao } from './Cartao';
 import { aoRecusar, descartarMapa, ESPERA, FalhaMapa, obterMapa, type Motivo } from './google';
 import {
   agrupar,
-  exata,
+  APROXIMADO,
+  doTrecho,
   pico,
   porBairro,
   separar,
+  temPino,
   tocado,
   zoomDeRua,
   type Area,
@@ -51,6 +53,7 @@ function Escolhida({ corretora: c }: { corretora: Corretora }) {
   return (
     <>
       <p className="google-endereco">{c.endereco ?? c.municipio}</p>
+      {doTrecho(c) && <p className="google-aproximado">Pino vazado: {APROXIMADO}</p>}
       <dl>
         {[
           ['Produção', moeda(c.realizado)],
@@ -101,8 +104,8 @@ export default function GoogleMapa({
   const doMapa = useRef<string | null>(null);
   const { responsaveis } = dados;
   const ranking: Corretora[] = dados.ranking;
-  const exatas = useMemo(() => ranking.filter(exata), [ranking]);
-  const pinos = useMemo(() => agrupar(exatas, zoom), [exatas, zoom]);
+  const comPino = useMemo(() => ranking.filter(temPino), [ranking]);
+  const pinos = useMemo(() => agrupar(comPino, zoom), [comPino, zoom]);
   const calor = useMemo(() => porBairro(ranking), [ranking]);
   const limite = ENCOSTA_AREA[modo === 'bairros' ? 'bairros' : 'mancha'];
   const areas = useMemo(() => agrupar(calor.areas, zoom, limite), [calor, zoom, limite]);
@@ -306,12 +309,12 @@ export default function GoogleMapa({
     if (daLista.current)
       caixa.current?.parentElement?.querySelector<HTMLElement>('.google-cartao h3')?.focus();
     daLista.current = false;
-    const c = exatas.find((item) => item.id === id);
+    const c = comPino.find((item) => item.id === id);
     if (daqui) return;
     setPredio(null);
     if (!c) return;
     if (mapa) {
-      mapa.setZoom(zoomDeRua(id, exatas, zoom));
+      mapa.setZoom(zoomDeRua(id, comPino, zoom));
       centrarNoLivre(mapa, c.lat, c.lng);
     }
     // No celular o mapa fica acima do ranking. Rola mesmo antes de pronto: fora da tela o Google não desenha.
@@ -323,10 +326,10 @@ export default function GoogleMapa({
   }, [pronto, selecionada]);
 
   // Trocar o filtro troca as corretoras: a lista do prédio só vale para quem continua no mapa.
-  const vizinhas = modo === 'pinos' && predio ? exatas.filter((c) => predio.includes(c.id)) : [];
+  const vizinhas = modo === 'pinos' && predio ? comPino.filter((c) => predio.includes(c.id)) : [];
   const area = modo !== 'pinos' ? calor.areas.find((a) => a.chave === chaveArea) : undefined;
-  const vazio = modo === 'pinos' ? !exatas.length : !calor.pontos.length;
-  const escolhida = modo === 'pinos' ? exatas.find((c) => c.id === idSelecionada) : undefined;
+  const vazio = modo === 'pinos' ? !comPino.length : !calor.pontos.length;
+  const escolhida = modo === 'pinos' ? comPino.find((c) => c.id === idSelecionada) : undefined;
 
   return (
     <>
@@ -356,7 +359,7 @@ export default function GoogleMapa({
         )}
         {vizinhas.length > 0 ? (
           <Cartao
-            titulo={`${vizinhas.length} ${vizinhas.length === 1 ? 'corretora' : 'corretoras'} neste endereço`}
+            titulo={`${vizinhas.length} ${vizinhas.length === 1 ? 'corretora' : 'corretoras'} neste ${vizinhas.some(doTrecho) ? 'ponto' : 'endereço'}`}
             sub={vizinhas[0]!.endereco ?? undefined}
             focar
             fechar={() => setPredio(null)}
@@ -371,7 +374,10 @@ export default function GoogleMapa({
                       escolher(c.id);
                     }}
                   >
-                    <span>{c.nome}</span>{' '}
+                    <span>
+                      {c.nome}
+                      {doTrecho(c) && <small>{APROXIMADO}</small>}
+                    </span>{' '}
                     <strong>{moeda(c.realizado)}</strong>
                   </button>
                 </li>
@@ -380,7 +386,12 @@ export default function GoogleMapa({
           </Cartao>
         ) : (
           escolhida && (
-            <Cartao titulo={escolhida.nome} focar={false} fechar={() => selecionar(null)}>
+            <Cartao
+              titulo={escolhida.nome}
+              nome={doTrecho(escolhida) ? `${escolhida.nome}, ${APROXIMADO}` : undefined}
+              focar={false}
+              fechar={() => selecionar(null)}
+            >
               <Escolhida corretora={escolhida} />
             </Cartao>
           )
@@ -396,6 +407,11 @@ export default function GoogleMapa({
       {modo === 'pinos' ? (
         <div className="mapa-legenda">
           <span>Tamanho pela produção</span>
+          {comPino.some(doTrecho) && (
+            <span>
+              <i className="google-vazado" /> Pino vazado: {APROXIMADO} (trecho da rua)
+            </span>
+          )}
           <span>
             <i className="google-numero">3</i> Corretoras próximas: clique para abrir
           </span>
