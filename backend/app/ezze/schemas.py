@@ -4,15 +4,18 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-GrupoEzze = Literal["sem_corretora", "lider_a_conferir"]
+from app.ezze.valor import ClassificacaoRamo
+
+GrupoEzze = Literal["sem_corretora", "lider_a_conferir", "transporte", "a_parte"]
 
 
 class NumeroEzze(BaseModel):
-    """Endossos, apólices distintas e valor total (não é prêmio líquido)."""
+    """Endossos, apólices distintas, valor do portal (com IOF) e prêmio líquido."""
 
     endossos: int
     apolices: int
     valor_total_centavos: int
+    liquido_centavos: int
 
 
 class LinhaEzze(BaseModel):
@@ -38,7 +41,9 @@ class LinhaSemCorretoraEzze(LinhaEzze):
 class MesEzze(LinhaEzze):
     """Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o mês.
 
-    Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês.
+    Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês
+    (só produção: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,
+    com `liquido_centavos` igual a 0.
     """
 
     mes: date
@@ -49,6 +54,8 @@ class MesEzze(LinhaEzze):
     corretoras: list[LinhaCorretoraEzze]
     sem_corretora: list[LinhaSemCorretoraEzze]
     lider_a_conferir: LinhaEzze | None
+    transporte: LinhaEzze | None
+    a_parte: LinhaEzze | None
     endossos_divergentes: int
     apolices_a_conferir: int
     apolices_fora_da_lista: int
@@ -91,6 +98,7 @@ class ApoliceEzze(BaseModel):
     numero: str
     produto: str
     ramo: str
+    classificacao_ramo: ClassificacaoRamo
     emissao: date
     vigencia_ini: date
     vigencia_fim: date

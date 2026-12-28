@@ -143,6 +143,19 @@ def test_restituicao_desconta(sinal: str) -> None:
     assert restituicao["ValorTotal"] == "-50.05"
     assert [p["ValorParcela"] for p in restituicao["parcelas"]] == ["-50.05"]
     assert restituicao["diverge"] is False
+    assert a["a_conferir"] == []
+
+
+def test_cancelamento_continua_a_conferir() -> None:
+    a = montar(
+        apolices={
+            NUM: tres_endossos(
+                endossos=ok("endossos_3", ('"Cobrança"', '"Cancelamento"')),
+            )
+        }
+    )["apolices"][NUM]
+    [cancelamento] = [e for e in a["endossos"] if e["NomeTipoEndosso"] == "Cancelamento"]
+    assert cancelamento["ValorTotal"] == "50.05"
     assert a["a_conferir"] == ["tipo_endosso_desconhecido"]
 
 
