@@ -41,10 +41,11 @@ PRAZO = timedelta(days=7)  # mudança em apólice antiga aparece em até 7 dias 
 # o que o leitor sabe dizer; outro texto no lugar do código não é repetido na saída
 FALHAS_DO_LEITOR = frozenset(
     {
-        "apolice_repetida", "arquivo_formato", "arquivo_inseguro", "captcha_no_portal",
-        "chrome_ocupado", "data_ilegivel", "documento_invalido", "erro_portal", "falha_na_coleta",
-        "formato_novo", "interrompida", "navegador_indisponivel", "navegador_sem_login",
-        "paginacao_incompleta", "portal_vazio", "registro_invalido", "resposta_faltando",
+        "aba_nao_abriu", "apolice_repetida", "arquivo_formato", "arquivo_inseguro",
+        "captcha_no_portal", "chrome_ocupado", "data_ilegivel", "documento_invalido",
+        "erro_portal", "falha_na_coleta", "formato_novo", "interrompida",
+        "navegador_indisponivel", "navegador_sem_login", "paginacao_incompleta",
+        "portal_vazio", "registro_invalido", "resposta_faltando",
         "tela_inesperada_ou_incompleta", "tempo_esgotado", "valor_ilegivel",
     }
 )  # fmt: skip
