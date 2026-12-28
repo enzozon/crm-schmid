@@ -448,6 +448,14 @@ def test_faltas_listam_so_nomes_de_campo() -> None:
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize(("no_pedido", "enviado"), [(None, "0"), (" ", "0"), ("5", "5")])
+def test_sicredi_sem_digito_da_agencia_vai_zero(no_pedido: str | None, enviado: str) -> None:
+    snap = _snap()
+    snap["bancario"].update(banco_codigo="748", agencia_digito=no_pedido)
+    assert robo.montar_valores(snap)["agencia_digito"] == enviado
+    assert snap["bancario"]["agencia_digito"] == no_pedido  # o pedido não muda
+
+
 def test_sem_complemento_vai_vazio_para_a_previa_e_para_a_barreira() -> None:
     valores = robo.montar_valores(_snap(complemento=None))
     assert (valores["comercial_complemento"], valores["fiscal_complemento"]) == ("", "")
