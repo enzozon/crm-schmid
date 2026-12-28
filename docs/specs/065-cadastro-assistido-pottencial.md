@@ -13,7 +13,7 @@ confere e avança cada passo.
 2. A ficha traz só o que o site pede: razão social, CNPJ, e-mail da corretora, nome, CPF e celular do
    sócio responsável.
 3. A leitura exige o aceite da corretora com ciência da Pottencial.
-4. O CRM só lê os dados depois que a extensão responde. Sem ela, nada é lido nem registrado.
+4. A API autoriza a leitura pela sessão, e o botão só solicita a ficha depois que a extensão responde.
 5. O envio (o "Próximo" do passo 3) fica bloqueado na extensão. O status do par não muda.
 6. O preenchimento roda no Chrome da pessoa, porque o reCAPTCHA do site barra navegador automatizado.
 
@@ -31,6 +31,8 @@ Nenhuma tabela nova. Migração 0127: função `cadastro_ficha_pottencial(uuid)`
 
 ## Permissões
 - O comercial continua sem ler sócios, documentos e bancários no CRM, e sem ver pedido da equipe.
+- O comercial só pode ler pedidos da sua carteira. Vale o responsável do pedido ou, se ausente,
+  o da corretora do mesmo tenant. Sem nenhum responsável, a rota devolve 404 ao comercial.
 - A função é a única leitura nova, limitada ao par da Pottencial.
 
 ## Dados pessoais envolvidos
@@ -39,8 +41,8 @@ Nenhuma tabela nova. Migração 0127: função `cadastro_ficha_pottencial(uuid)`
 - No Chrome, a ficha fica só na memória da extensão e some ao fechar a aba.
 
 ## Critérios de aceite
-- **Dado** um comercial e um pedido com aceite **quando** ele clica no botão **então** a Pottencial abre
-  com o passo 1 preenchido e a auditoria tem um registro.
+- **Dado** um comercial e um pedido da sua carteira com aceite **quando** ele clica no botão
+  **então** a Pottencial abre com o passo 1 preenchido e a auditoria tem um registro.
 - **Dado** um par de outra seguradora **quando** a rota é chamada **então** responde 404 sem registrar.
 
 ## Fora do escopo

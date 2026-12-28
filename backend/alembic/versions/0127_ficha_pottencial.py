@@ -50,9 +50,11 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'par não encontrado' USING ERRCODE = 'P0002';
     END IF;
-    SELECT * INTO v_pedido FROM public.pedidos_cadastro c
+    SELECT c.* INTO v_pedido FROM public.pedidos_cadastro c
+      LEFT JOIN public.corretores r ON (r.tenant_id, r.id) = (c.tenant_id, c.corretor_id)
      WHERE c.tenant_id = v_tenant AND c.id = v_par.pedido_id
-       AND (c.origem <> 'equipe' OR v_papel <> 'comercial');
+       AND (v_papel <> 'comercial' OR
+            (c.origem <> 'equipe' AND coalesce(c.responsavel_id, r.responsavel_id) = v_usuario));
     IF NOT FOUND THEN
         RAISE EXCEPTION 'par não encontrado' USING ERRCODE = 'P0002';
     END IF;

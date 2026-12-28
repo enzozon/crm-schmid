@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BotaoPottencial } from './BotaoPottencial';
 
+const ID_EXTENSAO = 'ldolblhdnmeiifiooepdakhaejpolebg';
 const FICHA = { formato: 'pottencial-ficha-1', passo1: { partnerName: 'CORRETORA FICTICIA' } };
 const PAR = 'aaaaaaaa-0000-4000-8000-000000000001';
 
@@ -42,6 +43,7 @@ it('manda a ficha para a extensão', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('Pottencial aberta em outra aba');
   expect(String(fetch.mock.calls[0]?.[0])).toContain(`/cadastros/pares/${PAR}/pottencial`);
   expect(fetch.mock.calls[0]?.[1]?.method).toBe('POST');
+  expect(enviar.mock.calls.map(([id]) => id)).toEqual([ID_EXTENSAO, ID_EXTENSAO]);
   expect(enviar.mock.calls.at(-1)?.[1]).toEqual({ tipo: 'preencher', ficha: FICHA });
 });
 

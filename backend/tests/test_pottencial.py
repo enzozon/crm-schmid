@@ -30,13 +30,15 @@ LINHA = {
 }
 
 
-def executar(owner_engine: Engine, sql: str) -> None:
+def executar(owner_engine: Engine, sql: str, **params: Any) -> None:
     with owner_engine.begin() as conn:
-        conn.execute(text(sql))
+        conn.execute(text(sql), params)
 
 
 @pytest.fixture
-def url(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
+def url(
+    portal: TestClient, tenant: uuid.UUID, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> str:
     """O portal de teste não oferece a Pottencial: o par e a ciência entram pelo dono do banco."""
     criar(portal, socios=SOCIOS)
     executar(
@@ -46,6 +48,9 @@ def url(portal: TestClient, tenant: uuid.UUID, owner_engine: Engine) -> str:
     executar(
         owner_engine,
         "UPDATE pedido_aceites SET seguradoras_ciencia = ARRAY['excelsior', 'pottencial']",
+    )
+    executar(
+        owner_engine, "UPDATE pedidos_cadastro SET responsavel_id = :id", id=equipe["comercial"].id
     )
     par = linha(owner_engine, "SELECT id FROM pedido_seguradoras WHERE seguradora = 'pottencial'")
     return f"/cadastros/pares/{par[0]}/pottencial"
@@ -77,6 +82,97 @@ def test_cada_uso_devolve_so_a_ficha_e_vai_para_a_auditoria(
     }
     usos = "SELECT usuario_id, seguradora FROM auditoria_cadastro WHERE acao = 'abrir_pottencial'"
     assert tuple(linha(owner_engine, usos)) == (equipe[papel].id, "pottencial")
+
+
+@pytest.fixture
+def corretora(url: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> uuid.UUID:
+    with owner_engine.begin() as conn:
+        corretor_id: uuid.UUID = conn.execute(
+            text("""
+            INSERT INTO corretores (tenant_id, tipo, nome, documento, responsavel_id)
+            SELECT tenant_id, 'pj', razao_social, cnpj, :comercial FROM pedidos_cadastro
+            RETURNING id
+        """),
+            {"comercial": equipe["comercial"].id},
+        ).scalar_one()
+        conn.execute(
+            text("UPDATE pedidos_cadastro SET corretor_id = :id, responsavel_id = NULL"),
+            {"id": corretor_id},
+        )
+    return corretor_id
+
+
+def test_comercial_responsavel_pela_corretora(
+    url: str, owner_engine: Engine, equipe: dict[str, Pessoa], corretora: uuid.UUID
+) -> None:
+    assert interno(equipe["comercial"]).post(url).status_code == 200
+    assert linha(owner_engine, AUDITORIA)[0] == 1
+
+
+def test_responsavel_do_pedido_prevalece(
+    url: str,
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    corretora: uuid.UUID,
+    tenant: uuid.UUID,
+) -> None:
+    outro = Pessoa(owner_engine, tenant, "outro@exemplo.com", "comercial")
+    executar(owner_engine, "UPDATE pedidos_cadastro SET responsavel_id = :id", id=outro.id)
+    assert interno(equipe["comercial"]).post(url).status_code == 404
+    assert linha(owner_engine, AUDITORIA)[0] == 0
+
+
+def test_pedido_sem_carteira(url: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    executar(owner_engine, "UPDATE pedidos_cadastro SET responsavel_id = NULL, corretor_id = NULL")
+    assert interno(equipe["comercial"]).post(url).status_code == 404
+    assert linha(owner_engine, AUDITORIA)[0] == 0
+    assert interno(equipe["gestor"]).post(url).status_code == 200
+
+
+def test_corretor_do_portal(
+    url: str, owner_engine: Engine, tenant: uuid.UUID, corretora: uuid.UUID
+) -> None:
+    pessoa = Pessoa(owner_engine, tenant, "portal@exemplo.com", "corretor", corretora)
+    assert interno(pessoa).post(url).status_code == 403
+    assert linha(owner_engine, AUDITORIA)[0] == 0
+
+
+def test_conta_desativada(url: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    comercial = equipe["comercial"]
+    cliente = interno(comercial)
+    executar(owner_engine, "UPDATE usuarios SET ativo = false WHERE id = :id", id=comercial.id)
+    assert cliente.post(url).status_code == 401
+    assert linha(owner_engine, AUDITORIA)[0] == 0
+
+
+def test_importado_sem_ciencia(url: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
+    executar(owner_engine, "UPDATE pedidos_cadastro SET origem = 'importado'")
+    executar(owner_engine, "UPDATE pedido_aceites SET seguradoras_ciencia = ARRAY['excelsior']")
+    r = interno(equipe["comercial"]).post(url)
+    assert (r.status_code, r.json()) == (409, {"detail": "sem_aceite"})
+    assert linha(owner_engine, AUDITORIA)[0] == 0
+
+
+def test_falha_de_auditoria_nao_entrega_ficha(
+    url: str, owner_engine: Engine, equipe: dict[str, Pessoa]
+) -> None:
+    cliente = interno(equipe["comercial"])
+    executar(
+        owner_engine,
+        """ALTER TABLE auditoria_cadastro ADD CONSTRAINT falha_de_teste
+             CHECK (acao <> 'abrir_pottencial') NOT VALID""",
+    )
+    try:
+        with TestClient(
+            cliente.app, raise_server_exceptions=False, cookies=cliente.cookies
+        ) as http:
+            r = http.post(url, headers=cliente.headers)
+        assert r.status_code == 500
+        request_id = uuid.UUID(r.json()["request_id"])
+        assert r.json() == {"detail": "Erro interno", "request_id": str(request_id)}
+        assert linha(owner_engine, AUDITORIA)[0] == 0
+    finally:
+        executar(owner_engine, "ALTER TABLE auditoria_cadastro DROP CONSTRAINT falha_de_teste")
 
 
 def test_quem_nao_pode(url: str, owner_engine: Engine, equipe: dict[str, Pessoa]) -> None:
