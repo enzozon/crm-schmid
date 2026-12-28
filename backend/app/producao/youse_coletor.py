@@ -373,11 +373,16 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
         prontos.sort(key=lambda m: m.competencia)
         lote = LoteYouse(coletado_em=carimbo, assessoria=assessoria, meses=prontos)
         gravar_pacote(PASTA, lote, relatorios)
+    nao_conferem = {
+        _nome(m.competencia): falhas
+        for m in prontos
+        if (falhas := [r for r in m.regras_falhas if r != "mes_ja_veio_do_arquivo"])
+    }
     return Resultado(
         "ok",
         meses=[_nome(m.competencia) for m in prontos],
         publicaveis=sum(m.conferencia == "ok" for m in prontos),
-        nao_conferem={_nome(m.competencia): m.regras_falhas for m in prontos if m.regras_falhas},
+        nao_conferem=nao_conferem,
         perdidos=perdidos,
     )
 

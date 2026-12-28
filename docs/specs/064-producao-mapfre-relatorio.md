@@ -13,8 +13,8 @@ Mostrar ao gestor a produção mensal da MAPFRE por corretora. O portal nega a t
 ### Leitura do arquivo
 1. Aceita `.xlsx` e `.xls` de até 20 MB, um arquivo e um mês por vez. O mês vem sugerido pelo nome do arquivo; sem isso, é o primeiro mês que falta. O gestor pode trocar.
 2. **Coluna pelo nome, nunca pela posição.** O número de colunas muda de mês para mês. A comparação ignora maiúsculas, acentos e espaços repetidos.
-   - Obrigatórias: `Número Apólice`, `Data Emissão`, `$ Premio Emitido Líquido`, `Código Corretor`, `Nome Corretor`. Faltou uma, ou veio repetida: recusa e diz qual.
-   - `Data Movto` falta em alguns meses: só avisa. As demais são ignoradas.
+   - Obrigatórias: `Data Emissão`, `$ Premio Emitido Líquido`, `Código Corretor`, `Nome Corretor`. Faltou uma, ou veio repetida: recusa e diz qual.
+   - `Número Apólice` e `Data Movto` faltam em alguns meses: só avisa. Com `Número Apólice` presente, linha sem ela é incompleta (regra 5); repetida, recusa. As demais são ignoradas.
 3. **Aba:** lê a única aba que tem as colunas obrigatórias e não se chama `SEMANA n`. As semanais repetem os mesmos valores e não são somadas. Nenhuma ou mais de uma candidata: recusa.
 4. **Mês certo:** toda `Data Emissão` tem de cair no mês escolhido. Se não cair, recusa e diz de que mês são as datas. É o caso real de um arquivo com o nome de um mês e os dados de outro.
 5. **Linha de total:** tem valor, mas não tem código, nome, apólice nem data. Não é somada. Se o valor dela for diferente da soma, recusa. Linha com só parte desses campos, ou com valor ou data ilegível, recusa e informa o número da linha.
@@ -73,7 +73,7 @@ Só gestor vê e envia, na API e na RLS, como Suhai e Youse.
 | 3 | Tela, conforme a imagem aprovada | Claro e escuro, computador e celular |
 | 4 | Ensaio local com os relatórios reais, sem gravar, pelo orquestrador | Total, linhas e corretoras de cada mês iguais à conferência manual; o arquivo com o mês errado é recusado |
 
-**Planilhas fictícias da parte 1:** poucas e muitas colunas, em ordem trocada; `.xls`; `Ramo/Poduto` no lugar de `Ramo/Produto`; sem `Data Movto`; sem `Código Corretor` (recusa); abas SEMANA 1 a 4; linha de total certa e errada; milhares de linhas vazias formatadas; valores negativos; código com dois nomes; datas de outro mês (recusa).
+**Planilhas fictícias da parte 1:** poucas e muitas colunas, em ordem trocada; `.xls`; `Ramo/Poduto` no lugar de `Ramo/Produto`; sem `Data Movto`; sem `Número Apólice` (aviso); sem `Código Corretor` (recusa); abas SEMANA 1 a 4; linha de total certa e errada; milhares de linhas vazias formatadas; valores negativos; código com dois nomes; datas de outro mês (recusa).
 
 ## Critérios de aceite
 - **Dado** um relatório do mês certo **quando** o gestor publica **então** o total e os valores por corretora são iguais aos da prévia.
