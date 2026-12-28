@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RegioesProducao } from '../../../api/producao';
 import { Link } from '../../../router';
 import { formatarMoeda2 as moeda, formatarPctPontos as pct } from '../../../utils/producaoFormat';
-import { exata, oQueFalta, type Corretora } from './locais';
+import { APROXIMADO, doTrecho, oQueFalta, temPino, type Corretora } from './locais';
 import { normalizar } from './modelo';
 import './ranking.css';
 
@@ -21,7 +21,9 @@ function posicao(valor: number | null) {
 
 function avisoLocalizacao(c: Corretora) {
   if (c.grupo === FORA) return 'Fica fora do Espírito Santo e não aparece no mapa.';
-  if (!exata(c)) return `Sem endereço exato: não tem pino no mapa. ${oQueFalta(c)}.`;
+  if (doTrecho(c))
+    return 'Pino vazado, com número aproximado: marca o trecho da rua, não o endereço exato.';
+  if (!temPino(c)) return `Sem endereço exato: não tem pino no mapa. ${oQueFalta(c)}.`;
   return null;
 }
 
@@ -50,7 +52,7 @@ function Ficha({
   return (
     <section
       className="ranking-ficha"
-      aria-label={`Ficha de ${c.nome}`}
+      aria-label={`Ficha de ${c.nome}${doTrecho(c) ? `, ${APROXIMADO}` : ''}`}
       onKeyDown={(e) => {
         if (e.key === 'Escape') fechar();
       }}
@@ -181,6 +183,7 @@ export function RankingCorretoras({
                   {c.grupo === 'regiao' && c.posicao_regiao !== null
                     ? `${posicao(c.posicao_regiao)} em ${local(c)}`
                     : local(c)}
+                  {doTrecho(c) && ` · ${APROXIMADO}`}
                 </small>
               </span>
               <span className="ranking-valor">

@@ -6079,6 +6079,8 @@ export interface components {
             lng: number | null;
             /** Precisao */
             precisao: number | null;
+            /** Trecho */
+            trecho: boolean;
             /** Endereco */
             endereco: string | null;
             /** Bairro */

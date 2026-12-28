@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
 
 from app import cli
 from app.cli import main
@@ -178,6 +179,9 @@ def test_niveis_e_saida_so_com_contagens(
             "localidade": {"cpf": 1},
             "municipio": {"cidade_diverge": 1, "cpf": 2, "rua_nao_achada": 1},
         },
+        "no_trecho_da_rua": 0,
+        "promovidas_no_cep_unico": 0,
+        "posicoes_que_mudariam": 10,
         "origem_do_endereco": {
             "cadastro": {"exatas": 2, "aproximadas": 4},
             "receita": {"exatas": 1, "aproximadas": 0},
@@ -191,10 +195,11 @@ def test_niveis_e_saida_so_com_contagens(
     assert json.loads(saida.out) == esperado and not saida.err
     assert gravadas(owner_engine) == {}
 
-    for _ in range(2):  # repetir não duplica
+    for mudariam in (10, 0):  # repetir não duplica
         assert main([*comando, "--gravar"]) == 0
         saida = capsys.readouterr()
-        assert json.loads(saida.out) == {**esperado, "gravado": True}
+        gravado = {**esperado, "gravado": True, "posicoes_que_mudariam": mudariam}
+        assert json.loads(saida.out) == gravado
         assert not saida.err and not caplog.text
         assert not re.search("fict|penha|segredo|-20|-40|vit|2905", saida.out, re.I)
 
@@ -357,6 +362,100 @@ def test_nome_ou_numero_incompleto_nao_sai_exato(
 def test_nome_e_numero_completos_seguem_exatos() -> None:
     assert posicao([ponto("RUA E", 7, -20.3)], logradouro="R. E", numero="0007 A")[2] == 1
     assert posicao([ponto("RUA X", 123456, -20.3)], numero="123456")[2] == 1
+
+
+def test_numero_entre_vizinhos_vai_para_o_trecho() -> None:
+    antes, depois = ponto("RUA X", 100, -20.300), ponto("RUA X", 200, -20.301)
+    assert posicao([antes, depois], numero="150") == (-20.3005, -40.3, 3)
+    assert posicao([antes, depois], numero="125") == (-20.30025, -40.3, 3)
+
+
+@pytest.mark.parametrize(
+    ("vizinhos", "numero", "lat"),
+    [
+        ([(100, -20.300), (120, -20.301)], "130", -20.3005),  # os dois do mesmo lado
+        ([(100, -20.300), (301, -20.301)], "150", -20.3005),  # números distantes demais
+        ([(100, -20.300), (200, -20.303)], "150", -20.3015),  # pontos distantes demais
+        # o vizinho está em dois lugares
+        ([(100, -20.300), (100, -20.304), (200, -20.301)], "150", -20.301),
+    ],
+)
+def test_sem_sustentacao_fica_no_centro_da_rua(
+    vizinhos: list[tuple[int, float]], numero: str, lat: float
+) -> None:
+    arquivo = [ponto("RUA X", n, y) for n, y in vizinhos]
+    assert posicao(arquivo, numero=numero) == (lat, -40.3, 3)
+
+
+def test_numero_achado_em_dois_lugares_nao_vira_trecho() -> None:
+    lats = [(100, -20.300), (150, -20.300), (150, -20.310), (200, -20.301)]
+    arquivo = [ponto("RUA X", n, y) for n, y in lats]
+    assert posicao(arquivo, numero="150") == (-20.3005, -40.3, 3)
+
+
+def test_trecho_exige_o_mesmo_cep_e_coordenada_medida() -> None:
+    outro_cep = [ponto("RUA X", n, -20.3 - n / 1e5, "29050200") for n in (100, 200)]
+    assert posicao(outro_cep, numero="150") == (-20.3015, -40.3, 3)  # centro da rua
+    estimados = [
+        linha(VITORIA, "29050100", "CENTRO", "RUA X", n, lat, -40.3, nv=3)
+        for n, lat in ((100, -20.300), (200, -20.301), (210, -20.3012))
+    ]
+    assert posicao(estimados, numero="150") == (-20.301, -40.3, 3)
+
+
+UNICO = {"cep": "29000000", "numero": "7", "bairro": "Centro"}
+
+
+def test_cep_unico_com_o_bairro_confirmado_vira_exata_no_mesmo_ponto() -> None:
+    arquivo = [ponto("RUA X", 7, -20.301, "29000000")]
+    assert posicao(arquivo, **{**UNICO, "bairro": None}) == (-20.301, -40.3, 3)
+    assert posicao(arquivo, **UNICO) == (-20.301, -40.3, 2)
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"bairro": "Outro"},
+        # o bairro da Receita não completa a rua do cadastro
+        {"bairro": "Outro", "bairro_receita": "Centro"},
+        {"bairro": None, "bairro_receita": "Centro"},
+        {"numero": "9"},
+        {"logradouro": "Rua Y"},
+    ],
+)
+def test_cep_unico_sem_rua_numero_e_bairro_nao_vira_exata(campos: dict[str, str]) -> None:
+    # o número 9 e a Rua Y existem, mas só em outro bairro
+    arquivo = [
+        ponto("RUA X", 7, -20.301, "29000000"),
+        ponto("RUA X", 9, -20.302, "29000000", "OUTRO BAIRRO"),
+        ponto("RUA Y", 7, -20.303, "29000000", "OUTRO BAIRRO"),
+    ]
+    assert posicao(arquivo, **{**UNICO, **campos})[2] == 3
+
+
+def test_cep_unico_nao_confirma_com_coordenada_estimada_nem_cpf() -> None:
+    estimada = linha(VITORIA, "29000000", "CENTRO", "RUA X", 7, -20.301, -40.3, nv=3)
+    assert posicao([estimada], **UNICO)[2] == 3
+    assert [n for n, _ in alvo(tipo="pf", **UNICO).chaves] == [4]
+
+
+def test_ensaio_conta_as_promovidas_sem_gravar(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with owner_engine.begin() as c:
+        c.execute(
+            text("UPDATE corretores SET bairro = 'Centro' WHERE id = :i"), {"i": base["cep_unico"]}
+        )
+    tenant = str(equipe["gestor"].tenant)
+    arquivo = str(cnefe(tmp_path))
+    assert main(["localizar-corretoras", "--arquivo", arquivo, "--tenant", tenant]) == 0
+    saida = json.loads(capsys.readouterr().out)
+    assert (saida["promovidas_no_cep_unico"], saida["exatas"]) == (1, 4)
+    assert gravadas(owner_engine) == {}
 
 
 def test_arquivo_ruim_nao_grava_nem_mostra_conteudo(
@@ -554,3 +653,27 @@ def test_leitura_em_fluxo_guarda_so_o_procurado(tmp_path: Path) -> None:
     pontos.ler(arquivo())
     assert (pontos.lidas, pontos.ignoradas) == (20_000, 0)
     assert list(pontos.achados) == [chave] and len(pontos.achados[chave][0]) == 10_000
+
+
+def test_gravacao_marca_so_quem_esta_no_trecho(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    base: dict[str, UUID],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tenant = equipe["gestor"].tenant
+    with Session(owner_engine) as db:
+        alvos = [a for a in loc.carregar(db, tenant) if a.origem]  # CPF: nunca na rua
+    with Session(owner_engine) as db, db.begin():
+        loc.gravar(
+            db, tenant, [loc.Posicao(a, -20.3, -40.3, 3, i == 0) for i, a in enumerate(alvos)]
+        )
+    marcadas = text("SELECT corretor_id FROM corretor_localizacao WHERE trecho")
+    with owner_engine.connect() as c:
+        assert list(c.scalars(marcadas)) == [alvos[0].id]
+    # gravar de novo sem o trecho desmarca
+    with Session(owner_engine) as db, db.begin():
+        loc.gravar(db, tenant, [loc.Posicao(a, -20.3, -40.3, 3) for a in alvos])
+    with owner_engine.connect() as c:
+        assert list(c.scalars(marcadas)) == []
