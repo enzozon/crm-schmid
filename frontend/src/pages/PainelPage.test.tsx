@@ -126,12 +126,16 @@ describe('PainelPage (/painel)', () => {
     expect(within(tabela).getByText('Nunca acessou')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ver todas' })).not.toBeInTheDocument();
 
-    // Troca o filtro para 7 dias
+    // Troca o filtro para 7 dias; a lista é relida para o número não ficar velho
+    const leiturasDaLista = () =>
+      fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/painel/ultimo-acesso')).length;
+    const antes = leiturasDaLista();
     const btn7 = screen.getByRole('button', { name: '7 dias' });
     fireEvent.click(btn7);
     expect(btn7).toHaveAttribute('aria-pressed', 'true');
 
     expect(await within(kpis).findByText('31')).toBeInTheDocument();
+    expect(leiturasDaLista()).toBe(antes + 1);
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:8000/painel/resumo?dias=7',
       expect.objectContaining({ method: 'GET', credentials: 'include' }),

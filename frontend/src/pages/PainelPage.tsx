@@ -87,7 +87,7 @@ export function PainelPage() {
   const [ultimoAcesso, setUltimoAcesso] = useState<PainelUltimoAcessoItem[]>([]);
 
   const [settledPeriodoKey, setSettledPeriodoKey] = useState<string | null>(null);
-  const [settledUltimoKey, setSettledUltimoKey] = useState<number | null>(null);
+  const [settledUltimoKey, setSettledUltimoKey] = useState<string | null>(null);
   const [erroPeriodo, setErroPeriodo] = useState<string | null>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
 
@@ -186,17 +186,18 @@ export function PainelPage() {
       })
       .finally(() => {
         if (!active) return;
-        setSettledUltimoKey(reloadKey);
+        setSettledUltimoKey(periodoKey);
       });
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [isGestor, reloadKey, handleUnauthorized]);
+    // Relida também na troca de período: o número "Entraram" sai desta lista.
+  }, [isGestor, periodoKey, handleUnauthorized]);
 
   const loadingPeriodo = settledPeriodoKey !== periodoKey;
-  const loadingUltimo = settledUltimoKey !== reloadKey;
+  const loadingUltimo = settledUltimoKey !== periodoKey;
   const loadingInicial = (loadingPeriodo && resumo === null) || (loadingUltimo && resumo === null);
 
   const acessosOption = useMemo<EChartsCoreOption>(() => {
