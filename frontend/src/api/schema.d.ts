@@ -1017,6 +1017,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/mapfre/previa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Previa */
+        post: operations["previa_producao_mapfre_previa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/mapfre/relatorios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publicar */
+        post: operations["publicar_producao_mapfre_relatorios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/producao/mapfre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar */
+        get: operations["consultar_producao_mapfre_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/conferencia": {
         parameters: {
             query?: never;
@@ -6056,6 +6107,20 @@ export interface components {
             comissao_centavos?: number | null;
             apolices?: components["schemas"]["ValoresApolicesJustos"] | null;
         };
+        /** CorretoraMapfre */
+        CorretoraMapfre: {
+            /**
+             * Corretor Id
+             * Format: uuid
+             */
+            corretor_id: string;
+            /** Nome */
+            nome: string;
+            /** Lancamentos */
+            lancamentos: number;
+            /** Valor Centavos */
+            valor_centavos: number;
+        };
         /**
          * CorretoraRanking
          * @description Corretora no ranking do mapa (spec 049). Sem produção na referência, os valores são nulos.
@@ -8615,6 +8680,30 @@ export interface components {
             fechado: components["schemas"]["NumeroEzze"] | null;
             ajuste: components["schemas"]["NumeroEzze"] | null;
         };
+        /** LinhaMapfre */
+        LinhaMapfre: {
+            /** Codigo */
+            codigo: string;
+            /** Nome */
+            nome: string;
+            /** Lancamentos */
+            lancamentos: number;
+            /** Valor Centavos */
+            valor_centavos: number;
+        };
+        /** LinhaPreviaMapfre */
+        LinhaPreviaMapfre: {
+            /** Codigo */
+            codigo: string;
+            /** Nome */
+            nome: string;
+            /** Lancamentos */
+            lancamentos: number;
+            /** Valor Centavos */
+            valor_centavos: number;
+            /** Corretor Id */
+            corretor_id: string | null;
+        };
         /**
          * LinhaSemCorretoraEzze
          * @description Código de pessoa física não sai: `codigo` nulo com `codigo_pf`.
@@ -9056,6 +9145,22 @@ export interface components {
             commission_panel_cents: number | null;
             /** Commission Provisional */
             commission_provisional: boolean;
+        };
+        /** MesMapfre */
+        MesMapfre: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Total Centavos */
+            total_centavos: number;
+            /** Lancamentos */
+            lancamentos: number;
+            /** Corretoras */
+            corretoras: components["schemas"]["CorretoraMapfre"][];
+            /** Sem Corretora */
+            sem_corretora: components["schemas"]["LinhaMapfre"][];
         };
         /** MesMetas */
         MesMetas: {
@@ -10337,6 +10442,32 @@ export interface components {
             /** Parcelas */
             parcelas: number;
         };
+        /** PreviaMapfre */
+        PreviaMapfre: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Total Centavos */
+            total_centavos: number;
+            /** Lancamentos */
+            lancamentos: number;
+            /** Linhas */
+            linhas: components["schemas"]["LinhaPreviaMapfre"][];
+            /** Conferencias */
+            conferencias: string[];
+            /** Avisos */
+            avisos: string[];
+            /** Sha256 */
+            sha256: string;
+            /** Substitui */
+            substitui: string | null;
+            /** Total Atual Centavos */
+            total_atual_centavos: number | null;
+            /** Diferenca Centavos */
+            diferenca_centavos: number | null;
+        };
         /** PreviaMetas */
         PreviaMetas: {
             /** Seguradora */
@@ -10395,6 +10526,19 @@ export interface components {
             ultima_coleta: components["schemas"]["UltimaColetaEzze"] | null;
             /** Meses */
             meses: components["schemas"]["MesEzze"][];
+        };
+        /** ProducaoMapfre */
+        ProducaoMapfre: {
+            /** Ano */
+            ano: number;
+            /** Meses */
+            meses: components["schemas"]["MesMapfre"][];
+            /** Meses Faltantes */
+            meses_faltantes: string[];
+            /** Meses Publicados */
+            meses_publicados: number;
+            /** Total Centavos */
+            total_centavos: number;
         };
         /** ProducaoPortal */
         ProducaoPortal: {
@@ -10489,6 +10633,28 @@ export interface components {
             pacote: components["schemas"]["PacoteLido"];
             /** Competencias Puladas */
             competencias_puladas: components["schemas"]["CompetenciaPulada"][];
+        };
+        /** PublicacaoMapfre */
+        PublicacaoMapfre: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Total Centavos */
+            total_centavos: number;
+            /** Lancamentos */
+            lancamentos: number;
+            /**
+             * Relatorio Id
+             * Format: uuid
+             */
+            relatorio_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "publicado" | "ja_publicado";
         };
         /** RamoInternoItem */
         RamoInternoItem: {
@@ -15450,6 +15616,175 @@ export interface operations {
                 content?: never;
             };
             /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    previa_producao_mapfre_previa_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    arquivo: string;
+                    /** @description Mês no formato AAAA-MM */
+                    mes?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviaMapfre"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sem permissão */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Arquivo acima de 20 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Relatório ou formulário inválido */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    publicar_producao_mapfre_relatorios_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    arquivo: string;
+                    /** @description Mês no formato AAAA-MM */
+                    mes: string;
+                    sha256: string;
+                    /** Format: uuid */
+                    substitui?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicacaoMapfre"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sem permissão */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Prévia desatualizada */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Arquivo acima de 20 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Relatório ou formulário inválido */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    consultar_producao_mapfre_get: {
+        parameters: {
+            query: {
+                ano: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProducaoMapfre"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sem permissão */
             403: {
                 headers: {
                     [name: string]: unknown;

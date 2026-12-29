@@ -3348,6 +3348,180 @@
         }
       }
     },
+    "/producao/mapfre/previa": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Previa",
+        "operationId": "previa_producao_mapfre_previa_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "arquivo": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "mes": {
+                    "type": "string",
+                    "description": "M\u00eas no formato AAAA-MM"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "arquivo"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaMapfre"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Sem permiss\u00e3o"
+          },
+          "413": {
+            "description": "Arquivo acima de 20 MB"
+          },
+          "422": {
+            "description": "Relat\u00f3rio ou formul\u00e1rio inv\u00e1lido"
+          }
+        }
+      }
+    },
+    "/producao/mapfre/relatorios": {
+      "post": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Publicar",
+        "operationId": "publicar_producao_mapfre_relatorios_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "arquivo": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "mes": {
+                    "type": "string",
+                    "description": "M\u00eas no formato AAAA-MM"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "substitui": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "arquivo",
+                  "mes",
+                  "sha256"
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicacaoMapfre"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Sem permiss\u00e3o"
+          },
+          "413": {
+            "description": "Arquivo acima de 20 MB"
+          },
+          "422": {
+            "description": "Relat\u00f3rio ou formul\u00e1rio inv\u00e1lido"
+          },
+          "409": {
+            "description": "Pr\u00e9via desatualizada"
+          }
+        }
+      }
+    },
+    "/producao/mapfre": {
+      "get": {
+        "tags": [
+          "producao"
+        ],
+        "summary": "Consultar",
+        "operationId": "consultar_producao_mapfre_get",
+        "parameters": [
+          {
+            "name": "ano",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9998,
+              "minimum": 1,
+              "title": "Ano"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducaoMapfre"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Sem permiss\u00e3o"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/producao/conferencia": {
       "get": {
         "tags": [
@@ -20873,6 +21047,35 @@
         ],
         "title": "CorretoraJustos"
       },
+      "CorretoraMapfre": {
+        "properties": {
+          "corretor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Corretor Id"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "lancamentos": {
+            "type": "integer",
+            "title": "Lancamentos"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "corretor_id",
+          "nome",
+          "lancamentos",
+          "valor_centavos"
+        ],
+        "title": "CorretoraMapfre"
+      },
       "CorretoraRanking": {
         "properties": {
           "id": {
@@ -29090,6 +29293,75 @@
         "title": "LinhaEzze",
         "description": "`fechado` e `ajuste` (atual menos fechado) s\u00f3 existem se uma coleta fechou o m\u00eas."
       },
+      "LinhaMapfre": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "lancamentos": {
+            "type": "integer",
+            "title": "Lancamentos"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "nome",
+          "lancamentos",
+          "valor_centavos"
+        ],
+        "title": "LinhaMapfre"
+      },
+      "LinhaPreviaMapfre": {
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "title": "Codigo"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "lancamentos": {
+            "type": "integer",
+            "title": "Lancamentos"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          },
+          "corretor_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretor Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codigo",
+          "nome",
+          "lancamentos",
+          "valor_centavos",
+          "corretor_id"
+        ],
+        "title": "LinhaPreviaMapfre"
+      },
       "LinhaSemCorretoraEzze": {
         "properties": {
           "atual": {
@@ -30463,6 +30735,46 @@
           "commission_provisional"
         ],
         "title": "MesJustos"
+      },
+      "MesMapfre": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "total_centavos": {
+            "type": "integer",
+            "title": "Total Centavos"
+          },
+          "lancamentos": {
+            "type": "integer",
+            "title": "Lancamentos"
+          },
+          "corretoras": {
+            "items": {
+              "$ref": "#/components/schemas/CorretoraMapfre"
+            },
+            "type": "array",
+            "title": "Corretoras"
+          },
+          "sem_corretora": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaMapfre"
+            },
+            "type": "array",
+            "title": "Sem Corretora"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "total_centavos",
+          "lancamentos",
+          "corretoras",
+          "sem_corretora"
+        ],
+        "title": "MesMapfre"
       },
       "MesMetas": {
         "properties": {
@@ -34310,6 +34622,96 @@
         ],
         "title": "PreviaImportacaoContagens"
       },
+      "PreviaMapfre": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "total_centavos": {
+            "type": "integer",
+            "title": "Total Centavos"
+          },
+          "lancamentos": {
+            "type": "integer",
+            "title": "Lancamentos"
+          },
+          "linhas": {
+            "items": {
+              "$ref": "#/components/schemas/LinhaPreviaMapfre"
+            },
+            "type": "array",
+            "title": "Linhas"
+          },
+          "conferencias": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conferencias"
+          },
+          "avisos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Avisos"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "substitui": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substitui"
+          },
+          "total_atual_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Atual Centavos"
+          },
+          "diferenca_centavos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "total_centavos",
+          "lancamentos",
+          "linhas",
+          "conferencias",
+          "avisos",
+          "sha256",
+          "substitui",
+          "total_atual_centavos",
+          "diferenca_centavos"
+        ],
+        "title": "PreviaMapfre"
+      },
       "PreviaMetas": {
         "properties": {
           "seguradora": {
@@ -34480,6 +34882,46 @@
           "meses"
         ],
         "title": "ProducaoEzze"
+      },
+      "ProducaoMapfre": {
+        "properties": {
+          "ano": {
+            "type": "integer",
+            "title": "Ano"
+          },
+          "meses": {
+            "items": {
+              "$ref": "#/components/schemas/MesMapfre"
+            },
+            "type": "array",
+            "title": "Meses"
+          },
+          "meses_faltantes": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Meses Faltantes"
+          },
+          "meses_publicados": {
+            "type": "integer",
+            "title": "Meses Publicados"
+          },
+          "total_centavos": {
+            "type": "integer",
+            "title": "Total Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ano",
+          "meses",
+          "meses_faltantes",
+          "meses_publicados",
+          "total_centavos"
+        ],
+        "title": "ProducaoMapfre"
       },
       "ProducaoPortal": {
         "properties": {
@@ -34744,6 +35186,45 @@
           "competencias_puladas"
         ],
         "title": "PublicacaoJustos"
+      },
+      "PublicacaoMapfre": {
+        "properties": {
+          "mes": {
+            "type": "string",
+            "format": "date",
+            "title": "Mes"
+          },
+          "total_centavos": {
+            "type": "integer",
+            "title": "Total Centavos"
+          },
+          "lancamentos": {
+            "type": "integer",
+            "title": "Lancamentos"
+          },
+          "relatorio_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Relatorio Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "publicado",
+              "ja_publicado"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mes",
+          "total_centavos",
+          "lancamentos",
+          "relatorio_id",
+          "status"
+        ],
+        "title": "PublicacaoMapfre"
       },
       "RamoInternoItem": {
         "properties": {

@@ -1,8 +1,11 @@
 """Spec 015 (#74): 2FA opcional por inquilino e leituras do painel/auditoria (banco)."""
 
 import secrets
+import subprocess
+import sys
 import uuid
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,7 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from app import cli
 from app.auth.seguranca import hash_token
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, exige_crm_auth
-from tests.test_carteira_db import contexto
+from tests.test_carteira_db import contexto, inserir_corretor
 
 COMUM = "comum@exemplo.test"
 COM_FATOR = "fator@exemplo.test"
@@ -386,7 +389,7 @@ def test_filtro_invalido_422(
     assert sqlstate(erro) == "CR422"
 
 
-@pytest.mark.parametrize("papel", ["comercial", "administrativo", None])
+@pytest.mark.parametrize("papel", ["comercial", "administrativo", "corretor", None])
 @pytest.mark.parametrize(
     ("sql", "params"),
     [(RESUMO, {"d": 7}), (POR_DIA, {"d": 30}), (ULTIMO, {}), (LISTAR, LISTAR_PADRAO)],
@@ -401,12 +404,106 @@ def test_outro_papel_ou_sem_sessao_403(
     params: dict[str, Any],
 ) -> None:
     token = None
-    if papel:
+    if papel == "corretor":
+        resp = criar_usuario(owner_engine, tenant, "resp.corretor@exemplo.test", "comercial")
+        with owner_engine.begin() as conn:
+            corretor_id = inserir_corretor(
+                conn, tenant, resp, "100000001", etapa="ativo", susep="SUSEP-TST"
+            )
+        usuario = criar_usuario(
+            owner_engine, tenant, "corretor@exemplo.test", "corretor", corretor_id=corretor_id
+        )
+        token = criar_sessao(owner_engine, tenant, usuario)
+    elif papel:
         usuario = criar_usuario(owner_engine, tenant, f"{papel}@exemplo.test", papel)
         token = criar_sessao(owner_engine, tenant, usuario)
     with pytest.raises(DBAPIError) as erro:
         consultar(app_engine, tenant, token, sql, **params)
     assert sqlstate(erro) == "CR403"
+
+
+def test_painel_exclui_desativado_e_corretor_do_portal(
+    owner_engine: Engine, app_engine: Engine, tenant: uuid.UUID, gestor: uuid.UUID
+) -> None:
+    comercial = criar_usuario(owner_engine, tenant, "ativo@exemplo.test", "comercial")
+    pendente = criar_usuario(owner_engine, tenant, "pendente@exemplo.test", "comercial", senha=None)
+    desativado = criar_usuario(
+        owner_engine, tenant, "desativado@exemplo.test", "comercial", ativo=False
+    )
+    with owner_engine.begin() as conn:
+        corretor_id = inserir_corretor(
+            conn, tenant, comercial, "200000002", etapa="ativo", susep="SUSEP-COR"
+        )
+    corretor = criar_usuario(
+        owner_engine, tenant, "corretor.portal@exemplo.test", "corretor", corretor_id=corretor_id
+    )
+    with owner_engine.begin() as conn:
+        auditar(conn, tenant, gestor, "login_ok", 1)
+        auditar(conn, tenant, desativado, "login_ok", 1)
+        auditar(conn, tenant, corretor, "login_ok", 1)
+        auditar(conn, tenant, comercial, "login_ok", 12)
+    token = criar_sessao(owner_engine, tenant, gestor)
+    ultimos = {r["usuario_id"]: r for r in consultar(app_engine, tenant, token, ULTIMO)}
+    assert set(ultimos) == {gestor, comercial, pendente}
+    for dias, esperado_ativos in ((7, 1), (30, 2)):
+        [resumo] = consultar(app_engine, tenant, token, RESUMO, d=dias)
+        assert resumo["usuarios_ativos"] == esperado_ativos
+        assert resumo["usuarios_ativos"] <= len(ultimos)
+
+
+def test_migracao_0126_desce_e_sobe(
+    limpa_auth: None,
+    owner_engine: Engine,
+    app_engine: Engine,
+    tenant: uuid.UUID,
+    gestor: uuid.UUID,
+    volta_ao_head: None,
+) -> None:
+    def estado_funcoes() -> dict[str, tuple[str, str, str]]:
+        with owner_engine.connect() as conn:
+            return {
+                nome: (corpo, acl, dono)
+                for nome, corpo, acl, dono in conn.execute(
+                    text(
+                        "SELECT p.oid::regprocedure::text, pg_get_functiondef(p.oid),"
+                        " p.proacl::text, p.proowner::regrole::text"
+                        " FROM pg_proc p WHERE p.proname IN"
+                        " ('painel_gestor_resumo', 'painel_gestor_ultimo_acesso')"
+                    )
+                )
+            }
+
+    def alembic(*args: str) -> None:
+        subprocess.run(
+            [sys.executable, "-m", "alembic", *args],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+            capture_output=True,
+        )
+
+    antes = estado_funcoes()
+    assert len(antes) == 2
+    assert all(dono == "crm_owner" for _, _, dono in antes.values())
+    desativado = criar_usuario(
+        owner_engine, tenant, "inativo.mig@exemplo.test", "comercial", ativo=False
+    )
+    with owner_engine.begin() as conn:
+        auditar(conn, tenant, gestor, "login_ok", 1)
+        auditar(conn, tenant, desativado, "login_ok", 1)
+    token = criar_sessao(owner_engine, tenant, gestor)
+
+    alembic("downgrade", "0125")
+    embaixo_ultimos = {r["usuario_id"] for r in consultar(app_engine, tenant, token, ULTIMO)}
+    assert desativado in embaixo_ultimos
+    [embaixo_resumo] = consultar(app_engine, tenant, token, RESUMO, d=7)
+    assert embaixo_resumo["usuarios_ativos"] == 2
+
+    alembic("upgrade", "head")
+    assert estado_funcoes() == antes
+    depois_ultimos = {r["usuario_id"] for r in consultar(app_engine, tenant, token, ULTIMO)}
+    assert depois_ultimos == {gestor}
+    [depois_resumo] = consultar(app_engine, tenant, token, RESUMO, d=7)
+    assert depois_resumo["usuarios_ativos"] == 1
 
 
 def test_gestor_desativado_403(
