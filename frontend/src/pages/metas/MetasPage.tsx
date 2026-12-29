@@ -37,7 +37,7 @@ import {
   type Visao,
 } from './api';
 import { Barra, Carregando, EstadoVazio } from './ui';
-import './metas-proposta.css';
+import './metas.css';
 
 type Segmento = components['schemas']['ResultadoSeguradora'];
 
@@ -146,17 +146,22 @@ export function MetasPage({ visao }: { visao: Visao }) {
   const titularEdita = visao === 'minhas' && aberto;
   const nomeSeg = (codigo: string) => cfg?.seguradoras.find((s) => s.codigo === codigo)?.nome ?? codigo;
 
-  const linhas = rel?.linhas.filter((linha) => cfg?.editor || linha.usuario_id === user?.id) ?? [];
-  const total = reais(linhas.reduce((soma, linha) => soma + linha.realizado, 0));
-  const equipe = cfg?.editor && visao !== 'minhas';
+  const linhas = rel?.linhas ?? [];
+  const propriaLinha = linhas.find((linha) => linha.usuario_id === user?.id);
+  const equipe = visao !== 'minhas';
+  const totalEquipe = cfg?.editor && equipe;
+  const realizado = totalEquipe && linhas.length > 0
+    ? linhas.reduce((soma, linha) => soma + linha.realizado, 0)
+    : propriaLinha?.realizado;
+  const total = realizado === undefined ? null : reais(realizado);
   const registrar = visao === 'minhas' && Boolean(cfg?.codigo_comercial) && aberto;
-  const pendencias = linhas.flatMap((linha) => {
+  const pendencias = (cfg?.editor ? linhas : propriaLinha ? [propriaLinha] : []).flatMap((linha) => {
     const pendencia = linha.justos_conferencia;
     if (!pendencia) return [];
     const { valor_centavos, bloqueios, corte } = pendencia;
     return [{
       id: linha.usuario_id,
-      titulo: equipe ? `Justos em conferência · ${linha.nome}` : 'Justos em conferência',
+      titulo: totalEquipe ? `Justos em conferência · ${linha.nome}` : 'Justos em conferência',
       texto: `${reais(valor_centavos)} fora do realizado oficial. ${bloqueios} ${bloqueios === 1 ? 'pendência' : 'pendências'}. Leitura de ${dataBR(corte)}.`,
       acoes: <a className="btn btn-primary" href="/producao/justos" aria-label={`Conferir Justos de ${linha.nome}`}>Conferir Justos</a>,
     }];
@@ -164,7 +169,7 @@ export function MetasPage({ visao }: { visao: Visao }) {
 
   return (
     <AppShell sectionTitle="Metas e ponto" wide>
-      <div className="metas-proposta">
+      <div className="metas-pagina">
         <div className="page-header">
           <div>
             <h1 className="page-title">{titulo}</h1>
@@ -188,16 +193,16 @@ export function MetasPage({ visao }: { visao: Visao }) {
           </div>
         ) : null}
 
-        {estado === 'ok' && rel && linhas.length > 0 ? (
+        {estado === 'ok' && rel && (total !== null || pendencias.length > 0) ? (
           <div className="metas-resumo">
-            <section className="surface-card metas-realizado" aria-label="Resumo do período">
-              <h2>{equipe ? 'Realizado da equipe no período' : 'Realizado no período'}</h2>
+            {total !== null ? <section className="surface-card metas-realizado" aria-label="Resumo do período">
+              <h2>{totalEquipe ? 'Realizado da equipe no período' : cfg?.editor ? 'Realizado no período' : 'Seu realizado no período'}</h2>
               <div className="metas-valor" style={{ '--metas-caracteres': total.length } as CSSProperties}>
                 <MotionConfig reducedMotion="always"><Numero texto={total} /></MotionConfig>
               </div>
-              <p>Dados considerados até {dataBR(rel.data)}.</p>
+              <p>Consulta até {dataBR(rel.data)}.</p>
               {registrar ? <a className="btn btn-secondary" href="#atividade-metas">Registrar atividade</a> : null}
-            </section>
+            </section> : null}
             {pendencias.length ? (
               <Decisoes rotulo="Pendências de conferência" titulo="Para conferir" vazio="Nenhuma pendência de conferência neste relatório." itens={pendencias} />
             ) : null}
@@ -278,6 +283,14 @@ export function MetasPage({ visao }: { visao: Visao }) {
                     <span className="user-avatar" aria-hidden="true">{getIniciais(l.nome)}</span>
                     <h2 className="mp-card-title">{l.nome}</h2>
                   </div>
+
+                  {!cfg.editor && l.usuario_id !== user?.id && l.justos_conferencia ? (
+                    <p className="metas-nota" role="status">
+                      Justos em conferência: {reais(l.justos_conferencia.valor_centavos)} no período.{' '}
+                      {l.justos_conferencia.bloqueios} {l.justos_conferencia.bloqueios === 1 ? 'pendência' : 'pendências'}; valor fora do realizado oficial.{' '}
+                      <a href="/producao/justos">Conferir Justos</a>
+                    </p>
+                  ) : null}
 
                   <Segmentos
                     linha={l}
@@ -370,8 +383,7 @@ function Segmentos({
   onEditar: (e: Edicao) => void;
 }) {
   const fora = seguradoras.filter(({ codigo }) =>
-    !linha.seguradoras.some((s) => s.seguradora_codigo === codigo) &&
-    !(codigo === 'justos' && linha.justos_conferencia),
+    !linha.seguradoras.some((s) => s.seguradora_codigo === codigo),
   );
   return (
     <div>
@@ -384,21 +396,27 @@ function Segmentos({
             <li key={s.seguradora_codigo} className="metas-linha">
               <div>
                 <h4>{nomeSeg(s.seguradora_codigo)}</h4>
-                {(semValorConfirmado ? [] : Object.entries(s.produtos)).map(([produto, valor]) => (
+                {semValorConfirmado ? (
+                  <p className="metas-nota">Sem resultado neste relatório, fora da conta.</p>
+                ) : Object.entries(s.produtos).map(([produto, valor]) => (
                   <span className="metas-produto" key={produto}>{produto} · {reais(valor)}</span>
                 ))}
               </div>
               <dl className="metas-medidas">
                 <Item rotulo="Meta mensal" valor={s.meta_id ? reais(s.mensal) : '—'} />
                 <Item rotulo={`Alvo do período (${PERIODO_LABEL[periodo].toLowerCase()})`} valor={s.meta_id ? reais(s.alvo) : '—'} />
-                <Item rotulo="Realizado" valor={semValorConfirmado ? 'Fora da conta' : reais(s.realizado)} />
-                <div className="mp-metrica">
-                  <dt>Atingido</dt>
-                  <dd className={`badge ${(!semValorConfirmado && COR_BADGE[s.cor]) || 'badge-neutral'}`}>
-                    {semValorConfirmado ? 'Sem valor confirmado' : s.percentual != null ? `${s.percentual.replace('.', ',')}%` : 'Sem alvo'}
-                  </dd>
-                  {!semValorConfirmado && s.percentual != null ? <Barra pct={Number(s.percentual_barra)} cor={s.cor} /> : null}
-                </div>
+                {!semValorConfirmado ? (
+                  <>
+                    <Item rotulo="Realizado" valor={reais(s.realizado)} />
+                    <div className="mp-metrica">
+                      <dt>Atingido</dt>
+                      <dd className={`badge ${COR_BADGE[s.cor] ?? 'badge-neutral'}`}>
+                        {s.percentual != null ? `${s.percentual.replace('.', ',')}%` : 'Sem alvo'}
+                      </dd>
+                      {s.percentual != null ? <Barra pct={Number(s.percentual_barra)} cor={s.cor} /> : null}
+                    </div>
+                  </>
+                ) : null}
               </dl>
               {s.meta_id && (editor || titularEdita) ? (
                 <div className="metas-acoes">
@@ -413,7 +431,7 @@ function Segmentos({
         })}
       </ul>
       {fora.length > 0 ? (
-        <p className="metas-nota"><strong>Fora da conta</strong> · sem resultado neste relatório: {fora.map((s) => s.nome).join(', ')}.</p>
+        <p className="metas-nota">{fora.map((s) => s.nome).join(', ')} · sem resultado neste relatório, <strong>fora da conta</strong>.</p>
       ) : null}
     </div>
   );

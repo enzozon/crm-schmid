@@ -1,4 +1,4 @@
-.metas-proposta {
+.metas-pagina {
   width: min(100%, 1160px);
   margin-inline: auto;
 }
@@ -9,6 +9,10 @@
   grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
   gap: 16px;
   margin-bottom: 16px;
+}
+
+.metas-resumo > :only-child {
+  grid-column: 1 / -1;
 }
 
 .metas-realizado {
@@ -137,29 +141,29 @@
     gap: 10px 12px;
   }
 
-  .metas-proposta .mp-toolbar {
+  .metas-pagina .mp-toolbar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
-  .metas-proposta .mp-toolbar .field {
+  .metas-pagina .mp-toolbar .field {
     min-width: 0;
   }
 
-  .metas-proposta .mp-toolbar .field:last-child {
+  .metas-pagina .mp-toolbar .field:last-child {
     grid-column: 1 / -1;
   }
 
-  .metas-proposta :is(.btn, .input, .select, .crm-dialog button) {
+  .metas-pagina :is(.btn, .input, .select, .crm-dialog button) {
     min-height: 44px;
   }
 
-  .metas-proposta :is(.input, .select) {
+  .metas-pagina :is(.input, .select) {
     min-width: 0;
   }
 }
 
-.metas-proposta .peca-decisoes .peca-glifo {
+.metas-pagina .peca-decisoes .peca-glifo {
   animation: none;
 }

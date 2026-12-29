@@ -56,7 +56,11 @@ function relatorio(linhas: unknown[]) {
   return { competencia: '2026-12-01', data: '2026-12-10', estado: 'Aberto', linhas };
 }
 
-function abrir(caminho: string, perfil: 'comercial' | 'editor' | 'sem') {
+function abrir(
+  caminho: string,
+  perfil: 'comercial' | 'editor' | 'sem',
+  resposta?: ReturnType<typeof relatorio>,
+) {
   window.history.replaceState(null, '', caminho);
   const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -70,7 +74,7 @@ function abrir(caminho: string, perfil: 'comercial' | 'editor' | 'sem') {
     if (/\/metas\/(minhas|equipe|historico|relatorio)/.test(url)) {
       if (perfil === 'sem') return json({ detail: 'Sem acesso às metas' }, 403);
       return json(
-        relatorio(
+        resposta ?? relatorio(
           perfil === 'editor'
             ? [linha('u-2', 'Comercial Teste', 18518), linha('u-3', 'Outra Comercial', 0)]
             : [linha('u-2', 'Comercial Teste', 18518)],
@@ -202,6 +206,66 @@ describe('Telas de metas (spec 021b)', () => {
     expect(within(outra).queryByText('Comissão de metas (mês)')).not.toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Comercial Teste' })).getByText('Comissão de metas (mês)')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Nova meta/ })).not.toBeInTheDocument();
+  });
+
+  it.each(['/metas/equipe', '/metas/historico', '/metas/relatorio'])(
+    'em %s o comercial vê seu realizado e mantém a pendência do colega na ficha',
+    async (caminho) => {
+      const conferencia = { corte: '2026-12-10', bloqueios: 1 };
+      abrir(caminho, 'comercial', relatorio([
+        { ...linha('u-3', 'Outra Comercial', 321), realizado: 2345678, justos_conferencia: { ...conferencia, valor_centavos: 21000 } },
+        { ...linha('u-2', 'Comercial Teste', 18518), justos_conferencia: { ...conferencia, valor_centavos: 15000 } },
+      ]));
+      const resumo = await screen.findByRole('region', { name: 'Resumo do período' });
+      expect(within(resumo).getByText('Seu realizado no período')).toBeInTheDocument();
+      expect(within(resumo).getByText('R$ 12.345,67')).toBeInTheDocument();
+      expect(within(resumo).getByText('Consulta até 10/12/2026.')).toBeInTheDocument();
+      const pendencias = screen.getByRole('region', { name: 'Pendências de conferência' });
+      expect(within(pendencias).getByText(/R\$ 150,00/)).toBeInTheDocument();
+      expect(within(pendencias).queryByText(/R\$ 210,00/)).not.toBeInTheDocument();
+      const outra = screen.getByRole('region', { name: 'Outra Comercial' });
+      expect(within(outra).getByRole('status')).toHaveTextContent('R$ 210,00');
+      expect(within(outra).getByText('R$ 23.456,78')).toBeInTheDocument();
+      expect(within(outra).getByText('R$ 3,21')).toBeInTheDocument();
+    },
+  );
+
+  it('omite o destaque do comercial quando só vem a linha de um colega', async () => {
+    abrir('/metas/equipe', 'comercial', relatorio([linha('u-3', 'Outra Comercial', null)]));
+    expect(await screen.findByRole('region', { name: 'Outra Comercial' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resumo do período' })).not.toBeInTheDocument();
+  });
+
+  it('mantém a meta e a edição da seguradora zerada, com o resultado fora da conta', async () => {
+    const propria = linha('u-2', 'Comercial Teste', 18518);
+    abrir('/metas', 'comercial', relatorio([{
+      ...propria,
+      seguradoras: propria.seguradoras.map((s) => ({ ...s, realizado: 0, percentual: '0', produtos: { auto: 0 } })),
+    }]));
+    const card = await screen.findByRole('region', { name: 'Comercial Teste' });
+    expect(within(card).getByText('Sem resultado neste relatório, fora da conta.')).toBeInTheDocument();
+    expect(within(card).getByText('Meta mensal').parentElement).toHaveTextContent('R$ 100.000,00');
+    expect(within(card).getByRole('button', { name: 'Editar meta Excelsior de Comercial Teste' })).toBeInTheDocument();
+    expect(within(card).queryByText(/R\$ 0,00/)).not.toBeInTheDocument();
+  });
+
+  it.each([['/metas/equipe', 'editor'], ['/metas', 'comercial']] as const)(
+    'em %s, mês fechado fica disponível para consulta', async (caminho, perfil) => {
+      abrir(caminho, perfil, { ...relatorio([linha('u-2', 'Comercial Teste', 18518)]), estado: 'Fechado' });
+      const card = await screen.findByRole('region', { name: 'Comercial Teste' });
+      expect(within(card).getByText('Meta mensal')).toBeInTheDocument();
+      expect(screen.getByText(/Só para consulta/)).toBeInTheDocument();
+      expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Registrar atividade' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Registrar' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('destaca a soma das linhas para o editor na equipe', async () => {
+    abrir('/metas/equipe', 'editor');
+    const resumo = await screen.findByRole('region', { name: 'Resumo do período' });
+    expect(within(resumo).getByText('Realizado da equipe no período')).toBeInTheDocument();
+    expect(within(resumo).getByText('R$ 24.691,34')).toBeInTheDocument();
   });
 
   it('erro ao salvar aparece dentro do modal', async () => {
