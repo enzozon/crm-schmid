@@ -1,0 +1,165 @@
+.metas-proposta {
+  width: min(100%, 1160px);
+  margin-inline: auto;
+}
+
+.metas-resumo {
+  display: grid;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.metas-realizado {
+  align-items: flex-start;
+  justify-content: center;
+  padding: 22px;
+}
+
+.metas-realizado h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.metas-valor {
+  container-type: inline-size;
+  width: 100%;
+  margin-block: 8px;
+}
+
+.metas-valor .peca-numero {
+  font-size: min(3.35rem, calc(154cqi / var(--metas-caracteres)));
+}
+
+.metas-realizado p,
+.metas-nota,
+.metas-leitura {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.metas-realizado .btn {
+  margin-top: 14px;
+}
+
+.metas-leitura {
+  margin-bottom: 14px;
+}
+
+.metas-subtitulo {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.metas-linhas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.metas-linha {
+  display: grid;
+  grid-template-columns: minmax(155px, 1fr) minmax(0, 2.7fr) auto;
+  align-items: start;
+  gap: 12px 20px;
+  border-top: 1px solid var(--border-subtle);
+  padding-block: 12px;
+}
+
+.metas-linha h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.metas-produto {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.metas-medidas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.metas-medidas-desafio {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.metas-medidas .badge {
+  align-self: flex-start;
+  font-size: 0.8125rem;
+}
+
+.metas-medidas .mp-metrica dd {
+  overflow-wrap: anywhere;
+}
+
+.metas-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px;
+}
+
+.metas-nota {
+  font-size: 0.875rem;
+  padding-block: 6px;
+}
+
+@media (max-width: 1080px) {
+  .metas-linha {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 700px) {
+  .metas-resumo {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .metas-realizado {
+    padding: 16px;
+  }
+
+  .metas-valor .peca-numero {
+    font-size: min(2.25rem, calc(154cqi / var(--metas-caracteres)));
+  }
+
+  .metas-medidas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  .metas-proposta .mp-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .metas-proposta .mp-toolbar .field {
+    min-width: 0;
+  }
+
+  .metas-proposta .mp-toolbar .field:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .metas-proposta :is(.btn, .input, .select, .crm-dialog button) {
+    min-height: 44px;
+  }
+
+  .metas-proposta :is(.input, .select) {
+    min-width: 0;
+  }
+}
+
+.metas-proposta .peca-decisoes .peca-glifo {
+  animation: none;
+}
