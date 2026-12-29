@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -756,7 +757,13 @@ def ler_na_aba[T](
     reservar_login: Callable[[], None] | None = None,
 ) -> T:
     """Roda o leitor na aba da seguradora (abre uma se faltar); o chamador detém a trava."""
+    from app.cadastros.drive_legados import FalhaDrive, _garantir_chrome
+
     host = _HOSTS[seguradora]
+    try:
+        _garantir_chrome()
+    except (FalhaDrive, OSError, subprocess.SubprocessError):
+        raise FalhaLista("navegador_indisponivel") from None
     ativou = _ativar_aba(host)
     with sync_playwright() as pw:
         try:

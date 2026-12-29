@@ -1,5 +1,6 @@
 import csv
 import os
+import subprocess
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,7 @@ from playwright.sync_api import Browser, Page
 from playwright.sync_api import Error as PlaywrightError
 
 from app import cli
-from app.cadastros import listas
+from app.cadastros import drive_legados, listas
 
 _TENANT = UUID(int=1)
 
@@ -963,6 +964,7 @@ def test_mapfre_lista_muito_menor_e_recusada(tmp_path: Path, coletar: MagicMock)
 def _cdp_falso(
     monkeypatch: pytest.MonkeyPatch, paginas: list[MagicMock]
 ) -> tuple[MagicMock, MagicMock, MagicMock]:
+    monkeypatch.setattr(drive_legados, "_cdp_no_ar", lambda: True)
     ctx = MagicMock()
     ctx.pages = paginas
     browser = MagicMock(spec=Browser)
@@ -984,6 +986,64 @@ def _nova_pagina(url: str) -> MagicMock:
     pg.url = url
     pg.locator.return_value.count.return_value = 0
     return pg
+
+
+@pytest.mark.parametrize("chrome_aberto", [False, True])
+def test_garante_chrome_antes_de_conectar(
+    monkeypatch: pytest.MonkeyPatch, chrome_aberto: bool
+) -> None:
+    aberta = _nova_pagina("https://portal.ezzeseguros.com.br/portal/#/home")
+    _cdp_falso(monkeypatch, [aberta])
+    ativar = MagicMock(return_value=False)
+    monkeypatch.setattr(listas, "_ativar_aba", ativar)
+    leitor = MagicMock(return_value=([], 4))
+    ordem = MagicMock()
+    sondar = MagicMock(side_effect=[True] if chrome_aberto else [False, True])
+    powershell = MagicMock()
+    ordem.attach_mock(sondar, "sondar")
+    ordem.attach_mock(powershell, "powershell")
+    ordem.attach_mock(ativar, "ativar")
+    monkeypatch.setattr(drive_legados, "_cdp_no_ar", sondar)
+    monkeypatch.setattr(subprocess, "run", powershell)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+
+    assert listas.ler_na_aba("ezze", leitor) == ([], 4)
+
+    etapas = ["sondar"] if chrome_aberto else ["sondar", "powershell", "sondar"]
+    assert [evento[0] for evento in ordem.mock_calls] == [*etapas, "ativar"]
+    if not chrome_aberto:
+        assert powershell.call_args.args[0][0] == "powershell.exe"
+    leitor.assert_called_once_with(aberta)
+
+
+@pytest.mark.parametrize("erro", [drive_legados.FalhaDrive, OSError, subprocess.SubprocessError])
+def test_falha_ao_garantir_chrome_impede_conexao(
+    monkeypatch: pytest.MonkeyPatch, erro: type[Exception]
+) -> None:
+    garantir = MagicMock(side_effect=erro("falha simulada"))
+    monkeypatch.setattr(drive_legados, "_garantir_chrome", garantir)
+    ativar = MagicMock()
+    monkeypatch.setattr(listas, "_ativar_aba", ativar)
+    playwright = MagicMock()
+    monkeypatch.setattr(listas, "sync_playwright", playwright)
+    leitor = MagicMock()
+
+    with pytest.raises(listas.FalhaLista, match="^navegador_indisponivel$"):
+        listas.ler_na_aba("ezze", leitor)
+
+    garantir.assert_called_once_with()
+    ativar.assert_not_called()
+    playwright.assert_not_called()
+    leitor.assert_not_called()
+
+
+@pytest.mark.parametrize("unit", ["crm-leitura-portais.service", "crm-ezze-coleta.service"])
+def test_unit_de_leitura_tem_powershell_no_path(unit: str) -> None:
+    deploy = Path(__file__).resolve().parents[2] / "deploy" / "local"
+    prefixo = "Environment=PATH="
+    linhas = (deploy / unit).read_text().splitlines()
+    (path,) = [linha.removeprefix(prefixo) for linha in linhas if linha.startswith(prefixo)]
+    assert "/mnt/c/Windows/System32/WindowsPowerShell/v1.0" in path.split(":")
 
 
 def test_aba_aberta_nao_abre_outra(monkeypatch: pytest.MonkeyPatch) -> None:

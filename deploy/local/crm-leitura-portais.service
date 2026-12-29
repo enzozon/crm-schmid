@@ -11,6 +11,8 @@ Wants=crm-postgres.service
 Type=oneshot
 WorkingDirectory=@RAIZ@/current/backend
 Environment=PYTHONDONTWRITEBYTECODE=1
+# powershell.exe abre o Chrome dos robôs quando ele está fechado
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
 # as provas da Justos (spec 053) ficam em $CRM_RAIZ/justos-prova, a mesma pasta que o backup leva
 Environment="CRM_RAIZ=@RAIZ@"
 # MIGRATION_DATABASE_URL (crm_owner), CRM_TENANT, CRM_LEITURA_PORTAIS e TELEGRAM_*: nunca no repo

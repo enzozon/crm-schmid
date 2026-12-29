@@ -11,6 +11,8 @@ OnFailure=crm-ezze-gravar.service
 Type=oneshot
 WorkingDirectory=@RAIZ@/current/backend
 Environment=PYTHONDONTWRITEBYTECODE=1
+# powershell.exe abre o Chrome dos robôs quando ele está fechado
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
 # marca da rodada: o gravador só aceita pacote mais novo que ela
 ExecStartPre=/usr/bin/install -d -m 700 %h/.local/state/crm/ezze-coleta
 ExecStartPre=/usr/bin/touch %h/.local/state/crm/ezze-coleta/rodada
