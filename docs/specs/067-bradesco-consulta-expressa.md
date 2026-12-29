@@ -28,7 +28,7 @@ As duas com `tenant_id`, `ENABLE` e `FORCE` RLS, teste de isolamento. Permissõe
 - Mensal, **desligada ao nascer**; o gestor liga depois do ensaio.
 - Relê os meses cujo dia 1º ainda está dentro dos 180 dias, inclusive o corrente. A primeira coleta pega tudo o que a janela alcança.
 - Mês que já não cabe inteiro na janela **nunca é substituído**: vale a última leitura. `parcial` = `lida_de` depois do dia 1º, por causa da janela. Leitura parcial só entra se o mês ainda não tiver nenhuma; nunca substitui outra.
-- Releitura substitui o mês e mantém o anterior no histórico. Releitura que termina antes da vigente (`lida_ate` menor) é recusada: página antiga não apaga o fim do mês. Página recusada não grava nada. Data de Emissão fora do período pedido: recusa.
+- Releitura substitui o mês e mantém o anterior no histórico. Releitura que termina antes da vigente (`lida_ate` menor) é recusada: página antiga não apaga o fim do mês. Releitura sem nenhuma linha sobre mês que tem linhas também é recusada: portal com defeito pode responder vazio. Página recusada não grava nada. Data de Emissão fora do período pedido: recusa.
 - A janela conta de hoje (São Paulo): o mês cabe se o dia 1º for de até 180 dias atrás.
 - Gravação manual (parte 2): `bradesco-consulta-gravar <pagina.html> --tenant <id> --de <data> --ate <data> [--fora <código>]... [--dry-run]`. Os códigos fora vêm em `--fora` a cada gravação.
 - A página salva tem dado pessoal: ler e apagar; nunca vai para o repositório nem para log.

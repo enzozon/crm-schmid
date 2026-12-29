@@ -87,6 +87,15 @@ def gravar(
             raise Falha("fora_da_janela")
         if lida_ate < vigente.lida_ate:  # página antiga gravada depois apagaria o fim do mês
             raise Falha("leitura_antiga")
+        # portal com defeito também responde "Não existem registros"
+        if not consulta.linhas and conn.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM bradesco_consulta_linhas"
+                " WHERE tenant_id = :t AND leitura_id = :id)"
+            ),
+            {"t": tenant, "id": vigente.id},
+        ):
+            raise Falha("vazia_nao_substitui")
 
     resumo = {k: v if isinstance(v, int) else str(v) for k, v in asdict(consulta.resumo).items()}
     saida = {

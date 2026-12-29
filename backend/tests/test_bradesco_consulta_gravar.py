@@ -108,6 +108,18 @@ def test_codigo_fora_e_mes_sem_emissao(gravar: Any, owner_engine: Engine) -> Non
     assert [x[0] for x in leituras(owner_engine)] == ["2026-10", "2026-11"]
 
 
+def test_releitura_vazia_nao_apaga_producao(gravar: Any, owner_engine: Engine) -> None:
+    vazia = pagina(bloco(["Não existem registros"] + [""] * 12))
+    assert gravar(vazia)[0] == 0
+    assert gravar(vazia)[1]["substitui"] is True  # vazia sobre vazia continua valendo
+    assert gravar(html())[0] == 0
+    antes = leituras(owner_engine)
+    recusada(gravar(vazia, "--dry-run"), "vazia_nao_substitui")
+    recusada(gravar(vazia), "vazia_nao_substitui")
+    assert leituras(owner_engine) == antes
+    assert total_linhas(owner_engine) == 1
+
+
 def test_parcial_so_entra_em_mes_vazio(gravar: Any, owner_engine: Engine) -> None:
     meio = ("2026-11-10", "2026-11-30")
     assert gravar(html(), periodo=meio)[1]["parcial"] is True
@@ -175,6 +187,10 @@ def test_ensaio_confere_e_nao_grava(gravar: Any, owner_engine: Engine) -> None:
     codigo, saida = gravar(html(), "--dry-run")
     assert (codigo, saida["resultado"], saida["producao"]) == (0, "ensaio", "1000.00")
     assert leituras(owner_engine) == []
+    assert gravar(html())[0] == 0
+    antes = leituras(owner_engine)
+    assert gravar(html(), "--dry-run")[1]["substitui"] is True
+    assert leituras(owner_engine) == antes
 
 
 def test_dois_tenants_nao_se_misturam(gravar: Any, owner_engine: Engine) -> None:
