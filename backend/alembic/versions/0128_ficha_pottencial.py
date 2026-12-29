@@ -1,7 +1,7 @@
 """Ficha do cadastro assistido na Pottencial (spec 065)
 
-Revision ID: 0127
-Revises: 0125
+Revision ID: 0128
+Revises: 0127
 Create Date: 2026-12-28
 
 - cadastro_ficha_pottencial(uuid): os seis campos que o site da Pottencial pede, inclusive CPF e
@@ -18,8 +18,8 @@ from sqlalchemy import text
 
 from alembic import op, util
 
-revision = "0127"
-down_revision = "0125"
+revision = "0128"
+down_revision = "0127"
 branch_labels = None
 depends_on = None
 
@@ -100,7 +100,7 @@ def downgrade() -> None:
     )
     if com_dados and os.environ.get("CRM_PERMITIR_DOWNGRADE_COM_DADOS") != "1":
         raise RuntimeError(
-            "Downgrade da 0127 recusado: apagaria a auditoria de abrir_pottencial "
+            "Downgrade da 0128 recusado: apagaria a auditoria de abrir_pottencial "
             "(CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 para confirmar)"
         )
     op.execute("DROP FUNCTION public.cadastro_ficha_pottencial(uuid)")

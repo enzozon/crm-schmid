@@ -18,7 +18,7 @@ confere e avança cada passo.
 6. O preenchimento roda no Chrome da pessoa, porque o reCAPTCHA do site barra navegador automatizado.
 
 ## Modelo de dados
-Nenhuma tabela nova. Migração 0127: função `cadastro_ficha_pottencial(uuid)` e ação de auditoria
+Nenhuma tabela nova. Migração 0128: função `cadastro_ficha_pottencial(uuid)` e ação de auditoria
 `abrir_pottencial`. Reversível; a descida apaga essa auditoria e pede confirmação.
 
 ## Contrato da API
