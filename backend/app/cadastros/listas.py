@@ -1,5 +1,6 @@
 """Coleta listas no Chrome dedicado, só leitura."""
 
+import asyncio
 import csv
 import hashlib
 import json
@@ -20,7 +21,7 @@ from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.base_corretores.normalizacao import normalizar_documento, normalizar_nome
-from app.cadastros import leitura_arquivo
+from app.cadastros import codigo_email, leitura_arquivo
 from app.cadastros.leitura_arquivo import _CAB as _CAB
 from app.cadastros.leitura_arquivo import _PASTA
 from app.cadastros.leitura_arquivo import Coleta as Coleta
@@ -61,6 +62,9 @@ _CAPTCHA_VISIVEL = (
 )
 _FORMULARIO = f"form:visible:has({CAMPO_SENHA})"
 _USUARIO = 'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
+# e-mail fica fora; a senha na tela diz que ainda é o login
+_CAMPO_CODIGO = 'input:is([type="text"],[type="tel"],[type="number"],:not([type])):enabled:visible'
+_BOTAO_ENVIO = ':is(button:is([type="submit"], :not([type])), input[type="submit"]):visible'
 _AUTOFILL = "e => e.matches(':-webkit-autofill')"
 _PREENCHIDO = f":scope:has({_USUARIO}:-webkit-autofill):has({CAMPO_SENHA}:-webkit-autofill)"
 
@@ -119,6 +123,108 @@ def _conferir_campos(*quantidades: int) -> None:
         raise FalhaLista("login_campo_vazio")
 
 
+def _origem(url: str) -> tuple[str, str]:
+    partes = urlsplit(url)
+    return partes.scheme, partes.netloc
+
+
+def _conferir_tela_codigo(url: str, origem: tuple[str, str], captcha: int, *unicos: int) -> None:
+    if captcha:
+        raise FalhaLista("login_captcha")
+    if _origem(url) != origem or any(quantidade != 1 for quantidade in unicos):
+        raise FalhaLista("login_codigo")
+
+
+def _conferir_depois_do_codigo(
+    url: str, origem: tuple[str, str], captcha: int, texto: str, senhas: int
+) -> None:
+    _conferir_tela_codigo(url, origem, captcha)
+    _conferir_desafio_login(0, texto)
+    if sem_login(url) or senhas:
+        raise FalhaLista("login_codigo")
+
+
+def _digitar_codigo(pagina: Page, canal: codigo_email.CanalCodigo) -> str | None:
+    """Uma tentativa: o motivo da falha, com o campo limpo, ou None. O motivo é devolvido, e não
+    levantado aqui, porque o erro do Playwright cita o valor digitado e iria junto no contexto."""
+    origem = ("https", _HOSTS["justos"])
+    campo = pagina.locator(_CAMPO_CODIGO)
+    captcha = pagina.locator(_CAPTCHA_VISIVEL)
+    senha = pagina.locator(CAMPO_SENHA)
+
+    def conferir() -> None:
+        _conferir_tela_codigo(pagina.url, origem, captcha.count(), campo.count())
+        if senha.count():
+            raise FalhaLista("login_codigo")
+
+    motivo: str | None = "login_codigo"
+    try:
+        conferir()
+        if codigo := canal.ler():
+            conferir()  # a espera pode ter durado minutos
+            campo.fill(codigo)
+            campo.press("Enter")
+            pagina.wait_for_timeout(10000)
+            _conferir_depois_do_codigo(
+                pagina.url, origem, captcha.count(),
+                pagina.locator("body").inner_text(), senha.count(),
+            )  # fmt: skip
+            motivo = None
+    except FalhaLista as falha:
+        motivo = str(falha)
+    except PlaywrightError:
+        pass
+    finally:
+        if motivo:
+            with suppress(PlaywrightError):
+                for sobra in campo.all():
+                    sobra.fill("", timeout=3000)
+    return motivo
+
+
+async def _digitar_codigo_youse(
+    pagina: PaginaAsync, portal: str, canal: codigo_email.CanalCodigo
+) -> str | None:
+    """_digitar_codigo na API assíncrona, com o clique no botão, como no login da Youse."""
+    origem = _origem(portal)
+    campo = pagina.locator(_CAMPO_CODIGO)
+    captcha = pagina.locator(_CAPTCHA_VISIVEL)
+    senha = pagina.locator(CAMPO_SENHA)
+    botao = pagina.locator(f"form:visible:has({_CAMPO_CODIGO}) {_BOTAO_ENVIO}")
+
+    async def conferir() -> None:
+        _conferir_tela_codigo(
+            pagina.url, origem, await captcha.count(), await campo.count(), await botao.count()
+        )
+        if await senha.count():
+            raise FalhaLista("login_codigo")
+
+    motivo: str | None = "login_codigo"
+    try:
+        await conferir()
+        # em thread: a página segue respondendo enquanto o pai lê a caixa
+        if codigo := await asyncio.to_thread(canal.ler):
+            await conferir()
+            await campo.fill(codigo)
+            await botao.click(timeout=3000)
+            await pagina.wait_for_timeout(10000)
+            _conferir_depois_do_codigo(
+                pagina.url, origem, await captcha.count(),
+                await pagina.locator("body").inner_text(), await senha.count(),
+            )  # fmt: skip
+            motivo = None
+    except FalhaLista as falha:
+        motivo = str(falha)
+    except PlaywrightError:
+        pass
+    finally:
+        if motivo:
+            with suppress(PlaywrightError):
+                for sobra in await campo.all():
+                    await sobra.fill("", timeout=3000)
+    return motivo
+
+
 def entrar(pagina: Page) -> None:
     """Envia só o que o Chrome preencheu (spec 043, regra 4)."""
     formulario = pagina.locator(_FORMULARIO)
@@ -140,9 +246,16 @@ def entrar(pagina: Page) -> None:
     if not usuario_ok or not senha.evaluate(_AUTOFILL):
         raise FalhaLista("login_campo_vazio")
     preenchido = ":scope" if com_mascara else _PREENCHIDO
+    if canal := codigo_email.canal:
+        canal.marcar()
     formulario.locator(f"{preenchido} {CAMPO_SENHA}:-webkit-autofill").press("Enter")
     pagina.wait_for_timeout(10000)
-    _conferir_desafio_login(0, pagina.locator("body").inner_text())
+    texto = pagina.locator("body").inner_text()
+    if canal and motivo_login(texto) == "login_codigo":
+        if motivo := _digitar_codigo(pagina, canal):
+            raise FalhaLista(motivo)
+        return
+    _conferir_desafio_login(0, texto)
     try:
         _sessao(pagina)
     except FalhaLista:
@@ -178,15 +291,19 @@ async def entrar_youse(
     await conferir_desafio()
     if not await usuario.evaluate(_AUTOFILL) or not await senha.evaluate(_AUTOFILL):
         raise FalhaLista("login_campo_vazio")
-    botao = formulario.locator(
-        f'{_PREENCHIDO} :is(button:is([type="submit"], :not([type])), input[type="submit"]):visible'
-    )
+    botao = formulario.locator(f"{_PREENCHIDO} {_BOTAO_ENVIO}")
     if await botao.count() != 1:
         raise FalhaLista("login_recusado")
     reservar_login()
+    if canal := codigo_email.canal:
+        await asyncio.to_thread(canal.marcar)
     await botao.click(timeout=3000)
     await pagina.wait_for_timeout(10000)
     conferir_origem()
+    if canal and motivo_login(await pagina.locator("body").inner_text()) == "login_codigo":
+        if motivo := await _digitar_codigo_youse(pagina, portal, canal):
+            raise FalhaLista(motivo)
+        return
     await conferir_desafio()
     if sem_login(pagina.url) or await pagina.locator(CAMPO_SENHA).count():
         raise FalhaLista("login_recusado")
@@ -747,6 +864,24 @@ def _ler[T](
 def coletar(seguradora: str, *, reservar_login: Callable[[], None] | None = None) -> Coleta:
     """login: com a sessão caída, tenta uma vez o login pelo preenchimento do Chrome."""
     return ler_na_aba(seguradora, LEITORES[seguradora], reservar_login=reservar_login)
+
+
+def entrar_na_aba(seguradora: str, reservar_login: Callable[[], None]) -> None:
+    """Só o login, sem ler nada: a sessão vencida no servidor só aparece indo à tela de login."""
+    conferir = True
+
+    def reservar() -> None:
+        nonlocal conferir
+        conferir = False
+        reservar_login()
+
+    def leitor(_: Page) -> None:
+        nonlocal conferir
+        if conferir:
+            conferir = False
+            raise FalhaLista("navegador_sem_login")
+
+    ler_na_aba(seguradora, leitor, reservar_login=reservar)
 
 
 def ler_na_aba[T](

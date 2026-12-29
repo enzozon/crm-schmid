@@ -1,4 +1,8 @@
-"""Leitura de código em uma caixa IMAP, com prazo absoluto de monotonic()."""
+"""Leitura de código em uma caixa IMAP, com prazo absoluto de monotonic().
+
+O processo pai, dono da credencial, usa AtendenteCodigo; o filho do navegador usa CanalCodigo. O
+filho pede por um pipe próprio e recebe a resposta só pelo stdin.
+"""
 
 import imaplib
 import io
@@ -6,12 +10,14 @@ import json
 import math
 import os
 import re
+import select
 import socket
 import ssl
 import stat
+import subprocess
 from collections.abc import Buffer, Callable, Iterator, Sequence
 from concurrent.futures import Future
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email import policy
@@ -23,8 +29,14 @@ from functools import wraps
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
-from typing import Any
+from typing import Any, Self
 
+# Sem este arquivo o leitor fica desligado, e quem chama segue como se ele não existisse.
+CONFIGURACAO = Path.home() / ".config/secrets/crm-login-codigo.json"
+PORTAIS = frozenset({"justos", "youse"})
+TETO_S = 180.0  # da marcação à leitura, com as conexões
+_MARCAR, _LER = b"M", b"L"
+_CODIGO_DIGITAVEL = re.compile(r"[!-~](?:[ -~]{0,30}[!-~])?")
 _MESES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 _TOKEN_AUTH = re.compile(r'"(?:[^"\\]|\\.)*"|[();=]|[^\s"();=]+')
 _DOMINIO = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
@@ -425,3 +437,111 @@ class LeitorCodigoEmail:
                     _restante(self._prazo)
                     return codigo
                 sleep(min(1, _restante(self._prazo)))
+
+
+def ligado() -> bool:
+    return os.path.exists(CONFIGURACAO)
+
+
+class AtendenteCodigo:
+    """Lado do pai: atende um filho, uma vez. Desligado, o filho sobe com o stdin fechado.
+
+    O código sai daqui só para o stdin do filho: nunca vai a argumento, ambiente ou arquivo."""
+
+    def __init__(self, portal: str | None, limite: float) -> None:
+        self.argumentos: list[str] = []
+        self.stdin = subprocess.DEVNULL
+        self.fds: tuple[int, ...] = ()
+        self._portal = portal
+        self._limite = limite
+        self._abertos: set[int] = set()
+        if portal not in PORTAIS or not ligado():
+            return
+        self.stdin, self._respostas = os.pipe()
+        self._pedidos, pedido = os.pipe()
+        self._abertos = {self.stdin, self._respostas, self._pedidos, pedido}
+        self.fds = (pedido,)
+        self.argumentos = ["--codigo-fd", str(pedido)]
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._fechar(*self._abertos)
+
+    def _fechar(self, *fds: int) -> None:
+        for fd in fds:
+            self._abertos.discard(fd)
+            os.close(fd)
+
+    def _pedido(self) -> bytes:
+        """Vazio quando o filho saiu ou o limite passou."""
+        espera = max(0.0, self._limite - monotonic())
+        prontos, _, _ = select.select(
+            [self._pedidos], [], [], None if math.isinf(espera) else espera
+        )
+        return os.read(self._pedidos, 1) if prontos else b""
+
+    def _responder(self, texto: str) -> None:
+        with suppress(BrokenPipeError):  # o filho saiu
+            os.write(self._respostas, f"{texto}\n".encode("ascii"))
+
+    def atender(self) -> None:
+        """Chamar logo depois de abrir o filho; volta quando ele não precisa mais do leitor."""
+        if not self._abertos or self._portal is None:
+            return
+        self._fechar(self.stdin, *self.fds)  # as pontas do filho: sem elas o fim dele aparece
+        leitor: LeitorCodigoEmail | None = None
+        marca: MarcaEmail | None = None
+        try:
+            while pedido := self._pedido():
+                codigo = ""
+                with suppress(ErroCodigoEmail):
+                    if pedido == _MARCAR and leitor is None:
+                        prazo = min(monotonic() + TETO_S, self._limite)
+                        leitor = LeitorCodigoEmail(CONFIGURACAO, self._portal, prazo)
+                        marca = leitor.marcar()
+                    elif pedido == _LER and leitor is not None and marca is not None:
+                        lido = leitor.ler(marca)
+                        codigo = lido if _CODIGO_DIGITAVEL.fullmatch(lido) else ""
+                self._responder(codigo)
+                if pedido != _MARCAR:
+                    return
+        finally:
+            self._fechar(*self._abertos)  # solta o filho que ainda espera resposta
+
+
+class CanalCodigo:
+    """Lado do filho. Resposta vazia é falha: quem chama para com login_codigo."""
+
+    def __init__(self, pedidos: int) -> None:
+        os.set_inheritable(pedidos, False)
+        self._pedidos = pedidos
+        # Um processo que o navegador abra não pode herdar o stdin e consumir o código.
+        self._respostas = os.fdopen(os.dup(0), "rb")
+        nulo = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(nulo, 0)
+        os.close(nulo)
+
+    def _pedir(self, pedido: bytes) -> str:
+        try:
+            os.write(self._pedidos, pedido)
+            return self._respostas.readline(64).decode("ascii").removesuffix("\n")
+        except (OSError, ValueError):
+            return ""
+
+    def marcar(self) -> None:
+        """Imediatamente antes do envio do login. Sem marca, só a leitura falha."""
+        self._pedir(_MARCAR)
+
+    def ler(self) -> str:
+        return self._pedir(_LER)
+
+
+# O canal deste processo, se ele for um filho com login reservado e o leitor estiver ligado.
+canal: CanalCodigo | None = None
+
+
+def abrir_canal(pedidos: int | None) -> None:
+    global canal
+    canal = None if pedidos is None else CanalCodigo(pedidos)
