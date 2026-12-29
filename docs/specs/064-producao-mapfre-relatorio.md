@@ -24,7 +24,7 @@ Mostrar ao gestor a produção mensal da MAPFRE por corretora. O portal nega a t
 
 ### Corretora
 9. A chave é o **código**, nunca o nome: há código que troca de nome entre meses, e o nome vem cortado em 30 letras. Nome diferente do último publicado para o código gera aviso.
-10. A corretora é achada pelo código em `vinculos_seguradora` e, depois, em `aliases_seguradora` com revisão `auto` ou `aprovado` (seguradora `mapfre`), ignorando anonimizados. Código gerado (`nome-…`) não serve de chave.
+10. A corretora é achada pelo código em `vinculos_seguradora` e, depois, em `aliases_seguradora` com revisão `auto` ou `aprovado` (seguradora `mapfre`), ignorando anonimizados. Código gerado (`nome-…`) não serve de chave. O código exato tem prioridade. Sem código exato, compare sem os zeros à esquerda e aceite apenas se houver uma única corretora entre vínculos e aliases elegíveis. No mesmo relatório, códigos que só diferem nos zeros à esquerda ficam em linhas separadas e geram aviso.
 11. A ligação é resolvida **na consulta**: ligar um código uma vez vale para todos os meses já enviados.
 12. Código sem corretora, ou com mais de uma, conta no total e aparece em "Ainda sem corretora no CRM", com atalho para ligar na Base de Corretores. O envio não cria corretora nem vínculo.
 
