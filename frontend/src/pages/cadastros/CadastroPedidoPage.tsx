@@ -36,6 +36,7 @@ import {
   rotuloTipoDocumento,
   formatarTamanhoDocumento,
 } from './AnexarDocumentoDialog';
+import { BotaoPottencial } from './BotaoPottencial';
 import { ConferenciaIA } from './ConferenciaIA';
 import type { Correcao } from './FaltasRobo';
 import { MetlifeFluxo } from './MetlifeFluxo';
@@ -43,6 +44,7 @@ import { RoboExcelsior, useRobosPedido, type SeguradoraRobo } from './RoboExcels
 
 const ROBOS: ReadonlySet<string> = new Set(['excelsior', 'mapfre', 'suhai', 'bradesco', 'zurich', 'youse']);
 const SEM_SOCIOS: SocioResumo[] = [];
+const ENCERRADOS: ReadonlySet<string> = new Set(['enviado', 'envio_indeterminado', 'concluido', 'recusado', 'cancelado']);
 // spec 028, regra 12: o que a sondagem diária viu no "Seja um corretor" (na fase assistida, só o selo)
 const SONDAGEM: Record<'em_andamento' | 'ja_cadastrado' | 'livre' | 'falhou', string> = {
   em_andamento: 'cadastro em andamento',
@@ -1182,6 +1184,10 @@ function ParCard({
           gestor={gestor}
           onUnauthorized={onUnauthorized}
         />
+      ) : null}
+
+      {par.seguradora === 'pottencial' && !enviadoPorFora && !ENCERRADOS.has(par.status) ? (
+        <BotaoPottencial parId={par.id} onUnauthorized={onUnauthorized} />
       ) : null}
 
       {podeEditar && ROBOS.has(par.seguradora) && !enviadoPorFora ? (

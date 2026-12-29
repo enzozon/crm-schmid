@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as echarts from 'echarts/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VisaoGeralRitmo } from './VisaoGeralRitmo';
 import { App } from '../../App';
 import {
   ADMIN_ME,
@@ -81,6 +82,82 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
     );
   });
 
+  it('permite tentar novamente após erro nas referências', async () => {
+    window.history.replaceState(null, '', '/producao/bradesco');
+    let falhar = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.endsWith('/producao/referencias')) {
+        return falhar ? jsonResponse({}, 500) : jsonResponse(REFERENCIAS_VAZIAS);
+      }
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+    const retry = await screen.findByRole('button', { name: 'Tentar novamente' });
+    expect(screen.queryByText('Nenhuma produção importada')).toBeNull();
+    falhar = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText('Nenhuma produção importada')).toBeVisible();
+  });
+
+  it.each([GESTOR_ME, COMERCIAL_ME])('separa produção e ritmo para $papel no mês', async (me) => {
+    window.history.replaceState(null, '', '/producao/bradesco?periodo=mes');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) return jsonResponse(me);
+      if (url.endsWith('/producao/referencias')) return jsonResponse(REFERENCIAS_ATIVAS);
+      if (url.includes('/producao/evolucao')) return jsonResponse(EVOLUCAO_FIXTURE);
+      if (url.includes('/producao/visao-geral')) return jsonResponse({
+        ...VISAO_GERAL_FIXTURE,
+        escopo: me.papel === 'comercial' ? 'carteira' : 'grupo',
+        ritmo_meta: {
+          referencia: '2026-11-25', dias_uteis_mes: 20, dias_uteis_ate_ref: 17, dias_uteis_restantes: 3,
+          linhas: [{ produto: 'total', realizado: 480000, objetivo: 500000, pct_atingido: 96,
+            esperado: 425000, diferenca: 55000, diferenca_pct: 12.94, selo: 'a_frente',
+            falta_por_dia: 6666.67, semanas: [] }],
+        },
+        insights: [{codigo: 'top5', icone: 'grafico', texto: 'As cinco maiores concentram 90% do PEL positivo'}],
+      });
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+    const ritmo = await screen.findByRole('region', { name: 'Ritmo da meta no mês' });
+    const resumo = screen.getByLabelText('Resultado principal da produção');
+    const indicadores = screen.getByLabelText('Indicadores principais');
+    expect(resumo.nextElementSibling).toBe(indicadores);
+    expect(indicadores.nextElementSibling).toBe(ritmo);
+    expect(ritmo.parentElement).toHaveClass('vg');
+    expect(ritmo.nextElementSibling).toContainElement(screen.getByLabelText('Corretoras que pedem atenção'));
+    const blocos = [
+      'Corretoras que pedem atenção', 'Mix por produto', 'Ranking de corretoras',
+      'Evolução mensal · prêmio aceito', 'Destaques',
+    ].map((name) => screen.getByRole('region', { name }));
+    blocos.forEach((bloco, i) => {
+      const seguinte = blocos[i + 1];
+      if (seguinte) expect(bloco.compareDocumentPosition(seguinte)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(resumo).not.toHaveTextContent(/meta|objetivo/i);
+    expect(indicadores).not.toHaveTextContent(/meta|objetivo/i);
+    expect(ritmo).toHaveTextContent('96,0%');
+    expect(screen.getByText(/As cinco maiores concentram/)).toHaveTextContent('da produção líquida positiva');
+    if (me.papel === 'comercial') {
+      expect(ritmo).toHaveTextContent('grupo inteiro no mês');
+      expect(ritmo).toHaveTextContent('Objetivo publicado · Mês · sua carteira');
+    } else {
+      expect(ritmo).not.toHaveTextContent('Objetivo publicado');
+    }
+  });
+
+  it('mostra o percentual publicado mesmo sem objetivo em reais', () => {
+    render(<VisaoGeralRitmo ritmo={null} outroRecorte={false} recorte="Ano" mostrarObjetivo
+      objetivo={null} percentual={{ valor: 87.5, fonte: 'bi_xlsx' }} />);
+    const bloco = screen.getByRole('region', { name: 'Ritmo da meta no mês' });
+    expect(bloco).toHaveTextContent('87,5% atingido');
+    expect(bloco).toHaveTextContent('BI');
+    expect(bloco).not.toHaveTextContent('R$');
+  });
+
   it('trata cenário só PA (sem Mapa/BI): mostra aviso e métricas PEL como traço sem usar PA como PEL', async () => {
     window.history.replaceState(null, '', '/producao/bradesco');
 
@@ -97,12 +174,11 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
 
     expect(
       await screen.findByText(
-        /Evolução e parcelas de prêmio aceito seguem disponíveis/i,
+        /evolução e prêmio aceito seguem disponíveis/i,
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getAllByText(/Produção \(Mapa\/BI\) não importada para esta data/i).length,
-    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Não há meta mensal do grupo para esta referência.')).toBeVisible();
+    expect(within(screen.getByLabelText('Resultado principal da produção')).getByText('Fora da conta')).toBeVisible();
     expect(
       within(screen.getByLabelText('Indicadores principais')).getByText('R$ 210 mil'),
     ).toBeInTheDocument();
@@ -150,7 +226,7 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
       await screen.findByRole('heading', { name: 'Visão geral da produção' }),
     ).toBeInTheDocument();
     // % Real/Obj publicado (115,4%) sem recálculo
-    expect(screen.getByText('115,4%')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Ritmo da meta no mês' })).getByText('115,4% atingido')).toBeInTheDocument();
     // Rótulo BI em KPI complementado pelo BI (Itens)
     expect(screen.getByText('BI')).toBeInTheDocument();
     // Nunca expõe segurado na Visão geral
@@ -180,7 +256,7 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
     });
 
     // Drill-down na tabela Pede atenção abre a Ficha da corretora
-    fireEvent.click(screen.getByRole('button', { name: 'Gama Corretora Fictícia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir ficha de Gama Corretora Fictícia' }));
     expect(
       await screen.findByRole('heading', { name: 'Gama Corretora Fictícia' }),
     ).toBeInTheDocument();
@@ -265,22 +341,20 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'Visão geral da produção' });
 
-    const paretoEl = screen.getByRole('img', { name: 'Gráfico de Pareto da concentração da produção' });
-    const heatmapEl = screen.getByRole('img', { name: 'Mapa de calor de corretoras por produto' });
-    const treemapEl = screen.getByRole('img', { name: 'Treemap de composição por produto e corretora' });
-
-    // o gráfico nasce num efeito, depois do título aparecer
-    const [paretoChart, heatmapChart, treemapChart] = await waitFor(() =>
-      [paretoEl, heatmapEl, treemapEl].map((el) => {
-        const grafico = echarts.getInstanceByDom(el);
-        if (!grafico) throw new Error('gráfico ainda não montado');
-        return grafico;
-      }),
-    );
-
-    const paretoFmt = (paretoChart!.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
-    const heatmapFmt = (heatmapChart!.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
-    const treemapFmt = (treemapChart!.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+    async function abrirAnalise(botao: RegExp, grafico: string) {
+      const abrir = screen.getByRole('button', { name: botao });
+      expect(abrir).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(abrir);
+      const el = await screen.findByRole('img', { name: grafico });
+      return waitFor(() => {
+        const chart = echarts.getInstanceByDom(el);
+        if (!chart) throw new Error('gráfico ainda não montado');
+        return (chart.getOption().tooltip as Array<{ formatter: (p: unknown) => string }>)[0]!.formatter;
+      });
+    }
+    const paretoFmt = await abrirAnalise(/Concentração/, 'Gráfico de Pareto da concentração da produção');
+    const heatmapFmt = await abrirAnalise(/Mapa de calor/, 'Mapa de calor de corretoras por produto');
+    const treemapFmt = await abrirAnalise(/Composição por produto/, 'Treemap de composição por produto e corretora');
 
     const host = document.createElement('div');
     host.innerHTML = [
@@ -329,7 +403,7 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
     expect(screen.getByRole('button', { name: 'Mês' })).toHaveAttribute('aria-pressed', 'true');
     const visoes = () => urls.filter((u) => u.pathname.endsWith('/producao/visao-geral'));
     expect(visoes()[0]?.searchParams.get('periodo')).toBe('mes');
-    expect(screen.getByText('Gama Corretora Fictícia (Bradesco: VIXLOG COR)')).toBeInTheDocument();
+    expect(screen.getByText(/No Bradesco: VIXLOG COR/)).toBeInTheDocument();
 
     // Troca para Ano -> atualiza URL com pushState
     fireEvent.click(screen.getByRole('button', { name: 'Acumulado do ano' }));
