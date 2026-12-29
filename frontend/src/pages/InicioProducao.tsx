@@ -6,7 +6,7 @@ import type { components } from '../api/schema';
 import { Numero } from '../components/comum/Numero';
 import { BarraValor } from '../components/producao/conferencia/BarraValor';
 import {
-  centavos, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
+  centavos, frase, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
 } from '../components/producao/conferencia/textos';
 import { Link } from '../router';
 import { lerConfiguracao } from './metas/api';
@@ -76,6 +76,35 @@ export function ProducaoEmpresa() {
     : undefined;
   const falta = meta ? Math.max(meta.objetivo - meta.realizado, 0) : 0;
 
+  const alertasVisao = Array.isArray(visao?.alertas) ? visao.alertas : [];
+  // Cada corretora conta uma vez, mesmo com queda e produção negativa.
+  const comAlerta = new Set(alertasVisao.map((a) =>
+    a.corretor_id ?? (a.nome === 'Corretora não vinculada' ? a.chave_origem : a.nome))).size;
+  // O PEL e o Prêmio Aceito têm cortes próprios, que podem não ser o mês do título.
+  const periodos: { mes: string; texto: string }[] = [];
+  if (visao?.referencia && alertasVisao.some((a) => a.tipo === 'producao_negativa')) {
+    periodos.push({ mes: visao.referencia.slice(0, 7), texto: `produção negativa até ${diaMes(visao.referencia)}` });
+  }
+  if (visao?.competencia_pa && alertasVisao.some((a) => a.tipo === 'queda_premio_aceito')) {
+    periodos.push({ mes: visao.competencia_pa.slice(0, 7), texto: `queda de prêmio em ${nomeDoMes(visao.competencia_pa)}` });
+  }
+  const outroPeriodo = periodos.some((p) => p.mes !== mes.slice(0, 7));
+  const temSelo = meta?.selo && meta.selo !== 'sem_base';
+  const temPct = meta && Number.isFinite(meta.pct_atingido) && meta.objetivo > 0;
+  const temDiferenca =
+    meta &&
+    ritmo &&
+    Number.isFinite(ritmo.dias_uteis_ate_ref) &&
+    ritmo.dias_uteis_ate_ref > 0 &&
+    Number.isFinite(meta.diferenca);
+  const temPorDia =
+    meta &&
+    ritmo &&
+    meta.falta_por_dia != null &&
+    Number.isFinite(meta.falta_por_dia) &&
+    Number.isFinite(ritmo.dias_uteis_restantes) &&
+    ritmo.dias_uteis_restantes > 0;
+
   return (
     <MotionConfig reducedMotion="user">
       <Quadro>
@@ -86,35 +115,92 @@ export function ProducaoEmpresa() {
             : <p className="inicio-valor"><Numero texto={reais(total)} /></p>}
           <p className="inicio-nota">Mês em andamento, somando o que já foi lido de cada seguradora.</p>
           {meta && ritmo ? (
-            <p className="inicio-meta">
+            <div className="inicio-meta">
+              {temSelo || temPct ? (
+                <div className="inicio-meta-topo">
+                  {temSelo ? (
+                    <span
+                      className="inicio-selo"
+                      data-tom={meta.selo === 'atras' ? 'ruim' : 'ok'}
+                    >
+                      {meta.selo === 'meta_atingida'
+                        ? 'Meta atingida'
+                        : meta.selo === 'a_frente'
+                          ? 'À frente do esperado'
+                          : 'Atrás do esperado'}
+                    </span>
+                  ) : null}
+                  {temPct ? (
+                    <span className="inicio-selo">
+                      {Number(meta.pct_atingido).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% atingido
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
               <strong>{falta > 0 ? `Faltam ${reais(Math.round(falta * 100))}` : 'Meta atingida'}</strong>
               <span>
                 meta do Bradesco, de {reais(Math.round(meta.objetivo * 100))}, até {diaMes(ritmo.referencia)}
               </span>
-            </p>
+              {falta > 0 && (temDiferenca || temPorDia) ? (
+                <p className="inicio-ritmo-detalhe">
+                  {temDiferenca
+                    ? `${meta.diferenca >= 0 ? 'À frente' : 'Atrás'} em ${reais(Math.round(Math.abs(meta.diferenca) * 100))}. `
+                    : null}
+                  {temPorDia
+                    ? `Precisa de ${reais(Math.round(meta.falta_por_dia! * 100))} por dia útil (${ritmo.dias_uteis_restantes} ${ritmo.dias_uteis_restantes === 1 ? 'dia útil restante' : 'dias úteis restantes'}).`
+                    : null}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {alertasVisao.length > 0 ? (
+            <div className="inicio-atencao">
+              <p>
+                <strong>
+                  {comAlerta} {comAlerta === 1 ? 'corretora pede' : 'corretoras pedem'} atenção
+                </strong>{' '}
+                no Bradesco (queda ou produção negativa).
+                {outroPeriodo ? ` Períodos: ${periodos.map((p) => p.texto).join(' · ')}.` : null}
+              </p>
+              <Link to="/producao/bradesco">Ver no Bradesco</Link>
+            </div>
           ) : null}
         </div>
         <div>
           <BarraValor seguradoras={contam} />
-          {contam.length > 0 ? (
+          {contam.length > 0 || fora.length > 0 ? (
             <ul className="inicio-lista">
               {contam.map((s: Seguradora) => {
                 const valor = centavos(s.valor)!;
+                const diferenca = s.estado === 'nao_bate' ? ` · ${frase(s)}` : '';
                 return (
                   <li key={s.seguradora} data-tom={TOM[s.estado] ?? 'espera'}>
                     <i aria-hidden="true" />
                     <strong>{s.nome}</strong>
                     <b>{reais(valor)}</b>
-                    <small>{SITUACAO[s.estado] ?? 'Falta conferir'}{s.dados_ate ? `, dados até ${diaMes(s.dados_ate)}` : ', sem data'}</small>
+                    <small>{SITUACAO[s.estado] ?? 'Falta conferir'}{diferenca}{s.dados_ate ? `, dados até ${diaMes(s.dados_ate)}` : ', sem data'}</small>
                   </li>
                 );
               })}
+              {fora.map((s: Seguradora) => (
+                <li key={s.seguradora} data-tom="fora">
+                  <i aria-hidden="true" />
+                  <strong>{s.nome}</strong>
+                  <b>sem leitura</b>
+                  <small>Sem leitura neste mês</small>
+                </li>
+              ))}
             </ul>
           ) : null}
           {fora.length > 0 ? (
             <p className="inicio-nota">Fora da conta: {fora.map((s) => s.nome).join(', ')}.</p>
           ) : null}
-          <Link to="/producao/conferencia" className="inicio-link">Abrir a conferência</Link>
+          <div className="inicio-links-linha">
+            <Link to="/producao/conferencia" className="inicio-link">Abrir a conferência</Link>
+            {meta ? (
+              <Link to="/producao/bradesco" className="inicio-link">Ver ritmo e ranking</Link>
+            ) : null}
+          </div>
         </div>
       </Quadro>
     </MotionConfig>
