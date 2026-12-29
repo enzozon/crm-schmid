@@ -8,6 +8,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from threading import Thread
 from typing import Any
@@ -20,9 +21,9 @@ if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app import cli
-from app.ezze import cotador
+from app.ezze import cotador, rotas
 from app.ezze.gravar import _travar
-from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
+from tests.conftest import criar_inquilino, criar_sessao, criar_usuario, logar, novo_cliente
 from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, inserir_corretor
 from tests.test_ezze_producao_api import ap, inserir_coleta
@@ -407,3 +408,156 @@ def test_comando_sem_banco_tenant_ou_arquivo(
     assert cli.main(["ezze-cotador-gravar", str(falta), "--tenant", str(tenant)]) == 1
     assert json.loads(capsys.readouterr().out)["motivo"] == "pacote_ilegivel"
     assert cotador.ezze_cotador_gravar_cli(None, falta, str(tenant), [], False) == 2
+
+
+# --- consulta ---
+
+
+@pytest.fixture
+def ler(
+    owner_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[str], dict[str, Any]]:
+    monkeypatch.setattr(rotas, "_hoje", lambda: date(2026, 12, 20))
+    criar_usuario(owner_engine, tenant, "gestora@exemplo.test", "gestor")
+    cliente = logar(novo_cliente(), "gestora@exemplo.test")
+
+    def ler(caminho: str = "?ano=2026") -> dict[str, Any]:
+        r = cliente.get(f"/producao/ezze{caminho}")
+        assert r.status_code == 200, r.text
+        corpo: dict[str, Any] = r.json()
+        return corpo
+
+    return ler
+
+
+def mes_de(corpo: dict[str, Any], mes: str = NOV) -> dict[str, Any]:
+    [achado] = [m for m in corpo["meses"] if m["mes"] == mes]
+    return dict(achado)
+
+
+def n(endossos: int, apolices: int, valor: int, liquido: int) -> dict[str, int]:
+    return {
+        "endossos": endossos,
+        "apolices": apolices,
+        "valor_total_centavos": valor,
+        "liquido_centavos": liquido,
+    }
+
+
+def gravada_em(engine: Engine, quando: str) -> None:
+    """Muda a hora de todas as leituras já gravadas."""
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE ezze_cotador_leituras SET gravada_em = :q"), {"q": quando})
+
+
+def test_nos_dois_conta_uma_vez_no_mes_do_cotador(cotar: Cotar, portal: Any, ler: Any) -> None:
+    portal(
+        "2026-12-02",
+        ap(AP1, ("2026-11-10", 10738), ("2026-12-01", 500), ramo="Vida"),
+        ap(AP3, ("2026-11-12", 10738)),
+    )
+    _, saida = cotar(prop(AP1, "70.00", emissao="2026-10-31"), prop(AP2, "50.00"))
+    assert saida["totais"]["os_dois_com_mais_de_um_endosso"] == 1
+    corpo = ler()
+    assert corpo["cotador_em"] is not None
+    assert [m["mes"] for m in corpo["meses"]] == ["2026-10-01", NOV, "2026-12-01"]
+    assert mes_de(corpo, "2026-10-01")["atual"] == n(2, 1, 11238, 7000)
+    assert mes_de(corpo)["atual"] == n(2, 2, 10738, 15000)
+    assert mes_de(corpo, "2026-12-01")["atual"] == n(0, 0, 0, 0)
+    # a consulta e o ensaio contam igual
+    assert sum(m["atual"]["liquido_centavos"] for m in corpo["meses"]) == sum(
+        o["liquido_centavos"] for o in saida["totais"]["por_origem"].values()
+    )
+    [ap1] = ler("/apolices?mes=2026-10")["apolices"]
+    assert (ap1["origem"], ap1["grupo"], len(ap1["endossos"])) == ("os_dois", "producao", 2)
+    ap2, ap3 = ler("/apolices?mes=2026-11")["apolices"]
+    assert (ap2["origem"], ap2["ramo"], ap2["endossos"]) == ("cotador", None, [])
+    assert ap2["cotador"] == {
+        "emissao": "2026-11-10",
+        "situacao": "Emitida",
+        "valor_centavos": 5000,
+    }
+    assert (ap3["origem"], ap3["cotador"]) == ("portal", None)
+
+
+def test_boleto_longo_so_do_portal_fica_a_parte(cotar: Cotar, portal: Any, ler: Any) -> None:
+    seis = (1000,) * 6
+    portal(
+        "2026-12-02",
+        boleto(AP1, *seis),
+        boleto(AP2, *seis),  # também no Cotador: vale o valor dele, sem juros
+        boleto(AP3, *(1000,) * 5),
+        boleto("10000000000000004", *seis, forma_pagamento="Cartão de crédito"),
+        boleto("10000000000000005", *seis, ramo="RCTR-C"),
+    )
+    _, saida = cotar(prop(AP2, "50.00"))
+    assert saida["totais"]["fora_do_total"]["boleto_a_conferir"] == soma(1, 5588)
+    mes = mes_de(ler())
+    assert mes["boleto_a_conferir"]["atual"] == n(1, 1, 6000, 5588)
+    assert mes["transporte"]["atual"]["apolices"] == 1
+    assert mes["atual"] == n(3, 3, 17000, 5000 + 4656 + 5588)
+    [linha] = ler("/apolices?mes=2026-11&grupo=boleto_a_conferir")["apolices"]
+    assert (linha["numero"], linha["a_conferir"]) == (AP1, ["boleto_longo"])
+
+
+def test_as_que_nao_somam_sao_contadas_e_listadas(cotar: Cotar, portal: Any, ler: Any) -> None:
+    portal("2026-12-02", ap(AP1, ("2026-11-10", 10738)))
+    cotar(
+        prop(AP2, situacao="Cancelada"),
+        prop(AP3, situacao="Pendente"),
+        opcoes=("--fora", f"{AP1}={MOTIVO}"),
+    )
+    mes = mes_de(ler())
+    assert mes["atual"] == n(0, 0, 0, 0)
+    assert (mes["apolices_fora"], mes["canceladas_cotador"]) == (1, 1)
+    assert mes["situacao_cotador_a_conferir"] == 1
+    [fora] = ler("/apolices?mes=2026-11&grupo=fora")["apolices"]
+    assert (fora["numero"], fora["fora_motivo"]) == (AP1, MOTIVO)
+    todas = ler("/apolices?mes=2026-11")["apolices"]
+    assert [a["grupo"] for a in todas] == ["fora", "cancelada", "situacao_a_conferir"]
+
+
+def test_corretora_do_portal_vale_e_a_do_cotador_completa(
+    cotar: Cotar, portal: Any, ler: Any, corretor: Any
+) -> None:
+    do_portal, do_cotador = corretor("Do Portal Inventada"), corretor(CORRETORA)
+    portal(
+        "2026-12-02",
+        ap(AP1, ("2026-11-10", 100), corretor_id=do_portal),
+        ap(AP2, ("2026-11-10", 100), codigo=None),
+    )
+    cotar(prop(AP1, "1.00"), prop(AP2, "2.00"), prop(AP3, "4.00", nome="Outra", codigo="9001"))
+    mes = mes_de(ler())
+    assert {c["corretor_id"]: c["atual"]["liquido_centavos"] for c in mes["corretoras"]} == {
+        str(do_portal): 100,
+        str(do_cotador): 200,
+    }
+    [sem] = mes["sem_corretora"]
+    assert (sem["codigo"], sem["fonte"], sem["atual"]) == ("9001", "cotador", n(1, 1, 0, 400))
+    assert mes["lider_a_conferir"] is None
+    dela = ler(f"/apolices?mes=2026-11&corretor_id={do_cotador}")
+    assert [a["numero"] for a in dela["apolices"]] == [AP2]
+    sem_vinculo = ler("/apolices?mes=2026-11&grupo=sem_corretora")
+    assert [a["numero"] for a in sem_vinculo["apolices"]] == [AP3]
+
+
+def test_mes_fechado_nao_muda_com_o_cotador_nem_com_a_exclusao(
+    cotar: Cotar, portal: Any, ler: Any, owner_engine: Engine
+) -> None:
+    portal("2026-12-02", ap(AP1, ("2026-11-10", 10738)), ap(AP2, ("2026-11-10", 10738)))
+    cotar(prop(AP1, "80.00"), prop(AP3, "5.00"), opcoes=("--fora", f"{AP2}={MOTIVO}"))
+    gravada_em(owner_engine, "2026-12-15T12:00:00-03:00")  # depois do fechamento
+    mes = mes_de(ler())
+    assert mes["fechado"] == n(2, 2, 21476, 20000)
+    assert mes["atual"] == n(2, 2, 10738, 8500)
+    assert mes["ajuste"] == n(0, 0, -10738, -11500)
+    gravada_em(owner_engine, "2026-12-01T12:00:00-03:00")  # antes dele
+    mes = mes_de(ler())
+    assert mes["fechado"] == mes["atual"] == n(2, 2, 10738, 8500)
+    assert mes["apolices_fora"] == 1
+
+
+def test_outro_tenant_nao_ve_o_cotador(cotar: Cotar, owner_engine: Engine, ler: Any) -> None:
+    outro = criar_inquilino(owner_engine, "Outra assessoria")
+    cotar(prop(), dono=outro)
+    assert ler()["meses"] == [] and ler("/apolices?mes=2026-11")["total"] == 0
