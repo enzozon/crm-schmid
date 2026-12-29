@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { MotionConfig } from 'motion/react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { getIniciais } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconPlus, IconShield, IconTarget } from '../../components/Icons';
+import { Decisoes } from '../../components/comum/Decisoes';
+import { Numero } from '../../components/comum/Numero';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
@@ -34,17 +37,15 @@ import {
   type Visao,
 } from './api';
 import { Barra, Carregando, EstadoVazio } from './ui';
+import './metas.css';
 
 type Segmento = components['schemas']['ResultadoSeguradora'];
 
-const VISOES: Record<Visao, { titulo: string; desc: string }> = {
-  minhas: {
-    titulo: 'Minhas metas',
-    desc: 'Seu resultado por seguradora, desafios, recorrência de contatos e visitas e o registro de atividades.',
-  },
-  equipe: { titulo: 'Equipe', desc: 'Resultado de cada comercial na competência. O editor cria e ajusta metas e desafios.' },
-  historico: { titulo: 'Histórico', desc: 'Resultados de competências anteriores, só para consulta.' },
-  relatorio: { titulo: 'Relatório mensal', desc: 'Fechamento da competência: abre no último mês encerrado.' },
+const TITULOS: Record<Visao, string> = {
+  minhas: 'Minhas metas',
+  equipe: 'Equipe',
+  historico: 'Histórico',
+  relatorio: 'Relatório mensal',
 };
 
 const PERIODO_LABEL: Record<Periodo, string> = { mes: 'Mês', semana: 'Semana', dia: 'Dia' };
@@ -81,9 +82,9 @@ type Edicao =
   | { tipo: 'cancelar'; linha: Linha; desafio: Progresso };
 
 export function MetasPage({ visao }: { visao: Visao }) {
-  const { titulo, desc } = VISOES[visao];
+  const titulo = TITULOS[visao];
   useDocumentTitle(titulo);
-  const { clearSession } = useAuth();
+  const { clearSession, user } = useAuth();
   const { navigate } = useRouter();
   const [cfg, setCfg] = useState<Configuracao | null>(null);
   const [rel, setRel] = useState<Relatorio | null>(null);
@@ -145,178 +146,217 @@ export function MetasPage({ visao }: { visao: Visao }) {
   const titularEdita = visao === 'minhas' && aberto;
   const nomeSeg = (codigo: string) => cfg?.seguradoras.find((s) => s.codigo === codigo)?.nome ?? codigo;
 
+  const linhas = rel?.linhas ?? [];
+  const propriaLinha = linhas.find((linha) => linha.usuario_id === user?.id);
+  const equipe = visao !== 'minhas';
+  const totalEquipe = cfg?.editor && equipe;
+  const realizado = totalEquipe && linhas.length > 0
+    ? linhas.reduce((soma, linha) => soma + linha.realizado, 0)
+    : propriaLinha?.realizado;
+  const total = realizado === undefined ? null : reais(realizado);
+  const registrar = visao === 'minhas' && Boolean(cfg?.codigo_comercial) && aberto;
+  const pendencias = (cfg?.editor ? linhas : propriaLinha ? [propriaLinha] : []).flatMap((linha) => {
+    const pendencia = linha.justos_conferencia;
+    if (!pendencia) return [];
+    const { valor_centavos, bloqueios, corte } = pendencia;
+    return [{
+      id: linha.usuario_id,
+      titulo: totalEquipe ? `Justos em conferência · ${linha.nome}` : 'Justos em conferência',
+      texto: `${reais(valor_centavos)} fora do realizado oficial. ${bloqueios} ${bloqueios === 1 ? 'pendência' : 'pendências'}. Leitura de ${dataBR(corte)}.`,
+      acoes: <a className="btn btn-primary" href="/producao/justos" aria-label={`Conferir Justos de ${linha.nome}`}>Conferir Justos</a>,
+    }];
+  });
+
   return (
     <AppShell sectionTitle="Metas e ponto" wide>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">{titulo}</h1>
-          <p className="page-desc">{desc}</p>
+      <div className="metas-pagina">
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">{titulo}</h1>
+          </div>
+          {rel ? (
+            <span className={`badge ${ESTADO_BADGE[rel.estado] ?? 'badge-neutral'}`}>
+              <span className="badge-dot" aria-hidden="true" />
+              {mesBR(rel.competencia)} · {rel.estado}
+            </span>
+          ) : null}
         </div>
-        {rel ? (
-          <span className={`badge ${ESTADO_BADGE[rel.estado] ?? 'badge-neutral'}`}>
-            <span className="badge-dot" aria-hidden="true" />
-            {mesBR(rel.competencia)} · {rel.estado}
-          </span>
+
+        {aviso ? (
+          <div
+            className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'}
+            role="alert"
+            style={{ marginBottom: 16 }}
+          >
+            {aviso.tipo === 'erro' ? IconAlert : null}
+            <span>{aviso.texto}</span>
+          </div>
+        ) : null}
+
+        {estado === 'ok' && rel && (total !== null || pendencias.length > 0) ? (
+          <div className="metas-resumo">
+            {total !== null ? <section className="surface-card metas-realizado" aria-label="Resumo do período">
+              <h2>{totalEquipe ? 'Realizado da equipe no período' : cfg?.editor ? 'Realizado no período' : 'Seu realizado no período'}</h2>
+              <div className="metas-valor" style={{ '--metas-caracteres': total.length } as CSSProperties}>
+                <MotionConfig reducedMotion="always"><Numero texto={total} /></MotionConfig>
+              </div>
+              <p>Consulta até {dataBR(rel.data)}.</p>
+              {registrar ? <a className="btn btn-secondary" href="#atividade-metas">Registrar atividade</a> : null}
+            </section> : null}
+            {pendencias.length ? (
+              <Decisoes rotulo="Pendências de conferência" titulo="Para conferir" vazio="Nenhuma pendência de conferência neste relatório." itens={pendencias} />
+            ) : null}
+          </div>
+        ) : null}
+        {estado === 'ok' && rel && !aberto ? <p className="metas-leitura">Só para consulta. A edição fica disponível no mês aberto.</p> : null}
+
+        <div className="mp-toolbar" role="group" aria-label="Filtros do relatório">
+          <label className="field">
+            <span className="field-label">Mês</span>
+            <input
+              className="input"
+              type="month"
+              value={(filtro.competencia ?? rel?.competencia ?? '').slice(0, 7)}
+              onChange={(e) => mudar({ competencia: e.target.value ? `${e.target.value}-01` : null, data: null })}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Período</span>
+            <select
+              className="select"
+              value={filtro.periodo}
+              onChange={(e) => mudar({ periodo: e.target.value as Periodo })}
+            >
+              {(Object.keys(PERIODO_LABEL) as Periodo[]).map((p) => (
+                <option key={p} value={p}>
+                  {PERIODO_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Consultar até</span>
+            <input
+              className="input"
+              type="date"
+              value={filtro.data ?? rel?.data ?? ''}
+              onChange={(e) => mudar({ data: e.target.value || null })}
+            />
+          </label>
+        </div>
+
+        {estado === 'sem-acesso' ? (
+          <EstadoVazio
+            icone={IconShield}
+            titulo="Sem acesso às metas"
+            desc="Estas telas são do editor de metas e de quem tem código comercial ativo."
+          />
+        ) : estado === 'erro' ? (
+          <div className="alert alert-error" role="alert">
+            {IconAlert}
+            <span style={{ flex: 1 }}>Não foi possível carregar as metas.</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setEstado('carregando');
+                setReload((k) => k + 1);
+              }}
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : estado === 'carregando' || !rel || !cfg ? (
+          <Carregando rotulo="Carregando metas…" alturas={[260, 260]} />
+        ) : (
+          <div className="mp-stack">
+            {linhas.length === 0 ? (
+              <EstadoVazio
+                icone={IconTarget}
+                titulo="Nenhum resultado"
+                desc="Ainda não há resultados para este mês. Você pode consultar outro mês nos filtros acima."
+              />
+            ) : (
+              linhas.map((l) => (
+                <section className="surface-card mp-card" key={l.usuario_id} aria-label={l.nome}>
+                  <div className="mp-card-head">
+                    <span className="user-avatar" aria-hidden="true">{getIniciais(l.nome)}</span>
+                    <h2 className="mp-card-title">{l.nome}</h2>
+                  </div>
+
+                  {!cfg.editor && l.usuario_id !== user?.id && l.justos_conferencia ? (
+                    <p className="metas-nota" role="status">
+                      Justos em conferência: {reais(l.justos_conferencia.valor_centavos)} no período.{' '}
+                      {l.justos_conferencia.bloqueios} {l.justos_conferencia.bloqueios === 1 ? 'pendência' : 'pendências'}; valor fora do realizado oficial.{' '}
+                      <a href="/producao/justos">Conferir Justos</a>
+                    </p>
+                  ) : null}
+
+                  <Segmentos
+                    linha={l}
+                    periodo={filtro.periodo ?? 'mes'}
+                    nomeSeg={nomeSeg}
+                    seguradoras={cfg.seguradoras}
+                    editor={editor}
+                    titularEdita={titularEdita}
+                    onEditar={setEdicao}
+                  />
+
+                  <Desafios linha={l} editor={editor} onEditar={setEdicao} />
+
+                  <dl className="mp-metricas">
+                    {equipe ? <Item rotulo="Realizado no período" valor={reais(l.realizado)} destaque /> : null}
+                    {l.comissao != null ? <Item rotulo="Comissão de metas (mês)" valor={reais(l.comissao)} /> : null}
+                    {l.recorrencias.map((r) => (
+                      <Item
+                        key={r.tipo}
+                        rotulo={r.tipo === 'contact' ? 'Contatos do dia' : 'Visitas da semana'}
+                        valor={`${r.realizado} de ${r.alvo}`}
+                        pct={r.alvo > 0 ? (r.realizado / r.alvo) * 100 : undefined}
+                      />
+                    ))}
+                    <Item
+                      rotulo="Atividades no período"
+                      valor={(Object.keys(ATIVIDADE_LABEL) as Atividade['tipo'][])
+                        .map((t) => `${ATIVIDADE_LABEL[t]}: ${l.atividades_periodo[t] ?? 0}`)
+                        .join(' · ')}
+                    />
+                  </dl>
+
+                  {editor ? (
+                    <div className="mp-card-foot">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdicao({ tipo: 'meta', linha: l })}>
+                        {IconPlus}
+                        Nova meta para {l.nome}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setEdicao({ tipo: 'desafio', linha: l })}
+                      >
+                        {IconPlus}
+                        Novo desafio para {l.nome}
+                      </button>
+                    </div>
+                  ) : null}
+                </section>
+              ))
+            )}
+            {registrar ? <NovaAtividade desafios={linhas[0]?.desafios ?? []} executar={executar} /> : null}
+          </div>
+        )}
+
+        {edicao && rel && cfg ? (
+          <EdicaoModal
+            key={`${edicao.tipo}-${edicao.linha.usuario_id}`}
+            edicao={edicao}
+            competencia={rel.competencia}
+            seguradoras={cfg.seguradoras}
+            onFechar={() => setEdicao(null)}
+            executar={executar}
+          />
         ) : null}
       </div>
-
-      {aviso ? (
-        <div
-          className={aviso.tipo === 'ok' ? 'alert alert-success' : 'alert alert-error'}
-          role="alert"
-          style={{ marginBottom: 16 }}
-        >
-          {aviso.tipo === 'erro' ? IconAlert : null}
-          <span>{aviso.texto}</span>
-        </div>
-      ) : null}
-
-      <div className="mp-toolbar" role="group" aria-label="Filtros do relatório">
-        <label className="field">
-          <span className="field-label">Competência</span>
-          <input
-            className="input"
-            type="month"
-            value={(filtro.competencia ?? rel?.competencia ?? '').slice(0, 7)}
-            onChange={(e) => mudar({ competencia: e.target.value ? `${e.target.value}-01` : null, data: null })}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">Período</span>
-          <select
-            className="select"
-            value={filtro.periodo}
-            onChange={(e) => mudar({ periodo: e.target.value as Periodo })}
-          >
-            {(Object.keys(PERIODO_LABEL) as Periodo[]).map((p) => (
-              <option key={p} value={p}>
-                {PERIODO_LABEL[p]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span className="field-label">Data de referência</span>
-          <input
-            className="input"
-            type="date"
-            value={filtro.data ?? rel?.data ?? ''}
-            onChange={(e) => mudar({ data: e.target.value || null })}
-          />
-        </label>
-      </div>
-
-      {estado === 'sem-acesso' ? (
-        <EstadoVazio
-          icone={IconShield}
-          titulo="Sem acesso às metas"
-          desc="Estas telas são do editor de metas e de quem tem código comercial ativo."
-        />
-      ) : estado === 'erro' ? (
-        <div className="alert alert-error" role="alert">
-          {IconAlert}
-          <span style={{ flex: 1 }}>Não foi possível carregar as metas.</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => {
-              setEstado('carregando');
-              setReload((k) => k + 1);
-            }}
-          >
-            Tentar novamente
-          </button>
-        </div>
-      ) : estado === 'carregando' || !rel || !cfg ? (
-        <Carregando rotulo="Carregando metas…" alturas={[260, 260]} />
-      ) : (
-        <div className="mp-stack">
-          {visao === 'minhas' && cfg.codigo_comercial && aberto ? (
-            <NovaAtividade desafios={rel.linhas[0]?.desafios ?? []} executar={executar} />
-          ) : null}
-          {rel.linhas.length === 0 ? (
-            <EstadoVazio
-              icone={IconTarget}
-              titulo="Nenhum resultado"
-              desc="Não há comerciais com meta, venda ou acumulado nesta competência."
-            />
-          ) : (
-            rel.linhas.map((l) => (
-              <section className="surface-card mp-card" key={l.usuario_id} aria-label={l.nome}>
-                <div className="mp-card-head">
-                  <span className="user-avatar" aria-hidden="true">
-                    {getIniciais(l.nome)}
-                  </span>
-                  <h2 className="mp-card-title">{l.nome}</h2>
-                </div>
-
-                {l.justos_conferencia && <p role="status">
-                  Justos em conferência: {reais(l.justos_conferencia.valor_centavos)} no período.
-                  {' '}{l.justos_conferencia.bloqueios} pendências; valor fora do realizado oficial.
-                  {' '}<a href="/producao/justos">Conferir Justos</a>
-                </p>}
-                <dl className="mp-metricas">
-                  <Item rotulo="Realizado no período" valor={reais(l.realizado)} destaque />
-                  {l.comissao != null ? <Item rotulo="Comissão de metas (mês)" valor={reais(l.comissao)} /> : null}
-                  {l.recorrencias.map((r) => (
-                    <Item
-                      key={r.tipo}
-                      rotulo={r.tipo === 'contact' ? 'Contatos do dia' : 'Visitas da semana'}
-                      valor={`${r.realizado} de ${r.alvo}`}
-                      pct={r.alvo > 0 ? (r.realizado / r.alvo) * 100 : undefined}
-                    />
-                  ))}
-                  <Item
-                    rotulo="Atividades no período"
-                    valor={(Object.keys(ATIVIDADE_LABEL) as Atividade['tipo'][])
-                      .map((t) => `${ATIVIDADE_LABEL[t]}: ${l.atividades_periodo[t] ?? 0}`)
-                      .join(' · ')}
-                  />
-                </dl>
-
-                <Segmentos
-                  linha={l}
-                  periodo={filtro.periodo ?? 'mes'}
-                  nomeSeg={nomeSeg}
-                  editor={editor}
-                  titularEdita={titularEdita}
-                  onEditar={setEdicao}
-                />
-
-                <Desafios linha={l} editor={editor} onEditar={setEdicao} />
-
-                {editor ? (
-                  <div className="mp-card-foot">
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEdicao({ tipo: 'meta', linha: l })}>
-                      {IconPlus}
-                      Nova meta para {l.nome}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setEdicao({ tipo: 'desafio', linha: l })}
-                    >
-                      {IconPlus}
-                      Novo desafio para {l.nome}
-                    </button>
-                  </div>
-                ) : null}
-              </section>
-            ))
-          )}
-        </div>
-      )}
-
-      {edicao && rel && cfg ? (
-        <EdicaoModal
-          key={`${edicao.tipo}-${edicao.linha.usuario_id}`}
-          edicao={edicao}
-          competencia={rel.competencia}
-          seguradoras={cfg.seguradoras}
-          onFechar={() => setEdicao(null)}
-          executar={executar}
-        />
-      ) : null}
     </AppShell>
   );
 }
@@ -332,161 +372,103 @@ function Item({ rotulo, valor, destaque, pct }: { rotulo: string; valor: string;
 }
 
 function Segmentos({
-  linha,
-  periodo,
-  nomeSeg,
-  editor,
-  titularEdita,
-  onEditar,
+  linha, periodo, nomeSeg, seguradoras, editor, titularEdita, onEditar,
 }: {
   linha: Linha;
   periodo: Periodo;
   nomeSeg: (codigo: string) => string;
+  seguradoras: Configuracao['seguradoras'];
   editor: boolean;
   titularEdita: boolean;
   onEditar: (e: Edicao) => void;
 }) {
-  if (linha.seguradoras.length === 0) return <p className="mp-vazio">Sem metas nem vendas na competência.</p>;
-  const acoes = editor || titularEdita;
+  const fora = seguradoras.filter(({ codigo }) =>
+    !linha.seguradoras.some((s) => s.seguradora_codigo === codigo),
+  );
   return (
-    <>
-      <h3 className="mp-subtitulo">Seguradoras</h3>
-      <div className="table-scroll mp-tabela">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Seguradora</th>
-              <th scope="col" className="num-col">Meta mensal</th>
-              <th scope="col" className="num-col">Alvo ({PERIODO_LABEL[periodo].toLowerCase()})</th>
-              <th scope="col" className="num-col">Realizado</th>
-              <th scope="col">Atingido</th>
-              {acoes ? (
-                <th scope="col" className="mp-acoes col-acoes">
-                  <span className="sr-only">Ações</span>
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {linha.seguradoras.map((s) => (
-              <tr key={s.seguradora_codigo}>
-                <td>
-                  <span className="mp-nome">{nomeSeg(s.seguradora_codigo)}</span>
-                  {Object.keys(s.produtos).length > 0 ? (
-                    <span className="mp-sub">
-                      {Object.entries(s.produtos)
-                        .map(([p, v]) => `${p}: ${reais(v)}`)
-                        .join(' · ')}
-                    </span>
-                  ) : null}
-                </td>
-                <td className="num-col">{s.meta_id ? reais(s.mensal) : '—'}</td>
-                <td className="num-col">{s.meta_id ? reais(s.alvo) : '—'}</td>
-                <td className="num-col">{reais(s.realizado)}</td>
-                <td>
-                  <span className="mp-atingido">
-                    <span className={`badge ${COR_BADGE[s.cor] ?? 'badge-neutral'}`}>
-                      {s.percentual != null ? `${s.percentual.replace('.', ',')}%` : s.cor}
-                    </span>
-                    {s.percentual_barra != null ? <Barra pct={Number(s.percentual_barra)} cor={s.cor} /> : null}
-                  </span>
-                </td>
-                {acoes ? (
-                  <td className="mp-acoes col-acoes">
-                    {s.meta_id ? (
-                      <span className="row-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          aria-label={`Editar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
-                          onClick={() => onEditar({ tipo: 'meta', linha, segmento: s })}
-                        >
-                          Editar
-                        </button>
-                        {editor ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            aria-label={`Inativar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
-                            onClick={() => onEditar({ tipo: 'inativar', linha, segmento: s })}
-                          >
-                            Inativar
-                          </button>
-                        ) : null}
-                      </span>
-                    ) : null}
-                  </td>
+    <div>
+      <h3 className="metas-subtitulo">Resultado por seguradora</h3>
+      {linha.seguradoras.length === 0 ? <p className="metas-nota">Sem metas nem vendas neste mês.</p> : null}
+      <ul className="metas-linhas">
+        {linha.seguradoras.map((s) => {
+          const semValorConfirmado = s.realizado === 0 && Object.values(s.produtos).every((valor) => valor === 0);
+          return (
+            <li key={s.seguradora_codigo} className="metas-linha">
+              <div>
+                <h4>{nomeSeg(s.seguradora_codigo)}</h4>
+                {semValorConfirmado ? (
+                  <p className="metas-nota">Sem resultado neste relatório, fora da conta.</p>
+                ) : Object.entries(s.produtos).map(([produto, valor]) => (
+                  <span className="metas-produto" key={produto}>{produto} · {reais(valor)}</span>
+                ))}
+              </div>
+              <dl className="metas-medidas">
+                <Item rotulo="Meta mensal" valor={s.meta_id ? reais(s.mensal) : '—'} />
+                <Item rotulo={`Alvo do período (${PERIODO_LABEL[periodo].toLowerCase()})`} valor={s.meta_id ? reais(s.alvo) : '—'} />
+                {!semValorConfirmado ? (
+                  <>
+                    <Item rotulo="Realizado" valor={reais(s.realizado)} />
+                    <div className="mp-metrica">
+                      <dt>Atingido</dt>
+                      <dd className={`badge ${COR_BADGE[s.cor] ?? 'badge-neutral'}`}>
+                        {s.percentual != null ? `${s.percentual.replace('.', ',')}%` : 'Sem alvo'}
+                      </dd>
+                      {s.percentual != null ? <Barra pct={Number(s.percentual_barra)} cor={s.cor} /> : null}
+                    </div>
+                  </>
                 ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+              </dl>
+              {s.meta_id && (editor || titularEdita) ? (
+                <div className="metas-acoes">
+                  <button type="button" className="btn btn-secondary" aria-label={`Editar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
+                    onClick={() => onEditar({ tipo: 'meta', linha, segmento: s })}>Editar meta</button>
+                  {editor ? <button type="button" className="btn btn-ghost" aria-label={`Inativar meta ${nomeSeg(s.seguradora_codigo)} de ${linha.nome}`}
+                    onClick={() => onEditar({ tipo: 'inativar', linha, segmento: s })}>Inativar</button> : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {fora.length > 0 ? (
+        <p className="metas-nota">{fora.map((s) => s.nome).join(', ')} · sem resultado neste relatório, <strong>fora da conta</strong>.</p>
+      ) : null}
+    </div>
   );
 }
 
 function Desafios({ linha, editor, onEditar }: { linha: Linha; editor: boolean; onEditar: (e: Edicao) => void }) {
   if (linha.desafios.length === 0) return null;
   return (
-    <>
-      <h3 className="mp-subtitulo">Desafios</h3>
-      <div className="table-scroll mp-tabela">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Tipo</th>
-              <th scope="col">Período</th>
-              <th scope="col" className="num-col">Alvo</th>
-              <th scope="col" className="num-col">Realizado</th>
-              <th scope="col">Progresso</th>
-              {editor ? (
-                <th scope="col" className="mp-acoes col-acoes">
-                  <span className="sr-only">Ações</span>
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {linha.desafios.map((d) => (
-              <tr key={d.id}>
-                <td className="mp-nome">{DESAFIO_LABEL[d.tipo as Desafio['tipo']] ?? d.tipo}</td>
-                <td className="tabular">
-                  {dataBR(d.starts_on)} a {dataBR(d.ends_on)}
-                </td>
-                <td className="num-col">{alvoDesafio(d, d.alvo)}</td>
-                <td className="num-col">{alvoDesafio(d, d.realizado)}</td>
-                <td style={{ minWidth: 96 }}>
-                  <Barra pct={d.alvo > 0 ? (d.realizado / d.alvo) * 100 : 0} />
-                </td>
-                {editor ? (
-                  <td className="mp-acoes col-acoes">
-                    <span className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label={`Editar desafio de ${linha.nome} de ${dataBR(d.starts_on)}`}
-                        onClick={() => onEditar({ tipo: 'desafio', linha, desafio: d })}
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        aria-label={`Cancelar desafio de ${linha.nome} de ${dataBR(d.starts_on)}`}
-                        onClick={() => onEditar({ tipo: 'cancelar', linha, desafio: d })}
-                      >
-                        Cancelar
-                      </button>
-                    </span>
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+    <div>
+      <h3 className="metas-subtitulo">Desafios</h3>
+      <ul className="metas-linhas">
+        {linha.desafios.map((d) => (
+          <li key={d.id} className="metas-linha">
+            <div>
+              <h4>{DESAFIO_LABEL[d.tipo as Desafio['tipo']] ?? d.tipo}</h4>
+              <span className="metas-produto">{dataBR(d.starts_on)} a {dataBR(d.ends_on)}</span>
+            </div>
+            <dl className="metas-medidas metas-medidas-desafio">
+              <Item rotulo="Alvo" valor={alvoDesafio(d, d.alvo)} />
+              <Item rotulo="Realizado" valor={alvoDesafio(d, d.realizado)} />
+              <div className="mp-metrica">
+                <dt>Progresso</dt>
+                <dd><Barra pct={d.alvo > 0 ? (d.realizado / d.alvo) * 100 : 0} /></dd>
+              </div>
+            </dl>
+            {editor ? (
+              <div className="metas-acoes">
+                <button type="button" className="btn btn-secondary" aria-label={`Editar desafio de ${linha.nome} de ${dataBR(d.starts_on)}`}
+                  onClick={() => onEditar({ tipo: 'desafio', linha, desafio: d })}>Editar desafio</button>
+                <button type="button" className="btn btn-ghost" aria-label={`Cancelar desafio de ${linha.nome} de ${dataBR(d.starts_on)}`}
+                  onClick={() => onEditar({ tipo: 'cancelar', linha, desafio: d })}>Cancelar</button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -703,7 +685,7 @@ function NovaAtividade({ desafios, executar }: { desafios: Progresso[]; executar
   };
 
   return (
-    <section className="surface-card mp-card" aria-labelledby="metas-atividade">
+    <section id="atividade-metas" tabIndex={-1} className="surface-card mp-card" aria-labelledby="metas-atividade">
       <h2 className="surface-card-title" id="metas-atividade">
         Registrar atividade
       </h2>
