@@ -274,7 +274,7 @@ export function ProducaoVisaoGeralPage() {
       if (!chaveOuId) return;
       setCorretoraSelecionadaChave(chaveOuId);
       if (telaLarga) {
-        detalheRef.current?.focus({ preventScroll: true });
+        detalheRef.current?.focus();
       }
     },
     [telaLarga],
@@ -446,7 +446,7 @@ export function ProducaoVisaoGeralPage() {
 
   const palette = useMemo(() => {
     void theme;
-    return getChartPalette();
+    return { ...getChartPalette(), demaisRe: theme === 'dark' ? '#b69af3' : '#8456bc' };
   }, [theme]);
 
   const rankingOption = useMemo<EChartsCoreOption>(() => {
@@ -941,6 +941,13 @@ export function ProducaoVisaoGeralPage() {
   const isCarteira = visao?.escopo === 'carteira' || user?.papel === 'comercial';
   const perTexto = periodo === 'mes' ? 'no mês' : 'no ano';
 
+  const recorteMeta = [
+    periodo === 'ano' ? 'Acumulado do ano' : 'Mês',
+    isCarteira ? 'sua carteira' : 'grupo',
+    produto && PRODUTO_LABEL[produto],
+    buscaAplicada && `busca por “${buscaAplicada}”`,
+  ].filter(Boolean).join(' · ');
+
   const carteiraSemCorretoras = Boolean(
     visao &&
       isCarteira &&
@@ -968,7 +975,7 @@ export function ProducaoVisaoGeralPage() {
   const prodColorMap: Record<ProdutoProducao, string> = {
     auto: 'var(--s-auto)',
     residencial: 'var(--s-res)',
-    demais_re: 'var(--s-dre)',
+    demais_re: palette.demaisRe,
   };
 
   const detalheConteudo = corretoraDetalhe ? (
@@ -994,7 +1001,7 @@ export function ProducaoVisaoGeralPage() {
             <ProducaoErro mensagem={pageError} onRetry={() => setReloadKey((k) => k + 1)} />
           ) : null}
 
-          {loadingDados ? (
+          {refsError || pageError ? null : loadingDados ? (
             <ProducaoSkeleton label="Carregando visão geral da produção…" />
           ) : !temSnapshot ? (
             <ProducaoVazio
@@ -1175,16 +1182,6 @@ export function ProducaoVisaoGeralPage() {
                 ) : null}
               </div>
 
-              {!visao.tem_pel && visao.tem_pa ? (
-                <div className="alert alert-warn" role="status">
-                  {IconWarning}
-                  <span>
-                    Produção (Mapa/BI) sem leitura para esta data. Ela fica fora da conta da
-                    produção líquida; evolução e prêmio aceito seguem disponíveis.
-                  </span>
-                </div>
-              ) : null}
-
               <section className="vg-placar-card" aria-label="Resultado principal da produção">
                 <div className="vg-placar-esq">
                   <div className="vg-placar-rotulo-linha">
@@ -1217,44 +1214,6 @@ export function ProducaoVisaoGeralPage() {
                       : 'Mapa/BI sem leitura nesta referência.'}
                   </p>
 
-                  <div className="vg-placar-meta">
-                    {visao.tem_pel && visao.kpis.pct_real_obj && visao.kpis.objetivo ? (
-                      <>
-                        <strong>
-                          {formatarPctPontos(visao.kpis.pct_real_obj.valor)} do objetivo (
-                          {formatarCurto(visao.kpis.objetivo.valor)})
-                        </strong>
-                        {periodo === 'mes' && visao.ritmo_meta ? (
-                          (() => {
-                            const totalRitmo = visao.ritmo_meta.linhas.find(
-                              (l) => l.produto === 'total',
-                            );
-                            if (!totalRitmo) return null;
-                            const falta = Math.max(totalRitmo.objetivo - totalRitmo.realizado, 0);
-                            return (
-                              <span>
-                                {falta > 0
-                                  ? `Faltam ${formatarMoeda2(falta)} para fechar o mês${
-                                      totalRitmo.falta_por_dia !== null
-                                        ? ` (${formatarMoeda2(totalRitmo.falta_por_dia)} por dia útil)`
-                                        : ''
-                                    }`
-                                  : 'Meta do mês atingida.'}
-                              </span>
-                            );
-                          })()
-                        ) : (
-                          <span>Percentual publicado pela fonte oficial, sem recálculo.</span>
-                        )}
-                      </>
-                    ) : (
-                      <span>
-                        {visao.tem_pel
-                          ? 'Objetivo oficial indisponível para este recorte.'
-                          : 'Objetivo e percentual indisponíveis sem leitura do Mapa/BI.'}
-                      </span>
-                    )}
-                  </div>
                 </div>
 
                 <div className="vg-placar-dir">
@@ -1334,27 +1293,6 @@ export function ProducaoVisaoGeralPage() {
               <section className="vg-metricas" aria-label="Indicadores principais">
                 <article className="vg-metrica">
                   <div className="vg-metrica-topo">
-                    <span>{isCarteira ? 'Objetivo (carteira)' : 'Objetivo do grupo'}</span>
-                    {visao.kpis.pct_real_obj?.fonte === 'bi_xlsx' ? (
-                      <span className="bi-tag" title="Valor complementado pela planilha BI">
-                        BI
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="vg-metrica-valor">
-                    {visao.tem_pel && visao.kpis.pct_real_obj
-                      ? formatarPctPontos(visao.kpis.pct_real_obj.valor)
-                      : '—'}
-                  </div>
-                  <div className="vg-metrica-sub">
-                    {visao.tem_pel && visao.kpis.objetivo
-                      ? `Meta: ${formatarCurto(visao.kpis.objetivo.valor)}`
-                      : 'Fora da conta'}
-                  </div>
-                </article>
-
-                <article className="vg-metrica">
-                  <div className="vg-metrica-topo">
                     <span>Itens {perTexto}</span>
                     {visao.kpis.itens?.fonte === 'bi_xlsx' ? (
                       <span className="bi-tag" title="Valor complementado pela planilha BI">
@@ -1425,247 +1363,263 @@ export function ProducaoVisaoGeralPage() {
                         {formatarPctPontos(Math.abs(visao.kpis.premio_aceito_variacao_pct))} contra{' '}
                         {formatarCompetencia(visao.kpis.premio_aceito_anterior_competencia)}
                       </span>
-                    ) : visao.tem_pa ? (
-                      `${formatarInteiro(visao.kpis.total_parcelas_pa)} parcelas em ${formatarInteiro(
-                        visao.kpis.total_competencias_pa,
-                      )} meses`
-                    ) : (
-                      'Fora da conta'
-                    )}
+                    ) : null}
+                    {visao.tem_pa ? (
+                      <div>
+                        {formatarInteiro(visao.kpis.total_parcelas_pa)} parcelas em{' '}
+                        {formatarInteiro(visao.kpis.total_competencias_pa)} meses
+                      </div>
+                    ) : 'Fora da conta'}
                   </div>
                 </article>
               </section>
 
-              <div className="vg-grade">
-                <div className="vg-col-principal">
-                  <Decisoes
-                    rotulo="Corretoras que pedem atenção"
-                    titulo={
-                      decisoesItens.length > 0
-                        ? `${decisoesItens.length} ${
-                            decisoesItens.length === 1
-                              ? 'corretora pede atenção'
-                              : 'corretoras pedem atenção'
-                          }`
-                        : 'Nada pedindo atenção'
-                    }
-                    vazio="Nenhuma corretora com produção negativa ou queda relevante no prêmio aceito para os filtros selecionados."
-                    itens={decisoesItens}
-                  />
+              <VisaoGeralRitmo
+                ritmo={visao.ritmo_meta}
+                outroRecorte={periodo === 'ano' || isCarteira || hasActiveFilters}
+                objetivo={visao.kpis.objetivo}
+                percentual={visao.kpis.pct_real_obj}
+                recorte={recorteMeta}
+                mostrarObjetivo={periodo === 'ano' || isCarteira || Boolean(buscaAplicada) ||
+                  !visao.ritmo_meta?.linhas.some((linha) => linha.produto === (produto || 'total'))}
+              />
 
-                  <VisaoGeralRitmo ritmo={visao.ritmo_meta} isCarteira={isCarteira} />
-
-                  <section className="vg-card" aria-labelledby="vg-ranking-titulo">
-                    <div className="vg-card-head">
-                      <div>
-                        <h2 id="vg-ranking-titulo" className="vg-card-titulo">
-                          Ranking de corretoras
-                        </h2>
-                        <p className="vg-card-sub">
-                          Produção líquida {periodo === 'mes' ? 'do mês' : 'acumulada no ano'}
-                          {produto ? ` · ${PRODUTO_LABEL[produto]}` : ' por produto'}
-                        </p>
-                      </div>
-                      <div className="seg-control" role="group" aria-label="Tamanho do ranking">
-                        <button
-                          type="button"
-                          className="seg-btn"
-                          aria-pressed={rankTop === 15}
-                          onClick={() => setRankTop(15)}
-                        >
-                          Top 15
-                        </button>
-                        <button
-                          type="button"
-                          className="seg-btn"
-                          aria-pressed={rankTop === 30}
-                          onClick={() => setRankTop(30)}
-                        >
-                          Top 30
-                        </button>
-                      </div>
-                    </div>
-
-                    {visao.tem_pel && rankingRecorte.length > 0 ? (
-                      <>
-                        <div className="chart-legend">
-                          {PRODUTOS_LISTA.map((p) => (
-                            <span key={p.codigo} className="chart-legend-item">
-                              <span
-                                className="chart-legend-swatch"
-                                style={{ background: `var(${p.cssVar})` }}
-                                aria-hidden="true"
-                              />
-                              <span>{p.label}</span>
-                            </span>
-                          ))}
-                        </div>
-                        <EChart
-                          option={rankingOption}
-                          ariaLabel="Gráfico de ranking de corretoras por produto"
-                          height={Math.max(280, rankingRecorte.length * 28 + 44)}
-                          onPointClick={handleRankingClick}
-                        />
-                        <p className="vg-card-sub">
-                          Clique em uma barra para ver o detalhamento ou abrir a ficha.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="vg-card-sub">
-                        {visao.tem_pel
-                          ? 'Nenhuma corretora encontrada para os filtros aplicados.'
-                          : 'Mapa/BI sem leitura para esta data.'}
-                      </p>
-                    )}
-                  </section>
-
-                  <section className="vg-card" aria-labelledby="vg-evolucao-titulo">
-                    <div className="vg-card-head">
-                      <div>
-                        <h2 id="vg-evolucao-titulo" className="vg-card-titulo">
-                          Evolução mensal · prêmio aceito
-                        </h2>
-                        <p className="vg-card-sub">
-                          Auto e RE por competência. Clique em um mês para selecionar.
-                        </p>
-                      </div>
-                      <div className="chart-legend">
-                        <span className="chart-legend-item">
-                          <span
-                            className="chart-legend-swatch"
-                            style={{ background: 'var(--s-auto)' }}
-                            aria-hidden="true"
-                          />
-                          <span>Auto</span>
-                        </span>
-                        <span className="chart-legend-item">
-                          <span
-                            className="chart-legend-swatch"
-                            style={{ background: 'var(--s-dre)' }}
-                            aria-hidden="true"
-                          />
-                          <span>RE</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {visao.tem_pa && evolucaoSerie.length > 0 ? (
-                      <EChart
-                        option={evolucaoOption}
-                        ariaLabel="Gráfico de evolução mensal de prêmio aceito"
-                        className="chart-box-short"
-                        height={240}
-                        onPointClick={handleEvolucaoClick}
-                      />
-                    ) : (
-                      <p className="vg-card-sub">
-                        Sem relatórios de prêmio aceito importados para exibir a evolução mensal.
-                      </p>
-                    )}
-                  </section>
-
-                  <div className="vg-sanfona-wrap">
-                    <p className="vg-sanfona-titulo-sec">Análises detalhadas</p>
-                    <Sanfona
-                      itens={sanfonaItens}
-                      aberto={sanfonaAberta}
-                      onAbrir={setSanfonaAberta}
-                    />
-                  </div>
+              {!visao.tem_pel && visao.tem_pa ? (
+                <div className="alert alert-warn" role="status">
+                  {IconWarning}
+                  <span>
+                    Produção (Mapa/BI) sem leitura para esta data. Ela fica fora da conta da
+                    produção líquida; evolução e prêmio aceito seguem disponíveis.
+                  </span>
                 </div>
+              ) : null}
 
-                <aside className="vg-col-apoio" aria-label="Mix, destaques e detalhe">
-                  {telaLarga && detalheConteudo ? (
-                    <section
-                      ref={detalheRef}
-                      tabIndex={-1}
-                      className="vg-card"
-                      aria-label="Detalhe da corretora selecionada"
+              <div className="vg-grade">
+                <Decisoes
+                  rotulo="Corretoras que pedem atenção"
+                  titulo={
+                    decisoesItens.length > 0
+                      ? `${decisoesItens.length} ${
+                          decisoesItens.length === 1
+                            ? 'corretora pede atenção'
+                            : 'corretoras pedem atenção'
+                        }`
+                      : 'Nada pedindo atenção'
+                  }
+                  vazio="Nenhuma corretora com produção negativa ou queda relevante no prêmio aceito para os filtros selecionados."
+                  itens={decisoesItens}
+                />
+
+                {telaLarga && detalheConteudo ? (
+                  <section
+                    ref={detalheRef}
+                    tabIndex={-1}
+                    className="vg-card"
+                    aria-label="Detalhe da corretora selecionada"
+                  >
+                    {detalheConteudo}
+                  </section>
+                ) : null}
+
+                <section className="vg-card" aria-labelledby="vg-mix-titulo">
+                  <div>
+                    <h2 id="vg-mix-titulo" className="vg-card-titulo">
+                      Mix por produto
+                    </h2>
+                    <p className="vg-card-sub">Clique em um ramo para filtrar o painel</p>
+                  </div>
+
+                  {visao.tem_pel && visao.mix.length > 0 ? (
+                    <div
+                      className="vg-mix-lista"
+                      role="group"
+                      aria-label="Atalho de filtro por produto"
                     >
-                      {detalheConteudo}
-                    </section>
-                  ) : null}
-
-                  <section className="vg-card" aria-labelledby="vg-mix-titulo">
-                    <div>
-                      <h2 id="vg-mix-titulo" className="vg-card-titulo">
-                        Mix por produto
-                      </h2>
-                      <p className="vg-card-sub">Clique em um ramo para filtrar o painel</p>
-                    </div>
-
-                    {visao.tem_pel && visao.mix.length > 0 ? (
-                      <div
-                        className="vg-mix-lista"
-                        role="group"
-                        aria-label="Atalho de filtro por produto"
-                      >
-                        {visao.mix.map((item) => {
-                          const selecionado = produto === item.produto;
-                          const apagado = Boolean(produto && !selecionado);
-                          return (
-                            <button
-                              key={item.produto}
-                              type="button"
-                              className="vg-mix-item"
-                              aria-pressed={selecionado}
-                              data-apagado={apagado || undefined}
-                              onClick={() => toggleProdutoCrossFilter(item.produto)}
-                            >
-                              <div className="vg-mix-linha">
-                                <span className="vg-mix-nome">
-                                  <span
-                                    className="vg-mix-swatch"
-                                    style={{ background: prodColorMap[item.produto] }}
-                                    aria-hidden="true"
-                                  />
-                                  <span>{PRODUTO_LABEL[item.produto]}</span>
-                                </span>
-                                <span className="vg-mix-valores">
-                                  {formatarPctPontos(item.pct)} · {formatarCurto(item.valor)}
-                                </span>
-                              </div>
-                              <div className="vg-mix-barra-fundo" aria-hidden="true">
-                                <div
-                                  className="vg-mix-barra-valor"
-                                  style={{
-                                    width: `${Math.max(0, Math.min(100, item.pct))}%`,
-                                    background: prodColorMap[item.produto],
-                                  }}
+                      {visao.mix.map((item) => {
+                        const selecionado = produto === item.produto;
+                        const apagado = Boolean(produto && !selecionado);
+                        return (
+                          <button
+                            key={item.produto}
+                            type="button"
+                            className="vg-mix-item"
+                            aria-pressed={selecionado}
+                            data-apagado={apagado || undefined}
+                            onClick={() => toggleProdutoCrossFilter(item.produto)}
+                          >
+                            <span className="vg-mix-linha">
+                              <span className="vg-mix-nome">
+                                <span
+                                  className="vg-mix-swatch"
+                                  style={{ background: prodColorMap[item.produto] }}
+                                  aria-hidden="true"
                                 />
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="vg-card-sub">Mapa/BI sem leitura para o mix.</p>
-                    )}
-                  </section>
-
-                  <section className="vg-card" aria-labelledby="vg-insights-titulo">
-                    <div>
-                      <h2 id="vg-insights-titulo" className="vg-card-titulo">
-                        Destaques
-                      </h2>
-                      <p className="vg-card-sub">Calculados sobre as corretoras visíveis</p>
-                    </div>
-                    {visao.insights.length > 0 ? (
-                      <ul className="insights-list">
-                        {visao.insights.slice(0, 5).map((ins) => (
-                          <li key={ins.codigo} className="insights-item">
-                            <span className="insights-badge" aria-hidden="true">
-                              {INSIGHT_ICONE[ins.icone] ?? IconBarChart}
+                                <span>{PRODUTO_LABEL[item.produto]}</span>
+                              </span>
+                              <span className="vg-mix-valores">
+                                {formatarPctPontos(item.pct)} · {formatarCurto(item.valor)}
+                              </span>
                             </span>
-                            <span>{ins.texto}</span>
-                          </li>
+                            <span className="vg-mix-barra-fundo" aria-hidden="true">
+                              <span
+                                className="vg-mix-barra-valor"
+                                style={{
+                                  width: `${Math.max(0, Math.min(100, item.pct))}%`,
+                                  background: prodColorMap[item.produto],
+                                }}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="vg-card-sub">Mapa/BI sem leitura para o mix.</p>
+                  )}
+                </section>
+
+                <section className="vg-card" aria-labelledby="vg-ranking-titulo">
+                  <div className="vg-card-head">
+                    <div>
+                      <h2 id="vg-ranking-titulo" className="vg-card-titulo">
+                        Ranking de corretoras
+                      </h2>
+                      <p className="vg-card-sub">
+                        Produção líquida {periodo === 'mes' ? 'do mês' : 'acumulada no ano'}
+                        {produto ? ` · ${PRODUTO_LABEL[produto]}` : ' por produto'}
+                      </p>
+                    </div>
+                    <div className="seg-control" role="group" aria-label="Tamanho do ranking">
+                      <button
+                        type="button"
+                        className="seg-btn"
+                        aria-pressed={rankTop === 15}
+                        onClick={() => setRankTop(15)}
+                      >
+                        Top 15
+                      </button>
+                      <button
+                        type="button"
+                        className="seg-btn"
+                        aria-pressed={rankTop === 30}
+                        onClick={() => setRankTop(30)}
+                      >
+                        Top 30
+                      </button>
+                    </div>
+                  </div>
+
+                  {visao.tem_pel && rankingRecorte.length > 0 ? (
+                    <>
+                      <div className="chart-legend">
+                        {PRODUTOS_LISTA.map((p) => (
+                          <span key={p.codigo} className="chart-legend-item">
+                            <span
+                              className="chart-legend-swatch"
+                              style={{ background: prodColorMap[p.codigo] }}
+                              aria-hidden="true"
+                            />
+                            <span>{p.label}</span>
+                          </span>
                         ))}
-                      </ul>
-                    ) : (
-                      <p className="vg-card-sub">Sem destaques para os filtros atuais.</p>
-                    )}
-                  </section>
-                </aside>
+                      </div>
+                      <EChart
+                        option={rankingOption}
+                        ariaLabel="Gráfico de ranking de corretoras por produto"
+                        height={Math.max(280, rankingRecorte.length * 28 + 44)}
+                        onPointClick={handleRankingClick}
+                      />
+                      <p className="vg-card-sub">
+                        Clique em uma barra para ver o detalhamento ou abrir a ficha.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="vg-card-sub">
+                      {visao.tem_pel
+                        ? 'Nenhuma corretora encontrada para os filtros aplicados.'
+                        : 'Mapa/BI sem leitura para esta data.'}
+                    </p>
+                  )}
+                </section>
+
+                <section className="vg-card" aria-labelledby="vg-evolucao-titulo">
+                  <div className="vg-card-head">
+                    <div>
+                      <h2 id="vg-evolucao-titulo" className="vg-card-titulo">
+                        Evolução mensal · prêmio aceito
+                      </h2>
+                      <p className="vg-card-sub">
+                        Auto e RE por competência. Clique em um mês para selecionar.
+                      </p>
+                    </div>
+                    <div className="chart-legend">
+                      <span className="chart-legend-item">
+                        <span
+                          className="chart-legend-swatch"
+                          style={{ background: 'var(--s-auto)' }}
+                          aria-hidden="true"
+                        />
+                        <span>Auto</span>
+                      </span>
+                      <span className="chart-legend-item">
+                        <span
+                          className="chart-legend-swatch"
+                          style={{ background: palette.demaisRe }}
+                          aria-hidden="true"
+                        />
+                        <span>RE</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {visao.tem_pa && evolucaoSerie.length > 0 ? (
+                    <EChart
+                      option={evolucaoOption}
+                      ariaLabel="Gráfico de evolução mensal de prêmio aceito"
+                      className="chart-box-short"
+                      height={240}
+                      onPointClick={handleEvolucaoClick}
+                    />
+                  ) : (
+                    <p className="vg-card-sub">
+                      Sem relatórios de prêmio aceito importados para exibir a evolução mensal.
+                    </p>
+                  )}
+                </section>
+
+                <section className="vg-card" aria-labelledby="vg-insights-titulo">
+                  <div>
+                    <h2 id="vg-insights-titulo" className="vg-card-titulo">
+                      Destaques
+                    </h2>
+                    <p className="vg-card-sub">Calculados sobre as corretoras visíveis</p>
+                  </div>
+                  {visao.insights.length > 0 ? (
+                    <ul className="insights-list">
+                      {visao.insights.slice(0, 5).map((ins) => (
+                        <li key={ins.codigo} className="insights-item">
+                          <span className="insights-badge" aria-hidden="true">
+                            {INSIGHT_ICONE[ins.icone] ?? IconBarChart}
+                          </span>
+                          <span>{ins.texto.replace(/do PEL positivo/g, 'da produção líquida positiva')
+                            .replace(/PEL negativo/g, 'produção líquida negativa')
+                            .replace(/\bPEL\b/g, 'produção líquida')}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="vg-card-sub">Sem destaques para os filtros atuais.</p>
+                  )}
+                </section>
+              </div>
+
+              <div className="vg-sanfona-wrap">
+                <p className="vg-sanfona-titulo-sec">Análises detalhadas</p>
+                <Sanfona
+                  itens={sanfonaItens}
+                  aberto={sanfonaAberta}
+                  onAbrir={setSanfonaAberta}
+                />
               </div>
             </>
           ) : null}

@@ -1,4 +1,4 @@
-/* Proposta da nova Visão Geral da Produção Bradesco. Usa apenas tokens do CRM e peças comuns. */
+/* Visão geral da produção Bradesco */
 
 .vg {
   max-width: 1160px;
@@ -60,6 +60,14 @@
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-hairline);
   background: var(--bg-surface);
+}
+
+@media (min-width: 641px) {
+  .vg-filtros {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
 }
 
 .vg-filtros-linha {
@@ -152,28 +160,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.vg-placar-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.vg-placar-meta strong {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.vg-placar-meta span {
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .vg-placar-dir {
   display: flex;
   flex-direction: column;
@@ -257,10 +243,10 @@
   white-space: nowrap;
 }
 
-/* Faixa de 4 indicadores de apoio */
+/* Faixa de 3 indicadores de apoio */
 .vg-metricas {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -301,20 +287,25 @@
   line-height: 1.35;
 }
 
-/* Grade principal: coluna esquerda (ação, ritmo, ranking, evolução) + coluna direita (detalhe, mix, insights) */
+/* Avisos, detalhe e análises após o bloco mensal da meta. */
 .vg-grade {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   align-items: start;
 }
 
-.vg-col-principal,
-.vg-col-apoio {
+.vg-objetivo-recorte {
   display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.vg-objetivo-recorte h3 {
+  flex-basis: 100%;
 }
 
 .vg-card {
@@ -607,6 +598,7 @@
 }
 
 .vg-mix-barra-valor {
+  display: block;
   height: 100%;
   border-radius: var(--radius-pill);
 }
@@ -763,7 +755,7 @@
   }
 
   .vg-metricas {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   }
 }
 

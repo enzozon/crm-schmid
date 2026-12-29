@@ -1,4 +1,4 @@
-import type { RitmoMeta } from '../../api/producao';
+import type { RitmoMeta, VisaoGeralProducao } from '../../api/producao';
 import { formatarData } from '../../utils/documentos';
 import { formatarMoeda2, formatarPctPontos, PRODUTO_LABEL } from '../../utils/producaoFormat';
 
@@ -23,14 +23,44 @@ function periodoSemana(inicio: string, fim: string): string {
 
 export function VisaoGeralRitmo({
   ritmo,
-  isCarteira,
+  outroRecorte,
+  recorte,
+  objetivo,
+  percentual,
+  mostrarObjetivo,
 }: {
   ritmo: RitmoMeta | null | undefined;
-  isCarteira: boolean;
+  outroRecorte: boolean;
+  recorte: string;
+  objetivo: VisaoGeralProducao['kpis']['objetivo'];
+  percentual: VisaoGeralProducao['kpis']['pct_real_obj'];
+  mostrarObjetivo: boolean;
 }) {
-  const total = ritmo?.linhas.find((l) => l.produto === 'total');
-  if (!ritmo || !total) return null;
+  const total = ritmo?.linhas.find((linha) => linha.produto === 'total');
+  return (
+    <section className="vg-card" aria-labelledby="vg-ritmo-titulo">
+      <div>
+        <h2 id="vg-ritmo-titulo" className="vg-card-titulo">Ritmo da meta no mês</h2>
+        {outroRecorte && (
+          <p className="vg-card-sub">O ritmo considera o grupo inteiro no mês da referência.</p>
+        )}
+      </div>
+      {ritmo && total ? <RitmoMensal ritmo={ritmo} total={total} /> : (
+        <p className="vg-card-sub">Não há meta mensal do grupo para esta referência.</p>
+      )}
+      {mostrarObjetivo && objetivo && (
+        <div className="vg-objetivo-recorte">
+          <h3 className="vg-card-sub">Objetivo publicado · {recorte}</h3>
+          <strong>{formatarMoeda2(objetivo.valor)}</strong>
+          {percentual && <span>{formatarPctPontos(percentual.valor)} atingido</span>}
+          {objetivo.fonte === 'bi_xlsx' && <span className="bi-tag">BI</span>}
+        </div>
+      )}
+    </section>
+  );
+}
 
+function RitmoMensal({ ritmo, total }: { ritmo: RitmoMeta; total: Linha }) {
   const ramos = ritmo.linhas.filter((l) => l.produto !== 'total');
   const pct = total.objetivo > 0 ? clamp(total.pct_atingido) : 0;
   const esperadoPct = total.objetivo > 0 ? clamp((100 * total.esperado) / total.objetivo) : 0;
@@ -39,16 +69,13 @@ export function VisaoGeralRitmo({
   const selo = SELO_LABEL[total.selo];
 
   return (
-    <section className="vg-card" aria-labelledby="vg-ritmo-titulo">
+    <>
       <div className="vg-ritmo-topo">
         <div>
-          <h2 id="vg-ritmo-titulo" className="vg-card-titulo">
-            Ritmo da meta no mês
-          </h2>
           <p className="vg-card-sub">
             Dados até {dm(ritmo.referencia)} · {ritmo.dias_uteis_ate_ref} de{' '}
             {ritmo.dias_uteis_mes} dias úteis
-            {isCarteira ? ' (total do grupo)' : ''}
+            {' · '}{ritmo.dias_uteis_restantes} restantes
           </p>
         </div>
         <div className="vg-ritmo-selos">
@@ -81,6 +108,7 @@ export function VisaoGeralRitmo({
             Realizado: <b>{formatarMoeda2(total.realizado)}</b> (
             {formatarPctPontos(total.pct_atingido)})
           </span>
+          <span>Objetivo: <b>{formatarMoeda2(total.objetivo)}</b></span>
           {ritmo.dias_uteis_ate_ref > 0 ? (
             <span>
               Esperado até {dm(ritmo.referencia)}: <b>{formatarMoeda2(total.esperado)}</b>
@@ -149,6 +177,6 @@ export function VisaoGeralRitmo({
           })}
         </ul>
       ) : null}
-    </section>
+    </>
   );
 }
