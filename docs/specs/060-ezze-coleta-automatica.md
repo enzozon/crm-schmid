@@ -85,6 +85,31 @@ Migração: nova, no próximo número livre na hora de implementar; inclui `ezze
 | GET | `/producao/ezze` | gestor | ano | totais por mês e por corretora, ajustes, data e situação da coleta | 403 |
 | GET | `/producao/ezze/apolices` | gestor | mês, corretora, página | apólices com endossos e parcelas | 403 |
 
+## Dois portais: Cotador Auto e Portal do Corretor (#664)
+Parte das apólices de 2026 só existe no Cotador Auto, e o gravador só aceita o pacote do Portal. Regras aprovadas pelo Enzo:
+
+1. **Casar por número de apólice.** Nos dois: vale o valor do Cotador, que já é líquido (sem IOF e sem juros). Só em um: vale o que ele diz. A origem fica marcada: `cotador`, `portal` ou `os_dois`.
+2. **Conta emitida.** Cancelada no Cotador não soma, nem quando o Portal a tem. Outra situação também não soma e é contada em "situação a conferir".
+3. **Apólices fora:** lista explícita (`--fora NUM=motivo`), guardada com o motivo e contada. A exclusão continua valendo nas gravações seguintes, sem repetir o parâmetro.
+4. **Boleto longo:** só do Portal, forma "FICHA DE COMPENSAÇÃO" e mais de 5 parcelas num mesmo endosso: o valor inclui juros. Não há fator para tirá-los: fica "a conferir", em linha própria do mês, **fora do total**.
+
+Como a junção conta:
+- A apólice que está no Cotador entra inteira, uma vez, no mês da emissão do Cotador e na produção, qualquer que seja o ramo no Portal. Os endossos do Portal deixam de somar no líquido; o "Valor no portal (com IOF)" deles vai para o mesmo mês, e é zero na apólice que só está no Cotador.
+- Corretora: a do Portal (ligada pelo código); sem ela, a do Cotador. O código do Cotador **não é** o do Portal: a ligação é pelo nome normalizado, igual ao do cadastro, à razão social ou ao apelido já aprovado da Ezze. Nenhum ou mais de um corretor: fica sem vínculo, com o código, e é contada.
+- Mês fechado (regra 17): vale o que o CRM sabia na coleta que fechou o mês. Cotador ou exclusão gravados depois aparecem como ajuste.
+
+**Comando:** `ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]... [--dry-run]`. O arquivo é `{numero_proposta: {apolice, codigo, nome, emissao, situacao, valor, endosso}}`, com `emissao` em `AAAA-MM-DD` e `valor` em texto decimal. Uma transação, com a mesma trava por tenant do `ezze-gravar`. Só entra versão nova do que mudou: o mesmo arquivo de novo não grava nada. Linha com endosso (diferente de vazio e de zero) ou sem apólice não entra e é contada. Mesmo número em duas propostas: vale a emitida; duas emitidas recusam o arquivo. A saída, também no ensaio, traz contagens e o total por origem, sem nome nem número de apólice.
+
+**Modelo** (migração 0130; RLS forçada, `crm_app` só lê e só o gestor do tenant, nada é apagado; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`):
+
+| Tabela | Campos | Observação |
+|---|---|---|
+| `ezze_cotador_leituras` | id, gravada_em, contagens | uma por gravação que mudou algo |
+| `ezze_cotador_apolices` | numero, leitura_id, emissao, situacao, valor_centavos, corretor_codigo, corretor_id | vale a versão da leitura mais recente; nome e número da proposta não são guardados |
+| `ezze_fora` | numero, leitura_id, motivo | vale a mais recente |
+
+**Rotas afetadas:** `GET /producao/ezze` e `GET /producao/ezze/apolices` passam a usar a junção. O mês ganha a linha `boleto_a_conferir` e as contagens `apolices_fora`, `canceladas_cotador` e `situacao_cotador_a_conferir`; a apólice ganha `origem`, `grupo`, `cotador` e `fora_motivo`, e os campos que só o Portal tem ficam nulos na que só está no Cotador.
+
 ## Telas
 - **Produção → Ezze:** mês e ano, por corretora, com a data dos dados e o aviso "sem total do portal". Vazio: "nenhuma coleta ainda". Erro: último dado mantido, com o motivo. Os rótulos de valor são **"Líquido"** e **"Valor no portal (com IOF)"**; transporte e pessoas/habitacional aparecem à parte no mês, fora da produção. Não soma com outras seguradoras (spec 050).
 
