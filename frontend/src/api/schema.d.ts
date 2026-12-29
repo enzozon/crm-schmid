@@ -2418,6 +2418,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cadastros/pares/{id}/pottencial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ficha Pottencial
+         * @description Spec 065: dados do cadastro assistido, também para o comercial; cada uso vai à auditoria.
+         */
+        post: operations["ficha_pottencial_cadastros_pares__id__pottencial_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares/{id}/previa": {
         parameters: {
             query?: never;
@@ -7587,6 +7607,26 @@ export interface components {
             /** Receita Consultada Em */
             receita_consultada_em: string | null;
         };
+        /** FichaPottencial */
+        FichaPottencial: {
+            /**
+             * Formato
+             * @default pottencial-ficha-1
+             * @constant
+             */
+            formato: "pottencial-ficha-1";
+            passo1: components["schemas"]["Passo1"];
+            passo2: components["schemas"]["Passo2"];
+            /**
+             * @default {
+             *       "howArrived": "Assessoria",
+             *       "performedPreviousContact": "Assessoria",
+             *       "busca": "SCHMID",
+             *       "assessoria": "SCHMID ASSESSORIA"
+             *     }
+             */
+            passo3: components["schemas"]["Passo3"];
+        };
         /** FichaProdutoLinha */
         FichaProdutoLinha: {
             /** Fonte Mes */
@@ -7604,6 +7644,14 @@ export interface components {
             ano: number | null;
             /** Fonte */
             fonte: ("mapa_pdf" | "bi_xlsx" | "premio_aceito_xls" | "api_bradesco") | null;
+        };
+        /** FichaRecusada */
+        FichaRecusada: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "cadastro_encerrado" | "sem_aceite" | "sem_responsavel" | "divergencia_bloqueia";
         };
         /** FilaRevisao */
         FilaRevisao: {
@@ -9834,6 +9882,49 @@ export interface components {
             pendentes: number;
             /** A Justificar */
             a_justificar: number;
+        };
+        /** Passo1 */
+        Passo1: {
+            /** Partnername */
+            partnerName: string;
+            /** Partnerdocument */
+            partnerDocument: string;
+        };
+        /** Passo2 */
+        Passo2: {
+            /** Sponsorname */
+            sponsorName: string;
+            /** Sponsordocument */
+            sponsorDocument: string;
+            /** Sponsorphone */
+            sponsorPhone: string;
+            /** Sponsoremail */
+            sponsorEmail: string;
+            /** Confirmsponsoremail */
+            confirmSponsorEmail: string;
+        };
+        /** Passo3 */
+        Passo3: {
+            /**
+             * Howarrived
+             * @default Assessoria
+             */
+            howArrived: string;
+            /**
+             * Performedpreviouscontact
+             * @default Assessoria
+             */
+            performedPreviousContact: string;
+            /**
+             * Busca
+             * @default SCHMID
+             */
+            busca: string;
+            /**
+             * Assessoria
+             * @default SCHMID ASSESSORIA
+             */
+            assessoria: string;
         };
         /** Pausa */
         Pausa: {
@@ -19611,6 +19702,65 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    ficha_pottencial_cadastros_pares__id__pottencial_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FichaPottencial"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FichaRecusada"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
