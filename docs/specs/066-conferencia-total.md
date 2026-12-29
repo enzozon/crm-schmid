@@ -1,7 +1,7 @@
 # Spec 066 — Conferência total: Bradesco, Justos e Youse
 
 - **Status:** rascunho
-- **Issue:** a abrir (complementa #494, #506 e #616)
+- **Issue:** #652 (complementa #494, #506 e #616)
 - **Tamanho (/maestro):** crítica (dinheiro, migração, portais)
 - **Autor / data:** Claude (t141a) — 2026-12-29
 
