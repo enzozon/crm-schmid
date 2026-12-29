@@ -24,11 +24,12 @@ COLUNAS = (
     "Endosso",
     "Vigência",
     "Segurado",
-    "Contrato",
+    "Nº Con trato",  # escrito assim no portal
     "Data de Emissão",
     "Prestação",
-    "Líquido",
-    "Total",
+    "Valor Prêmio Líquido (*)",
+    "Valor Prêmio Total",
+    "Hist. da Apólice",
 )
 CABECALHO = [normalizar(coluna) for coluna in COLUNAS]
 VALOR = re.compile(r"(-?)\s*R\$\s*(-?)((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})")
@@ -66,6 +67,7 @@ class Resumo:
     endosso: Decimal
     corretoras: Decimal
     producao: Decimal
+    frotas_sem_item_0: int
 
 
 @dataclass(frozen=True)
@@ -146,7 +148,7 @@ def _linha(celulas: list[str], corretor: tuple[str, str], onde: str) -> LinhaCon
     if len(celulas) != len(COLUNAS):
         raise ErroImportacao(f"Número de colunas errado {onde}.")
     cia, ramo, apolice, item, endosso, vigencia, _segurado, contrato = celulas[:8]
-    emissao, _prestacao, liquido, total = celulas[8:]
+    emissao, _prestacao, liquido, total, _historico = celulas[8:]
 
     def inteiro(valor: str, coluna: str) -> int:
         if not re.fullmatch(r"\d+", valor):
@@ -249,8 +251,8 @@ def ler(html: str, *, corretoras_fora: Collection[str] = ()) -> Consulta:
     for linha in linhas:
         if linha.fora is None:
             itens.setdefault(linha.apolice_endosso, set()).add(linha.item)
-    if any(len(numeros) > 1 and 0 not in numeros for numeros in itens.values()):
-        raise ErroImportacao("Frota com itens e sem o item 0.")
+    # o portal às vezes lista só os itens; o item 0 seria a soma deles, então todos contam
+    sem_item_0 = sum(len(numeros) > 1 and 0 not in numeros for numeros in itens.values())
     linhas = [
         replace(linha, fora="frota")
         if linha.fora is None and linha.item and 0 in itens[linha.apolice_endosso]
@@ -269,5 +271,6 @@ def ler(html: str, *, corretoras_fora: Collection[str] = ()) -> Consulta:
             endosso=soma("endosso"),
             corretoras=soma("corretora"),
             producao=soma(None),
+            frotas_sem_item_0=sem_item_0,
         ),
     )

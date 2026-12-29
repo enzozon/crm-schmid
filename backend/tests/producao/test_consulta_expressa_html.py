@@ -35,6 +35,7 @@ def linha(
                 "4",
                 liquido,
                 "R$ 1.073,80",
+                "",
             ],
             strict=True,
         )
@@ -136,13 +137,12 @@ ERROS = {
     "coluna a mais": (pagina(bloco([*linha(), "x"])), "colunas"),
     "valor": (pagina(bloco(linha(liquido="R$ 1,234.56"))), "Valor inválido"),
     "valor vazio": (pagina(bloco(linha(liquido=""))), "Valor inválido"),
-    "total": (pagina(bloco(linha(Total="?"))), "Valor inválido"),
+    "total": (pagina(bloco(linha(**{"Valor Prêmio Total": "?"}))), "Valor inválido"),
     "data": (pagina(bloco(linha(**{"Data de Emissão": "31/02/2026"}))), "Data"),
     "data curta": (pagina(bloco(linha(**{"Data de Emissão": "1/2/2026"}))), "Data"),
     "item": (pagina(bloco(linha(item=""))), "Item inválido"),
     "endosso": (pagina(bloco(linha(endosso="x"))), "Endosso inválido"),
     "apólice": (pagina(bloco(linha(""))), "em branco"),
-    "frota sem item 0": (pagina(bloco(linha(item="1"), linha(item="2"))), "sem o item 0"),
     "sem bloco": (pagina(), "Nenhum bloco"),
     "repetida": (pagina(bloco(linha(), linha())), "repetida"),
     "repetida em outro bloco": (pagina(bloco(linha()), bloco(linha())), "repetida"),
@@ -156,3 +156,10 @@ def test_recusa(html: str, mensagem: str) -> None:
     with pytest.raises(ErroImportacao, match=mensagem) as erro:
         ler(html)
     assert SEGURADO not in str(erro.value)
+
+
+def test_frota_so_com_itens_soma_todos_e_avisa() -> None:
+    lido = ler(pagina(bloco(linha(item="1"), linha(item="3", liquido="R$ 50,00"))))
+    assert lido.resumo.producao == Decimal("1050.00")
+    assert lido.resumo.frota == Decimal("0.00")
+    assert lido.resumo.frotas_sem_item_0 == 1

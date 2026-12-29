@@ -11,9 +11,9 @@ Guardar a produção emitida do Bradesco por corretora a partir da Consulta Expr
 ## Regras de negócio
 1. Produção = soma do **Líquido** das linhas que contam, em `Decimal`.
 2. Sai, nesta ordem (cada linha num só motivo): corretora da lista de códigos fora (configuração, nunca nome no código; zeros à esquerda ignorados); endosso diferente de zero; itens de frota.
-3. **Frota** = mesma corretora, Cia, Ramo, Apólice e Endosso com item 0: conta só o item 0, que já é a soma. Dois ou mais itens sem item 0: recusa. Linha única conta, qualquer que seja o item.
+3. **Frota** = mesma corretora, Cia, Ramo, Apólice e Endosso com item 0: conta só o item 0, que já é a soma. Dois ou mais itens sem item 0 (o portal às vezes lista só os itens): contam todos, porque o item 0 seria a soma deles, e o resumo diz quantas frotas são. Linha única conta, qualquer que seja o item.
 4. O resumo traz soma crua, frota, endosso, corretoras fora e produção; produção = crua − as três.
-5. A página é recusada inteira em: cabeçalho diferente; tabela sem corretora ou corretora sem tabela; número de colunas errado; Líquido, Total, data, item ou endosso inválidos; frota sem item 0; nenhum bloco; linha repetida (corretora, Cia, Ramo, Apólice, Item, Endosso); valor fora da tabela de dados; página cortada. Bloco "Não existem" é válido e vazio.
+5. A página é recusada inteira em: cabeçalho diferente; tabela sem corretora ou corretora sem tabela; número de colunas errado; Líquido, Total, data, item ou endosso inválidos; nenhum bloco; linha repetida (corretora, Cia, Ramo, Apólice, Item, Endosso); valor fora da tabela de dados; página cortada. Bloco "Não existem" é válido e vazio.
 6. O nome do segurado é descartado na leitura: não é devolvido, guardado nem logado.
 
 ## Modelo de dados (proposto, parte 2)
@@ -54,7 +54,7 @@ Só gestor, no próprio tenant.
 
 ## Limites conhecidos
 - Só 180 dias para trás: mês perdido não se recupera.
-- O leitor foi escrito pela descrição do formato; falta ensaio com página real.
+- Ensaio com as páginas de 03/07 a 28/12/2026, sem gravar: os seis meses bateram ao centavo com a conferência feita à parte.
 - Cancelamento e endosso não abatem a produção.
 - A coluna Prestação não é lida.
 
