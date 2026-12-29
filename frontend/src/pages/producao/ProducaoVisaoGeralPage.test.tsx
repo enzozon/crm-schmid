@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as echarts from 'echarts/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VisaoGeralRitmo } from './VisaoGeralRitmo';
 import { App } from '../../App';
 import {
   ADMIN_ME,
@@ -146,6 +147,15 @@ describe('ProducaoVisaoGeralPage (/producao/bradesco)', () => {
     } else {
       expect(ritmo).not.toHaveTextContent('Objetivo publicado');
     }
+  });
+
+  it('mostra o percentual publicado mesmo sem objetivo em reais', () => {
+    render(<VisaoGeralRitmo ritmo={null} outroRecorte={false} recorte="Ano" mostrarObjetivo
+      objetivo={null} percentual={{ valor: 87.5, fonte: 'bi_xlsx' }} />);
+    const bloco = screen.getByRole('region', { name: 'Ritmo da meta no mês' });
+    expect(bloco).toHaveTextContent('87,5% atingido');
+    expect(bloco).toHaveTextContent('BI');
+    expect(bloco).not.toHaveTextContent('R$');
   });
 
   it('trata cenário só PA (sem Mapa/BI): mostra aviso e métricas PEL como traço sem usar PA como PEL', async () => {

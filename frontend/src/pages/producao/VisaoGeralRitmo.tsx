@@ -48,12 +48,12 @@ export function VisaoGeralRitmo({
       {ritmo && total ? <RitmoMensal ritmo={ritmo} total={total} /> : (
         <p className="vg-card-sub">Não há meta mensal do grupo para esta referência.</p>
       )}
-      {mostrarObjetivo && objetivo && (
+      {mostrarObjetivo && (objetivo || percentual) && (
         <div className="vg-objetivo-recorte">
           <h3 className="vg-card-sub">Objetivo publicado · {recorte}</h3>
-          <strong>{formatarMoeda2(objetivo.valor)}</strong>
+          {objetivo && <strong>{formatarMoeda2(objetivo.valor)}</strong>}
           {percentual && <span>{formatarPctPontos(percentual.valor)} atingido</span>}
-          {objetivo.fonte === 'bi_xlsx' && <span className="bi-tag">BI</span>}
+          {(objetivo ?? percentual)?.fonte === 'bi_xlsx' && <span className="bi-tag">BI</span>}
         </div>
       )}
     </section>
