@@ -31,7 +31,7 @@ Sem segunda fonte, e a tela diz "não tem":
 5. **Mesmo recorte ou nada.** Data de corte, período ou critério diferente dá "sem prova" (`corte_diferente`), nunca diferença. Nada é interpolado nem estimado.
 6. **Folga:** zero em quantidade. Em dinheiro, zero quando as duas pontas têm centavos. Quando uma só mostra reais inteiros, a outra é arredondada para reais antes de comparar, item a item, e o resultado registra `precisao_reais`.
 7. **Resultado de cada item:** `confere`, `explicada` (motivo de lista fixa, provado pelos dados), `sem_explicacao` ou `sem_prova`. Não há botão para ignorar nem motivo digitado à mão (spec 053, regra 4).
-8. **Mês conferido pela segunda fonte:** só com todos os itens em `confere` e o mês inteiro coberto.
+8. **Mês conferido pela segunda fonte:** só com todos os itens em `confere`, ou `explicada` na Youse, e o mês inteiro coberto.
 9. **Diferença sem explicação:** o mês vira `nao_bate` e sai inteiro do percentual (spec 062, regra 3), mesmo que o total feche.
 10. **Falta de prova:** o mês vira `falta_conferir`, com o motivo. Erro de leitura da segunda fonte também é falta de prova.
 11. **Metas não mudam.** A segunda fonte não publica, não segura, não corrige e não fecha mês. O botão "atualizar Metas" da Justos continua exigindo a prova de hoje, e só ela.
@@ -128,7 +128,7 @@ Só estes motivos, e só quando os dados provam:
 | Youse | `linhas_fora_do_indicador` | linhas inteiras explicam a diferença exata, em quantidade e valor (spec 055) |
 | Justos | `fora_do_historico` | apólice que começou antes do primeiro mês do extrato (04/2025) |
 
-No Bradesco não há motivo explicado conhecido. Motivo novo entra por mudança desta spec, com teste. Até a resposta da pergunta 4, a diferença explicada deixa o mês em `falta_conferir`, como hoje.
+No Bradesco não há motivo explicado conhecido. Motivo novo entra por mudança desta spec, com teste. Na Youse, a diferença explicada conta como conferida, com a explicação à vista (resposta 4).
 
 ## Modelo de dados
 
@@ -252,9 +252,9 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
 ## Fora do escopo
 - Ezze, Suhai, MAPFRE e Zurich (mesma tabela e regras, em spec própria); corrigir valor, mês fechado ou Metas; tela nova; motivo digitado à mão; login ou horário novo nos portais.
 
-## Perguntas ao Enzo
-1. **PDF do Bradesco:** de onde você o baixa, e consegue o de cada mês fechado de 2026? Se o robô não conseguir baixar, você ou o gestor envia um por mês, no último corte?
-2. **Justos:** pode aparecer como "falta conferir" em todos os meses enquanto o prêmio não tiver segunda fonte? O percentual da tela vai cair. *Recomendação: sim.*
-3. **Justos e Youse:** você pode pedir a cada uma um relatório mensal por apólice, feito por elas e não tirado do portal? Seria a fonte mais independente: daria a prova do prêmio na Justos e a dos meses antigos na Youse.
-4. **Diferença explicada** (na Youse, venda cancelada no mesmo período que o indicador não conta): o mês pode contar como conferido, com a explicação à vista? *Recomendação: sim. Até responder, fica "falta conferir".*
-5. **Meses da Youse vindos do arquivo:** podem aparecer na conferência como "não tem segunda fonte"? Hoje ficam de fora. *Recomendação: sim.*
+## Respostas do Enzo (2026-12-29)
+1. **PDF do Bradesco:** sai de "Relatórios Gerenciais BARE" (`painel-do-usuario/assessorias/relatorios-gerenciais-bare`), página que o robô já abre. O relatório geral sai de "Consulta Expressa Assessoria", que continua sem servir de prova (regra 2). A parte 1 confirma se o robô baixa o PDF e se há o de cada mês fechado de 2026.
+2. **Justos em "falta conferir"** enquanto o prêmio não tiver segunda fonte: sim.
+3. **Relatório mensal por apólice da Justos e da Youse:** ele vai verificar; voltar ao assunto em 04/01/2027.
+4. **Diferença explicada da Youse** conta como conferida, com a explicação à vista: sim.
+5. **Meses da Youse vindos do arquivo** aparecem como "não tem segunda fonte": sim.
