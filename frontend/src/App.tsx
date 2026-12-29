@@ -75,6 +75,9 @@ const JustosPage = lazyPage(() =>
 const YousePage = lazyPage(() =>
   import('./pages/producao/YousePage').then((m) => m.YousePage),
 );
+const MapfrePage = lazyPage(() =>
+  import('./pages/producao/MapfrePage').then((m) => m.MapfrePage),
+);
 const SuhaiPage = lazyPage(() =>
   import('./pages/producao/SuhaiPage').then((m) => m.SuhaiPage),
 );
@@ -245,6 +248,7 @@ function AppRoutes() {
   if (alertasPath === '/ponto') return <PontoPage />;
   if (alertasPath === '/producao/youse') return <YousePage />;
   if (alertasPath === '/producao/suhai') return <SuhaiPage />;
+  if (alertasPath === '/producao/mapfre' || alertasPath === '/producao/mapfre/enviar') return <MapfrePage />;
   if (alertasPath === '/producao/fechamento') return <FechamentoPage />;
   if (alertasPath === '/producao/conferencia') return <ConferenciaPage />;
   if (alertasPath === '/producao/justos/corretoras') return <JustosCorretorasPage />;

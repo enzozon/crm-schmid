@@ -17,6 +17,7 @@ import {
   formatarInteiro,
   formatarMoeda,
   formatarPctPontos,
+  podeVerMapfre,
   podeVerSuhai,
   podeVerYouse,
 } from '../../utils/producaoFormat';
@@ -580,6 +581,11 @@ export function ProducaoEscolhaPage() {
         {podeVerSuhai(user?.papel) ? (
           <Link to="/producao/suhai" className="btn btn-secondary btn-sm">
             Abrir Suhai →
+          </Link>
+        ) : null}
+        {podeVerMapfre(user?.papel) ? (
+          <Link to="/producao/mapfre" className="btn btn-secondary btn-sm">
+            Abrir MAPFRE →
           </Link>
         ) : null}
         {user && (user.papel !== 'comercial' || justos.status === 'ok') ? (
