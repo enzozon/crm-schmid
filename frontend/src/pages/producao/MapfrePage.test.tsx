@@ -108,6 +108,18 @@ describe('Produção MAPFRE', () => {
     expect(publicado).not.toHaveProperty('substitui');
   });
 
+  it('mês escolhido antes do arquivo vai na prévia; na troca do arquivo, não', async () => {
+    const envios = abrir('gestor', '/producao/mapfre/enviar');
+    fireEvent.change(await screen.findByLabelText('Mês do relatório'), { target: { value: '2026-11-01' } });
+    await escolherArquivo();
+    await screen.findByRole('region', { name: 'Prévia' });
+    expect(envios[0]!.campos).toMatchObject({ mes: '2026-11' });
+    await escolherArquivo();
+    await screen.findByRole('region', { name: 'Prévia' });
+    expect(envios).toHaveLength(2);
+    expect(envios[1]!.campos).not.toHaveProperty('mes');
+  });
+
   it('mês já publicado mostra a diferença, e descartar limpa a prévia', async () => {
     abrir('gestor', '/producao/mapfre/enviar', {
       previa: [{ ...PREVIA, substitui: 'r0', total_atual_centavos: 250000, diferenca_centavos: 50000 }],

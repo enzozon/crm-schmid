@@ -415,9 +415,11 @@ function Envio({ publicado }: { publicado: (p: Publicacao) => void }) {
                   const a = e.target.files?.[0];
                   e.target.value = '';
                   if (!a) return;
+                  // no primeiro arquivo vale o mês já escolhido; na troca, o mês era do arquivo anterior
+                  const m = arquivo ? '' : mes;
                   setArquivo(a);
-                  setMes('');
-                  ler(a, '');
+                  setMes(m);
+                  ler(a, m);
                 }} />
             </div>
           </div>

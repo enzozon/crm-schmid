@@ -57,7 +57,9 @@
   .mapfre-tabela td[data-r='valor'] { grid-area: 1 / 2; text-align: right; }
   .mapfre-tabela td[data-r='lancamentos'] { grid-area: 2 / 1; text-align: left !important; color: var(--text-muted); font-size: 13px; }
   .mapfre-tabela td[data-r='lancamentos']::after { content: ' ' attr(data-unidade); }
-  .mapfre-tabela td[data-r='codigo'] { display: none; }
+  .mapfre-tabela td[data-r='codigo'] { grid-column: 1 / -1; text-align: left; font-size: 13px; }
+  .mapfre-tabela td[data-r='codigo']:empty { display: none; }
+  .mapfre-tabela td[data-r='codigo']::before { content: 'Código '; }
   .mapfre-tabela td[data-r='anterior'] { grid-area: 2 / 2; text-align: right; font-size: 13px; }
   .mapfre-tabela td[data-r='anterior']::before { content: attr(data-mes) ': '; }
   .mapfre-tabela .mapfre-acao { grid-column: 1 / -1; text-align: left !important; margin-top: 8px; }
