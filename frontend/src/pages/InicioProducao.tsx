@@ -77,6 +77,18 @@ export function ProducaoEmpresa() {
   const falta = meta ? Math.max(meta.objetivo - meta.realizado, 0) : 0;
 
   const alertasVisao = Array.isArray(visao?.alertas) ? visao.alertas : [];
+  // Cada corretora conta uma vez, mesmo com queda e produção negativa.
+  const comAlerta = new Set(alertasVisao.map((a) =>
+    a.corretor_id ?? (a.nome === 'Corretora não vinculada' ? a.chave_origem : a.nome))).size;
+  // O PEL e o Prêmio Aceito têm cortes próprios, que podem não ser o mês do título.
+  const periodos: { mes: string; texto: string }[] = [];
+  if (visao?.referencia && alertasVisao.some((a) => a.tipo === 'producao_negativa')) {
+    periodos.push({ mes: visao.referencia.slice(0, 7), texto: `produção negativa até ${diaMes(visao.referencia)}` });
+  }
+  if (visao?.competencia_pa && alertasVisao.some((a) => a.tipo === 'queda_premio_aceito')) {
+    periodos.push({ mes: visao.competencia_pa.slice(0, 7), texto: `queda de prêmio em ${nomeDoMes(visao.competencia_pa)}` });
+  }
+  const outroPeriodo = periodos.some((p) => p.mes !== mes.slice(0, 7));
   const temSelo = meta?.selo && meta.selo !== 'sem_base';
   const temPct = meta && Number.isFinite(meta.pct_atingido) && meta.objetivo > 0;
   const temDiferenca =
@@ -145,9 +157,10 @@ export function ProducaoEmpresa() {
             <div className="inicio-atencao">
               <p>
                 <strong>
-                  {alertasVisao.length} {alertasVisao.length === 1 ? 'corretora pede' : 'corretoras pedem'} atenção
+                  {comAlerta} {comAlerta === 1 ? 'corretora pede' : 'corretoras pedem'} atenção
                 </strong>{' '}
                 no Bradesco (queda ou produção negativa).
+                {outroPeriodo ? ` Períodos: ${periodos.map((p) => p.texto).join(' · ')}.` : null}
               </p>
               <Link to="/producao/bradesco">Ver no Bradesco</Link>
             </div>
