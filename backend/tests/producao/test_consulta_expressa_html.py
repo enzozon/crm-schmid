@@ -124,6 +124,25 @@ ERROS = {
         pagina(cabeca() + dados(linha(), colunas=("Companhia", *COLUNAS[1:]))),
         "fora de uma tabela",
     ),
+    "primeira coluna renomeada, sinal solto": (
+        pagina(
+            bloco(linha("2")),
+            dados(
+                linha(liquido="- R$ 5,00", **{"Valor Prêmio Total": "- R$ 5,00"}),
+                colunas=("Companhia", *COLUNAS[1:]),
+            ),
+        ),
+        "fora de uma tabela",
+    ),
+    "tabela dentro de célula de dados": (
+        pagina(bloco(linha("100<table><tr><td>-7</td></tr></table>"))),
+        "dentro da tabela de dados",
+    ),
+    "select sem fim": (pagina(bloco(linha()), "<select>", bloco(linha("2"))), "incompleta"),
+    "repetida com zero à esquerda": (
+        pagina(bloco(linha()), bloco(linha(), codigo="0111")),
+        "repetida",
+    ),
     "sem corretora": (pagina(dados(linha())), "sem corretora"),
     "segunda tabela sem corretora": (
         pagina(bloco(linha()) + dados(linha("2"))),
@@ -163,3 +182,13 @@ def test_frota_so_com_itens_soma_todos_e_avisa() -> None:
     assert lido.resumo.producao == Decimal("1050.00")
     assert lido.resumo.frota == Decimal("0.00")
     assert lido.resumo.frotas_sem_item_0 == 1
+
+
+def test_codigo_com_e_sem_zero_e_a_mesma_corretora() -> None:
+    lido = ler(pagina(bloco(linha()), bloco(linha(item="1"), codigo="0111")))
+    assert lido.resumo.frota == lido.resumo.producao == Decimal("1000.00")
+
+
+def test_codigo_fora_vazio_nao_tira_ninguem() -> None:
+    lido = ler(pagina(bloco(linha(), codigo="000")), corretoras_fora=["", " "])
+    assert lido.resumo.producao == Decimal("1000.00")

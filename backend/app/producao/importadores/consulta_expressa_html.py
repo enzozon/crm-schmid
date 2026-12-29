@@ -55,7 +55,7 @@ class LinhaConsulta:
 
     @property
     def apolice_endosso(self) -> tuple[str, str, str, str, int]:
-        return self.corretor_codigo, self.cia, self.ramo, self.apolice, self.endosso
+        return self.corretor_codigo.lstrip("0"), self.cia, self.ramo, self.apolice, self.endosso
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,6 +84,10 @@ class _Tabela:
     def textos(self) -> list[list[str]]:
         return [[" ".join("".join(c).split()) for c in linha] for linha in self.linhas]
 
+    def de_dados(self) -> bool:
+        cheias = [linha for linha in self.textos() if any(linha)]
+        return bool(cheias) and normalizar(cheias[0][0]) == "cia"
+
 
 class _Tabelas(HTMLParser):
     """Junta as tabelas na ordem em que fecham; o texto é só o da própria célula."""
@@ -99,6 +103,9 @@ class _Tabelas(HTMLParser):
         if tag in ("script", "style", "select"):
             self.ignorando += 1
         elif tag == "table":
+            # o texto da tabela de dentro sumiria da célula
+            if self.abertas and self.abertas[-1].de_dados():
+                raise ErroImportacao("Tabela dentro da tabela de dados.")
             self.abertas.append(_Tabela())
         elif self.abertas and tag in ("tr", "td", "th", "br"):
             tabela = self.abertas[-1]
@@ -190,7 +197,7 @@ def _extrair(html: str) -> list[LinhaConsulta]:
     pagina = _Tabelas()
     pagina.feed(html)
     pagina.close()
-    if pagina.abertas or not pagina.fim:
+    if pagina.abertas or pagina.ignorando or not pagina.fim:
         raise ErroImportacao("Página incompleta.")
     linhas: list[LinhaConsulta] = []
     corretor: tuple[str, str] | None = None
@@ -220,7 +227,7 @@ def _extrair(html: str) -> list[LinhaConsulta]:
             corretor = None
             continue
         # linha de dado em tabela não reconhecida sumiria sem aviso
-        if any(c.startswith(("R$", "-R$")) for linha in cheias for c in linha):
+        if any(VALOR.search(c) for linha in cheias for c in linha):
             raise ErroImportacao("Valor fora de uma tabela de dados.")
         novo = _corretor(tabela)
         if novo:
@@ -239,7 +246,7 @@ def ler(html: str, *, corretoras_fora: Collection[str] = ()) -> Consulta:
     identidades = {(linha.apolice_endosso, linha.item) for linha in linhas}
     if len(identidades) != len(linhas):
         raise ErroImportacao("Linha repetida na página.")
-    fora = {codigo.strip().lstrip("0") for codigo in corretoras_fora}
+    fora = {codigo.strip().lstrip("0") for codigo in corretoras_fora} - {""}
 
     def motivo(linha: LinhaConsulta) -> Fora | None:
         if linha.corretor_codigo.lstrip("0") in fora:
