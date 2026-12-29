@@ -72,42 +72,46 @@ def ap(numero: str, *endossos: tuple[str, int], codigo: str | None = A, **mudar:
     } | mudar
 
 
-@pytest.fixture
-def gravar(owner_engine: Engine, tenant: uuid.UUID) -> Gravar:
+def inserir_coleta(
+    engine: Engine,
+    dono: uuid.UUID,
+    quando: str,
+    *versoes: Any,
+    situacao: str = "ok",
+    falha: str | None = None,
+    periodo_fim: str | None = None,
+) -> None:
     """Uma coleta e as versões que ela viu; o período é o do leitor (do mês anterior até o dia).
 
     `periodo_fim` troca o fim do período.
     """
+    if len(quando) == 10:
+        quando += "T12:30:00-03:00"
+    dia = date.fromisoformat(quando[:10])
+    with engine.begin() as conn:
+        coleta = conn.execute(
+            text(
+                "INSERT INTO ezze_coletas (tenant_id, sha256, coletada_em, periodo_ini,"
+                " periodo_fim, situacao, falha, contagens)"
+                " VALUES (:t, :sha, :em, :ini, :fim, :s, :f, '{}') RETURNING id"
+            ),
+            {
+                "t": dono,
+                "sha": uuid.uuid4().hex * 2,
+                "em": quando,
+                "ini": (dia.replace(day=1) - timedelta(1)).replace(day=1),
+                "fim": periodo_fim or dia,
+                "s": situacao,
+                "f": falha,
+            },
+        ).scalar_one()
+        gravador._inserir_versoes(conn, dono, coleta, dict(versoes))
 
-    def gravar(
-        quando: str,
-        *versoes: Any,
-        situacao: str = "ok",
-        falha: str | None = None,
-        dono: uuid.UUID = tenant,
-        periodo_fim: str | None = None,
-    ) -> None:
-        if len(quando) == 10:
-            quando += "T12:30:00-03:00"
-        dia = date.fromisoformat(quando[:10])
-        with owner_engine.begin() as conn:
-            coleta = conn.execute(
-                text(
-                    "INSERT INTO ezze_coletas (tenant_id, sha256, coletada_em, periodo_ini,"
-                    " periodo_fim, situacao, falha, contagens)"
-                    " VALUES (:t, :sha, :em, :ini, :fim, :s, :f, '{}') RETURNING id"
-                ),
-                {
-                    "t": dono,
-                    "sha": uuid.uuid4().hex * 2,
-                    "em": quando,
-                    "ini": (dia.replace(day=1) - timedelta(1)).replace(day=1),
-                    "fim": periodo_fim or dia,
-                    "s": situacao,
-                    "f": falha,
-                },
-            ).scalar_one()
-            gravador._inserir_versoes(conn, dono, coleta, dict(versoes))
+
+@pytest.fixture
+def gravar(owner_engine: Engine, tenant: uuid.UUID) -> Gravar:
+    def gravar(quando: str, *versoes: Any, dono: uuid.UUID = tenant, **opcoes: Any) -> None:
+        inserir_coleta(owner_engine, dono, quando, *versoes, **opcoes)
 
     return gravar
 
@@ -197,7 +201,13 @@ def test_sem_coleta_e_vazio_e_outro_tenant_nao_aparece(
 ) -> None:
     outro = criar_inquilino(owner_engine, "Outra assessoria")
     gravar("2026-12-02", ap(AP1, ("2026-11-10", 300)), dono=outro)
-    assert ler() == {"ano": 2026, "dados_em": None, "ultima_coleta": None, "meses": []}
+    assert ler() == {
+        "ano": 2026,
+        "dados_em": None,
+        "ultima_coleta": None,
+        "cotador_em": None,
+        "meses": [],
+    }
     assert apolices() == {"total": 0, "pagina": 1, "por_pagina": 50, "apolices": []}
 
 
