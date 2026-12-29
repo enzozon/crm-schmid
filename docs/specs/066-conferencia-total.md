@@ -17,7 +17,7 @@ Dar a cada valor de produção do CRM uma segunda fonte independente, comparada 
 | **Youse** | relatórios CSV do portal, contra os indicadores da tela | sim | sim | mês hoje; dia, se a sonda confirmar | mês sim, dia não |
 
 Sem segunda fonte, e a tela diz "não tem":
-- **Bradesco:** comparação por apólice, comissão e cancelamento separado do líquido.
+- **Bradesco:** comparação por apólice, comissão, Prêmio Aceito e cancelamento separado do líquido.
 - **Justos:** prêmio cheio na emissão, cancelado e líquida em reais; comissão.
 - **Youse:** apólices ativas, cotações realizadas e os meses que vieram do arquivo da Youse.
 
@@ -29,9 +29,9 @@ Sem segunda fonte, e a tela diz "não tem":
 3. **Compara item a item**, em quantidade e em valor, por dia, apólice ou corretora, conforme a tabela acima. O total do mês é comparado também, mas não basta: faltas dos dois lados podem se anular.
 4. **Item que só existe em um lado é diferença**, mesmo com valor zero no outro. Nunca é ignorado.
 5. **Mesmo recorte ou nada.** Data de corte, período ou critério diferente dá "sem prova" (`corte_diferente`), nunca diferença. Nada é interpolado nem estimado.
-6. **Folga:** zero em quantidade. Em dinheiro, zero quando as duas pontas têm centavos. Quando uma só mostra reais inteiros, a outra é arredondada para reais antes de comparar, item a item, e o resultado registra `precisao_reais`.
+6. **Folga:** zero em quantidade. Em dinheiro, zero quando as duas pontas têm centavos. Quando uma só mostra reais inteiros, a outra é arredondada para reais antes de comparar, item a item, com meio para cima (`ROUND_HALF_UP`, como em `producao/bradesco_conferencia.py:130`), e o resultado grava `precisao_reais = true`.
 7. **Resultado de cada item:** `confere`, `explicada` (motivo de lista fixa, provado pelos dados), `sem_explicacao` ou `sem_prova`. Não há botão para ignorar nem motivo digitado à mão (spec 053, regra 4).
-8. **Mês conferido pela segunda fonte:** só com todos os itens em `confere`, ou `explicada` na Youse, e o mês inteiro coberto.
+8. **Mês conferido pela segunda fonte:** só com todos os itens em `confere` ou `explicada`, e o período inteiro coberto: o mês todo, se já terminou; no mês corrente, até o corte (na Youse, até ontem). `explicada` não supre prova que falta: na Justos, o prêmio sem segunda fonte mantém o mês em `falta_conferir`, mesmo com a quantidade toda explicada.
 9. **Diferença sem explicação:** o mês vira `nao_bate` e sai inteiro do percentual (spec 062, regra 3), mesmo que o total feche.
 10. **Falta de prova:** o mês vira `falta_conferir`, com o motivo. Erro de leitura da segunda fonte também é falta de prova.
 11. **Metas não mudam.** A segunda fonte não publica, não segura, não corrige e não fecha mês. O botão "atualizar Metas" da Justos continua exigindo a prova de hoje, e só ela.
@@ -57,7 +57,7 @@ Sem segunda fonte, e a tela diz "não tem":
 **Falta:**
 - comparar o PDF com a planilha; hoje, no mesmo corte, o fechamento escolhe a planilha e não olha o PDF (`producao/fechamento.py:273`);
 - conferir itens: a spec 058 não confere;
-- receber o PDF sem publicar. Publicado, ele prevalece sobre o BI na tela (spec 007, regra 1.5). A prévia não serve de prova guardada, porque expira.
+- receber o PDF sem publicar. Publicado, ele prevalece sobre o BI na tela (spec 007, regra 1.5). A prévia não serve de prova guardada, porque expira em 24 horas: o que o PDF diz fica em `conferencia_segunda_fonte`, gravado já na prévia. Sem BI do mesmo corte, os itens entram com `valor_crm` nulo, em `sem_prova` (`primeira_fonte_ausente`), e são comparados quando o BI chegar.
 
 **Quando roda:** ao carregar o PDF em Produção → Importar, já na prévia e sem confirmar; e depois de cada coleta do BI, contra a última leitura do PDF do mesmo corte. **O PDF hoje é baixado à mão:** a comparação é automática, a chegada do arquivo não. A parte 1 diz se o robô consegue baixá-lo na sessão que já usa. Sem PDF do corte, o mês fica `falta_conferir` (`segunda_fonte_ausente`).
 
@@ -73,9 +73,11 @@ Sem segunda fonte, e a tela diz "não tem":
 | O quê | Extrato | Lista | Situação |
 |---|---|---|---|
 | Quantidade | apólices com emissão no mês | apólices com início de vigência no mês | possível já; a relação entre as duas datas se confirma na parte 1 |
-| Cancelamento | apólice que o CRM descontou | inativa antes do fim do contrato | a lista já define a situação; prova que cancelou, não quanto |
+| Cancelamento | apólice que o CRM descontou | inativa antes do fim do contrato | **mesma fonte**: é a lista que diz ao CRM o que foi cancelado. Mostrado como "segundo cálculo", não conta como prova (regra 1) |
 | Valor pago | soma de `amount_paid_by_customer` | `amount_paid_cents` | **a provar na parte 1**: o significado exato do campo da lista não está documentado |
 | Prêmio cheio, cancelado e líquida em reais | cálculo do CRM | — | **não tem** |
+
+**Valor pago compara o acumulado da apólice**, desde a primeira cobrança, e não o mês: assim, um estorno em outro mês não vira diferença. Apólice que começou antes de 04/2025 não tem o acumulado inteiro no extrato: valor pago `sem_prova` (`fora_do_historico`), quantidade `explicada`.
 
 Valor pago não é o prêmio das Metas: inclui imposto e só as parcelas já pagas. Se a sonda o confirmar, ele prova as cobranças da apólice, e a tela diz isso. A líquida só vira conferida se a sonda achar uma consulta ou documento da apólice com o prêmio contratado.
 
@@ -114,9 +116,9 @@ Valor pago não é o prêmio das Metas: inclui imposto e só as parcelas já pag
 - a leitura por dia;
 - **o mês que não confere não chega à tela.** Ele vira prévia (spec 055, regra 4), e a conferência só lê o ativo (`producao/youse_conferencia.py:267`). A tela pode mostrar `bate` com o número antigo enquanto o portal já mostra outro. A prévia mais nova que o ativo passa a deixar o mês em `nao_bate` (`previa_nao_confere`).
 
-**Quando roda:** o mês, em toda coleta (11:45, segunda chance às 15:45, dias úteis). Os dias, no fim da mesma sessão, depois dos meses gravados no pacote: ontem primeiro e até 10 dias ainda não lidos por rodada, dentro do prazo de 25 minutos. Dia não lido é `sem_prova`, e o mês espera.
+**Quando roda:** o mês, em toda coleta (11:45, segunda chance às 15:45, dias úteis). Os dias, no fim da mesma sessão, depois dos meses gravados no pacote: ontem primeiro e até 10 dias ainda não lidos por rodada, dentro do prazo de 25 minutos. Dia não lido é `sem_prova`, e o mês espera. A rodada das 15:45, que hoje é pulada quando os meses já foram coletados (`producao/youse_coleta.py:209`), roda também quando faltar dia, só para os dias. Mês fechado entra enquanto couber na janela, embora a coleta de meses o pule (`:85`); a lista de dias que faltam vai no pedido ao coletor, que não lê o banco. As linhas de mês fechado vêm dos CSV guardados em `producao_youse_relatorios`.
 
-**Janela do portal:** ele devolve cerca de seis meses. A partir de 02/01/2027, julho de 2026 já não cabe inteiro. Dia que sair da janela sem leitura nunca mais terá essa prova.
+**Janela do portal:** ele devolve cerca de seis meses. A partir de 02/01/2027, julho de 2026 já não cabe inteiro. Dia que sair da janela sem leitura nunca mais terá essa prova. Julho não espera a parte 5: se a sonda confirmar o filtro por dia, os 31 dias são lidos na própria parte 1 e guardados fora do repositório, para a parte 5 gravar.
 
 **Meses vindos do arquivo da Youse:** segunda fonte não tem. Aparecem com o valor, em `falta_conferir` (`sem_segunda_fonte`). Isso muda a regra 11 da spec 055, que hoje os deixa fora da conferência.
 
@@ -142,6 +144,7 @@ No Bradesco não há motivo explicado conhecido. Motivo novo entra por mudança 
 | | medida | text | não | `quantidade`, `valor`, `valor_pago`, `cancelada` e afins |
 | | valor_crm, valor_fonte | bigint | sim | centavos ou unidades; nulo é "não existe nesse lado" |
 | | situacao, motivo | text | não, sim | regra 7; motivo obrigatório fora de `confere` |
+| | precisao_reais | boolean | não | comparado em reais inteiros (regra 6); padrão `false` |
 | | corte | date | não | até que dia a leitura vale |
 | | base | text | não | importação, coleta ou SHA-256 comparado |
 | | lida_em | timestamptz | não | |
@@ -155,7 +158,7 @@ Sem rota nova. Campos acrescentados às rotas da spec 062:
 
 | Rota | Campo | Conteúdo |
 |---|---|---|
-| `GET /producao/conferencia` | `segunda_fonte` em cada seguradora | `nome` (nulo se não tem), `situacao`, `motivo`, `lida_em`, `itens`, `sem_explicacao` |
+| `GET /producao/conferencia` | `segunda_fonte` em cada seguradora | `nome` (nulo se não tem), `situacao`, `motivo`, `lida_em`, `itens`, `sem_explicacao`, `precisao_reais` |
 | `GET /producao/conferencia/{seguradora}` | `diferencas[]` | tipo, dia ou corretora, medida, CRM, segunda fonte, diferença, motivo |
 
 - Apólice da Justos sai agrupada por dia e motivo, só com a contagem. O código HMAC não vai para a resposta.
@@ -173,7 +176,7 @@ Sem tela nova. Na tela da spec 062:
 | Não existe segunda fonte | `falta_conferir` | "não tem segunda fonte" |
 
 - **Ordem:** sem dado ou incompleto; diferença já provada hoje; diferença da segunda fonte; Metas; falta de prova; bate.
-- A regra entra **depois** de `_resumir` (`producao/conferencia.py:215`). Essa função também decide o envio às Metas em `_exigir_prova` (`:279`), que não pode mudar.
+- A regra entra **depois** de `_resumir` (`producao/conferencia.py:215`). Essa função também decide o envio às Metas em `_exigir_prova` (`:279`), que não pode mudar. O fechamento mensal não passa por ela (`producao/fechamento.py:362`, `:432`): lê a mesma situação por conta própria, também na parte 2, para as duas telas nunca se contradizerem.
 - A lista por corretora do Bradesco segue a regra 6 da spec 062: se não soma a diferença, vem nula, com motivo.
 - **Marcar conferido:** recusado com diferença sem explicação. Se ela surgir depois da marca, o mês mostra "mudou depois de conferido". Falta de prova não trava a marca, como hoje, mas o motivo fica à vista.
 
@@ -181,7 +184,7 @@ Sem tela nova. Na tela da spec 062:
 Pelo canal que já existe (`robos/avisos.py:486`), motivo `conferencia_sem_explicacao`.
 - Leva seguradora, mês e quantos itens. Nunca valor, corretora ou apólice.
 - Sai uma vez por conjunto de diferenças; se o conjunto mudar, sai de novo.
-- Segunda fonte ausente avisa uma vez por mês fechado, no terceiro dia útil do mês seguinte (`conferencia_sem_segunda_fonte`). "Não tem" não avisa.
+- Usa `robo = 'leitura_portais'`, que a tabela `robo_avisos` já aceita. Segunda fonte ausente não avisa: aparece na tela.
 
 ## Casos de borda
 - PDF de outro corte → `corte_diferente`; o mês continua como estava.
@@ -195,7 +198,7 @@ Pelo canal que já existe (`robos/avisos.py:486`), motivo `conferencia_sem_expli
 - Mês corrente → comparado até o corte; só conta como mês inteiro depois de fechado.
 
 ## Permissões
-As da spec 062: Bradesco e Youse, só gestor; Justos, editor de Metas e titular da posição. A RLS da tabela repete essas regras. Grava a coleta (`crm_owner`); na carga do PDF, o gestor do próprio tenant, só em linhas do Bradesco.
+As da spec 062: Bradesco e Youse, só gestor; Justos, editor de Metas e titular da posição. A RLS da tabela repete essas regras. Grava a coleta (`crm_owner`); na carga do PDF, quem já pode carregar hoje (gestor e administrativo, `producao/importacoes.py:44`), só do próprio tenant e só em linhas do Bradesco, por uma função do banco que troca o mês. O administrativo grava, mas não lê o resultado: a leitura segue só do gestor.
 
 ## Dados pessoais envolvidos
 - Nenhum de segurado. Apólice só por HMAC; o PDF tem nome de corretora, que já fica em `producao_corretor`.
@@ -203,7 +206,7 @@ As da spec 062: Bradesco e Youse, só gestor; Justos, editor de Metas e titular 
 - Log e aviso só com código e contagem. Fixtures 100% fictícias.
 
 ## Fonte de dados
-- Bradesco: PDF do Mapa, por data de corte. Justos: `consulting/policies`, por coleta. Youse: tela de relatórios filtrada por dia. Só leitura, na sessão que a coleta já abre; no máximo um login por portal por dia; captcha só humano.
+- Bradesco: PDF do Mapa, por data de corte. Justos: `consulting/policies`, por coleta. Youse: tela de relatórios filtrada por dia. Só leitura, na sessão que a coleta já abre, sem login a mais; captcha só humano. Justos e Youse têm trava de um login por dia; o Bradesco não tem (`bradesco_coletar.py:244`, `bradesco.sh:172`). Se o PDF for automatizado, o robô o baixa na sessão aberta e desiste se ela cair.
 
 ## Partes
 Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são independentes entre si.
@@ -217,8 +220,8 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
 - **Arquivos:** esta spec; script descartável fora do repositório.
 
 ### Parte 2 — Tabela e estado na conferência
-- **Aceite:** migração sobe, desce e sobe; RLS isola tenant e papel; cada linha da tabela de "Telas" tem um teste; prévia da Youse mais nova que o ativo deixa o mês em `nao_bate`; a prévia e o envio às Metas dão o mesmo resultado com e sem diferença gravada.
-- **Arquivos:** `backend/alembic/versions/NNNN_conferencia_segunda_fonte.py`, `backend/app/producao/segunda_fonte.py` (novo), `producao/conferencia.py`, `producao/youse_conferencia.py`, `backend/tests/test_segunda_fonte_db.py` (novo), `test_conferencia_valores_db.py`.
+- **Aceite:** migração sobe, desce e sobe; RLS isola tenant e papel; cada linha da tabela de "Telas" tem um teste, na conferência e no fechamento; prévia da Youse mais nova que o ativo deixa o mês em `nao_bate`; a prévia e o envio às Metas dão o mesmo resultado com e sem diferença gravada.
+- **Arquivos:** `backend/alembic/versions/NNNN_conferencia_segunda_fonte.py`, `backend/app/producao/segunda_fonte.py` (novo), `producao/conferencia.py`, `producao/fechamento.py`, `producao/youse_conferencia.py`, `backend/tests/test_segunda_fonte_db.py` (novo), `test_conferencia_valores_db.py`.
 
 ### Parte 3 — Bradesco: PDF × BI
 - **Aceite:** PDF carregado compara sem publicar e sem mudar a Produção; 1 real ou 1 item alterado em uma corretora aparece nela; duas alterações que se anulam dão `itens_se_compensam`; corte diferente não compara; nova coleta do BI compara de novo.
