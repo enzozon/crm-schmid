@@ -3,6 +3,7 @@
 
 Caixa IMAP e portais simulados, com o filho em um processo de verdade. Só dados fictícios."""
 
+import asyncio
 import json
 import math
 import subprocess
@@ -10,13 +11,17 @@ import sys
 import time
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from playwright.async_api import Locator as LocatorAsync
+from playwright.async_api import Page as PaginaAsync
+from playwright.async_api import async_playwright
 from playwright.sync_api import Browser, Locator, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from sqlalchemy import Engine
@@ -90,6 +95,8 @@ def ler_na_aba(seguradora, leitor, *, reservar_login):
         pagina.set_default_timeout(3000)
         pagina.route("**/*", lambda r: r.fulfill(**tela(r.request)))
         pagina.goto(BASE + "/login")
+        if {parada!r}:  # o código ficou na tela da rodada anterior, ainda em /login
+            pagina.set_content("<p>Digite o código de verificação</p>{parada}")
         try:
             return listas._ler(pagina, leitor, reservar_login, BASE + "/login")
         finally:
@@ -105,8 +112,12 @@ async def entrar_youse():
             await listas.entrar_youse(pagina, BASE, lambda: None)
         finally:
             anotar(sobra=await pagina.evaluate(SOBRA))
-def coletar(_meses, _pode):
+def coletar(_meses, pode):
     import asyncio
+    from pathlib import Path
+    if not pode:
+        return youse_coletor.Resultado("login_necessario")
+    Path({diario!r}).with_name("pacote.zip").write_bytes(b"ficticio")
     asyncio.run(entrar_youse())
     return youse_coletor.Resultado("ok")
 listas.ler_na_aba = ler_na_aba
@@ -132,16 +143,21 @@ class Ensaio:
 
             mp.setattr(codigo_email.LeitorCodigoEmail, nome, anotar)
 
-    def rodar(self, campos: str = UM_CAMPO, depois: str = DENTRO) -> str:
+    def preparar(self, campos: str = UM_CAMPO, depois: str = DENTRO, parada: str = "") -> list[str]:
         base = JUSTOS if self.portal == "justos" else YOUSE
         script = FILHO.format(
-            campos=campos, depois=depois, base=base, diario=str(self.diario), justos=JUSTOS
-        )
+            campos=campos, depois=depois, base=base, diario=str(self.diario), justos=JUSTOS,
+            parada=parada,
+        )  # fmt: skip
         comando = [sys.executable, "-c", script]
-        if self.portal == "youse":
-            self.mp.setattr(youse_coleta, "COMANDO", comando)
-            return str(youse_coleta._chamar(["2026-11"], pode_entrar=True)["codigo"])
+        self.mp.setattr(youse_coleta, "COMANDO", comando)
         self.mp.setattr(lt, "_COMANDO", tuple(comando))
+        return comando
+
+    def rodar(self, campos: str = UM_CAMPO, depois: str = DENTRO, parada: str = "") -> str:
+        self.preparar(campos, depois, parada)
+        if self.portal == "youse":
+            return str(youse_coleta._chamar(["2026-11"], pode_entrar=True)["codigo"])
         return lt._passada(uuid.UUID(int=1), "justos", 0, self.diario.parent, True, so_login=True)
 
     def anotado(self, campo: str) -> list[Any]:
@@ -524,3 +540,157 @@ def test_desligado_os_avisos_seguem_os_de_antes(
     motivos = sql(owner_engine, "SELECT motivo, chave FROM robo_avisos ORDER BY motivo")
     assert [tuple(m) for m in motivos] == [("justos_login", ""), ("leitura_login", "")]
     assert "Justos, Youse, Ezze" in telegram[1]
+
+
+# --- ressalvas da revisão ---
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("ensaio", ["justos"], indirect=True)
+def test_aba_parada_no_codigo_volta_ao_login_e_envia_uma_vez(ensaio: Ensaio, caixa: Caixa) -> None:
+    caixa.messages = {20: mensagem()}
+    assert ensaio.rodar(parada=UM_CAMPO) == OK
+    assert [e["enviou"] for e in ensaio.anotado("enviou")] == ["login", "codigo"]
+
+
+@pytest.mark.navegador
+def test_marcacao_que_falha_ainda_envia_uma_vez_so(
+    ensaio: Ensaio, caixa: Caixa, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def marcar(_leitor: Any) -> None:
+        raise codigo_email.ErroCodigoEmail()
+
+    monkeypatch.setattr(codigo_email.LeitorCodigoEmail, "marcar", marcar)
+    assert ensaio.rodar() == "login_codigo"
+    assert [e["enviou"] for e in ensaio.anotado("enviou")] == ["login"]
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize("ensaio", ["youse"], indirect=True)
+def test_coletar_youse_com_o_leitor_ligado(
+    ensaio: Ensaio, caixa: Caixa, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    caixa.messages = {20: mensagem()}
+    ensaio.preparar()
+    reservas: list[str] = []
+    monkeypatch.setattr(youse_coleta, "PASTA", tmp_path)
+    monkeypatch.setattr(listas, "_reservar_login", lambda _e, _t, seg: reservas.append(seg))
+    pacote = youse_coleta._coletar(MagicMock(), uuid.UUID(int=1), ["2026-11"])
+    assert pacote == (b"ficticio", {})
+    assert reservas == ["youse"]
+    assert [e["enviou"] for e in ensaio.anotado("enviou")] == ["login", "codigo"]
+
+
+# o portal desabilita o campo ao enviar e recusa: o valor fica no campo
+DESABILITA = (
+    '<form onsubmit="event.preventDefault(); this.c.disabled = true;'
+    " this.append('Código de verificação inválido')\">"
+    "<input name=c autocomplete=one-time-code><button>Confirmar</button></form>"
+)
+
+
+def _na_youse(html: str, fazer: Callable[[PaginaAsync], Awaitable[Any]]) -> Any:
+    """Em outra thread: o Playwright síncrono da fixture já ocupa o laço desta."""
+
+    async def rodar() -> Any:
+        async with async_playwright() as pw:
+            nav = await pw.chromium.launch()
+            pg = await nav.new_page()
+            pg.set_default_timeout(2000)
+
+            async def responder(rota: Any) -> None:
+                await rota.fulfill(content_type="text/html; charset=utf-8", body=html)
+
+            await pg.route("**/*", responder)
+            await pg.goto(f"{YOUSE}/tela")
+            try:
+                return await fazer(pg)
+            finally:
+                await nav.close()
+
+    with ThreadPoolExecutor(1) as outra:
+        return outra.submit(asyncio.run, rodar()).result()
+
+
+@pytest.mark.navegador
+def test_campo_desabilitado_nao_guarda_o_codigo(pagina: Page) -> None:
+    pagina.set_content(DESABILITA)
+    canal = MagicMock()
+    canal.ler.return_value = CODIGO
+    assert listas._digitar_codigo(pagina, canal) == "login_codigo"
+    assert pagina.locator("input").is_disabled()
+    assert pagina.locator("input").input_value() == ""
+
+
+@pytest.mark.navegador
+def test_campo_desabilitado_nao_guarda_o_codigo_na_youse(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(PaginaAsync, "wait_for_timeout", AsyncMock())
+    canal = MagicMock()
+    canal.ler.return_value = CODIGO
+
+    async def fazer(pg: PaginaAsync) -> tuple[str | None, bool, str]:
+        motivo = await listas._digitar_codigo_youse(pg, YOUSE, canal)
+        campo = pg.locator("input")
+        return motivo, await campo.is_disabled(), await campo.input_value()
+
+    assert _na_youse(DESABILITA, fazer) == ("login_codigo", True, "")
+
+
+@pytest.mark.navegador
+def test_erro_ao_digitar_na_youse_vira_motivo_sem_o_codigo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clique = AsyncMock(side_effect=PlaywrightError(f'fill("{CODIGO}")'))
+    monkeypatch.setattr(LocatorAsync, "click", clique)
+    canal = MagicMock()
+    canal.ler.return_value = CODIGO
+
+    async def fazer(pg: PaginaAsync) -> tuple[str | None, str]:
+        motivo = await listas._digitar_codigo_youse(pg, YOUSE, canal)
+        return motivo, await pg.locator("input").input_value()
+
+    assert _na_youse(DESABILITA, fazer) == ("login_codigo", "")
+    clique.assert_awaited_once()
+
+
+@pytest.mark.navegador
+@pytest.mark.parametrize(
+    ("muda", "motivo"),
+    [
+        ("location.href = 'https://outro.example/login'", "login_fora_do_portal"),
+        ("document.body.innerHTML += '<iframe title=challenge></iframe>'", "login_captcha"),
+    ],
+)
+def test_tela_que_muda_durante_a_marcacao_nao_envia(
+    monkeypatch: pytest.MonkeyPatch, muda: str, motivo: str
+) -> None:
+    # sem o preenchimento do Chrome: os campos da página simulada já valem
+    monkeypatch.setattr(listas, "_AUTOFILL", "e => true")
+    monkeypatch.setattr(listas, "_PREENCHIDO", ":scope")
+    monkeypatch.setattr(PaginaAsync, "wait_for_timeout", AsyncMock())
+    clique = LocatorAsync.click
+    cliques: list[str] = []
+
+    async def anotar(alvo: LocatorAsync, **opcoes: Any) -> None:
+        cliques.append(await alvo.evaluate("e => e.tagName"))
+        await clique(alvo, **opcoes)
+
+    monkeypatch.setattr(LocatorAsync, "click", anotar)
+    canal = MagicMock()
+    monkeypatch.setattr(codigo_email, "canal", canal)
+
+    async def fazer(pg: PaginaAsync) -> None:
+        laco = asyncio.get_running_loop()
+
+        async def trocar() -> None:
+            await pg.evaluate(muda)
+            if "outro" in muda:
+                await pg.wait_for_url("https://outro.example/**")
+
+        canal.marcar.side_effect = lambda: asyncio.run_coroutine_threadsafe(trocar(), laco).result()
+        with pytest.raises(FalhaLista, match=f"^{motivo}$"):
+            await listas.entrar_youse(pg, YOUSE, lambda: None)
+
+    _na_youse("<form><input name=u><input type=password><button>Entrar</button></form>", fazer)
+    canal.marcar.assert_called_once_with()
+    assert cliques == ["INPUT", "INPUT"]  # só o foco nos campos; o botão não foi clicado

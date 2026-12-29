@@ -63,7 +63,10 @@ _CAPTCHA_VISIVEL = (
 _FORMULARIO = f"form:visible:has({CAMPO_SENHA})"
 _USUARIO = 'input:is([type="email"],[type="text"],[type="tel"],:not([type])):visible'
 # e-mail fica fora; a senha na tela diz que ainda é o login
-_CAMPO_CODIGO = 'input:is([type="text"],[type="tel"],[type="number"],:not([type])):enabled:visible'
+_CAMPO_TEXTO = 'input:is([type="text"],[type="tel"],[type="number"],:not([type]))'
+_CAMPO_CODIGO = f"{_CAMPO_TEXTO}:enabled:visible"
+# direto no valor: o portal pode desabilitar ou esconder o campo depois do envio
+_LIMPAR = "campos => campos.forEach(c => { c.value = '' })"
 _BOTAO_ENVIO = ':is(button:is([type="submit"], :not([type])), input[type="submit"]):visible'
 _AUTOFILL = "e => e.matches(':-webkit-autofill')"
 _PREENCHIDO = f":scope:has({_USUARIO}:-webkit-autofill):has({CAMPO_SENHA}:-webkit-autofill)"
@@ -177,8 +180,7 @@ def _digitar_codigo(pagina: Page, canal: codigo_email.CanalCodigo) -> str | None
     finally:
         if motivo:
             with suppress(PlaywrightError):
-                for sobra in campo.all():
-                    sobra.fill("", timeout=3000)
+                pagina.locator(_CAMPO_TEXTO).evaluate_all(_LIMPAR)
     return motivo
 
 
@@ -220,8 +222,7 @@ async def _digitar_codigo_youse(
     finally:
         if motivo:
             with suppress(PlaywrightError):
-                for sobra in await campo.all():
-                    await sobra.fill("", timeout=3000)
+                await pagina.locator(_CAMPO_TEXTO).evaluate_all(_LIMPAR)
     return motivo
 
 
@@ -297,6 +298,8 @@ async def entrar_youse(
     reservar_login()
     if canal := codigo_email.canal:
         await asyncio.to_thread(canal.marcar)
+        conferir_origem()  # a marcação pode levar minutos
+        await conferir_desafio()
     await botao.click(timeout=3000)
     await pagina.wait_for_timeout(10000)
     conferir_origem()
@@ -827,6 +830,11 @@ def _ler[T](
         except FalhaLista as falha:
             if str(falha) != "navegador_sem_login":
                 raise FalhaLista("login_captcha") from None
+            # aba parada na tela do código: sem voltar ao login, o envio do dia se perde
+            if codigo_email.canal and tela_login and not pagina.locator(CAMPO_SENHA).count():
+                pagina.goto(tela_login, wait_until="domcontentloaded")
+                with suppress(PlaywrightError):  # sem o campo, `entrar` dá o motivo
+                    pagina.locator(CAMPO_SENHA).first.wait_for()
             reservar_login()
             entrar(pagina)
         try:
