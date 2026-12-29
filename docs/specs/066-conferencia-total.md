@@ -214,6 +214,8 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
 ### Parte 1 — Sonda (só leitura, feita pelo orquestrador)
 **Começar pela Youse, antes de 02/01/2027**, para não perder julho.
 - **Youse:** o filtro de um dia funciona? Por qual data? Quanto demora?
+  - **Respondido em 29/12/2026:** funciona. Vendas saem pela data de início de vigência e cancelamentos pela data do cancelamento, as mesmas dos CSV. Cada dia leva cerca de 5,5 segundos. Julho de 2026 inteiro foi lido e guardado fora do repositório.
+  - Contra os CSV guardados, os 31 dias iguais em vendas novas, prêmio emitido, prêmio líquido e quantidade de vendas; cancelamentos, 30 iguais e 1 dia em que o portal conta menos que o CSV. A soma dos dias deu igual ao indicador do mês em vendas novas, prêmio líquido, quantidade de vendas e nos dois de cancelamento.
 - **Justos:** o que é `amount_paid_cents`? A data de início casa com a da emissão? Alguma consulta ou documento da apólice traz o prêmio contratado?
 - **Bradesco:** de onde sai o PDF, o robô consegue baixá-lo e o portal guarda os meses fechados?
 - **Aceite:** respostas escritas aqui, sem valor real. O que não se confirmar vira "não tem".
