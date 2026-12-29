@@ -92,17 +92,17 @@ def test_permissoes(owner_engine: Engine, app_engine: Engine, tenant: UUID) -> N
 def test_migracao(owner_engine: Engine, tenant: UUID, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", raising=False)
     try:
-        desce = _alembic("downgrade", "0124")
+        desce = _alembic("downgrade", "0126")
         assert desce.returncode == 0, desce.stderr
         sobe = _alembic("upgrade", "0127")
         assert sobe.returncode == 0, sobe.stderr
         gestor = criar_usuario(owner_engine, tenant, "gestor@exemplo.test", "gestor")
         with owner_engine.begin() as conn:
             conn.execute(text(RELATORIO), {"t": tenant, "u": gestor})
-        recusa = _alembic("downgrade", "0124")
+        recusa = _alembic("downgrade", "0126")
         assert recusa.returncode and "0127 recusado" in recusa.stderr
         monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
-        assert _alembic("downgrade", "0124").returncode == 0
+        assert _alembic("downgrade", "0126").returncode == 0
     finally:
         sobe = _alembic("upgrade", "0127")
         assert sobe.returncode == 0, sobe.stderr
