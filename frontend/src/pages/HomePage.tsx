@@ -12,6 +12,11 @@ import { useLembreteJustos } from '../hooks/useLembreteJustos';
 import { Link } from '../router';
 import './HomePage.css';
 import { ProducaoEmpresa, ProducaoMinha } from './InicioProducao';
+import {
+  descreverTiposAlerta,
+  PainelOperacional,
+  useResumoAlertasDetalhado,
+} from './InicioResumo';
 
 function desativarAnuncioDoTitulo(bloco: HTMLDivElement | null) {
   // O status persistente do Início já anuncia a quantidade.
@@ -25,7 +30,10 @@ export function HomePage() {
   const [foraDoAr, setForaDoAr] = useState(false);
   const inativacoesPendentes = useInativacoesPendentes();
   const justosPendentes = useLembreteJustos();
-  const alertas = useResumoAlertas(isPapelInterno(user?.papel));
+  const ehComercial = user?.papel === 'comercial';
+  const alertasComercial = useResumoAlertas(ehComercial);
+  const alertasInterno = useResumoAlertasDetalhado(isPapelInterno(user?.papel) && !ehComercial);
+  const alertas = ehComercial ? alertasComercial : alertasInterno;
 
   useEffect(() => {
     let active = true;
@@ -78,13 +86,15 @@ export function HomePage() {
   }
   if (alertas && alertas.abertos > 0) {
     const { abertos, urgentes } = alertas;
+    const detalheTipos = !ehComercial && alertasInterno ? descreverTiposAlerta(alertasInterno.porTipo) : null;
+    const textoUrgencia =
+      urgentes > 0
+        ? `${urgentes} ${urgentes === 1 ? 'é urgente' : 'são urgentes'}.`
+        : 'Nenhum deles é urgente.';
     avisos.push({
       id: 'alertas',
       titulo: `${abertos} ${abertos === 1 ? 'alerta aberto' : 'alertas abertos'}`,
-      texto:
-        urgentes > 0
-          ? `${urgentes} ${urgentes === 1 ? 'é urgente' : 'são urgentes'}.`
-          : 'Nenhum deles é urgente.',
+      texto: detalheTipos ? `${textoUrgencia} ${detalheTipos}` : textoUrgencia,
       acoes: (
         <Link to="/alertas" className="btn btn-secondary">
           Ver alertas
@@ -110,7 +120,16 @@ export function HomePage() {
           </div>
         ) : null}
 
-        {user.papel === 'comercial' ? <ProducaoMinha /> : <ProducaoEmpresa />}
+        {user.papel === 'comercial' ? (
+          <ProducaoMinha />
+        ) : (
+          <>
+            <ProducaoEmpresa />
+            {user.papel === 'gestor' || user.papel === 'administrativo' ? (
+              <PainelOperacional papel={user.papel} />
+            ) : null}
+          </>
+        )}
 
         <div className="sr-only" role="status" aria-label="Quantidade de avisos">
           {avisos.length > 0 ? tituloAvisos : ''}
