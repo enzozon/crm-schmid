@@ -133,6 +133,9 @@ function BlocoSegundaFonte({ visto, d, carregando }: {
         </p>
       ) : null}
       {carregando ? <p className="conf-suave" role="status">Lendo os detalhes…</p> : null}
+      {diferencas.some((item) => item.diferenca != null) ? (
+        <p className="conf-suave">Diferença = valor da segunda fonte menos valor do CRM.</p>
+      ) : null}
       {diferencas.length > 0 ? (
         <ul className="conf-diferencas-lista" aria-label="Diferenças da segunda fonte" tabIndex={0}>
           {diferencas.map((item, idx) => (

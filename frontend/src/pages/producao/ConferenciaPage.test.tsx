@@ -531,6 +531,7 @@ describe('Segunda fonte (spec 066)', () => {
     expect(folha).toHaveTextContent('R$ 510,00');
     expect(folha).toHaveTextContent('+ R$ 10,00');
     expect(folha).toHaveTextContent('− R$ 10,00');
+    expect(folha).toHaveTextContent('Diferença = valor da segunda fonte menos valor do CRM.');
   });
 
   it('segunda fonte ausente, antiga ou com outro corte: mostra o que falta e o que fazer', async () => {
