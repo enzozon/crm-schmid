@@ -395,19 +395,21 @@ def _gravar_segunda_fonte(
     dias_lidos: dict[date, dict[str, str]],
     *,
     meses_sem_dias: Sequence[date] = (),
-) -> None:
+) -> bool:
     """Falha na segunda fonte nunca derruba a coleta da primeira (spec 066, regra 12)."""
     try:
         with db.begin_nested():
-            segunda_fonte_youse.gravar_dias(
+            gravados = segunda_fonte_youse.gravar_dias(
                 db,
                 tenant,
                 dias_lidos,
                 meses_sem_dias=meses_sem_dias,
                 ignorar_mes_inativo=True,
             )
+        return bool(gravados)
     except Exception as erro:  # noqa: BLE001 — sem dado pessoal ou valor no log
         log.warning("segunda fonte da Youse falhou (%s)", type(erro).__name__)
+        return False
 
 
 def _gravar(
@@ -442,9 +444,10 @@ def _gravar(
 
 def _gravar_so_dias(engine: Engine, tenant: UUID, dias_lidos: dict[date, dict[str, str]]) -> str:
     with Session(engine) as db, db.begin():
-        if dias_lidos:
-            _gravar_segunda_fonte(db, tenant, dias_lidos)
-    return "dias_gravados" if dias_lidos else "sem_novidade"
+        if not dias_lidos:
+            return "sem_novidade"
+        gravou = _gravar_segunda_fonte(db, tenant, dias_lidos)
+    return "dias_gravados" if gravou else "dias_nao_gravados"
 
 
 # --- avisos ---
