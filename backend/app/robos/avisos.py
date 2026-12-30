@@ -27,6 +27,7 @@ CRM = "https://crm.tschmid.com.br"
 LINK = f"{CRM}/robos"
 FUSO = ZoneInfo("America/Sao_Paulo")
 SILENCIO = timedelta(hours=1)
+JANELA_AVISO_RAMOS = timedelta(hours=24)
 NOMES = {
     "excelsior": "Excelsior",
     "canario": "Canário",
@@ -460,7 +461,7 @@ def _avisar_conferencia(engine: Engine, cliente: httpx.Client | None) -> int:
 def _avisar_ramos(engine: Engine, cliente: httpx.Client | None, agora: datetime) -> int:
     try:
         with Session(engine) as db:
-            achados = ramos_sem_classificacao_da_coleta(db, agora - SILENCIO)
+            achados = ramos_sem_classificacao_da_coleta(db, agora - JANELA_AVISO_RAMOS)
     except Exception as erro:  # noqa: BLE001 — a leitura não segura os outros avisos
         log.warning("aviso Telegram: leitura de ramos falhou (%s)", type(erro).__name__)
         return 0

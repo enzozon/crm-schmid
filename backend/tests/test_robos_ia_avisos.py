@@ -1034,7 +1034,7 @@ def test_aviso_ramos_limita_codigos_e_omite_dados(
 
 @pytest.mark.parametrize(
     ("automatico", "minutos", "situacao"),
-    [(False, 0, "publicada"), (True, 61, "publicada"), (True, 0, "previa")],
+    [(False, 0, "publicada"), (True, 24 * 60 + 1, "publicada"), (True, 0, "previa")],
 )
 def test_aviso_ramos_exige_coleta_recente_publicada(
     owner_engine: Engine,
@@ -1053,7 +1053,44 @@ def test_aviso_ramos_exige_coleta_recente_publicada(
         minutos=minutos,
         situacao=situacao,
     )
+    avisos.verificar(owner_engine, cliente)
+    mensagens = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert all("ramo sem classificação" not in mensagem for mensagem in mensagens)
+
+
+def test_aviso_ramos_reenvia_apos_mais_de_uma_hora(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cliente = _telegram_configurado(monkeypatch)
+    indisponivel = _telegram(500)
+    gestor = equipe["gestor"]
+    _publicacao_ramos(owner_engine, gestor, ["13"])
+    assert avisos.verificar(owner_engine, indisponivel) == 0
+    assert len(indisponivel.pedidos) == 1  # type: ignore[attr-defined]
+
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+                UPDATE coletas_bradesco
+                   SET iniciado_em = iniciado_em - interval '61 minutes',
+                       concluido_em = concluido_em - interval '61 minutes'
+                 WHERE tenant_id = :t
+            """),
+            {"t": gestor.tenant},
+        )
+        conn.execute(
+            text("""
+                UPDATE importacoes_producao
+                   SET importado_em = importado_em - interval '61 minutes',
+                       confirmado_em = confirmado_em - interval '61 minutes'
+                 WHERE tenant_id = :t AND fonte = 'premio_aceito_xls'
+            """),
+            {"t": gestor.tenant},
+        )
+
+    assert avisos.verificar(owner_engine, cliente) == 1
     assert avisos.verificar(owner_engine, cliente) == 0
+    assert len(cliente.pedidos) == 1  # type: ignore[attr-defined]
 
 
 def test_aviso_ramos_falha_sem_prejudicar_outro_aviso(
