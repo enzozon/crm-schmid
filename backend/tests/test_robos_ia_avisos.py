@@ -929,6 +929,146 @@ def test_pendencias_da_publicacao_avisam_so_quando_muda(
     assert all("2 pendência(s)" in m and m.endswith("/producao/nao-vinculados") for m in mensagens)
 
 
+def _publicacao_ramos(
+    engine: Engine,
+    gestor: Pessoa,
+    codigos: list[str | None],
+    *,
+    automatico: bool = True,
+    minutos: int = 0,
+    situacao: str = "publicada",
+) -> None:
+    with engine.begin() as conn:
+        params = {"t": gestor.tenant, "u": gestor.id, "m": minutos}
+        conn.execute(
+            text("""
+                UPDATE importacoes_producao SET situacao = 'substituido'
+                 WHERE tenant_id = :t AND fonte = 'premio_aceito_xls' AND situacao = 'ativo'
+            """),
+            params,
+        )
+        importacao = conn.execute(
+            text("""
+                INSERT INTO importacoes_producao
+                    (tenant_id, importado_por, fonte, situacao, referencia, resumo,
+                     importado_em, confirmado_em)
+                VALUES (:t, :u, 'premio_aceito_xls', 'ativo', '2026-10-01',
+                        jsonb_build_object('automatico', CAST(:auto AS boolean)),
+                        now() - make_interval(mins => :m), now() - make_interval(mins => :m))
+                RETURNING id
+            """),
+            params | {"auto": automatico},
+        ).scalar_one()
+        conn.execute(
+            text("""
+                INSERT INTO premio_aceito_parcelas
+                    (tenant_id, importacao_id, linha_origem, ramo, ramo_interno, premio,
+                     apolice, nome_corretor, segurado_nome)
+                VALUES (:t, :i, :linha, 'RE', :codigo, 98765.43,
+                        'APOLICE-FICTICIA', 'CORRETORA-FICTICIA', 'SEGURADO-FICTICIO')
+            """),
+            [
+                {"t": gestor.tenant, "i": importacao, "linha": linha, "codigo": codigo}
+                for linha, codigo in enumerate(codigos)
+            ],
+        )
+        resumo = {"premio_aceito_xls": [{"referencia": "2026-10-01", "situacao": situacao}]}
+        conn.execute(
+            text("""
+                INSERT INTO coletas_bradesco
+                    (tenant_id, situacao, iniciado_em, concluido_em, resumo)
+                VALUES (:t, 'concluida', now() - make_interval(mins => :m + 1),
+                        now() - make_interval(mins => :m), CAST(:resumo AS jsonb))
+            """),
+            params | {"resumo": json.dumps(resumo)},
+        )
+
+
+def test_aviso_ramos_uma_vez_por_conjunto_ate_resolver(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cliente = _telegram_configurado(monkeypatch)
+    gestor = equipe["gestor"]
+    # O de-para em outro tenant não classifica a parcela deste tenant.
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO ramos_internos VALUES (:t, 13, 'residencial')"),
+            {"t": equipe["gestor_t2"].tenant},
+        )
+    _publicacao_ramos(owner_engine, gestor, ["13"])
+    assert avisos.verificar(owner_engine, cliente) == 1
+    assert avisos.verificar(owner_engine, cliente) == 0
+    _publicacao_ramos(owner_engine, gestor, ["0013", "13"])
+    assert avisos.verificar(owner_engine, cliente) == 0
+    _publicacao_ramos(owner_engine, gestor, ["13", "27"])
+    assert avisos.verificar(owner_engine, cliente) == 1
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO ramos_internos VALUES (:t, 13, 'residencial'), (:t, 27, 'demais_re')"
+            ),
+            {"t": gestor.tenant},
+        )
+    assert avisos.verificar(owner_engine, cliente) == 0
+
+
+def test_aviso_ramos_limita_codigos_e_omite_dados(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cliente = _telegram_configurado(monkeypatch)
+    codigos = [str(codigo) for codigo in range(20, 31)]
+    _publicacao_ramos(owner_engine, equipe["gestor"], [*codigos, "DADO-FICTICIO", None])
+    _publicacao_ramos(owner_engine, equipe["gestor_t2"], ["44"])
+    assert avisos.verificar(owner_engine, cliente) == 2
+    mensagens = [json.loads(p.content)["text"] for p in cliente.pedidos]  # type: ignore[attr-defined]
+    assert sorted(mensagens) == [
+        "Robô Bradesco: 1 parcela(s) de ramo sem classificação (ramo interno: 44).\n"
+        "Revise o de-para em Produção → Bradesco → Ramos internos.\n"
+        f"{avisos.CRM}/producao/bradesco/ramos-internos",
+        "Robô Bradesco: 13 parcela(s) de ramo sem classificação "
+        f"(ramo interno: {', '.join(codigos[:10])} e mais 3).\n"
+        "Revise o de-para em Produção → Bradesco → Ramos internos.\n"
+        f"{avisos.CRM}/producao/bradesco/ramos-internos",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("automatico", "minutos", "situacao"),
+    [(False, 0, "publicada"), (True, 61, "publicada"), (True, 0, "previa")],
+)
+def test_aviso_ramos_exige_coleta_recente_publicada(
+    owner_engine: Engine,
+    equipe: dict[str, Pessoa],
+    monkeypatch: pytest.MonkeyPatch,
+    automatico: bool,
+    minutos: int,
+    situacao: str,
+) -> None:
+    cliente = _telegram_configurado(monkeypatch)
+    _publicacao_ramos(
+        owner_engine,
+        equipe["gestor"],
+        ["13"],
+        automatico=automatico,
+        minutos=minutos,
+        situacao=situacao,
+    )
+    assert avisos.verificar(owner_engine, cliente) == 0
+
+
+def test_aviso_ramos_falha_sem_prejudicar_outro_aviso(
+    owner_engine: Engine, equipe: dict[str, Pessoa], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cliente = _telegram_configurado(monkeypatch)
+    _coleta(owner_engine, equipe["gestor"].tenant, "erro", 5)
+
+    def falhar(*_args: object) -> None:
+        raise RuntimeError("falha fictícia")
+
+    monkeypatch.setattr(avisos, "ramos_sem_classificacao_da_coleta", falhar)
+    assert avisos.verificar(owner_engine, cliente) == 1
+
+
 @pytest.mark.parametrize(
     ("cortes", "ultimo"),
     [
