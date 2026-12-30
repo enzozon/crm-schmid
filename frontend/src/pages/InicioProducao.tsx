@@ -6,7 +6,7 @@ import type { components } from '../api/schema';
 import { Numero } from '../components/comum/Numero';
 import { BarraValor } from '../components/producao/conferencia/BarraValor';
 import {
-  centavos, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
+  centavos, frase, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
 } from '../components/producao/conferencia/textos';
 import { Link } from '../router';
 import { formatarCurto } from '../utils/producaoFormat';
@@ -57,6 +57,8 @@ export function ProducaoEmpresa() {
     estado: s.estado === 'bate' || s.estado === 'nao_bate' ? s.estado : 'falta_conferir',
   }));
   const fora = dados.seguradoras.filter((s) => !temLeitura(s));
+  // A rosca só desenha valor positivo: zero e negativo continuam escritos abaixo.
+  const semFatia = contam.filter((s) => centavos(s.valor)! <= 0);
   const ritmo = visao?.ritmo_meta;
   // Meta de outro mês não entra: seria comparar coisas diferentes.
   const meta = ritmo && ritmo.referencia.slice(0, 7) === mes.slice(0, 7)
@@ -164,8 +166,16 @@ export function ProducaoEmpresa() {
                 : undefined
             }
           />
-          {fora.length > 0 ? (
+          {semFatia.length > 0 || fora.length > 0 ? (
             <ul className="inicio-lista">
+              {semFatia.map((s) => (
+                <li key={s.seguradora} data-tom={{ bate: 'ok', nao_bate: 'ruim' }[s.estado as string] ?? 'espera'}>
+                  <i aria-hidden="true" />
+                  <strong>{s.nome}</strong>
+                  <b>{reais(centavos(s.valor)!)}</b>
+                  <small>{frase(s)}{s.dados_ate ? `, dados até ${diaMes(s.dados_ate)}` : ', sem data'}</small>
+                </li>
+              ))}
               {fora.map((s: Seguradora) => (
                 <li key={s.seguradora} data-tom="fora">
                   <i aria-hidden="true" />
