@@ -54,6 +54,7 @@ def gravar_youse(
         ("explicada", "bate", None),
         ("so_total", "falta_conferir", "periodo_incompleto"),
         ("sem_medida", "falta_conferir", "periodo_incompleto"),
+        ("sem_medida_no_dia", "falta_conferir", "periodo_incompleto"),
         ("sem_dia", "falta_conferir", "periodo_incompleto"),
         ("total", "nao_bate", "diferente"),
         ("compensa", "nao_bate", "itens_se_compensam"),
@@ -118,6 +119,7 @@ def test_estado_nas_duas_rotas(
             "explicada",
             "so_total",
             "sem_medida",
+            "sem_medida_no_dia",
             "sem_dia",
             "crm_antigo",
             "quantidade_antiga",
@@ -143,14 +145,25 @@ def test_estado_nas_duas_rotas(
                 for medida, valor in totais.items()
             )
             if caso != "so_total":
-                itens.extend(
-                    total.model_copy(
-                        update={"item_tipo": "dia", "item": str(CORTE.replace(day=dia))}
-                    )
-                    for dia in range(
-                        2 if caso == "explicada" else 1, 30 if caso == "sem_dia" else 31
-                    )
-                )
+                diarias = {"premio_liquido": 90000, **totais}
+                for dia in range(1, 30 if caso == "sem_dia" else 31):
+                    data_dia = str(CORTE.replace(day=dia))
+                    for medida, valor in diarias.items():
+                        if caso == "explicada" and dia == 1 and medida == "premio_liquido":
+                            continue
+                        if caso == "sem_medida_no_dia" and dia == 15 and medida == "renovacoes":
+                            continue
+                        itens.append(
+                            total.model_copy(
+                                update={
+                                    "item_tipo": "dia",
+                                    "item": data_dia,
+                                    "medida": medida,
+                                    "valor_crm": valor,
+                                    "valor_fonte": valor,
+                                }
+                            )
+                        )
         if caso != "ausente":
             gravar_youse(
                 db,
@@ -198,6 +211,27 @@ def test_cobertura_exige_totais_e_o_nivel_da_seguradora(
     assert not _cobre_periodo(seguradora, NOV, CORTE, totais)
     assert not _cobre_periodo(seguradora, NOV, CORTE, [*totais, item("dia", medidas[0])])
     assert not _cobre_periodo(seguradora, NOV, CORTE, [totais[0], detalhe])
+
+
+def test_youse_exige_todas_as_medidas_em_cada_dia() -> None:
+    from app.producao.segunda_fonte import COBERTURA
+
+    medidas = sorted(COBERTURA["youse"][1])
+    totais = [
+        ItemSegundaFonte(item_tipo="mes", item=str(NOV), medida=m, situacao="confere")
+        for m in medidas
+    ]
+    completos = [
+        ItemSegundaFonte(
+            item_tipo="dia", item=str(NOV.replace(day=dia)), medida=m, situacao="confere"
+        )
+        for dia in range(1, 31)
+        for m in medidas
+    ]
+    assert _cobre_periodo("youse", NOV, CORTE, [*totais, *completos])
+    # Falta uma medida no dia 15: não cobre o período.
+    incompletos = [i for i in completos if not (i.item == "2026-11-15" and i.medida == medidas[0])]
+    assert not _cobre_periodo("youse", NOV, CORTE, [*totais, *incompletos])
 
 
 def test_rls_e_troca_atomica(

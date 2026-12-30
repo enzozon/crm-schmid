@@ -93,15 +93,21 @@ def _cobre_periodo(
 ) -> bool:
     nivel, medidas = COBERTURA[seguradora]
     totais = {i.medida for i in itens if i.item_tipo == "mes"}
-    detalhes = {i.item for i in itens if i.item_tipo == nivel}
-    if not detalhes or not medidas <= totais:
+    if not medidas <= totais:
         return False
     if nivel != "dia":
-        return True
+        return any(i.item_tipo == nivel for i in itens)
     if corte is None or corte < mes:
         return False
+    por_dia: dict[str, set[str]] = {}
+    for item in itens:
+        if item.item_tipo == "dia":
+            por_dia.setdefault(item.item, set()).add(item.medida)
     ultimo = min(corte, mes.replace(day=monthrange(mes.year, mes.month)[1]))
-    return all(mes.replace(day=dia).isoformat() in detalhes for dia in range(1, ultimo.day + 1))
+    return all(
+        medidas <= por_dia.get(mes.replace(day=dia).isoformat(), set())
+        for dia in range(1, ultimo.day + 1)
+    )
 
 
 def ler(
