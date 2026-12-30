@@ -28,8 +28,10 @@ BOLETO = "ficha de compensacao"
 MAX_PARCELAS = 5  # acima disso o boleto do Portal inclui juros
 _SITUACOES: dict[str, Grupo] = {
     "emitida": "producao",
+    "apolice emitida": "producao",
     "emitido": "producao",
     "cancelada": "cancelada",
+    "apolice cancelada": "cancelada",
     "cancelado": "cancelada",
 }
 

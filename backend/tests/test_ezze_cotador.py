@@ -284,14 +284,17 @@ def test_fora_mal_escrita_recusa(cotar: Cotar, owner_engine: Engine, fora: tuple
     assert totais(owner_engine) == [0, 0, 0, 0]
 
 
+@pytest.mark.parametrize(
+    ("cancelada", "emitida"), [("CANCELADA", "Emitida"), ("Apólice Cancelada", "Apólice Emitida")]
+)
 def test_cancelada_situacao_nova_endosso_e_sem_apolice_nao_somam(
-    cotar: Cotar, portal: Any, owner_engine: Engine
+    cotar: Cotar, portal: Any, owner_engine: Engine, cancelada: str, emitida: str
 ) -> None:
     portal("2026-12-02", ap(AP1, ("2026-11-10", 10738)))  # cancelada no Cotador, mesmo no Portal
     _, saida = cotar(
-        prop(AP1, situacao="CANCELADA"),
+        prop(AP1, situacao=cancelada),
         prop(AP2, situacao="Em análise"),
-        prop(AP3, endosso="0"),
+        prop(AP3, endosso="0", situacao=emitida),
         prop(AP3, "9.00", endosso="12"),
         prop(None, None, emissao=None, situacao=None),
     )
