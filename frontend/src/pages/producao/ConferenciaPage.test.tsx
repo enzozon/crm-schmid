@@ -508,7 +508,7 @@ describe('Segunda fonte (spec 066)', () => {
       onde: 'crm', falta: null, motivo: 'itens_se_compensam',
       segunda_fonte: {
         nome: 'relatorios', situacao: 'sem_explicacao', motivo: 'diferente', lida_em: '2026-12-01T11:00:00Z',
-        itens: 217, sem_explicacao: 2, precisao_reais: false,
+        itens: 217, sem_explicacao: 2, precisao_reais: false, total: '900.00',
       },
     });
     abrir({
@@ -536,6 +536,11 @@ describe('Segunda fonte (spec 066)', () => {
     listaDiferencas.focus();
     expect(listaDiferencas).toHaveFocus();
     expect(folha).toHaveTextContent('O total bate, mas há diferença em 2 itens');
+    const pontos = folha.querySelectorAll('.conf-pontos dd[data-ruim]');
+    expect(pontos).toHaveLength(2);
+    for (const ponto of pontos) {
+      expect(ponto).toHaveTextContent('900,00itens diferem');
+    }
     expect(folha).toHaveTextContent('R$ 500,00');
     expect(folha).toHaveTextContent('R$ 510,00');
     expect(folha).toHaveTextContent('+ R$ 10,00');

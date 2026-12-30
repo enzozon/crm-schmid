@@ -143,13 +143,15 @@ export function Caminho({ s }: { s: Seguradora | DetalheConferencia }) {
       <dl className="conf-pontos" data-tres={pontos.length === 3 || undefined}>
         {pontos.map((p) => {
           const e = p.v === null ? null : estado[p.id];
+          const itensDiferem = e === 'difere' && s.motivo === 'itens_se_compensam'
+            && (p.id === 'segunda_fonte' || p.id === 'crm');
           return (
             <div key={p.id}>
               <dt>{p.nome}</dt>
               <dd data-ruim={e === 'difere' || undefined} data-explicada={e === 'explicado' || undefined}>
                 {p.v === null ? 'sem valor'
                   : p.id === 'segunda_fonte' && inteiros ? semCifraoReais(p.v) : semCifrao(p.v)}
-                {e ? <small>{e}</small> : null}
+                {e ? <small>{itensDiferem ? 'itens diferem' : e}</small> : null}
               </dd>
             </div>
           );
