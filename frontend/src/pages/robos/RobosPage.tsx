@@ -130,7 +130,7 @@ function RobosConteudo() {
 
   return (
     <AppShell sectionTitle="Robôs" wide>
-      <div className="robos-tela">
+      <div className="robos-tela robos-painel">
         <div className="robos-conteudo">
           <div className="robo-cabecalho">
             <div>
@@ -161,18 +161,19 @@ function RobosConteudo() {
             </div>
           ) : (
             <>
-              <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} rotinas={rotinas} />
-
-              <SaudeRotinas {...rotinas} />
+              <div className="robos-operacao">
+                <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} rotinas={rotinas} />
+                <SaudeRotinas {...rotinas} />
+              </div>
 
               <section className="robo-secao" aria-labelledby="sec-seguradoras">
                 <div className="robo-secao-topo">
                   <h2 id="sec-seguradoras" className="robo-titulo-secao">
                     Cadastro
                   </h2>
-                  <span className="robo-sub">
-                    Clique em qualquer número para ver os pedidos da etapa
-                  </span>
+                  {seguradoras.length > 0 ? (
+                    <span className="robo-sub">Abra uma etapa para ver os pedidos.</span>
+                  ) : null}
                 </div>
                 {seguradoras.length === 0 ? (
                   <p className="surface-card robo-vazio">Nenhum robô de seguradora disponível.</p>
@@ -201,10 +202,14 @@ function RobosConteudo() {
                   </h2>
                   <span className="robo-sub">Produção baixada dos portais, no horário ou a pedido</span>
                 </div>
-                <div className="routines-grid">
-                  {coleta.map(rotina)}
-                  {fontesDe('coleta').map(fonte)}
-                </div>
+                {coleta.length > 0 || fontesDe('coleta').length > 0 ? (
+                  <div className="routines-grid">
+                    {coleta.map(rotina)}
+                    {fontesDe('coleta').map(fonte)}
+                  </div>
+                ) : visao.fontes ? (
+                  <p className="surface-card robo-vazio">Nenhuma coleta disponível.</p>
+                ) : null}
                 {visao.fontes ? null : semFontes}
               </section>
 
@@ -215,7 +220,11 @@ function RobosConteudo() {
                   </h2>
                   <span className="robo-sub">Lista de cada seguradora lida para a base de corretores</span>
                 </div>
-                {visao.fontes ? <div className="routines-grid">{fontesDe('leitura').map(fonte)}</div> : semFontes}
+                {!visao.fontes ? semFontes : fontesDe('leitura').length > 0 ? (
+                  <div className="routines-grid">{fontesDe('leitura').map(fonte)}</div>
+                ) : (
+                  <p className="surface-card robo-vazio">Nenhuma leitura disponível.</p>
+                )}
               </section>
 
               <section className="robo-secao" aria-labelledby="sec-rotinas">
@@ -252,10 +261,10 @@ export function RobosPage() {
 function ListaHistoricos() {
   return (
     <AppShell sectionTitle="Robôs">
-      <section className="surface-card">
+      <section className="robos-historicos">
         <h1 className="page-title">Robôs</h1>
-        <p className="surface-card-desc">Escolha um robô para ver as últimas rodadas e os prints.</p>
-        <ul>
+        <p className="page-desc">Escolha um robô para ver as últimas rodadas e os prints.</p>
+        <ul className="surface-card">
           {ROBOS.map((robo) => (
             <li key={robo}>
               <Link to={`/robos/${robo}`}>{NOME[robo]}</Link>

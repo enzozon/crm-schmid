@@ -112,11 +112,12 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
 
     api.montar('gestor');
     const secao = await screen.findByRole('region', { name: 'Precisa de você agora' });
-    const cartoesTriagem = within(secao).getAllByRole('article');
-    expect(cartoesTriagem).toHaveLength(3);
-    expect(cartoesTriagem[0]).toHaveTextContent('Bradesco falhou na última rodada');
-    expect(cartoesTriagem[1]).toHaveTextContent('2 prévias para aprovar');
-    expect(cartoesTriagem[2]).toHaveTextContent('Suhai precisa reiniciar');
+    const prioridades = within(secao).getAllByRole('heading', { level: 3 });
+    expect(prioridades.map((titulo) => titulo.textContent)).toEqual([
+      'Bradesco falhou na última rodada',
+      '2 prévias para aprovar',
+      'Suhai precisa reiniciar',
+    ]);
 
     fireEvent.click(within(secao).getByRole('link', { name: 'Ver prévias para aprovar' }));
     const coluna = await screen.findByRole('region', { name: 'Prévia para aprovar' });
