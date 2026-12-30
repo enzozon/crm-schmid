@@ -325,6 +325,131 @@ def test_administrativo_so_grava_bradesco_do_proprio_tenant(
         )
 
 
+def test_leitura_do_pdf_para_recomparar_nao_abre_o_resultado(
+    owner_engine: Engine,
+    app_engine: Engine,
+    time_a: Time,
+    time_b: Time,
+) -> None:
+    with Session(owner_engine) as db, db.begin():
+        gravar(
+            db,
+            tenant=time_a.tenant,
+            seguradora="bradesco",
+            fonte="mapa_pdf",
+            mes=NOV,
+            corte=CORTE,
+            base="pdf_ficticio",
+            lida_em=datetime.now(UTC),
+            itens=[
+                ItemSegundaFonte(
+                    item_tipo="mes",
+                    item=str(NOV),
+                    medida="itens",
+                    situacao="confere",
+                    valor_crm=1,
+                    valor_fonte=1,
+                )
+            ],
+        )
+
+    def ler_pdf(quem: str, tenant: UUID) -> list[str]:
+        token = criar_sessao(owner_engine, time_a.tenant, time_a.ids[quem])
+        with app_engine.begin() as conn:
+            contexto(conn, time_a.tenant, token)
+            resultado = conn.execute(
+                text("SELECT * FROM ler_pdf_segunda_fonte_bradesco(:t, :m, :c)"),
+                {"t": tenant, "m": NOV, "c": CORTE},
+            )
+            colunas = list(resultado.keys()) if resultado.all() else []
+            if quem == "davi":
+                tabela = text("SELECT count(*) FROM conferencia_segunda_fonte")
+                assert conn.execute(tabela).scalar_one() == 0
+            return colunas
+
+    with pytest.raises(DBAPIError, match="Sem acesso"):
+        ler_pdf("davi", time_a.tenant)  # ainda não é administrativo
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
+            {"u": time_a.ids["davi"]},
+        )
+    # só o que o PDF disse: nada do resultado (valor do CRM, situação, motivo)
+    so_pdf = [
+        "item_tipo",
+        "item",
+        "medida",
+        "valor_fonte",
+        "ambigua_no_pdf",
+        "fonte_tem_centavos",
+        "lida_em",
+    ]
+    assert ler_pdf("davi", time_a.tenant) == so_pdf
+    assert ler_pdf("gestor", time_a.tenant) == so_pdf
+    with pytest.raises(DBAPIError, match="Sem acesso"):
+        ler_pdf("davi", time_b.tenant)
+
+
+def test_leitura_do_pdf_nao_devolve_corretora_so_do_bi(
+    owner_engine: Engine,
+    app_engine: Engine,
+    time_a: Time,
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
+            {"u": time_a.ids["davi"]},
+        )
+    with Session(owner_engine) as db, db.begin():
+        gravar(
+            db,
+            tenant=time_a.tenant,
+            seguradora="bradesco",
+            fonte="mapa_pdf",
+            mes=NOV,
+            corte=CORTE,
+            base="pdf_ficticio",
+            lida_em=datetime.now(UTC),
+            itens=[
+                ItemSegundaFonte(
+                    item_tipo="mes",
+                    item=str(NOV),
+                    medida="producao",
+                    situacao="confere",
+                    valor_crm=100,
+                    valor_fonte=100,
+                ),
+                ItemSegundaFonte(
+                    item_tipo="corretora",
+                    item="AMBIGUA · auto",
+                    medida="producao",
+                    situacao="sem_prova",
+                    motivo="nome_ambiguo",
+                    ambigua_no_pdf=True,
+                ),
+                ItemSegundaFonte(
+                    item_tipo="corretora",
+                    item="SO NO BI · auto",
+                    medida="producao",
+                    situacao="sem_explicacao",
+                    motivo="diferente",
+                    valor_crm=500,
+                ),
+            ],
+        )
+    token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["davi"])
+    with app_engine.begin() as conn:
+        contexto(conn, time_a.tenant, token)
+        itens = {
+            r.item
+            for r in conn.execute(
+                text("SELECT * FROM ler_pdf_segunda_fonte_bradesco(:t, :m, :c)"),
+                {"t": time_a.tenant, "m": NOV, "c": CORTE},
+            ).all()
+        }
+    assert itens == {str(NOV), "AMBIGUA · auto"}
+
+
 @pytest.mark.parametrize(
     ("medida", "crm", "fonte", "precisao", "aceita"),
     [

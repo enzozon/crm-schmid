@@ -33,12 +33,10 @@ class _Lado:
     grupo: dict[str, Decimal] = field(default_factory=dict)
     valores: dict[tuple[str, str, str], Decimal] = field(default_factory=dict)
     ambiguas: set[str] = field(default_factory=set)
+    centavos: bool = False
 
     def so_reais(self) -> bool:
-        dinheiro = [v for (_, _, m), v in self.valores.items() if m == "producao"]
-        if "producao" in self.grupo:
-            dinheiro.append(self.grupo["producao"])
-        return all(v == v.to_integral_value() for v in dinheiro)
+        return not self.centavos
 
 
 def _medidas(realizado: Decimal | None, itens: int | None) -> dict[str, Decimal]:
@@ -56,11 +54,15 @@ def _lado(
     lado = _Lado()
     for realizado, itens in grupo:
         lado.grupo = _medidas(realizado, itens)
+        if realizado is not None and realizado != realizado.to_integral_value():
+            lado.centavos = True
     blocos: dict[str, int] = {}
     for bloco, nome, produto, realizado, itens in linhas:
         chave = nome_normalizado(nome)
         if blocos.setdefault(chave, bloco) != bloco:
             lado.ambiguas.add(chave)
+        if realizado is not None and realizado != realizado.to_integral_value():
+            lado.centavos = True
         for medida, valor in _medidas(realizado, itens).items():
             lado.valores[chave, produto, medida] = valor
     return lado
@@ -108,7 +110,13 @@ def _inteiro(medida: str, valor: Decimal | None) -> int | None:
 
 
 def _item(
-    tipo: str, item: str, medida: str, pdf: Decimal | None, bi: Decimal | None, reais: bool
+    tipo: str,
+    item: str,
+    medida: str,
+    pdf: Decimal | None,
+    bi: Decimal | None,
+    reais: bool,
+    fonte_tem_centavos: bool = False,
 ) -> ItemSegundaFonte:
     arredonda = reais and medida == "producao"
     a, b = pdf, bi
@@ -125,6 +133,7 @@ def _item(
             "situacao": situacao,
             "motivo": None if situacao == "confere" else "diferente",
             "precisao_reais": arredonda,
+            "fonte_tem_centavos": fonte_tem_centavos,
         }
     )
 
@@ -135,7 +144,15 @@ def _comparar(pdf: _Lado, bi: _Lado | None, mes: date) -> list[ItemSegundaFonte]
     # Regra 6: só arredonda quando exatamente uma das pontas mostra reais inteiros.
     reais = bi is not None and pdf.so_reais() != bi.so_reais()
     itens = [
-        _item("mes", mes.isoformat(), m, pdf.grupo.get(m), outro.grupo.get(m), reais)
+        _item(
+            "mes",
+            mes.isoformat(),
+            m,
+            pdf.grupo.get(m),
+            outro.grupo.get(m),
+            reais,
+            pdf.centavos,
+        )
         for m in sorted(pdf.grupo.keys() | outro.grupo.keys())
     ]
     ambiguas = pdf.ambiguas | outro.ambiguas
@@ -148,9 +165,11 @@ def _comparar(pdf: _Lado, bi: _Lado | None, mes: date) -> list[ItemSegundaFonte]
             None if chave in pdf.ambiguas else pdf.valores.get(k),
             None if chave in outro.ambiguas else outro.valores.get(k),
             reais,
+            pdf.centavos,
         )
         if chave in ambiguas:
             item.situacao, item.motivo = "sem_prova", "nome_ambiguo"
+            item.ambigua_no_pdf = chave in pdf.ambiguas
         itens.append(item)
     if bi is None:
         for item in itens:
@@ -259,12 +278,18 @@ def _guardado(linhas: Iterable[Any]) -> _Lado:
     """O que o PDF disse, refeito da leitura gravada."""
     lado = _Lado()
     for li in linhas:
+        if li.fonte_tem_centavos:
+            lado.centavos = True
         chave, _, produto = li.item.rpartition(_SEPARADOR)
+        if li.ambigua_no_pdf:
+            lado.ambiguas.add(chave)  # o valor não vale; a chave tem de continuar na lista
+            lado.valores[chave, produto, li.medida] = Decimal(0)
+            continue
         if li.valor_fonte is None:
-            if li.motivo == "nome_ambiguo":
-                lado.ambiguas.add(chave)
             continue
         valor = Decimal(li.valor_fonte) / (100 if li.medida == "producao" else 1)
+        if li.medida == "producao" and valor != valor.to_integral_value():
+            lado.centavos = True
         if li.item_tipo == "mes":
             lado.grupo[li.medida] = valor
         else:
@@ -273,11 +298,7 @@ def _guardado(linhas: Iterable[Any]) -> _Lado:
 
 
 def recomparar(db: Session, importacao: UUID) -> None:
-    """Depois de publicar um BI: compara de novo com o PDF guardado do mesmo corte.
-
-    shortcut: a leitura do resultado é só do gestor (RLS); BI confirmado à mão pelo administrativo
-    não recompara e o mês fica `conferencia_antiga`. Exige função de leitura no banco para mudar.
-    """
+    """Depois de publicar um BI: compara de novo com o PDF guardado do mesmo corte."""
     try:
         with db.begin_nested():
             novo = db.execute(
@@ -290,14 +311,9 @@ def recomparar(db: Session, importacao: UUID) -> None:
             if novo.fonte != "bi_xlsx":
                 return
             linhas = db.execute(
-                text(
-                    "SELECT item_tipo, item, medida, valor_fonte, motivo, lida_em"
-                    " FROM conferencia_segunda_fonte WHERE tenant_id = :t"
-                    " AND seguradora = 'bradesco' AND fonte = :f AND mes = :m AND corte = :c"
-                ),
+                text("SELECT * FROM ler_pdf_segunda_fonte_bradesco(:t, :m, :c)"),
                 {
                     "t": novo.tenant_id,
-                    "f": FONTE,
                     "m": novo.referencia.replace(day=1),
                     "c": novo.referencia,
                 },

@@ -81,17 +81,17 @@ def bi(dados: Dados = BASE, corte: date = CORTE, marca: str = "") -> bytes:
     return saida.getvalue()
 
 
-def carregar(time: Time, nome: str, dados: bytes) -> dict[str, Any]:
-    resp = time.cliente("gestor").post("/producao/importacoes", files={"arquivo": (nome, dados)})
+def carregar(time: Time, nome: str, dados: bytes, quem: str = "gestor") -> dict[str, Any]:
+    resp = time.cliente(quem).post("/producao/importacoes", files={"arquivo": (nome, dados)})
     assert resp.status_code == 201, resp.text
     corpo: dict[str, Any] = resp.json()
     return corpo
 
 
-def publicar(time: Time, dados: bytes) -> None:
-    previa = carregar(time, "bi.xlsx", dados)
+def publicar(time: Time, dados: bytes, quem: str = "gestor") -> None:
+    previa = carregar(time, "bi.xlsx", dados, quem)
     substitui = previa["substitui"]
-    resp = time.cliente("gestor").post(
+    resp = time.cliente(quem).post(
         f"/producao/importacoes/{previa['id']}/confirmar",
         json={
             "substitui_esperado": substitui["id"] if substitui else None,
@@ -271,3 +271,123 @@ def test_falha_na_comparacao_nao_derruba_a_carga(
     assert segunda_fonte_bradesco.NAO_GRAVADA in previa["avisos"]
     assert producao(owner_engine, time_a)
     assert gravadas(owner_engine, time_a) == guardado
+
+
+# Duas corretoras com a mesma chave cortada em 32; zeradas, não mexem no total do grupo.
+ZERO = [("0.00", 0), ("0.00", 0), ("0.00", 0)]
+OUTRO_LONGO = "Outra Corretora Ficticia Extensa "
+REPETIDAS: Dados = [(OUTRO_LONGO + "Um", ZERO), (OUTRO_LONGO + "Dois", ZERO)]
+
+
+def da_chave_repetida(engine: Engine, time: Time) -> set[tuple[str, str | None]]:
+    return {
+        (li.situacao, li.motivo) for li in gravadas(engine, time) if li.item.startswith("OUTRA")
+    }
+
+
+def test_ambiguidade_so_do_pdf_sobrevive_a_duas_recomparacoes(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    carregar(time_a, "mapa.pdf", pdf([*BASE, *REPETIDAS]))
+    for marca in ("", " "):
+        publicar(time_a, bi(marca=marca))  # o BI não tem a chave
+        assert da_chave_repetida(owner_engine, time_a) == {("sem_prova", "nome_ambiguo")}
+
+
+def test_ambiguidade_so_do_bi_nao_passa_para_o_pdf(time_a: Time, owner_engine: Engine) -> None:
+    carregar(time_a, "mapa.pdf", pdf())  # o PDF não tem a chave
+    publicar(time_a, bi([*BASE, *REPETIDAS]))
+    publicar(time_a, bi([*BASE, *REPETIDAS], marca=" "))
+    assert da_chave_repetida(owner_engine, time_a) == {("sem_prova", "nome_ambiguo")}
+
+    publicar(time_a, bi([*BASE, REPETIDAS[0]], marca="  "))  # BI corrigido: só no BI
+    assert da_chave_repetida(owner_engine, time_a) == {("sem_explicacao", "diferente")}
+
+
+def test_bi_publicado_pelo_administrativo_compara_de_novo(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    carregar(time_a, "mapa.pdf", pdf())
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
+            {"u": time_a.ids["davi"]},
+        )
+    publicar(time_a, bi(), "davi")
+
+    assert {li.situacao for li in gravadas(owner_engine, time_a)} == {"confere"}
+
+
+def test_centavos_so_no_nome_repetido_nao_mascara_diferenca_de_dez_centavos(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    repetidas_com_centavos: Dados = [
+        (OUTRO_LONGO + "Um", [("10.40", 0), ("0.00", 0), ("0.00", 0)]),
+        (OUTRO_LONGO + "Dois", [("20.60", 0), ("0.00", 0), ("0.00", 0)]),
+    ]
+    dados_pdf: Dados = [*BASE, *repetidas_com_centavos]
+    dados_bi: Dados = [*trocar(BASE, 0, 0, "100.10", 2), *repetidas_com_centavos]
+
+    def conferir_diferenca() -> None:
+        linhas = gravadas(owner_engine, time_a)
+        por_chave = {(li.item_tipo, li.item, li.medida): li for li in linhas}
+        prefixo = LONGO[:32].strip().upper()
+        for chave in (
+            ("mes", MES, "producao"),
+            ("corretora", f"{prefixo} · auto", "producao"),
+            ("corretora", f"{prefixo} · total", "producao"),
+        ):
+            li = por_chave[chave]
+            assert (li.situacao, li.motivo, li.precisao_reais) == (
+                "sem_explicacao",
+                "diferente",
+                False,
+            )
+            assert li.valor_crm - li.valor_fonte == 10
+        assert tela(time_a)["estado"] == "nao_bate"
+
+    publicar(time_a, bi(dados_bi))
+    carregar(time_a, "mapa.pdf", pdf(dados_pdf))
+    conferir_diferenca()
+
+    for marca in (" ", "  "):
+        publicar(time_a, bi(dados_bi, marca=marca))
+        conferir_diferenca()
+
+
+def test_lado_marca_centavos_em_bloco_sobrescrito() -> None:
+    from decimal import Decimal
+
+    lado = segunda_fonte_bradesco._lado(
+        [(Decimal("10.00"), 1)],
+        [
+            (1, "Corretora Sobrescrita", "auto", Decimal("10.40"), 1),
+            (1, "Corretora Sobrescrita", "auto", Decimal("20.00"), 1),
+        ],
+    )
+    assert not lado.so_reais()
+
+
+@pytest.mark.parametrize(
+    ("dados_pdf", "dados_bi"),
+    [
+        (BASE, trocar(BASE, 0, 0, "100.10", 2)),
+        (trocar(BASE, 0, 0, "100.10", 2), BASE),
+    ],
+)
+def test_reais_inteiros_de_um_lado_so_continuam_arredondando(
+    time_a: Time, owner_engine: Engine, dados_pdf: Dados, dados_bi: Dados
+) -> None:
+    publicar(time_a, bi(dados_bi))
+    carregar(time_a, "mapa.pdf", pdf(dados_pdf))
+
+    for marca in ("", " "):
+        if marca:
+            publicar(time_a, bi(dados_bi, marca=marca))
+        linhas = gravadas(owner_engine, time_a)
+        assert {li.situacao for li in linhas} == {"confere"}
+        assert any(li.precisao_reais for li in linhas)
+        atual = tela(time_a)
+        assert atual["segunda_fonte"]["situacao"] == "confere"
+        assert atual["segunda_fonte"]["precisao_reais"] is True
+        assert atual["diferencas"] == []
