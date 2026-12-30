@@ -268,9 +268,18 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
       'Esta decisão é final e não pode ser desfeita.',
     );
 
-    // Botão de lote "Aprovar todos os pré-aprovados"
+    // Botão de lote "Aprovar todos os pré-aprovados" abre confirmação antes de enviar
     const batchBtn = screen.getByRole('button', { name: /Aprovar todos os pré-aprovados/i });
     fireEvent.click(batchBtn);
+
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(confirmDialog).toHaveTextContent('Aprovar todos os pré-aprovados?');
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      'http://localhost:8000/base-corretores/revisao/pre-aprovados/aprovar',
+      expect.anything(),
+    );
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Confirmar aprovação' }));
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -940,5 +949,61 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(within(row101).getByRole('button', { name: 'Trocar' })).toBeInTheDocument();
     expect(within(row101).getByRole('button', { name: 'Nova' })).toBeInTheDocument();
     expect(within(row101).getByRole('button', { name: 'Ignorar' })).toBeInTheDocument();
+  });
+
+  it('cancela confirmação em lote de pré-aprovados sem chamar a API e oculta lista vazia em erro', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+
+    let falhar = false;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        if (falhar) {
+          return jsonResponse({ detail: 'erro' }, 500);
+        }
+        return jsonResponse(FILA_MOCK);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+    expect(await screen.findByText('#101')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Aprovar todos os pré-aprovados/i }));
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining('/revisao/pre-aprovados/aprovar'),
+      expect.anything(),
+    );
+
+    falhar = true;
+    fireEvent.click(screen.getByRole('button', { name: /Match por nome/i }));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent('Não foi possível carregar a fila de revisão.');
+    expect(screen.queryByText('Nenhum item pendente')).not.toBeInTheDocument();
+  });
+
+  it('clique duplo na confirmação do lote envia uma vez e o erro aparece', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      if (url.includes('/pre-aprovados/aprovar')) return jsonResponse({}, 500);
+      return jsonResponse(FILA_MOCK);
+    });
+    render(<App />);
+    await screen.findByText('#101');
+    fireEvent.click(screen.getByRole('button', { name: /Aprovar todos os pré-aprovados/i }));
+    const confirmar = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirmar aprovação' });
+    fireEvent.click(confirmar);
+    fireEvent.click(confirmar);
+    expect(await screen.findByText('Não foi possível aprovar os pré-aprovados.')).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/pre-aprovados/aprovar'))).toHaveLength(1);
   });
 });

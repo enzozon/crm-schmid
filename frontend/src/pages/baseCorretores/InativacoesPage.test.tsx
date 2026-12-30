@@ -131,4 +131,20 @@ describe('InativacoesPage (/base-corretores/inativacoes)', () => {
     await screen.findByText('Não foi possível carregar as solicitações.');
     expect(within(subnav).getByRole('link', { name: 'Inativações' })).toHaveTextContent('Inativações');
   });
+
+  it('usa layout em bloco móvel com rótulos e ações na tabela', async () => {
+    abrir('gestor');
+    const tabela = await screen.findByRole('table');
+    expect(tabela).toHaveClass('tabela-bloco-movel');
+    const linha = (await screen.findByText('Alfa Corretora Fictícia')).closest('tr')!;
+    const celulas = within(linha).getAllByRole('cell');
+    expect(celulas.map((c) => c.getAttribute('data-rotulo'))).toEqual([
+      'Corretora',
+      'Motivo',
+      'Pedido em',
+      'Pedido por',
+      null,
+    ]);
+    expect(celulas[4]).toHaveClass('col-acoes', 'bloco-acoes');
+  });
 });

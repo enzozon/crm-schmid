@@ -8,12 +8,14 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
+import { MotionConfig } from 'motion/react';
 import {
   SITUACOES_ORDEM,
   SITUACAO_META,
   SUSEP_ALERTA_TOOLTIP,
   exportarBaseCorretoresExcel,
   listBaseCorretores,
+  listFilaRevisao,
   listSeguradorasBase,
   type CorretoraBase,
   type FiltroSituacao,
@@ -30,9 +32,12 @@ import {
   resolveMarcaSeguradora,
 } from '../../components/baseCorretores/SeguradoraHeader';
 import { SituacaoChip } from '../../components/baseCorretores/SituacaoChip';
+import { Decisoes, type ItemDecisao } from '../../components/comum/Decisoes';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { useInativacoesPendentes } from '../../hooks/useInativacoesPendentes';
 import { Link, useRouter } from '../../router';
 import { formatarCnpj } from '../../utils/documentos';
+import './baseCorretores.css';
 
 const POR_PAGINA = 50;
 
@@ -69,6 +74,10 @@ export function BaseCorretoresPage() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [scrolledX, setScrolledX] = useState(false);
+  const [filtroAberto, setFiltroAberto] = useState(false);
+  const [naFila, setNaFila] = useState(0);
+  const isGestor = user?.papel === 'gestor';
+  const inativacoes = useInativacoesPendentes();
 
   const [buscaInput, setBuscaInput] = useState('');
   const [buscaAplicada, setBuscaAplicada] = useState('');
@@ -134,6 +143,22 @@ export function BaseCorretoresPage() {
       controller.abort();
     };
   }, [handleUnauthorized]);
+
+  // Só o gestor decide: o aviso de pendências é dele. Falha não mostra aviso nenhum.
+  useEffect(() => {
+    if (!isGestor) return;
+    let active = true;
+    const controller = new AbortController();
+    listFilaRevisao({ porPagina: 1 }, controller.signal)
+      .then((res) => {
+        if (active) setNaFila(res.abas ? res.total : 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isGestor]);
 
   // Carrega página da base de corretores conforme filtros
   useEffect(() => {
@@ -274,8 +299,36 @@ export function BaseCorretoresPage() {
     return matchSeg && situacoesFiltro.includes(sitKey);
   };
 
+  const pendencias: ItemDecisao[] = [];
+  if (isGestor && naFila > 0) {
+    pendencias.push({
+      id: 'fila',
+      titulo: `${naFila} ${naFila === 1 ? 'item' : 'itens'} na fila de revisão`,
+      texto: 'Dados que as regras automáticas não resolveram sozinhas.',
+      acoes: (
+        <Link to="/base-corretores/revisao" className="btn btn-primary">
+          Revisar a fila
+        </Link>
+      ),
+    });
+  }
+  if (isGestor && inativacoes > 0) {
+    pendencias.push({
+      id: 'inativacoes',
+      titulo: `${inativacoes} ${inativacoes === 1 ? 'pedido' : 'pedidos'} de inativação`,
+      texto: 'A corretora só muda quando o gestor aprova.',
+      acoes: (
+        <Link to="/base-corretores/inativacoes" className="btn btn-secondary">
+          Ver pedidos
+        </Link>
+      ),
+    });
+  }
+
   return (
     <AppShell sectionTitle="Base de Corretores" wide>
+      <MotionConfig reducedMotion="user">
+      <div className="base-nova">
       <div className="page-header base-page-header">
         <div>
           <h1 className="page-title">Base de Corretores</h1>
@@ -301,6 +354,15 @@ export function BaseCorretoresPage() {
       </div>
 
       <BaseCorretoresSubnav />
+
+      {pendencias.length > 0 ? (
+        <Decisoes
+          rotulo="Esperando decisão"
+          titulo="Esperando sua decisão"
+          vazio=""
+          itens={pendencias}
+        />
+      ) : null}
 
       {exportError ? (
         <div className="alert alert-error" role="alert" style={{ marginBottom: '14px' }}>
@@ -360,6 +422,8 @@ export function BaseCorretoresPage() {
           <div className="base-total-pill tabular" aria-live="polite">
             {loading ? (
               'Carregando…'
+            ) : pageError ? (
+              '—'
             ) : (
               <>
                 <strong>{total}</strong> {total === 1 ? 'corretora' : 'corretoras'}
@@ -368,7 +432,18 @@ export function BaseCorretoresPage() {
           </div>
         </div>
 
+        <button
+          type="button"
+          className="btn btn-secondary base-filtro-botao"
+          aria-expanded={filtroAberto}
+          onClick={() => setFiltroAberto((v) => !v)}
+        >
+          Filtrar por situação
+          {situacoesFiltro.length > 0 ? ` (${situacoesFiltro.length})` : ''}
+        </button>
+
         <div
+          data-aberto={filtroAberto || undefined}
           className={`base-situacoes-bar${situacoesFiltro.length > 0 ? ' ativo' : ''}`}
           role="group"
           aria-label="Filtrar por situação"
@@ -391,7 +466,7 @@ export function BaseCorretoresPage() {
                 onClick={() => toggleSituacao(sit)}
               >
                 <span>{meta.label}</span>
-                <span className="base-fchip-count">{count}</span>
+                <span className="base-fchip-count">{pageError ? '—' : count}</span>
               </button>
             );
           })}
@@ -403,7 +478,7 @@ export function BaseCorretoresPage() {
             onClick={() => toggleSituacao('vazio')}
           >
             <span>Sem informação</span>
-            <span className="base-fchip-count">{contagemSituacao.vazio ?? 0}</span>
+            <span className="base-fchip-count">{pageError ? '—' : (contagemSituacao.vazio ?? 0)}</span>
           </button>
         </div>
       </section>
@@ -415,14 +490,18 @@ export function BaseCorretoresPage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setReloadKey((prev) => prev + 1)}
+            onClick={() => {
+              setPageError(null);
+              setReloadKey((prev) => prev + 1);
+            }}
           >
             Tentar novamente
           </button>
         </div>
       ) : null}
 
-      <div className="table-wrap base-table-card">
+      {!pageError || loading ? (
+        <div className="table-wrap base-table-card">
         {loading ? (
           <div className="empty-state" role="status" aria-live="polite">
             <p className="empty-desc">Carregando base de corretores…</p>
@@ -456,6 +535,14 @@ export function BaseCorretoresPage() {
                     <th scope="col" className="base-sticky-col base-col-corretora">
                       Corretora
                     </th>
+                    {seguradoras.map((seg) => (
+                      <SeguradoraHeader
+                        key={seg.codigo}
+                        seguradora={seg}
+                        marca={resolveMarcaSeguradora(seg)}
+                        filtered={seguradoraFiltro === seg.codigo}
+                      />
+                    ))}
                     <th scope="col" className="base-col-cnpj">
                       CNPJ
                     </th>
@@ -465,14 +552,6 @@ export function BaseCorretoresPage() {
                     <th scope="col" className="base-col-susep">
                       SUSEP
                     </th>
-                    {seguradoras.map((seg) => (
-                      <SeguradoraHeader
-                        key={seg.codigo}
-                        seguradora={seg}
-                        marca={resolveMarcaSeguradora(seg)}
-                        filtered={seguradoraFiltro === seg.codigo}
-                      />
-                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -485,6 +564,12 @@ export function BaseCorretoresPage() {
                       ? SUSEP_ALERTA_TOOLTIP[corretora.susep_alerta]
                       : null;
                     const cidadeFmt = formatarCidade(corretora.cidade, corretora.uf);
+                    const doc = corretora.documento;
+                    const docFmt = doc && /^\d{14}$/.test(doc) ? formatarCnpj(doc) : doc;
+                    // Linha sob o nome (só CSS); as colunas completas ficam depois das seguradoras.
+                    const resumo = [docFmt, cidadeFmt, corretora.susep && `SUSEP ${corretora.susep}`]
+                      .filter(Boolean)
+                      .join('\n');
 
                     return (
                       <tr
@@ -495,7 +580,7 @@ export function BaseCorretoresPage() {
                         onClick={(event) => handleRowClick(event, corretora.id)}
                         onKeyDown={(event) => handleRowKeyDown(event, corretora.id)}
                       >
-                        <td className="base-sticky-col base-col-corretora">
+                        <td className="base-sticky-col base-col-corretora" data-resumo={resumo || undefined}>
                           <div className="base-corr-main">
                             <Link
                               to={`/corretores/${corretora.id}`}
@@ -517,16 +602,21 @@ export function BaseCorretoresPage() {
                             <div className="base-corr-fantasia">{corretora.nome_fantasia}</div>
                           ) : null}
                         </td>
+                        {seguradoras.map((seg) => {
+                          const situacao = corretora.vinculos[seg.codigo]?.situacao ?? null;
+                          const esmaecido = !celulaDestacada(situacao, seg.codigo);
+                          return (
+                            <td
+                              key={seg.codigo}
+                              data-rotulo={seg.nome}
+                              className={`base-seg-td${esmaecido ? ' base-seg-td-esmaecido' : ''}`}
+                            >
+                              <SituacaoChip situacao={situacao} seguradoraNome={seg.nome} />
+                            </td>
+                          );
+                        })}
                         <td className="base-col-cnpj mono">
-                          {corretora.documento ? (
-                            /^\d{14}$/.test(corretora.documento) ? (
-                              formatarCnpj(corretora.documento)
-                            ) : (
-                              corretora.documento
-                            )
-                          ) : (
-                            <span className="base-empty-dash">—</span>
-                          )}
+                          {docFmt || <span className="base-empty-dash">—</span>}
                         </td>
                         <td className="base-col-cidade">
                           {cidadeFmt ?? <span className="base-empty-dash">—</span>}
@@ -538,18 +628,6 @@ export function BaseCorretoresPage() {
                             <span className="base-empty-dash">—</span>
                           )}
                         </td>
-                        {seguradoras.map((seg) => {
-                          const situacao = corretora.vinculos[seg.codigo]?.situacao ?? null;
-                          const esmaecido = !celulaDestacada(situacao, seg.codigo);
-                          return (
-                            <td
-                              key={seg.codigo}
-                              className={`base-seg-td${esmaecido ? ' base-seg-td-esmaecido' : ''}`}
-                            >
-                              <SituacaoChip situacao={situacao} seguradoraNome={seg.nome} />
-                            </td>
-                          );
-                        })}
                       </tr>
                     );
                   })}
@@ -585,7 +663,10 @@ export function BaseCorretoresPage() {
             </div>
           </>
         )}
+        </div>
+      ) : null}
       </div>
+      </MotionConfig>
     </AppShell>
   );
 }
