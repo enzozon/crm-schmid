@@ -375,9 +375,14 @@ export function BarraValor({
   const muitos = contam.length >= 5;
 
   const animarEntrada = contam.length > 0 && !jaEntrou && !reduzido;
-  const selecionadoAtivo = selecionadoId && contam.some((s) => s.id === selecionadoId) ? selecionadoId : null;
-  const hoverAtivo = hoverId && contam.some((s) => s.id === hoverId) ? hoverId : null;
-  const focoTecladoAtivo = focoTecladoId && contam.some((s) => s.id === focoTecladoId) ? focoTecladoId : null;
+  // Item que saiu do filtro perde o destaque guardado: se voltar, não reaparece destacado.
+  const presente = (id: string | null) => (id && contam.some((s) => s.id === id) ? id : null);
+  const selecionadoAtivo = presente(selecionadoId);
+  const hoverAtivo = presente(hoverId);
+  const focoTecladoAtivo = presente(focoTecladoId);
+  if (selecionadoId !== selecionadoAtivo) setSelecionadoId(null);
+  if (hoverId !== hoverAtivo) setHoverId(null);
+  if (focoTecladoId !== focoTecladoAtivo) setFocoTecladoId(null);
 
   useEffect(() => {
     if (contam.length === 0 || jaEntrou) return;

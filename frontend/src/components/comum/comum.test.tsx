@@ -313,6 +313,29 @@ describe('peças comuns com dados que não são de seguradora', () => {
     expect(container.querySelectorAll('.peca-rosca-caixa svg path[data-estado]')).toHaveLength(0);
   });
 
+  it('item destacado que sai do filtro e volta não reaparece destacado', () => {
+    const auto = { id: 'auto', nome: 'Auto', estado: 'ok' as const, valor: 700, texto: 'R$ 700 mil' };
+    const res = { id: 'res', nome: 'Residencial', estado: 'ok' as const, valor: 300, texto: 'R$ 300 mil' };
+    const peca = (itens: (typeof auto)[]) => (
+      <BarraValor titulo="Produção" coluna="Produto" estados={[{ id: 'ok', rotulo: 'Ativo' }]} itens={itens} />
+    );
+    const { container, rerender } = render(peca([auto, res]));
+    const centro = container.querySelector('.peca-rosca-centro');
+    const destacar = [
+      (b: HTMLElement) => fireEvent.click(b),
+      (b: HTMLElement) => fireEvent.focus(b),
+      (b: HTMLElement) => fireEvent.pointerEnter(b, { pointerType: 'mouse' }),
+    ];
+    for (const acao of destacar) {
+      acao(screen.getByRole('button', { name: /^Residencial/ }));
+      expect(centro).toHaveAttribute('data-destaque', 'true');
+      rerender(peca([auto]));
+      rerender(peca([auto, res]));
+      expect(centro).not.toHaveAttribute('data-destaque');
+      expect(screen.getByRole('button', { name: /^Residencial/ })).toHaveAttribute('aria-pressed', 'false');
+    }
+  });
+
   it('mudar os itens no meio da animação não deixa um total parcial no centro', async () => {
     const estados = [{ id: 'ok' as const, rotulo: 'Bate' }];
     const itens = ['a', 'b', 'c'].map((id) => ({
