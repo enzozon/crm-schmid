@@ -73,6 +73,8 @@
     padding: 0;
     box-shadow: none;
   }
+  /* Aqui as colunas somem: o resumo precisa ser lido pelo leitor de tela. */
+  .base-nova .base-col-corretora[data-resumo]::after { content: attr(data-resumo); }
   .base-nova .base-corr-razao { display: inline-flex; align-items: center; min-height: 44px; }
   .base-nova .base-matrix-table tbody :is(.base-col-cnpj, .base-col-cidade, .base-col-susep) { display: none; }
   .base-nova .base-matrix-table tbody td.base-seg-td { text-align: left; }
