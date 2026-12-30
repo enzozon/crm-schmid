@@ -46,6 +46,7 @@ for unit in crm-postgres.service crm-api.service crm-caddy.service crm-cloudflar
   crm-teste-restauracao.service crm-teste-restauracao.timer \
   crm-bradesco.service crm-bradesco.timer crm-bradesco-pedidos.service crm-bradesco-pedidos.timer \
   crm-bradesco-sessao.service crm-bradesco-sessao.timer crm-robo-mapfre.service \
+  crm-bradesco-consulta.service crm-bradesco-consulta.timer \
   crm-robo-avisos.service crm-robo-avisos.timer \
   crm-resumo-diario.service crm-resumo-diario.timer; do
   sed -e "s|@RAIZ@|$RAIZ|g" -e "s|@MISE@|$mise_bin|g" -e "s|@CADDY@|$caddy|g" \
@@ -70,7 +71,8 @@ done
 
 if systemctl --user daemon-reload 2> /dev/null; then
   systemctl --user enable crm-postgres.service crm-api.service crm-caddy.service crm-backup.timer \
-    crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-robo-avisos.timer
+    crm-bradesco.timer crm-bradesco-pedidos.timer crm-bradesco-sessao.timer crm-robo-avisos.timer \
+    crm-bradesco-consulta.timer
   info "units habilitadas; o crm-cloudflared é habilitado depois do túnel criado (README-local.md)"
 else
   info "systemd de usuário indisponível nesta sessão: rode 'systemctl --user daemon-reload' depois"

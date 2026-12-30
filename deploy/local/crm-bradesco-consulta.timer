@@ -1,0 +1,11 @@
+# Dia 2 de cada mês (spec 067): relê os meses que o portal ainda mostra (180 dias).
+# Persistent roda no boot se o notebook estava desligado.
+[Unit]
+Description=CRM Schmid Consulta Expressa do Bradesco (mensal)
+
+[Timer]
+OnCalendar=*-*-02 11:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
