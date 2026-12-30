@@ -150,9 +150,13 @@ def _dias_a_pedir_conn(
             limite_por_mes[comp] = max(limite_por_mes.get(comp, alvo), alvo)
     if not limite_por_mes:
         return []
-    with Session(bind=conn) as db:
-        faltam = segunda_fonte_youse.dias_faltantes(db, tenant, limite_por_mes)
-        return [d.isoformat() for d in faltam]
+    try:
+        with conn.begin_nested(), Session(bind=conn) as db:
+            faltam = segunda_fonte_youse.dias_faltantes(db, tenant, limite_por_mes)
+            return [d.isoformat() for d in faltam]
+    except Exception as erro:  # noqa: BLE001 — regra 12: os meses seguem; só o tipo no log
+        log.warning("dias da Youse não calculados (%s)", type(erro).__name__)
+        return []
 
 
 def _dias_a_pedir(
