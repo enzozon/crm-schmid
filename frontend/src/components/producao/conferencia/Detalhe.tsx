@@ -9,8 +9,8 @@ import {
   formatarLocalDiferenca,
   formatarValorDiferenca,
   fraseMaiuscula,
-  isMotivoExplicado,
   motivo,
+  motivoDe,
   nomeMedidaDiferenca,
   nomeSegundaFonte,
   semCifrao,
@@ -39,28 +39,18 @@ const SELO_SEGUNDA = {
   sem_prova: { rotulo: 'Falta conferir', classe: 'badge badge-neutral' },
 } as const;
 
-function situacaoItem(item: DiferencaSegundaFonte, situacaoGeral: string) {
-  if (isMotivoExplicado(item.motivo)) return 'explicada';
-  if (situacaoGeral === 'sem_prova' || item.motivo === 'nome_ambiguo' || item.motivo === 'primeira_fonte_ausente' || item.motivo === 'csv_dia_alterado') {
-    return 'sem_prova';
-  }
-  return 'sem_explicacao';
-}
-
-function ItemDiferenca({ item, precisaoReais, situacaoGeral }: {
+function ItemDiferenca({ item, precisaoReais }: {
   item: DiferencaSegundaFonte;
   precisaoReais: boolean;
-  situacaoGeral: string;
 }) {
-  const situacao = situacaoItem(item, situacaoGeral);
-  const explicada = situacao === 'explicada';
+  const explicada = item.situacao === 'explicada';
   const ehApolice = item.tipo === 'apolice' && item.quantidade !== null && item.quantidade !== undefined;
   const delta = ehApolice
     ? `${formatarInteiro(item.quantidade)} ${item.quantidade === 1 ? 'apólice' : 'apólices'}`
     : formatarDeltaDiferenca(item.medida, item.diferenca, item.crm, item.segunda_fonte, precisaoReais);
 
   return (
-    <li className="conf-diferenca-item" data-situacao={situacao}>
+    <li className="conf-diferenca-item" data-situacao={item.situacao}>
       <div className="conf-diferenca-topo">
         <div>
           <span className="conf-diferenca-local">{formatarLocalDiferenca(item)}</span>
@@ -143,7 +133,6 @@ function BlocoSegundaFonte({ visto, d, carregando }: {
               key={`${item.tipo}-${item.dia ?? item.corretora ?? 'mes'}-${item.medida}-${item.motivo}-${idx}`}
               item={item}
               precisaoReais={precisaoReais}
-              situacaoGeral={situacao}
             />
           ))}
         </ul>
@@ -213,7 +202,7 @@ export function Detalhe({ s, mes, onFechar, acao }: Props) {
           {onFechar ? <button type="button" className="conf-fechar" onClick={onFechar} aria-label="Fechar detalhe">{IconClose}</button> : null}
         </div>
         <h2>{visto.estado === 'bate' ? 'Agora está batendo' : fraseMaiuscula(visto)}</h2>
-        {visto.estado !== 'bate' ? <p className="conf-suave">{motivo(visto.motivo)}</p> : null}
+        {visto.estado !== 'bate' ? <p className="conf-suave">{motivoDe(visto)}</p> : null}
       </div>
       <Caminho s={visto} />
       <BlocoSegundaFonte visto={visto} d={d} carregando={carregando && visto.estado !== 'nao_bate'} />

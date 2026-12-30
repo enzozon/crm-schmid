@@ -446,25 +446,25 @@ def _aplicar_segunda(
         itens = []
     item.segunda_fonte = resumo
     item._itens_segunda_fonte = itens
+    medida = lido.cabeca.medida
+    total = next((i for i in itens if i.item_tipo == "mes" and i.medida == medida), None)
+    fonte = _valor(total.valor_fonte, total.medida) if total else None
+    if total and total.situacao != "sem_prova" and resumo.motivo != "periodo_incompleto":
+        resumo.total = fonte
     if item.estado == "fora" or (item.estado == "nao_bate" and item.onde == "crm"):
         return
     if resumo.situacao == "sem_explicacao":
         item.estado, item.onde = "nao_bate", "crm"
         item.motivo, item.falta = resumo.motivo, None
-        total = next(
-            (i for i in totais if i.medida == lido.cabeca.medida),
-            None,
-        )
-        item.portal = _valor(total.valor_fonte, total.medida) if total else None
-        if item.portal is not None and item.crm is not None:
-            crm = _valor(total.valor_crm, total.medida) if total else None
-            if total is not None and crm is not None:
+        if total and fonte is not None and item.crm is not None:
+            crm = _valor(total.valor_crm, total.medida)
+            if crm is not None:
                 # Em reais inteiros (regra 6), o total confere mesmo com centavos diferentes.
-                if total.situacao == "confere" or item.portal == crm:
+                if total.situacao == "confere" or fonte == crm:
                     item.motivo = "itens_se_compensam"
                 else:
-                    item.falta = item.portal - crm
-                    item.valor = item.portal
+                    item.falta = fonte - crm
+                    item.valor = fonte
     elif resumo.situacao == "sem_prova" and item.estado != "nao_bate":
         if item.estado == "bate" or resumo.motivo in (
             "corte_diferente",

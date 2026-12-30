@@ -1,3 +1,4 @@
+import { Caminho } from '../../components/producao/conferencia/Caminho';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
@@ -17,6 +18,8 @@ import {
   type DetalheConferencia,
   type PreviaMetas,
   type Seguradora,
+  motivoDe,
+  notaDaLinha,
 } from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
@@ -475,11 +478,11 @@ describe('Segunda fonte (spec 066)', () => {
         diferencas: [
           {
             tipo: 'corretora', dia: null, corretora: 'CORRETORA EXEMPLO ALFA · auto', medida: 'producao',
-            crm: 100040, segunda_fonte: 105000, diferenca: 4960, motivo: 'diferente', quantidade: null,
+            crm: 100040, segunda_fonte: 105000, diferenca: 4960, motivo: 'diferente', situacao: 'sem_explicacao', quantidade: null,
           },
           {
             tipo: 'corretora', dia: null, corretora: 'CORRETORA EXEMPLO ALFA · auto', medida: 'itens',
-            crm: 4, segunda_fonte: 5, diferenca: 1, motivo: 'diferente', quantidade: null,
+            crm: 4, segunda_fonte: 5, diferenca: 1, motivo: 'diferente', situacao: 'sem_explicacao', quantidade: null,
           },
         ],
       })),
@@ -514,11 +517,11 @@ describe('Segunda fonte (spec 066)', () => {
         diferencas: [
           {
             tipo: 'dia', dia: '2026-11-10', corretora: null, medida: 'premio_liquido',
-            crm: 50000, segunda_fonte: 51000, diferenca: 1000, motivo: 'diferente', quantidade: null,
+            crm: 50000, segunda_fonte: 51000, diferenca: 1000, motivo: 'diferente', situacao: 'sem_explicacao', quantidade: null,
           },
           {
             tipo: 'dia', dia: '2026-11-11', corretora: null, medida: 'premio_liquido',
-            crm: 40000, segunda_fonte: 39000, diferenca: -1000, motivo: 'diferente', quantidade: null,
+            crm: 40000, segunda_fonte: 39000, diferenca: -1000, motivo: 'diferente', situacao: 'sem_explicacao', quantidade: null,
           },
         ],
       })),
@@ -591,14 +594,14 @@ describe('Segunda fonte (spec 066)', () => {
       metas: null, motivo_metas: 'fora_das_metas',
       segunda_fonte: {
         nome: 'relatorios', situacao: 'explicada', motivo: 'linhas_fora_do_indicador', lida_em: '2026-12-01T10:55:00Z',
-        itens: 217, sem_explicacao: 0, precisao_reais: false,
+        itens: 217, sem_explicacao: 0, precisao_reais: false, total: '1350.00',
       },
     });
     comFetchDetalhe(detalhe(youseExplicada, {
       diferencas: [
         {
           tipo: 'mes', dia: null, corretora: null, medida: 'premio_liquido',
-          crm: 90000, segunda_fonte: 135000, diferenca: 45000, motivo: 'linhas_fora_do_indicador', quantidade: null,
+          crm: 90000, segunda_fonte: 135000, diferenca: 45000, motivo: 'linhas_fora_do_indicador', situacao: 'explicada', quantidade: null,
         },
       ],
     }));
@@ -631,7 +634,7 @@ describe('Segunda fonte (spec 066)', () => {
       diferencas: [
         {
           tipo: 'mes', dia: null, corretora: null, medida: 'medida_secreta_nova',
-          crm: 100, segunda_fonte: 200, diferenca: 100, motivo: 'motivo_item_desconhecido', quantidade: null,
+          crm: 100, segunda_fonte: 200, diferenca: 100, motivo: 'motivo_item_desconhecido', situacao: 'sem_explicacao', quantidade: null,
         },
       ],
     }));
@@ -697,5 +700,99 @@ describe('Segunda fonte (spec 066)', () => {
       expect(texto, codigo).not.toContain('_');
       expect(texto.length, codigo).toBeGreaterThan(5);
     }
+  });
+
+  const fonte = (extra: Partial<Seguradora['segunda_fonte']> = {}): Seguradora['segunda_fonte'] => ({
+    nome: 'relatorios', situacao: 'confere', motivo: null, lida_em: '2026-12-01T11:00:00Z',
+    itens: 9, sem_explicacao: 0, precisao_reais: false, total: null, ...extra,
+  });
+  // O que o caminho diz de cada ponto, antes de o detalhe chegar.
+  const caminho = (s: Seguradora) => {
+    const { container } = render(<Caminho s={s} />);
+    return [...container.querySelectorAll('.conf-pontos > div')].map(
+      (d) => `${d.querySelector('dt')!.textContent}: ${d.querySelector('dd')!.textContent}`,
+    );
+  };
+
+  it('explicada antes do detalhe não copia o valor do CRM para a segunda fonte', () => {
+    const s = seg('youse', 'Youse', 'bate', '1500.00', {
+      segunda_fonte: fonte({ situacao: 'explicada', motivo: 'linhas_fora_do_indicador' }),
+    });
+    expect(caminho(s)).toContain('Segunda fonte: sem valor');
+  });
+
+  it('sem total da medida principal, outra medida do detalhe não faz o papel dele', async () => {
+    const s = seg('youse', 'Youse', 'bate', '100.00', { segunda_fonte: fonte() });
+    comFetchDetalhe(detalhe(s, {
+      diferencas: [{
+        tipo: 'mes', dia: null, corretora: null, medida: 'premio_emitido', crm: 11000,
+        segunda_fonte: 11000, diferenca: 0, motivo: 'relatorio_ausente', quantidade: null, situacao: 'sem_prova',
+      }],
+    }));
+    const { container } = render(<Detalhe s={s} mes="2026-11-01" />);
+    await screen.findByRole('list', { name: 'Diferenças da segunda fonte' });
+    expect(container.querySelector('.conf-pontos')).toHaveTextContent('Segunda fontesem valor');
+    expect(container.querySelector('[data-situacao="sem_prova"]')).toBeInTheDocument();
+  });
+
+  it('diferença da primeira fonte não copia o portal para a segunda nem culpa a segunda', () => {
+    const s = seg('youse', 'Youse', 'nao_bate', '200.00', {
+      portal: '200.00', crm: '150.00', onde: 'crm', falta: '50.00', motivo: 'diferente',
+      segunda_fonte: fonte({ situacao: 'sem_prova', motivo: 'segunda_fonte_ausente', nome: null }),
+    });
+    expect(caminho(s)).toEqual(expect.arrayContaining(['Portal: 200,00difere', 'Segunda fonte: sem valor']));
+    expect(motivoDe(s)).toBe('O CRM está diferente do portal.');
+    expect(frase({ ...s, falta: null })).toBe('o CRM está diferente do portal');
+  });
+
+  it('o mesmo número só aparece em duas fontes quando cada uma o leu', () => {
+    const s = seg('youse', 'Youse', 'nao_bate', '110.00', {
+      portal: '100.00', crm: '100.00', metas: null, onde: 'crm', falta: '10.00', motivo: 'diferente',
+      segunda_fonte: fonte({ situacao: 'sem_explicacao', motivo: 'diferente', total: '110.00' }),
+    });
+    expect(caminho(s).slice(0, 3)).toEqual(['Portal: 100,00confere', 'Segunda fonte: 110,00difere', 'CRM: 100,00difere']);
+    expect(motivoDe(s)).toBe('O valor do CRM está diferente do da segunda fonte.');
+    expect(frase({ ...s, falta: null, segunda_fonte: { ...s.segunda_fonte!, total: null } }))
+      .toBe('o CRM está diferente da segunda fonte');
+  });
+
+  it('a situação de cada item vem da API, mesmo com outra no conjunto', async () => {
+    const s = seg('youse', 'Youse', 'nao_bate', '100.00', {
+      onde: 'crm', motivo: 'diferente', segunda_fonte: fonte({ situacao: 'sem_explicacao', motivo: 'diferente' }),
+    });
+    const item = { tipo: 'mes' as const, crm: 1, segunda_fonte: 2, diferenca: 1 };
+    comFetchDetalhe(detalhe(s, {
+      diferencas: [
+        { ...item, medida: 'premio_liquido', motivo: 'diferente', situacao: 'sem_explicacao' },
+        { ...item, medida: 'renovacoes', motivo: 'relatorio_ausente', situacao: 'sem_prova' },
+      ],
+    }));
+    const { container } = render(<Detalhe s={s} mes="2026-11-01" />);
+    await screen.findByRole('list', { name: 'Diferenças da segunda fonte' });
+    expect([...container.querySelectorAll('[data-situacao]')].map((e) => e.getAttribute('data-situacao')))
+      .toEqual(['sem_explicacao', 'sem_prova']);
+  });
+
+  it('sem segunda fonte o caminho fica com três pontos', () => {
+    const s = seg('justos', 'Justos', 'falta_conferir', '100.00', {
+      segunda_fonte: fonte({ nome: null, situacao: 'sem_prova', motivo: 'sem_segunda_fonte' }),
+    });
+    expect(caminho(s).map((p) => p.split(':')[0])).toEqual(['Portal', 'CRM', 'Metas']);
+  });
+
+  it('reais inteiros valem só para a segunda fonte, no título, nos valores e na cor', () => {
+    const s = seg('bradesco', 'Bradesco', 'nao_bate', '100.00', {
+      portal: null, crm: '98.60', metas: '98.00', onde: 'crm', falta: '1.40', motivo: 'diferente',
+      segunda_fonte: fonte({ nome: 'mapa_pdf', situacao: 'sem_explicacao', motivo: 'diferente', precisao_reais: true, total: '100.00' }),
+    });
+    expect(frase(s)).toMatch(/^faltam R\$\s1 no CRM$/);
+    expect(caminho(s)).toEqual(expect.arrayContaining(['Segunda fonte: 100difere', 'Metas: 98,00difere']));
+  });
+
+  it('bate mostra na sanfona o nome e a hora da segunda fonte; falta diz o que fazer', () => {
+    const bate = seg('youse', 'Youse', 'bate', '100.00', { segunda_fonte: fonte() });
+    expect(notaDaLinha(bate)).toBe(`Relatórios do portal: ${textoLeituraSegundaFonte(bate.segunda_fonte!.lida_em).toLowerCase()}`);
+    const falta = seg('youse', 'Youse', 'falta_conferir', '100.00', { motivo: 'periodo_incompleto' });
+    expect(notaDaLinha(falta)).toContain('Aguarde a próxima leitura completar o período.');
   });
 });

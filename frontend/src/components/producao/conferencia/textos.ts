@@ -99,6 +99,7 @@ const MOTIVO: Record<string, string> = {
   itens_se_compensam: 'As diferenças nos itens se anulam no total do mês.',
   fora_do_historico: 'Apólice anterior ao início do histórico do extrato.',
   diferente: 'O valor do CRM está diferente do da segunda fonte.',
+  sem_total: 'A segunda fonte não traz um total deste mês para comparar.',
 };
 
 export const MOTIVO_DESCONHECIDO = 'Motivo ainda não detalhado pelo sistema.';
@@ -110,9 +111,6 @@ export const motivo = (codigo: Valor): string => {
   // `textoMotivo` expõe o código cru ("Motivo: ...") quando não conhece: nunca mostrar cru aqui.
   return deFechamento.startsWith('Motivo: ') ? MOTIVO_DESCONHECIDO : deFechamento;
 };
-
-const MOTIVOS_EXPLICADOS = new Set(['linhas_fora_do_indicador', 'fora_do_historico']);
-export const isMotivoExplicado = (codigo: Valor) => Boolean(codigo && MOTIVOS_EXPLICADOS.has(codigo));
 
 const FONTE_SEGUNDA: Record<string, string> = {
   mapa_pdf: 'Mapa de Produção (PDF)',
@@ -211,6 +209,33 @@ export function formatarDeltaDiferenca(
   return `${diferenca > 0 ? '+' : '−'} ${formatarMoeda2(Math.abs(diferenca) / 100)}`;
 }
 
+/** A diferença do `onde: crm` veio da comparação com a segunda fonte, e não da primeira: quando a
+ * primeira diverge, a API para ali, e o motivo e a falta não são os da segunda. */
+export function daSegundaFonte(s: Seguradora): boolean {
+  const sf = s.segunda_fonte;
+  if (s.onde !== 'crm' || !sf?.nome || sf.situacao !== 'sem_explicacao') return false;
+  if (s.motivo === 'itens_se_compensam') return true;
+  if (s.motivo !== sf.motivo) return false;
+  const total = centavos(sf.total);
+  const falta = centavos(s.falta);
+  return falta ? total !== null && total - centavos(s.crm)! === falta : total === null || total === centavos(s.crm);
+}
+
+/** O motivo do estado da seguradora. "diferente" é dito pelas duas comparações com o CRM. */
+export const motivoDe = (s: Seguradora): string =>
+  s.motivo === 'diferente' && !daSegundaFonte(s)
+    ? 'O CRM está diferente do portal.'
+    : motivo(s.motivo);
+
+// O que fazer quando falta prova; os motivos fora daqui só pedem uma nova leitura.
+const O_QUE_FAZER: Record<string, string> = {
+  segunda_fonte_ausente: '',
+  corte_diferente: '',
+  sem_segunda_fonte: 'Nada a fazer aqui: o valor segue sem essa conferência.',
+  periodo_incompleto: 'Aguarde a próxima leitura completar o período.',
+  csv_dia_alterado: '',
+};
+
 /** "faltam R$ 1,00 nas Metas". Valor escondido ou desconhecido não vira número. */
 export function frase(s: Seguradora): string {
   if (s.estado === 'bate') return 'está batendo';
@@ -221,17 +246,33 @@ export function frase(s: Seguradora): string {
     if (n > 0) return `o total bate, mas há diferença em ${n === 1 ? '1 item' : `${n} itens`}`;
     return 'o total bate, mas há diferença entre os itens';
   }
-  const falta = centavos(s.falta);
+  const segunda = daSegundaFonte(s);
+  let falta = centavos(s.falta);
+  // Comparada em reais inteiros, a diferença é contada como os valores aparecem.
+  const inteiros = segunda && Boolean(s.segunda_fonte?.precisao_reais) && Boolean(falta);
+  if (inteiros) {
+    falta = 100 * (centavosParaReaisInteiros(centavos(s.segunda_fonte?.total)!) - centavosParaReaisInteiros(centavos(s.crm)!));
+  }
   const lugar = s.onde === 'crm' ? 'no CRM' : 'nas Metas';
-  if (falta) return `${falta > 0 ? 'faltam' : 'sobram'} ${reais(Math.abs(falta))} ${lugar}`;
-  return s.onde === 'crm' ? 'o CRM está diferente do portal' : 'as Metas estão diferentes do CRM';
+  if (falta) return `${falta > 0 ? 'faltam' : 'sobram'} ${inteiros ? formatarMoeda(Math.abs(falta) / 100) : reais(Math.abs(falta))} ${lugar}`;
+  if (s.onde !== 'crm') return 'as Metas estão diferentes do CRM';
+  return `o CRM está diferente ${segunda ? 'da segunda fonte' : 'do portal'}`;
 }
 export const fraseMaiuscula = (s: Seguradora) => maiuscula(frase(s));
 
 export function notaDaLinha(s: Seguradora): string | undefined {
-  if (s.estado === 'bate') return s.nao_enviado_metas ? 'Não enviado às Metas' : undefined;
+  if (s.estado === 'bate') {
+    const sf = s.segunda_fonte;
+    const notas = [
+      sf?.nome ? `${nomeSegundaFonte(sf.nome)}: ${textoLeituraSegundaFonte(sf.lida_em).toLowerCase()}` : '',
+      s.nao_enviado_metas ? 'Não enviado às Metas' : '',
+    ].filter(Boolean);
+    return notas.join(' · ') || undefined;
+  }
   if (s.motivo === 'mes_incompleto' && s.dados_ate) return `Incompleto, dados até ${diaMes(s.dados_ate)}`;
-  return motivo(s.motivo);
+  if (s.estado !== 'falta_conferir') return motivoDe(s);
+  const fazer = O_QUE_FAZER[s.motivo ?? ''] ?? 'Confira de novo depois da próxima leitura.';
+  return `${motivoDe(s)} ${fazer}`.trim();
 }
 
 export const comPonto = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);

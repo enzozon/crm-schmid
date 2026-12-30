@@ -88,9 +88,13 @@
   .conf-pontos div:nth-child(even) { text-align: initial; }
   .conf-pontos div:nth-child(2), .conf-pontos div:nth-child(3) { text-align: center; }
   .conf-pontos div:last-child { text-align: right; }
+  .conf-pontos[data-tres] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .conf-pontos[data-tres] div:nth-child(3) { text-align: right; }
 }
 .conf-pontos dt { font-size: 14px; color: var(--conf-suave); }
 .conf-pontos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.conf-pontos small { display: block; font-size: 13px; font-weight: 500; }
+.conf-pontos dd:not([data-ruim], [data-explicada]) small { color: var(--conf-suave); }
 .conf-pontos dd[data-ruim] { color: var(--conf-ruim); }
 .conf-pontos dd[data-explicada] { color: var(--warn-text); }
 .conf .conf-porque { margin-top: 8px; font-size: 15px; color: var(--conf-suave); }

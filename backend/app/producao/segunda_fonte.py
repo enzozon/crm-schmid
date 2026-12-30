@@ -4,6 +4,7 @@ import json
 from calendar import monthrange
 from collections.abc import Sequence
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -54,6 +55,7 @@ class ResumoSegundaFonte(BaseModel):
     itens: int = 0
     sem_explicacao: int = 0
     precisao_reais: bool = False
+    total: Decimal | None = None  # o que a segunda fonte diz da medida principal; nulo sem prova
 
 
 def gravar(
@@ -174,17 +176,18 @@ class Diferenca(BaseModel):
     segunda_fonte: int | None = None
     diferenca: int | None = None
     motivo: str
+    situacao: Situacao
     quantidade: int | None = None
 
 
 def detalhar_itens(itens: list[ItemSegundaFonte]) -> list[Diferenca]:
     saida: list[Diferenca] = []
-    apolices: dict[tuple[date | None, str, str], int] = {}
+    apolices: dict[tuple[date | None, str, str, Situacao], int] = {}
     for item in itens:
         if item.motivo is None:
             continue
         if item.item_tipo == "apolice":
-            chave = (item.dia, item.medida, item.motivo)
+            chave = (item.dia, item.medida, item.motivo, item.situacao)
             apolices[chave] = apolices.get(chave, 0) + 1
             continue
         crm, fonte = item.valor_crm, item.valor_fonte
@@ -198,10 +201,18 @@ def detalhar_itens(itens: list[ItemSegundaFonte]) -> list[Diferenca]:
                 segunda_fonte=fonte,
                 diferenca=fonte - crm if fonte is not None and crm is not None else None,
                 motivo=item.motivo,
+                situacao=item.situacao,
             )
         )
     saida.extend(
-        Diferenca(tipo="apolice", dia=dia, medida=medida, motivo=motivo, quantidade=quantidade)
-        for (dia, medida, motivo), quantidade in apolices.items()
+        Diferenca(
+            tipo="apolice",
+            dia=dia,
+            medida=medida,
+            motivo=motivo,
+            situacao=situacao,
+            quantidade=quantidade,
+        )
+        for (dia, medida, motivo, situacao), quantidade in apolices.items()
     )
     return saida

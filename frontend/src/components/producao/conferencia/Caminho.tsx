@@ -3,7 +3,6 @@ import { useId } from 'react';
 import {
   centavos,
   centavosParaReaisInteiros,
-  isMedidaQuantidade,
   motivo,
   semCifrao,
   semCifraoReais,
@@ -16,48 +15,9 @@ const ALTURA = 150;
 const NO = 10;
 const VAO = 24;
 
-const MEDIDA_PRINCIPAL: Record<string, string> = {
-  bradesco: 'producao',
-  justos: 'liquida',
-  youse: 'premio_liquido',
-};
-
 function fita(x0: number, y0: number, x1: number, y1: number, h: number): string {
   const m = (x0 + x1) / 2;
   return `M${x0} ${y0}C${m} ${y0} ${m} ${y1} ${x1} ${y1}V${y1 + h}C${m} ${y1 + h} ${m} ${y0 + h} ${x0} ${y0 + h}Z`;
-}
-
-function dadosSegundaFonte(s: Seguradora | DetalheConferencia) {
-  const sf = s.segunda_fonte;
-  const precisaoReais = Boolean(sf?.precisao_reais);
-  const explicada = sf?.situacao === 'explicada';
-  let v: number | null = null;
-  if (sf && sf.situacao !== 'sem_prova') {
-    const diferencas = 'diferencas' in s && Array.isArray(s.diferencas) ? s.diferencas : [];
-    const principal = MEDIDA_PRINCIPAL[s.seguradora];
-    const totalMes =
-      diferencas.find((d) => d.tipo === 'mes' && d.medida === principal && d.segunda_fonte != null) ??
-      diferencas.find((d) => d.tipo === 'mes' && !isMedidaQuantidade(d.medida) && d.segunda_fonte != null);
-    if (totalMes && totalMes.segunda_fonte != null) {
-      v = totalMes.segunda_fonte;
-    } else if (sf.situacao === 'confere' || explicada) {
-      v = centavos(s.crm);
-    } else if (s.motivo === 'itens_se_compensam') {
-      v = centavos(s.portal) ?? centavos(s.crm);
-    } else if (s.onde === 'crm' && s.portal !== null && s.portal !== undefined) {
-      v = centavos(s.portal);
-    }
-  }
-  return {
-    v,
-    precisaoReais,
-    explicada,
-    porque: motivo(sf?.motivo ?? 'segunda_fonte_ausente'),
-  };
-}
-
-function valoresIguais(a: number, b: number, precisaoReais: boolean): boolean {
-  return precisaoReais ? centavosParaReaisInteiros(a) === centavosParaReaisInteiros(b) : a === b;
 }
 
 interface Ponto {
@@ -66,26 +26,49 @@ interface Ponto {
   curto: string;
   v: number | null;
   porque: string;
-  precisaoReais?: boolean;
-  explicada?: boolean;
+}
+
+type Estado = 'confere' | 'difere' | 'explicado' | 'sem prova';
+
+/** Cada ponto contra o CRM; só a comparação com a segunda fonte aceita reais inteiros. */
+function estados(s: Seguradora | DetalheConferencia): Record<Ponto['id'], Estado | null> {
+  const sf = s.segunda_fonte;
+  const crm = centavos(s.crm);
+  const contra = (v: number | null, inteiros = false): Estado | null => {
+    if (v === null || crm === null) return null;
+    const igual = inteiros ? centavosParaReaisInteiros(v) === centavosParaReaisInteiros(crm) : v === crm;
+    return igual ? 'confere' : 'difere';
+  };
+  const portal = contra(centavos(s.portal));
+  let segunda = contra(centavos(sf?.total), Boolean(sf?.precisao_reais));
+  // Total igual com itens diferentes também é diferença.
+  if (segunda && sf?.situacao === 'sem_explicacao') segunda = 'difere';
+  if (segunda && sf?.situacao === 'sem_prova') segunda = 'sem prova';
+  if (segunda === 'difere' && sf?.situacao === 'explicada') segunda = 'explicado';
+  const metas = s.onde === 'metas' && s.metas != null ? 'difere' : contra(centavos(s.metas));
+  const fontes = [portal, segunda];
+  const doCrm = s.onde === 'crm' || fontes.includes('difere') ? 'difere'
+    : fontes.includes('explicado') ? 'explicado'
+      : fontes.includes('confere') ? 'confere' : null;
+  return { portal, segunda_fonte: segunda, crm: crm === null ? null : doCrm, metas };
 }
 
 /** Portal → 2ª fonte → CRM → Metas na escala do valor. Só desenha entre valores conhecidos e positivos. */
 export function Caminho({ s }: { s: Seguradora | DetalheConferencia }) {
   const grad = useId();
-  const sf = dadosSegundaFonte(s);
+  const sf = s.segunda_fonte;
+  const inteiros = Boolean(sf?.precisao_reais);
+  const estado = estados(s);
+  const semSegunda = !sf?.nome && sf?.motivo === 'sem_segunda_fonte';
+  const porqueSegunda = sf?.situacao === 'sem_prova' || !sf?.nome ? (sf?.motivo ?? 'segunda_fonte_ausente') : 'sem_total';
   const pontos: Ponto[] = [
     { id: 'portal', nome: 'Portal', curto: 'Portal', v: centavos(s.portal), porque: 'A leitura guardada não traz um total do portal para comparar.' },
-    { id: 'segunda_fonte', nome: 'Segunda fonte', curto: '2ª fonte', ...sf },
+    ...(semSegunda ? [] : [{ id: 'segunda_fonte' as const, nome: 'Segunda fonte', curto: '2ª fonte', v: centavos(sf?.total), porque: motivo(porqueSegunda) }]),
     { id: 'crm', nome: 'CRM', curto: 'CRM', v: centavos(s.crm), porque: motivo('sem_dado') },
     { id: 'metas', nome: 'Metas', curto: 'Metas', v: centavos(s.metas), porque: motivo(s.motivo_metas) },
   ];
 
   const lidos = pontos.flatMap((p) => (p.v !== null && p.v > 0 ? [p as Ponto & { v: number }] : []));
-  const crmVal = centavos(s.crm);
-  const referencia = pontos.find((p) => p.v !== null && !p.explicada && !(p.id === 'segunda_fonte' && sf.precisaoReais))?.v
-    ?? crmVal
-    ?? pontos.find((p) => p.v !== null)?.v;
 
   const maior = Math.max(...lidos.map((p) => p.v), 1);
   const alt = (v: number) => (v / maior) * ALTURA;
@@ -95,9 +78,10 @@ export function Caminho({ s }: { s: Seguradora | DetalheConferencia }) {
   const trechos = lidos.slice(1).map((b, i) => {
     const a = lidos[i]!;
     const h = alt(Math.min(a.v, b.v));
-    const ehExplicado = Boolean(a.explicada || b.explicada);
+    const comSegunda = a.id === 'segunda_fonte' || b.id === 'segunda_fonte';
+    const ehExplicado = comSegunda && estado.segunda_fonte === 'explicado';
     const igualEmReais =
-      (a.precisaoReais || b.precisaoReais) && valoresIguais(a.v, b.v, true);
+      comSegunda && inteiros && centavosParaReaisInteiros(a.v) === centavosParaReaisInteiros(b.v);
     const d = igualEmReais ? 0 : b.v - a.v;
     const hd = d === 0 ? 0 : Math.max(2, alt(Math.abs(d)));
     const y = base;
@@ -156,21 +140,16 @@ export function Caminho({ s }: { s: Seguradora | DetalheConferencia }) {
           ))}
         </div>
       ) : null}
-      <dl className="conf-pontos">
+      <dl className="conf-pontos" data-tres={pontos.length === 3 || undefined}>
         {pontos.map((p) => {
-          const ruim = p.v !== null && !p.explicada && referencia != null
-            && !valoresIguais(p.v, referencia, Boolean(p.precisaoReais || sf.precisaoReais));
-          const textoValor = p.v === null
-            ? 'sem valor'
-            : (p.precisaoReais ? semCifraoReais(p.v) : semCifrao(p.v));
+          const e = p.v === null ? null : estado[p.id];
           return (
             <div key={p.id}>
               <dt>{p.nome}</dt>
-              <dd
-                data-ruim={ruim || undefined}
-                data-explicada={(p.v !== null && p.explicada) || undefined}
-              >
-                {textoValor}
+              <dd data-ruim={e === 'difere' || undefined} data-explicada={e === 'explicado' || undefined}>
+                {p.v === null ? 'sem valor'
+                  : p.id === 'segunda_fonte' && inteiros ? semCifraoReais(p.v) : semCifrao(p.v)}
+                {e ? <small>{e}</small> : null}
               </dd>
             </div>
           );

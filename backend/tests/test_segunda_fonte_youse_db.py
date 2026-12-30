@@ -239,6 +239,7 @@ def test_soma_dos_dias_diferente_do_mes_nao_e_erro(time_a: Time, owner_engine: E
             "segunda_fonte": fonte,
             "diferenca": fonte - crm,
             "motivo": "linhas_fora_do_indicador",
+            "situacao": "explicada",
             "quantidade": None,
         }
         for m, crm, fonte in (
