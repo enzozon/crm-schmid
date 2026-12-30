@@ -271,3 +271,34 @@ def test_falha_na_comparacao_nao_derruba_a_carga(
     assert segunda_fonte_bradesco.NAO_GRAVADA in previa["avisos"]
     assert producao(owner_engine, time_a)
     assert gravadas(owner_engine, time_a) == guardado
+
+
+# Duas corretoras com a mesma chave cortada em 32; zeradas, não mexem no total do grupo.
+ZERO = [("0.00", 0), ("0.00", 0), ("0.00", 0)]
+OUTRO_LONGO = "Outra Corretora Ficticia Extensa "
+REPETIDAS: Dados = [(OUTRO_LONGO + "Um", ZERO), (OUTRO_LONGO + "Dois", ZERO)]
+
+
+def da_chave_repetida(engine: Engine, time: Time) -> set[tuple[str, str | None]]:
+    return {
+        (li.situacao, li.motivo) for li in gravadas(engine, time) if li.item.startswith("OUTRA")
+    }
+
+
+def test_ambiguidade_so_do_pdf_sobrevive_a_duas_recomparacoes(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    carregar(time_a, "mapa.pdf", pdf([*BASE, *REPETIDAS]))
+    for marca in ("", " "):
+        publicar(time_a, bi(marca=marca))  # o BI não tem a chave
+        assert da_chave_repetida(owner_engine, time_a) == {("sem_prova", "nome_ambiguo")}
+
+
+def test_ambiguidade_so_do_bi_nao_passa_para_o_pdf(time_a: Time, owner_engine: Engine) -> None:
+    carregar(time_a, "mapa.pdf", pdf())  # o PDF não tem a chave
+    publicar(time_a, bi([*BASE, *REPETIDAS]))
+    publicar(time_a, bi([*BASE, *REPETIDAS], marca=" "))
+    assert da_chave_repetida(owner_engine, time_a) == {("sem_prova", "nome_ambiguo")}
+
+    publicar(time_a, bi([*BASE, REPETIDAS[0]], marca="  "))  # BI corrigido: só no BI
+    assert da_chave_repetida(owner_engine, time_a) == {("sem_explicacao", "diferente")}

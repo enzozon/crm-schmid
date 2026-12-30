@@ -35,7 +35,9 @@ class _Lado:
     ambiguas: set[str] = field(default_factory=set)
 
     def so_reais(self) -> bool:
-        dinheiro = [v for (_, _, m), v in self.valores.items() if m == "producao"]
+        dinheiro = [
+            v for (c, _, m), v in self.valores.items() if m == "producao" and c not in self.ambiguas
+        ]
         if "producao" in self.grupo:
             dinheiro.append(self.grupo["producao"])
         return all(v == v.to_integral_value() for v in dinheiro)
@@ -151,6 +153,7 @@ def _comparar(pdf: _Lado, bi: _Lado | None, mes: date) -> list[ItemSegundaFonte]
         )
         if chave in ambiguas:
             item.situacao, item.motivo = "sem_prova", "nome_ambiguo"
+            item.ambigua_no_pdf = chave in pdf.ambiguas
         itens.append(item)
     if bi is None:
         for item in itens:
@@ -260,9 +263,11 @@ def _guardado(linhas: Iterable[Any]) -> _Lado:
     lado = _Lado()
     for li in linhas:
         chave, _, produto = li.item.rpartition(_SEPARADOR)
+        if li.ambigua_no_pdf:
+            lado.ambiguas.add(chave)  # o valor não vale; a chave tem de continuar na lista
+            lado.valores[chave, produto, li.medida] = Decimal(0)
+            continue
         if li.valor_fonte is None:
-            if li.motivo == "nome_ambiguo":
-                lado.ambiguas.add(chave)
             continue
         valor = Decimal(li.valor_fonte) / (100 if li.medida == "producao" else 1)
         if li.item_tipo == "mes":
@@ -291,7 +296,7 @@ def recomparar(db: Session, importacao: UUID) -> None:
                 return
             linhas = db.execute(
                 text(
-                    "SELECT item_tipo, item, medida, valor_fonte, motivo, lida_em"
+                    "SELECT item_tipo, item, medida, valor_fonte, ambigua_no_pdf, lida_em"
                     " FROM conferencia_segunda_fonte WHERE tenant_id = :t"
                     " AND seguradora = 'bradesco' AND fonte = :f AND mes = :m AND corte = :c"
                 ),

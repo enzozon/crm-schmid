@@ -28,6 +28,8 @@ CREATE TABLE public.conferencia_segunda_fonte (
         CHECK (situacao IN ('confere', 'explicada', 'sem_explicacao', 'sem_prova')),
     motivo text CHECK (motivo ~ '^[a-z0-9_]{1,60}$'),
     precisao_reais boolean NOT NULL DEFAULT false,
+    -- nome repetido no PDF (e não só no BI): a recomparação precisa saber o lado
+    ambigua_no_pdf boolean NOT NULL DEFAULT false,
     corte date NOT NULL,
     base text NOT NULL CHECK (base <> ''),
     lida_em timestamptz NOT NULL,
@@ -117,15 +119,16 @@ BEGIN
       WHERE (tenant_id, seguradora, mes) = (p_tenant, p_seguradora, p_mes);
     INSERT INTO public.conferencia_segunda_fonte (
         tenant_id, seguradora, fonte, mes, item_tipo, item, dia, medida, valor_crm, valor_fonte,
-        situacao, motivo, precisao_reais, corte, base, lida_em
+        situacao, motivo, precisao_reais, ambigua_no_pdf, corte, base, lida_em
     )
     SELECT p_tenant, p_seguradora, p_fonte, p_mes, i.item_tipo, i.item, i.dia, i.medida,
            i.valor_crm,
            i.valor_fonte, i.situacao, i.motivo, coalesce(i.precisao_reais, false),
+           coalesce(i.ambigua_no_pdf, false),
            p_corte, p_base, p_lida_em
       FROM jsonb_to_recordset(p_itens) AS i(
         item_tipo text, item text, dia date, medida text, valor_crm bigint, valor_fonte bigint,
-        situacao text, motivo text, precisao_reais boolean
+        situacao text, motivo text, precisao_reais boolean, ambigua_no_pdf boolean
     );
 END
 $$;

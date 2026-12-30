@@ -42,6 +42,7 @@ class ItemSegundaFonte(BaseModel):
     situacao: Situacao
     motivo: str | None = None
     precisao_reais: bool = False
+    ambigua_no_pdf: bool = False
 
 
 class ResumoSegundaFonte(BaseModel):
