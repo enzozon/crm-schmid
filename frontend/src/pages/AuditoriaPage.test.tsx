@@ -250,4 +250,340 @@ describe('AuditoriaPage (/auditoria)', () => {
 
     expect(await screen.findByText('Papel alterado')).toBeInTheDocument();
   });
+
+  it('troca para Fichas da Pottencial, compartilha filtros, volta à página 1 e pagina na visão nova', async () => {
+    window.history.replaceState(null, '', '/auditoria');
+
+    const acessosUrls: string[] = [];
+    const pottencialUrls: string[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (parsed.pathname.endsWith('/usuarios')) {
+        return jsonResponse(USUARIOS);
+      }
+      if (parsed.pathname.endsWith('/auditoria/pottencial')) {
+        pottencialUrls.push(url);
+        const pagina = Number(parsed.searchParams.get('pagina') ?? '1');
+        if (pagina === 2) {
+          return jsonResponse({
+            pagina: 2,
+            tem_proxima: false,
+            itens: [
+              {
+                id: 99,
+                em: '2026-12-01T09:00:00Z',
+                usuario_id: 'u-com',
+                usuario_nome: 'Bruno Comercial',
+                pedido_id: 'ped-2',
+                razao_social: 'Corretora Segunda Página Ltda',
+              },
+            ],
+          });
+        }
+        return jsonResponse({
+          pagina: 1,
+          tem_proxima: true,
+          itens: [
+            {
+              id: 100,
+              em: '2026-12-03T15:30:00Z',
+              usuario_id: 'u-com',
+              usuario_nome: 'Bruno Comercial',
+              pedido_id: 'ped-1',
+              razao_social: 'Corretora Primeira Página Ltda',
+            },
+          ],
+        });
+      }
+      if (parsed.pathname.endsWith('/auditoria')) {
+        acessosUrls.push(url);
+        const pagina = Number(parsed.searchParams.get('pagina') ?? '1');
+        return jsonResponse(pagina === 2 ? PAGINA_2 : PAGINA_1);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('Papel alterado')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Acessos e segurança' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // a lista de usuários chega em outra resposta; sem a opção, a troca não tem efeito
+    await screen.findByRole('option', { name: /Bruno Comercial/ });
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-11-01' } });
+    fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-12-03' } });
+    fireEvent.change(screen.getByLabelText('Usuário'), { target: { value: 'u-com' } });
+    await waitFor(() => {
+      expect(acessosUrls.some((u) => u.includes('usuario_id=u-com'))).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    expect(await screen.findByText('Página 2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Fichas da Pottencial' }));
+
+    expect(window.location.search).toBe('?visao=pottencial');
+    expect(screen.queryByLabelText('Evento')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('De')).toHaveValue('2026-11-01');
+    expect(screen.getByLabelText('Até')).toHaveValue('2026-12-03');
+    expect(screen.getByLabelText('Usuário')).toHaveValue('u-com');
+
+    const link = await screen.findByRole('link', { name: 'Corretora Primeira Página Ltda' });
+    expect(link).toHaveAttribute('href', '/cadastros/pedidos/ped-1');
+    expect(screen.getByText('Página 1')).toBeInTheDocument();
+    expect(screen.queryByText('Papel alterado')).not.toBeInTheDocument();
+
+    expect(
+      pottencialUrls.some(
+        (u) =>
+          u.includes('de=2026-11-01') &&
+          u.includes('ate=2026-12-03') &&
+          u.includes('usuario_id=u-com') &&
+          u.includes('pagina=1') &&
+          !u.includes('evento='),
+      ),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Próxima' }));
+    const linkPg2 = await screen.findByRole('link', { name: 'Corretora Segunda Página Ltda' });
+    expect(linkPg2).toHaveAttribute('href', '/cadastros/pedidos/ped-2');
+    expect(screen.getByText('Página 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();
+
+    // Volta para Acessos e segurança: retorna à página 1 e mantém período e usuário
+    acessosUrls.length = 0;
+    fireEvent.click(screen.getByRole('tab', { name: 'Acessos e segurança' }));
+    expect(window.location.search).toBe('');
+    expect(screen.getByLabelText('Evento')).toBeInTheDocument();
+    expect(await screen.findByText('Papel alterado')).toBeInTheDocument();
+    expect(screen.getByText('Página 1')).toBeInTheDocument();
+    expect(screen.queryByText('Corretora Segunda Página Ltda')).not.toBeInTheDocument();
+    expect(
+      acessosUrls.some(
+        (u) =>
+          u.includes('de=2026-11-01') &&
+          u.includes('ate=2026-12-03') &&
+          u.includes('usuario_id=u-com') &&
+          u.includes('pagina=1'),
+      ),
+    ).toBe(true);
+  });
+
+  it('abre direto em /auditoria?visao=pottencial e trata campos nulos sem link quebrado', async () => {
+    window.history.replaceState(null, '', '/auditoria?visao=pottencial');
+
+    let chamouAcessos = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (parsed.pathname.endsWith('/usuarios')) {
+        return jsonResponse(USUARIOS);
+      }
+      if (parsed.pathname.endsWith('/auditoria/pottencial')) {
+        return jsonResponse({
+          pagina: 1,
+          tem_proxima: false,
+          itens: [
+            {
+              id: 1,
+              em: '2026-12-03T14:00:00Z',
+              usuario_id: 'u-com',
+              usuario_nome: 'Bruno Comercial',
+              pedido_id: 'ped-1',
+              razao_social: 'Corretora Alfa Ltda',
+            },
+            {
+              id: 2,
+              em: '2026-12-03T13:00:00Z',
+              usuario_id: null,
+              usuario_nome: null,
+              pedido_id: 'ped-2',
+              razao_social: 'Corretora Beta Ltda',
+            },
+            {
+              id: 3,
+              em: '2026-12-03T12:00:00Z',
+              usuario_id: 'u-com',
+              usuario_nome: 'Bruno Comercial',
+              pedido_id: 'ped-sumido',
+              razao_social: null,
+            },
+          ],
+        });
+      }
+      if (parsed.pathname.endsWith('/auditoria')) {
+        chamouAcessos = true;
+        return jsonResponse(PAGINA_1);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('tab', { name: 'Fichas da Pottencial' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    const tabela = await screen.findByRole('table');
+    expect(within(tabela).getByRole('columnheader', { name: 'Quando' })).toBeInTheDocument();
+    expect(within(tabela).getByRole('columnheader', { name: 'Quem abriu' })).toBeInTheDocument();
+    expect(within(tabela).getByRole('columnheader', { name: 'Corretora' })).toBeInTheDocument();
+
+    expect(within(tabela).getByRole('link', { name: 'Corretora Alfa Ltda' })).toHaveAttribute(
+      'href',
+      '/cadastros/pedidos/ped-1',
+    );
+    expect(within(tabela).getByRole('link', { name: 'Corretora Beta Ltda' })).toHaveAttribute(
+      'href',
+      '/cadastros/pedidos/ped-2',
+    );
+    expect(within(tabela).getByText('Usuário removido')).toBeInTheDocument();
+    expect(within(tabela).getByText('Pedido removido')).toBeInTheDocument();
+    expect(within(tabela).getAllByRole('link')).toHaveLength(2);
+    expect(chamouAcessos).toBe(false);
+  });
+
+  it('ignora resposta atrasada da visão anterior após trocar de visão', async () => {
+    window.history.replaceState(null, '', '/auditoria');
+
+    let resolverAcessos!: (res: Response) => void;
+    const promessaAcessos = new Promise<Response>((resolve) => {
+      resolverAcessos = resolve;
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (parsed.pathname.endsWith('/usuarios')) {
+        return jsonResponse(USUARIOS);
+      }
+      if (parsed.pathname.endsWith('/auditoria/pottencial')) {
+        return jsonResponse({
+          pagina: 1,
+          tem_proxima: false,
+          itens: [
+            {
+              id: 50,
+              em: '2026-12-03T16:00:00Z',
+              usuario_id: 'u-gestor',
+              usuario_nome: 'Ana Gestora',
+              pedido_id: 'ped-atual',
+              razao_social: 'Corretora Atual Ltda',
+            },
+          ],
+        });
+      }
+      if (parsed.pathname.endsWith('/auditoria')) {
+        return promessaAcessos;
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    const abaPottencial = await screen.findByRole('tab', { name: 'Fichas da Pottencial' });
+    fireEvent.click(abaPottencial);
+
+    expect(await screen.findByRole('link', { name: 'Corretora Atual Ltda' })).toBeInTheDocument();
+
+    // Resposta atrasada de /auditoria chega depois da troca de visão
+    resolverAcessos(jsonResponse(PAGINA_1));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByRole('link', { name: 'Corretora Atual Ltda' })).toBeInTheDocument();
+    expect(screen.queryByText('Papel alterado')).not.toBeInTheDocument();
+    expect(screen.queryByText('a***@e***.test')).not.toBeInTheDocument();
+  });
+
+  it('volta para o login quando a sessão expira em Fichas da Pottencial', async () => {
+    window.history.replaceState(null, '', '/auditoria?visao=pottencial');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(input.toString());
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/usuarios')) return jsonResponse(USUARIOS);
+      if (url.pathname.endsWith('/auditoria/pottencial')) return new Response(null, { status: 401 });
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/entrar');
+  });
+
+  it('exibe estados vazio, erro com nova tentativa, 422 e 403 em Fichas da Pottencial', async () => {
+    window.history.replaceState(null, '', '/auditoria?visao=pottencial');
+    let modo: 'erro500' | 'erro422' | 'vazio' | 'ok' | 'erro403' = 'erro500';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/auth/me')) {
+        return jsonResponse(GESTOR_ME);
+      }
+      if (parsed.pathname.endsWith('/usuarios')) {
+        return jsonResponse(USUARIOS);
+      }
+      if (parsed.pathname.endsWith('/auditoria/pottencial')) {
+        if (modo === 'erro500') return jsonResponse({ detail: 'Erro' }, 500);
+        if (modo === 'erro422') return jsonResponse({ detail: 'Inválido' }, 422);
+        if (modo === 'erro403') return jsonResponse({ detail: 'Proibido' }, 403);
+        if (modo === 'vazio') return jsonResponse({ pagina: 1, tem_proxima: false, itens: [] });
+        return jsonResponse({
+          pagina: 1,
+          tem_proxima: false,
+          itens: [
+            {
+              id: 7,
+              em: '2026-12-03T11:00:00Z',
+              usuario_id: 'u-gestor',
+              usuario_nome: 'Ana Gestora',
+              pedido_id: 'ped-7',
+              razao_social: 'Corretora Recuperada Ltda',
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível carregar as aberturas da ficha da Pottencial.',
+    );
+
+    modo = 'erro422';
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Filtro inválido. Verifique o período (máximo de 366 dias) e os critérios selecionados.',
+    );
+
+    modo = 'vazio';
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText('Nenhuma abertura encontrada')).toBeInTheDocument();
+
+    modo = 'ok';
+    fireEvent.change(screen.getByLabelText('Usuário'), { target: { value: 'u-gestor' } });
+    expect(await screen.findByRole('link', { name: 'Corretora Recuperada Ltda' })).toBeInTheDocument();
+
+    modo = 'erro403';
+    fireEvent.change(screen.getByLabelText('Usuário'), { target: { value: '' } });
+    expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
+  });
 });

@@ -57,6 +57,28 @@ export interface ListAuditoriaParams {
   pagina?: number;
 }
 
+export interface AberturaPottencialItem {
+  id: number;
+  em: string;
+  usuario_id: string | null;
+  usuario_nome: string | null;
+  pedido_id: string | null;
+  razao_social: string | null;
+}
+
+export interface PaginaAberturasPottencial {
+  itens: AberturaPottencialItem[];
+  pagina: number;
+  tem_proxima: boolean;
+}
+
+export interface ListAberturasPottencialParams {
+  de?: string;
+  ate?: string;
+  usuarioId?: string;
+  pagina?: number;
+}
+
 export const EVENTOS_AUDITORIA = [
   'login_ok',
   'logout',
@@ -169,10 +191,15 @@ export async function getPainelUltimoAcesso(
   return parseJson<PainelUltimoAcessoItem[]>(response);
 }
 
-export async function listAuditoria(
-  params: ListAuditoriaParams = {},
-  signal?: AbortSignal,
-): Promise<PaginaAuditoria> {
+function buildAuditoriaQuery(
+  params: {
+    de?: string;
+    ate?: string;
+    evento?: string;
+    usuarioId?: string;
+    pagina?: number;
+  },
+): string {
   const query = new URLSearchParams();
   if (params.de) {
     query.set('de', params.de);
@@ -191,9 +218,27 @@ export async function listAuditoria(
   }
 
   const qs = query.toString();
-  const response = await apiFetch(qs ? `/auditoria?${qs}` : '/auditoria', {
+  return qs ? `?${qs}` : '';
+}
+
+export async function listAuditoria(
+  params: ListAuditoriaParams = {},
+  signal?: AbortSignal,
+): Promise<PaginaAuditoria> {
+  const response = await apiFetch(`/auditoria${buildAuditoriaQuery(params)}`, {
     method: 'GET',
     signal,
   });
   return parseJson<PaginaAuditoria>(response);
+}
+
+export async function listAberturasPottencial(
+  params: ListAberturasPottencialParams = {},
+  signal?: AbortSignal,
+): Promise<PaginaAberturasPottencial> {
+  const response = await apiFetch(`/auditoria/pottencial${buildAuditoriaQuery(params)}`, {
+    method: 'GET',
+    signal,
+  });
+  return parseJson<PaginaAberturasPottencial>(response);
 }
