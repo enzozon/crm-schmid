@@ -538,7 +538,8 @@ def coletar(
             )
             if erro_fatal is not None:
                 return Resultado(erro_fatal, dias=[], dias_perdidos=dias_perdidos)
-            if not pedidos and not dias_lidos:
+            so_fora = set(dias_perdidos.values()) == {"fora_da_janela"}
+            if not pedidos and not dias_lidos and not so_fora:
                 return Resultado("nenhum_dia", dias=[], dias_perdidos=dias_perdidos)
             if dias_lidos:
                 try:
