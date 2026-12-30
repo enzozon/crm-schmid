@@ -81,6 +81,15 @@ def _inicio_janela(ref: date) -> date:
     return date(total // 12, total % 12 + 1, 1)
 
 
+def _inicio_janela_dias(ref: date) -> date:
+    """Limite diário estimado pela janela móvel de seis meses (spec 059)."""
+    hoje = ref + timedelta(days=1)
+    total = hoje.year * 12 + hoje.month - 1 - MESES_NO_PORTAL
+    ano, mes_idx = divmod(total, 12)
+    mes = mes_idx + 1
+    return date(ano, mes, min(hoje.day, calendar.monthrange(ano, mes)[1]))
+
+
 def meses_a_pedir(ref: date, fechados: set[date]) -> list[str]:
     """Anterior e corrente sempre; depois os antigos que faltam, do que sai primeiro do portal."""
     principais = [m[0] for m in meses_da_rodada(ref)]
@@ -128,7 +137,8 @@ def _dias_a_pedir_conn(
     so_dias: bool,
     meses_pedidos: Sequence[str] = (),
 ) -> list[str]:
-    inicio = _inicio_janela(ref)
+    inicio = _inicio_janela_dias(ref)
+    primeiro_mes = inicio.replace(day=1)
     do_arquivo = _do_arquivo(conn, tenant)
     meses_guardados = conn.execute(
         text(
@@ -136,7 +146,7 @@ def _dias_a_pedir_conn(
             " FROM producao_youse_mensal WHERE tenant_id = :t AND situacao IN ('ativo', 'previa')"
             " AND competencia >= :ini AND competencia <= :fim GROUP BY competencia"
         ),
-        {"t": tenant, "ini": inicio, "fim": ref.replace(day=1)},
+        {"t": tenant, "ini": primeiro_mes, "fim": ref.replace(day=1)},
     ).all()
     cortes = {r.competencia: r.corte for r in meses_guardados}
     limite_por_mes: dict[date, date] = {
@@ -147,7 +157,7 @@ def _dias_a_pedir_conn(
     if not so_dias:
         for mes_str in meses_pedidos:
             comp = date.fromisoformat(f"{mes_str}-01")
-            if comp in do_arquivo or comp in cortes or not inicio <= comp <= ref:
+            if comp in do_arquivo or comp in cortes or not primeiro_mes <= comp <= ref:
                 continue
             # O primeiro pacote ainda pode publicar o mês nesta rodada.
             limite_por_mes[comp] = min(
@@ -158,7 +168,7 @@ def _dias_a_pedir_conn(
     try:
         with conn.begin_nested(), Session(bind=conn) as db:
             faltam = segunda_fonte_youse.dias_faltantes(
-                db, tenant, limite_por_mes, incluir_divergentes=not so_dias
+                db, tenant, limite_por_mes, incluir_divergentes=not so_dias, desde=inicio
             )
             return [d.isoformat() for d in faltam]
     except Exception as erro:  # noqa: BLE001 — regra 12: os meses seguem; só o tipo no log

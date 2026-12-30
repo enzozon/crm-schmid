@@ -1185,11 +1185,33 @@ def test_15h45_ignora_dia_divergente_ja_lido_ou_fora_da_janela(
     )
     assert rodar()[1]["resultado"] == "importada"
     if fora_da_janela:
-        ref = date(2027, 5, 2)
+        ref = date(2027, 6, 2)
     assert rodar() == (0, {"resultado": "pulada", "motivo": "ja_coletada_hoje"})
     assert len(coletor.chamadas) == 1
     if not fora_da_janela:
         assert gravador._dias_a_pedir(owner_engine, time_a.tenant, ref, so_dias=False) == [dia]
+
+
+def test_janela_diaria_descarta_so_os_dias_expirados_do_mes(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jul = date(2026, 7, 1)
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2027, 1, 1))
+    dias = {jul.replace(day=d).isoformat(): _zero_nov() for d in range(3, 32)}
+    coletor.responde(
+        {
+            "saida": {"codigo": "ok", "dias": sorted(dias)},
+            "zip": pacote(mes(jul)).hex(),
+            "dias_json": dias,
+        }
+    )
+    assert rodar()[1]["resultado"] == "importada"
+    faltam = gravador._dias_a_pedir(owner_engine, time_a.tenant, date(2027, 1, 1), so_dias=True)
+    assert faltam == ["2026-07-02"]
 
 
 def test_sem_novidade_ainda_grava_dias_e_nao_rele_conferido(

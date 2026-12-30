@@ -319,16 +319,20 @@ def dias_faltantes(
     limite_por_mes: Mapping[date, date],
     *,
     incluir_divergentes: bool = True,
+    desde: date | None = None,
 ) -> list[date]:
     """Dias alterados ou sem leitura, seguidos dos divergentes."""
     alterados: list[date] = []
     faltantes: list[date] = []
     divergentes: list[date] = []
     for mes, ate in sorted(limite_por_mes.items(), reverse=True):
+        if desde is not None and ate < desde:
+            continue
         mes_row = _mes_guardado(db, tenant, mes)
         guardados = _dias_guardados(db, tenant, mes) if mes_row else {}
         mudaram = _dias_alterados(db, tenant, mes, mes_row, guardados) if mes_row else set()
-        for d_num in range(ate.day, 0, -1):
+        antes_da_janela = max(mes, desde or mes).day - 1
+        for d_num in range(ate.day, antes_da_janela, -1):
             dia = mes.replace(day=d_num)
             dados = guardados.get(dia)
             if dia in mudaram:
