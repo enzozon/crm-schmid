@@ -1159,6 +1159,39 @@ def test_rodada_15h45_roda_so_para_os_dias_quando_faltar_dia(
     assert detalhe["estado"] == "bate"
 
 
+@pytest.mark.parametrize("fora_da_janela", [False, True])
+def test_15h45_ignora_dia_divergente_ja_lido_ou_fora_da_janela(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    fora_da_janela: bool,
+) -> None:
+    ref = NOV.replace(day=30)
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: ref)
+    dias = _dias_nov_completos()
+    dia = ref.isoformat()
+    if fora_da_janela:
+        del dias[dia]
+    else:
+        dias[dia]["renovacoes"] = "1"
+    coletor.responde(
+        {
+            "saida": {"codigo": "ok", "dias": sorted(dias)},
+            "zip": pacote(mes(NOV)).hex(),
+            "dias_json": dias,
+        },
+    )
+    assert rodar()[1]["resultado"] == "importada"
+    if fora_da_janela:
+        ref = date(2027, 5, 2)
+    assert rodar() == (0, {"resultado": "pulada", "motivo": "ja_coletada_hoje"})
+    assert len(coletor.chamadas) == 1
+    if not fora_da_janela:
+        assert gravador._dias_a_pedir(owner_engine, time_a.tenant, ref, so_dias=False) == [dia]
+
+
 def test_sem_novidade_ainda_grava_dias_e_nao_rele_conferido(
     rodar: Any,
     coletor: Coletor,

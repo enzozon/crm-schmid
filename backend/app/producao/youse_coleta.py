@@ -139,7 +139,7 @@ def _dias_a_pedir_conn(
         {"t": tenant, "ini": inicio, "fim": ref.replace(day=1)},
     ).all()
     limite_por_mes: dict[date, date] = {
-        r.competencia: r.periodo_fim for r in ativos if r.competencia not in do_arquivo
+        r.competencia: min(r.periodo_fim, ref) for r in ativos if r.competencia not in do_arquivo
     }
     if not so_dias:
         for mes_str in meses_pedidos:
@@ -152,7 +152,9 @@ def _dias_a_pedir_conn(
         return []
     try:
         with conn.begin_nested(), Session(bind=conn) as db:
-            faltam = segunda_fonte_youse.dias_faltantes(db, tenant, limite_por_mes)
+            faltam = segunda_fonte_youse.dias_faltantes(
+                db, tenant, limite_por_mes, incluir_divergentes=not so_dias
+            )
             return [d.isoformat() for d in faltam]
     except Exception as erro:  # noqa: BLE001 — regra 12: os meses seguem; só o tipo no log
         log.warning("dias da Youse não calculados (%s)", type(erro).__name__)
@@ -301,13 +303,12 @@ def _estado_rodada(
     if not linha:
         return None, False
     incompleta = linha.coletou and linha.falha == PERDIDO
-    faltam_dias = bool(_dias_a_pedir_conn(conn, tenant, ref or ultimo_dia(), so_dias=True))
     if linha.tentou and linha.tentativas_dia >= TENTATIVAS_DIA:
         if linha.coletou and not incompleta:
             return "ja_coletada_hoje", False
         return (PERDIDO if incompleta else "tentativas_esgotadas"), False
     if linha.coletou and not incompleta:
-        if not faltam_dias:
+        if not _dias_a_pedir_conn(conn, tenant, ref or ultimo_dia(), so_dias=True):
             return "ja_coletada_hoje", False
         return None, True
     return None, False

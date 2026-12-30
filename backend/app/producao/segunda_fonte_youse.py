@@ -306,7 +306,13 @@ def _dias_alterados(
     return alterados
 
 
-def dias_faltantes(db: Session, tenant: UUID, limite_por_mes: Mapping[date, date]) -> list[date]:
+def dias_faltantes(
+    db: Session,
+    tenant: UUID,
+    limite_por_mes: Mapping[date, date],
+    *,
+    incluir_divergentes: bool = True,
+) -> list[date]:
     """Dias alterados ou sem leitura, seguidos dos divergentes."""
     alterados: list[date] = []
     faltantes: list[date] = []
@@ -322,7 +328,7 @@ def dias_faltantes(db: Session, tenant: UUID, limite_por_mes: Mapping[date, date
                 alterados.append(dia)
             elif dados is None or "sem_prova" in dados.situacoes:
                 faltantes.append(dia)
-            elif "sem_explicacao" in dados.situacoes:
+            elif incluir_divergentes and "sem_explicacao" in dados.situacoes:
                 divergentes.append(dia)
     return alterados + faltantes + divergentes
 
