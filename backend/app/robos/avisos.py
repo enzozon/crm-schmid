@@ -529,8 +529,8 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
     if motivo == "fichas_pottencial":  # código = quantidade de pedidos
         return (
             f"Cadastro: um usuário abriu a ficha da Pottencial de {codigo} pedidos diferentes "
-            f"em {pottencial.JANELA_MINUTOS} minutos.\nQuem abriu e quando está registrado no "
-            "banco; a tela Auditoria ainda não mostra."
+            f"em {pottencial.JANELA_MINUTOS} minutos.\nVeja quem abriu e quando na tela "
+            "Auditoria, em Fichas da Pottencial."
         )
     if motivo == "ramo_sem_classificacao":
         return (

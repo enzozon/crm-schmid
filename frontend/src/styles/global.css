@@ -4671,6 +4671,105 @@ dialog.crm-dialog:not([open]) {
   padding-bottom: 2px;
 }
 
+.audit-muted {
+  color: var(--text-muted);
+}
+
+.audit-pottencial-table {
+  min-width: 540px;
+}
+
+@media (max-width: 640px) {
+  .audit-tabs .tab-btn {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .audit-filters {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .audit-filter-field {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .audit-filter-select,
+  .audit-filter-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .audit-filter-actions {
+    padding-bottom: 0;
+  }
+
+  .audit-page .btn {
+    min-height: 44px;
+  }
+
+  .audit-filter-actions .btn {
+    width: 100%;
+  }
+
+  .audit-pagination .pagination-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .audit-pagination .pagination-actions .btn {
+    flex: 1;
+  }
+
+  .audit-pottencial-table {
+    min-width: 0;
+  }
+
+  .audit-pottencial-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .audit-pottencial-table,
+  .audit-pottencial-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .audit-pottencial-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+  }
+
+  .audit-pottencial-table tbody td {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .audit-pottencial-table tbody td::before {
+    content: attr(data-rotulo);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .audit-pottencial-table .corretor-link {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+}
+
 /* ==========================================================================
    Reduced Motion (obrigatório — WCAG 2.3.3)
    ========================================================================== */
