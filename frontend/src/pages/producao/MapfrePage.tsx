@@ -4,6 +4,7 @@ import type { components } from '../../api/schema';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert, IconCheck, IconSearch, IconUpload, IconWarning } from '../../components/Icons';
+import { Numero } from '../../components/comum/Numero';
 import { ProducaoAcessoRestrito, ProducaoErro, ProducaoSkeleton, ProducaoVazio } from '../../components/producao/ProducaoStates';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
@@ -19,6 +20,8 @@ type Publicacao = components['schemas']['PublicacaoMapfre'];
 // shortcut: a API não informa os anos com relatório; a lista começa em 2025.
 const PRIMEIRO_ANO = 2025;
 const NOMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+/** Acima disso o ranking mostra a busca e recolhe a cauda. */
+const LISTA_CURTA = 10;
 
 // Meses são sempre 'AAAA-MM-01'; nada de Date, para o fuso não trocar o mês.
 const nomeMes = (mes: string) => NOMES[Number(mes.slice(5, 7)) - 1] ?? mes;
@@ -28,6 +31,8 @@ const curto = (c: number) => `${formatarInteiro(Math.round(c / 100000))} mil`;
 const plural = (n: number, um: string, varios: string) => `${formatarInteiro(n)} ${n === 1 ? um : varios}`;
 const lista = (itens: string[]) =>
   itens.length > 1 ? `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}` : itens.join('');
+const percentual = (p: number) => `${p.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+const comSinal = (c: number) => `${c > 0 ? '+' : ''}${reais(c)}`;
 
 function mesAnterior(mes: string): string {
   const [a = 0, m = 0] = mes.split('-').map(Number);
@@ -41,6 +46,15 @@ function mesesParaEnvio(): string[] {
     const total = hoje.getFullYear() * 12 + hoje.getMonth() - i;
     return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}-01`;
   });
+}
+
+/** Com movimento reduzido, o número aparece direto, sem rolar. */
+function semMovimento(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function Grande({ texto }: { texto: string }) {
+  return <span className="mapfre-grande">{semMovimento() ? texto : <Numero texto={texto} />}</span>;
 }
 
 function Topo({ children, voltar }: { children?: ReactNode; voltar: ReactNode }) {
@@ -58,22 +72,34 @@ function Topo({ children, voltar }: { children?: ReactNode; voltar: ReactNode })
   );
 }
 
+function Indicador({ rotulo, children, sub }: { rotulo: string; children: ReactNode; sub?: ReactNode }) {
+  return (
+    <article className="mapfre-indicador">
+      <p className="mapfre-indicador-rotulo">{rotulo}</p>
+      <p className="mapfre-indicador-valor">{children}</p>
+      {sub ? <p className="mapfre-indicador-sub">{sub}</p> : null}
+    </article>
+  );
+}
+
 interface Linha {
   chave: string;
   nome: string;
   codigo?: string;
   lancamentos: number;
   valor: number;
+  /** Código que ainda não está ligado a uma corretora do CRM (só na prévia). */
+  solto?: boolean;
 }
 
-/** `anterior` liga a barra e a coluna do mês anterior; `ligar`, o atalho para a Base. */
-function Tabela({ linhas, titulo, anterior, ligar }: {
+/** `total` liga a coluna de participação; `anterior`, a do mês anterior; `ligar`, o atalho para a Base. */
+function Tabela({ linhas, titulo, total, anterior, ligar }: {
   linhas: Linha[];
   titulo: string;
+  total?: number;
   anterior?: { mes: string; valor: (l: Linha) => string };
   ligar?: boolean;
 }) {
-  const maior = Math.max(1, ...linhas.map((l) => l.valor));
   const comCodigo = linhas.some((l) => l.codigo);
   return (
     <div className="table-wrap">
@@ -83,37 +109,50 @@ function Tabela({ linhas, titulo, anterior, ligar }: {
           {comCodigo ? <th className="num-col">Código</th> : null}
           <th className="num-col">Lançamentos</th>
           <th className="num-col">{titulo}</th>
+          {total ? <th>Participação</th> : null}
           {anterior ? <th className="num-col">Em {nomeMes(anterior.mes)}</th> : null}
           {ligar ? <th><span className="sr-only">Ação</span></th> : null}
         </tr></thead>
         <tbody>
-          {linhas.map((l) => (
-            <tr key={l.chave}>
-              <td className="mapfre-nome">{l.nome}</td>
-              {comCodigo ? <td className="num-col mapfre-fraco" data-r="codigo">{l.codigo}</td> : null}
-              <td className="num-col" data-r="lancamentos" data-unidade={l.lancamentos === 1 ? 'lançamento' : 'lançamentos'}>
-                {formatarInteiro(l.lancamentos)}
-              </td>
-              <td className="num-col" data-r="valor">
-                <strong className={l.valor < 0 ? 'mapfre-neg' : ''}>{reais(l.valor)}</strong>
-                {anterior ? (
-                  <span className="mapfre-trilho" aria-hidden="true">
-                    <span style={{ width: `${Math.max(0, (l.valor / maior) * 100)}%` }} />
+          {linhas.map((l, i) => {
+            const parte = total && total > 0 && l.valor > 0 ? (l.valor / total) * 100 : 0;
+            return (
+              <tr key={l.chave}>
+                <td className="mapfre-nome">
+                  {total ? <span className="mapfre-pos" aria-hidden="true">{i + 1}</span> : null}
+                  <span>
+                    {l.nome}
+                    {l.solto ? <span className="badge badge-warn mapfre-solto">sem corretora no CRM</span> : null}
                   </span>
+                </td>
+                {comCodigo ? <td className="num-col mapfre-fraco" data-r="codigo">{l.codigo}</td> : null}
+                <td className="num-col" data-r="lancamentos" data-unidade={l.lancamentos === 1 ? 'lançamento' : 'lançamentos'}>
+                  {formatarInteiro(l.lancamentos)}
+                </td>
+                <td className="num-col" data-r="valor">
+                  <strong className={l.valor < 0 ? 'mapfre-neg' : ''}>{reais(l.valor)}</strong>
+                </td>
+                {total ? (
+                  <td data-r="parte">
+                    <span className="mapfre-parte">
+                      <span className="mapfre-trilho" aria-hidden="true"><span style={{ width: `${Math.min(100, parte)}%` }} /></span>
+                      <span className="mapfre-pct">{l.valor > 0 ? percentual(parte) : '—'}</span>
+                    </span>
+                  </td>
                 ) : null}
-              </td>
-              {anterior ? (
-                <td className="num-col mapfre-fraco" data-r="anterior" data-mes={nomeMes(anterior.mes).slice(0, 3)}>
-                  {anterior.valor(l)}
-                </td>
-              ) : null}
-              {ligar ? (
-                <td className="num-col mapfre-acao">
-                  <Link className="btn btn-secondary btn-sm" to="/base-corretores">Ligar a uma corretora</Link>
-                </td>
-              ) : null}
-            </tr>
-          ))}
+                {anterior ? (
+                  <td className="num-col mapfre-fraco" data-r="anterior" data-mes={nomeMes(anterior.mes).slice(0, 3)}>
+                    {anterior.valor(l)}
+                  </td>
+                ) : null}
+                {ligar ? (
+                  <td className="num-col mapfre-acao">
+                    <Link className="btn btn-secondary btn-sm" to="/base-corretores">Ligar a uma corretora</Link>
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -122,34 +161,47 @@ function Tabela({ linhas, titulo, anterior, ligar }: {
 
 function PorCorretora({ mes, antes }: { mes: Mes; antes: Mes | undefined }) {
   const [busca, setBusca] = useState('');
+  const [tudo, setTudo] = useState(false);
   const alvo = busca.trim().toLocaleLowerCase('pt-BR');
-  const linhas: Linha[] = mes.corretoras
+  const longa = mes.corretoras.length > LISTA_CURTA;
+  const achadas: Linha[] = mes.corretoras
     .filter((c) => c.nome.toLocaleLowerCase('pt-BR').includes(alvo))
     .map((c) => ({ chave: c.corretor_id, nome: c.nome, lancamentos: c.lancamentos, valor: c.valor_centavos }));
+  const recolher = longa && !tudo && !alvo;
+  const linhas = recolher ? achadas.slice(0, LISTA_CURTA) : achadas;
   const valorAntes = (l: Linha) => {
     if (!antes) return 'não enviado';
     const c = antes.corretoras.find((x) => x.corretor_id === l.chave);
     return c ? reais(c.valor_centavos) : 'sem produção';
   };
   return (
-    <section className="chart-card mapfre-cartao" aria-labelledby="mapfre-ranking">
-      <div className="chart-card-head">
+    <section className="mapfre-cartao" aria-labelledby="mapfre-ranking">
+      <div className="mapfre-cartao-topo">
         <div>
-          <h2 id="mapfre-ranking" className="chart-card-title">Por corretora</h2>
-          <p className="chart-card-sub">Da maior para a menor em {nomeMes(mes.mes)}.</p>
+          <h2 id="mapfre-ranking" className="mapfre-titulo">Por corretora</h2>
+          <p className="mapfre-sub">
+            Da maior para a menor em {nomeMes(mes.mes)}; a participação é sobre o total do mês, sem os códigos ainda sem corretora.
+          </p>
         </div>
-        <div className="search-wrap mapfre-busca">
-          <span className="search-wrap-icon">{IconSearch}</span>
-          <input className="input" type="search" placeholder="Buscar corretora" aria-label="Buscar corretora"
-            value={busca} onChange={(e) => setBusca(e.target.value)} />
-        </div>
+        {longa ? (
+          <div className="search-wrap mapfre-busca">
+            <span className="search-wrap-icon">{IconSearch}</span>
+            <input className="input" type="search" placeholder="Buscar corretora" aria-label="Buscar corretora"
+              value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </div>
+        ) : null}
       </div>
       {linhas.length ? (
-        <Tabela linhas={linhas} titulo={`Líquido em ${nomeMes(mes.mes)}`}
+        <Tabela linhas={linhas} titulo={`Líquido em ${nomeMes(mes.mes)}`} total={mes.total_centavos}
           anterior={{ mes: mesAnterior(mes.mes), valor: valorAntes }} />
       ) : (
         <p className="mapfre-fraco">{alvo ? 'Nenhuma corretora com esse nome.' : 'Nenhum código deste mês está ligado a uma corretora.'}</p>
       )}
+      {longa && !alvo ? (
+        <button type="button" className="btn btn-secondary mapfre-mais" aria-expanded={tudo} onClick={() => setTudo((t) => !t)}>
+          {tudo ? `Mostrar só as ${LISTA_CURTA} maiores` : `Mostrar as ${formatarInteiro(mes.corretoras.length)} corretoras`}
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -181,14 +233,23 @@ function Ver({ ano, setAno, escolhido, setEscolhido, aviso }: {
 
   const atual = resposta?.ano === ano ? resposta : null;
   const dados = atual?.dados;
-  const mes = dados?.meses.find((m) => m.mes === escolhido) ?? dados?.meses.at(-1);
+  const faltam = dados?.meses_faltantes ?? [];
+  const colunas = [...(dados?.meses.map((m) => m.mes) ?? []), ...faltam].sort();
+  // mês sem relatório também pode ser o escolhido: a tela explica e leva ao envio
+  const vazioEscolhido = escolhido && faltam.includes(escolhido) ? escolhido : null;
+  const mes = vazioEscolhido ? undefined : dados?.meses.find((m) => m.mes === escolhido) ?? dados?.meses.at(-1);
+  const foco = vazioEscolhido ?? mes?.mes;
   const antes = mes
     ? [...(dados?.meses ?? []), ...(atual?.anterior?.meses ?? [])].find((m) => m.mes === mesAnterior(mes.mes))
     : undefined;
-  const faltam = dados?.meses_faltantes ?? [];
-  const colunas = [...(dados?.meses.map((m) => m.mes) ?? []), ...faltam].sort();
   const topo = Math.max(1, ...(dados?.meses.map((m) => m.total_centavos) ?? []));
   const anos = Array.from({ length: new Date().getFullYear() - PRIMEIRO_ANO + 1 }, (_, i) => new Date().getFullYear() - i);
+  const soltos = mes?.sem_corretora ?? [];
+  const somaSoltos = soltos.reduce((t, l) => t + l.valor_centavos, 0);
+  const diferenca = mes && antes ? mes.total_centavos - antes.total_centavos : null;
+  const diferencaPct = diferenca !== null && antes && antes.total_centavos !== 0
+    ? (diferenca / Math.abs(antes.total_centavos)) * 100
+    : null;
   const enviar = (
     <Link className="btn btn-primary btn-sm" to="/producao/mapfre/enviar">{IconUpload}<span>Enviar relatório</span></Link>
   );
@@ -200,6 +261,13 @@ function Ver({ ano, setAno, escolhido, setEscolhido, aviso }: {
           onChange={(e) => { setAno(Number(e.target.value)); setEscolhido(null); }}>
           {anos.map((a) => <option key={a}>{a}</option>)}
         </select>
+        {colunas.length ? (
+          <select className="select mapfre-anos" aria-label="Mês" value={foco ?? ''} onChange={(e) => setEscolhido(e.target.value)}>
+            {colunas.map((m) => (
+              <option key={m} value={m}>{maiuscula(nomeMes(m))}{faltam.includes(m) ? ' (sem relatório)' : ''}</option>
+            ))}
+          </select>
+        ) : null}
         {enviar}
       </Topo>
       {aviso ? <div className="alert alert-success" role="status">{IconCheck}<span>{aviso}</span></div> : null}
@@ -212,58 +280,108 @@ function Ver({ ano, setAno, escolhido, setEscolhido, aviso }: {
           descricao="Envie o relatório mensal que a MAPFRE manda por e-mail. Você confere a prévia antes de publicar." />
       ) : null}
       {dados && colunas.length ? (
-        <section className="chart-card mapfre-cartao mapfre-resumo" aria-label="Resumo">
-          <div className="mapfre-mes">
+        <>
+          <section className="mapfre-placar" aria-label="Resumo">
             {mes ? (
-              <>
-                <h2>{maiuscula(porExtenso(mes.mes))}</h2>
-                <p className="mapfre-valor">{reais(mes.total_centavos)}</p>
+              <div className="mapfre-placar-mes" key={mes.mes}>
+                <p className="mapfre-rotulo">Prêmio líquido em {porExtenso(mes.mes)}</p>
+                <Grande texto={reais(mes.total_centavos)} />
                 <p className="mapfre-fraco">
                   {plural(mes.lancamentos, 'lançamento', 'lançamentos')} de{' '}
                   {plural(mes.corretoras.length + mes.sem_corretora.length, 'corretora', 'corretoras')}.
                   {' '}Cancelamentos e restituições já descontados.
                 </p>
-              </>
-            ) : <h2>Nenhum mês enviado em {ano}</h2>}
-            <p className="mapfre-ano">
-              <strong>{reais(dados.total_centavos)}</strong> em {ano}, em{' '}
-              {plural(dados.meses_publicados, 'mês enviado', 'meses enviados')}
-            </p>
-            {faltam.length ? (
-              <span className="badge badge-warn">
-                {IconWarning}
-                <span>{faltam.length === 1 ? 'Falta o relatório de' : 'Faltam os relatórios de'} {lista(faltam.map(nomeMes))}</span>
-              </span>
-            ) : null}
-          </div>
-          <div className="mapfre-meses" role="group" aria-label="Escolher o mês">
-            {colunas.map((m) => {
-              const total = dados.meses.find((x) => x.mes === m)?.total_centavos;
-              const falta = total === undefined;
-              return (
-                <button key={m} type="button" aria-pressed={m === mes?.mes} disabled={falta} className={falta ? 'falta' : ''}
-                  aria-label={`${porExtenso(m)}: ${falta ? 'falta o relatório' : reais(total)}`}
-                  onClick={() => setEscolhido(m)}>
-                  <small>{falta ? 'falta' : curto(total)}</small>
-                  <span className="mapfre-coluna">
-                    <span style={{ height: falta ? '100%' : `${Math.max(0, (total / topo) * 100)}%` }} />
+              </div>
+            ) : (
+              <div className="mapfre-placar-mes" key={vazioEscolhido ?? 'nenhum'}>
+                {vazioEscolhido ? (
+                  <>
+                    <p className="mapfre-rotulo">{maiuscula(porExtenso(vazioEscolhido))}</p>
+                    <h2 className="mapfre-vazio-titulo">Este mês ainda não tem relatório</h2>
+                    <p className="mapfre-fraco">
+                      Nada foi publicado para {nomeMes(vazioEscolhido)}. Envie o relatório que a MAPFRE manda por e-mail:
+                      você confere a prévia antes de publicar.
+                    </p>
+                    <div className="mapfre-botoes">
+                      <Link className="btn btn-primary" to={`/producao/mapfre/enviar?mes=${vazioEscolhido.slice(0, 7)}`}>
+                        {IconUpload}<span>Enviar o relatório de {nomeMes(vazioEscolhido)}</span>
+                      </Link>
+                    </div>
+                  </>
+                ) : <h2 className="mapfre-vazio-titulo">Nenhum mês enviado em {ano}</h2>}
+              </div>
+            )}
+            <div className="mapfre-placar-ano">
+              <p className="mapfre-rotulo">Acumulado de {ano}</p>
+              <p className="mapfre-ano-valor">{reais(dados.total_centavos)}</p>
+              <p className="mapfre-fraco">em {plural(dados.meses_publicados, 'mês enviado', 'meses enviados')}</p>
+              {faltam.length ? (
+                <span className="badge badge-warn">
+                  {IconWarning}
+                  <span>{faltam.length === 1 ? 'Falta o relatório de' : 'Faltam os relatórios de'} {lista(faltam.map(nomeMes))}</span>
+                </span>
+              ) : null}
+            </div>
+          </section>
+
+          {mes ? (
+            <section className="mapfre-indicadores" aria-label="Indicadores do mês">
+              <Indicador rotulo={`Contra ${nomeMes(mesAnterior(mes.mes))}`}
+                sub={diferenca !== null && antes ? `${nomeMes(antes.mes)}: ${reais(antes.total_centavos)}` : 'Só se compara com mês que tem relatório.'}>
+                {diferenca !== null ? (
+                  <span className={diferenca < 0 ? 'mapfre-neg' : diferenca > 0 ? 'mapfre-pos-valor' : ''}>
+                    {comSinal(diferenca)}{diferencaPct !== null ? ` (${diferenca > 0 ? '+' : ''}${percentual(diferencaPct)})` : ''}
                   </span>
-                  <b>{nomeMes(m).slice(0, 3)}</b>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                ) : <span className="mapfre-fraco">{nomeMes(mesAnterior(mes.mes))} não enviado</span>}
+              </Indicador>
+              <Indicador rotulo="Corretoras com produção"
+                sub={`${plural(mes.lancamentos, 'lançamento', 'lançamentos')} no mês`}>
+                {formatarInteiro(mes.corretoras.length)}
+              </Indicador>
+              <Indicador rotulo="Sem corretora no CRM"
+                sub={soltos.length ? 'Contam no total do mês; ligue o código.' : 'Todos os códigos estão ligados.'}>
+                {soltos.length ? `${plural(soltos.length, 'código', 'códigos')} · ${reais(somaSoltos)}` : 'Nenhum'}
+              </Indicador>
+            </section>
+          ) : null}
+
+          <section className="mapfre-cartao" aria-labelledby="mapfre-evolucao">
+            <div className="mapfre-cartao-topo">
+              <div>
+                <h2 id="mapfre-evolucao" className="mapfre-titulo">Evolução mês a mês</h2>
+                <p className="mapfre-sub">Prêmio líquido de cada mês de {ano}. Escolha um mês para ver as corretoras.
+                  {faltam.length ? ' Mês tracejado não tem relatório.' : ''}</p>
+              </div>
+            </div>
+            <div className="mapfre-meses" role="group" aria-label="Escolher o mês">
+              {colunas.map((m) => {
+                const total = dados.meses.find((x) => x.mes === m)?.total_centavos;
+                const falta = total === undefined;
+                return (
+                  <button key={m} type="button" aria-pressed={m === foco} className={falta ? 'falta' : ''}
+                    aria-label={`${porExtenso(m)}: ${falta ? 'falta o relatório' : reais(total)}`}
+                    onClick={() => setEscolhido(m)}>
+                    <small>{falta ? 'falta' : curto(total)}</small>
+                    <span className="mapfre-coluna">
+                      <span style={{ height: falta ? '100%' : `${Math.max(2, (total / topo) * 100)}%` }} />
+                    </span>
+                    <b>{nomeMes(m).slice(0, 3)}</b>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </>
       ) : null}
       {mes ? <PorCorretora key={mes.mes} mes={mes} antes={antes} /> : null}
-      {mes?.sem_corretora.length ? (
-        <section className="chart-card mapfre-cartao" aria-labelledby="mapfre-sem">
+      {soltos.length ? (
+        <section className="mapfre-cartao" aria-labelledby="mapfre-sem">
           <div>
-            <h2 id="mapfre-sem" className="chart-card-title">Ainda sem corretora no CRM</h2>
-            <p className="chart-card-sub">Já contam no total do mês. Depois de ligar o código uma vez, ele vale para todos os meses.</p>
+            <h2 id="mapfre-sem" className="mapfre-titulo">Ainda sem corretora no CRM</h2>
+            <p className="mapfre-sub">Já contam no total do mês. Depois de ligar o código uma vez, ele vale para todos os meses.</p>
           </div>
-          <Tabela ligar titulo={`Líquido em ${nomeMes(mes.mes)}`}
-            linhas={[...mes.sem_corretora].sort((a, b) => b.valor_centavos - a.valor_centavos)
+          <Tabela ligar titulo={`Líquido em ${nomeMes(mes!.mes)}`}
+            linhas={[...soltos].sort((a, b) => b.valor_centavos - a.valor_centavos)
               .map((l) => ({ chave: l.codigo, nome: l.nome, codigo: l.codigo, lancamentos: l.lancamentos, valor: l.valor_centavos }))} />
         </section>
       ) : null}
@@ -313,8 +431,8 @@ function recusaDe(e: unknown, publicando: boolean): Recusa {
   return { titulo: 'O servidor não conseguiu ler o arquivo', motivo: 'Houve uma falha no servidor ou na conexão.', fazer: 'Tente de novo em instantes: escolha o arquivo outra vez.' };
 }
 
-function Envio({ publicado }: { publicado: (p: Publicacao) => void }) {
-  const [mes, setMes] = useState('');
+function Envio({ publicado, mesInicial }: { publicado: (p: Publicacao) => void; mesInicial: string }) {
+  const [mes, setMes] = useState(mesInicial);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [recusa, setRecusa] = useState<Recusa | null>(null);
@@ -387,13 +505,22 @@ function Envio({ publicado }: { publicado: (p: Publicacao) => void }) {
   }
 
   const semCorretora = previa?.linhas.filter((l) => !l.corretor_id) ?? [];
+  const somaSoltos = semCorretora.reduce((t, l) => t + l.valor_centavos, 0);
   const meses = mesesParaEnvio();
   if (mes && !meses.includes(mes)) meses.push(mes);
+  const passo = previa ? 3 : arquivo ? 2 : 1;
 
   return (
     <>
       <Topo voltar={<Link className="btn btn-secondary btn-sm" to="/producao/mapfre">← Voltar à produção</Link>} />
-      <section className="chart-card mapfre-cartao" aria-label="Arquivo a enviar">
+      <ol className="mapfre-passos" aria-label="Etapas do envio">
+        {['Escolher mês e arquivo', 'Ler o arquivo', 'Conferir e publicar'].map((t, i) => (
+          <li key={t} aria-current={passo === i + 1 ? 'step' : undefined} className={passo > i + 1 ? 'feito' : ''}>
+            <b>{i + 1}</b><span>{t}</span>
+          </li>
+        ))}
+      </ol>
+      <section className="mapfre-cartao" aria-label="Arquivo a enviar">
         <div className="mapfre-escolha">
           <label className="field"><span className="field-label">Mês do relatório</span>
             <select className="select" value={mes} disabled={ocupado === 'publicando'}
@@ -429,7 +556,7 @@ function Envio({ publicado }: { publicado: (p: Publicacao) => void }) {
       {ocupado === 'lendo' ? <ProducaoSkeleton label="Lendo o arquivo…" /> : null}
 
       {recusa ? (
-        <section className="chart-card mapfre-cartao mapfre-recusa" role="alert">
+        <section className="mapfre-cartao mapfre-recusa" role="alert">
           <h2>{IconAlert}<span>{recusa.titulo}</span></h2>
           <p>{recusa.motivo}{recusa.incerto ? '' : ' Nada foi gravado.'}</p>
           <p>{recusa.fazer}</p>
@@ -443,49 +570,55 @@ function Envio({ publicado }: { publicado: (p: Publicacao) => void }) {
 
       {previa ? (
         <>
-          <section className="chart-card mapfre-cartao" aria-label="Prévia">
-            <div className="mapfre-previa">
-              <div className="mapfre-mes">
-                <h2>Prévia de {porExtenso(previa.mes)}</h2>
-                <p className="mapfre-valor">{reais(previa.total_centavos)}</p>
-                <p className="mapfre-fraco">
-                  {plural(previa.lancamentos, 'lançamento', 'lançamentos')} de{' '}
-                  {plural(previa.linhas.length, 'código de corretora', 'códigos de corretora')}. Nada foi gravado ainda.
-                </p>
-                <div className="mapfre-botoes">
-                  <button type="button" className="btn btn-primary" disabled={ocupado !== null} onClick={publicar}>
-                    {ocupado === 'publicando' ? 'Publicando…' : `Publicar ${porExtenso(previa.mes)}`}
-                  </button>
-                  <button type="button" className="btn btn-secondary" disabled={ocupado !== null} onClick={descartar}>
-                    Descartar
-                  </button>
-                </div>
-              </div>
-              <ul className="mapfre-checagem">
-                {previa.total_atual_centavos !== null && previa.diferenca_centavos !== null ? (
-                  <li className="aviso">{IconWarning}<span>
-                    {maiuscula(nomeMes(previa.mes))} já está publicado com {reais(previa.total_atual_centavos)}. A diferença é
-                    de {previa.diferenca_centavos > 0 ? '+' : ''}{reais(previa.diferenca_centavos)}. Ao publicar, o novo passa a
-                    valer e o anterior fica no histórico.
-                  </span></li>
-                ) : null}
-                {previa.conferencias.map((t) => <li key={t} className="ok">{IconCheck}<span>{t}</span></li>)}
-                {previa.avisos.map((t, i) => <li key={`${i}-${t}`} className="aviso">{IconWarning}<span>{t}</span></li>)}
-                {semCorretora.length ? (
-                  <li className="aviso">{IconWarning}<span>
-                    {plural(semCorretora.length, 'código ainda sem corretora', 'códigos ainda sem corretora')} no CRM, somando{' '}
-                    {reais(semCorretora.reduce((t, l) => t + l.valor_centavos, 0))}. Entram no total e você liga depois.
-                  </span></li>
-                ) : null}
-              </ul>
+          <section className="mapfre-placar mapfre-previa" aria-label="Prévia">
+            <div className="mapfre-placar-mes">
+              <p className="mapfre-rotulo">Prévia de {porExtenso(previa.mes)}</p>
+              <Grande texto={reais(previa.total_centavos)} />
+              <p className="mapfre-fraco">
+                {plural(previa.lancamentos, 'lançamento', 'lançamentos')} de{' '}
+                {plural(previa.linhas.length, 'código de corretora', 'códigos de corretora')}. Nada foi gravado ainda.
+              </p>
             </div>
+            <ul className="mapfre-checagem">
+              {previa.total_atual_centavos !== null && previa.diferenca_centavos !== null ? (
+                <li className="aviso">{IconWarning}<span>
+                  {maiuscula(nomeMes(previa.mes))} já está publicado com {reais(previa.total_atual_centavos)}. A diferença é
+                  de {previa.diferenca_centavos > 0 ? '+' : ''}{reais(previa.diferenca_centavos)}. Ao publicar, o novo passa a
+                  valer e o anterior fica no histórico.
+                </span></li>
+              ) : null}
+              {previa.conferencias.map((t) => <li key={t} className="ok">{IconCheck}<span>{t}</span></li>)}
+              {previa.avisos.map((t, i) => <li key={`${i}-${t}`} className="aviso">{IconWarning}<span>{t}</span></li>)}
+              {semCorretora.length ? (
+                <li className="aviso">{IconWarning}<span>
+                  {plural(semCorretora.length, 'código ainda sem corretora', 'códigos ainda sem corretora')} no CRM, somando{' '}
+                  {reais(somaSoltos)}. Entram no total e você liga depois.
+                </span></li>
+              ) : null}
+            </ul>
           </section>
-          <section className="chart-card mapfre-cartao" aria-labelledby="mapfre-confira">
-            <h2 id="mapfre-confira" className="chart-card-title">Confira por corretora</h2>
-            <Tabela titulo="Líquido"
+          <section className="mapfre-cartao" aria-labelledby="mapfre-confira">
+            <div>
+              <h2 id="mapfre-confira" className="mapfre-titulo">Confira por corretora</h2>
+              <p className="mapfre-sub">É isto que entra em {porExtenso(previa.mes)}, da maior para a menor.</p>
+            </div>
+            <Tabela titulo="Líquido" total={previa.total_centavos}
               linhas={[...previa.linhas].sort((a, b) => b.valor_centavos - a.valor_centavos)
-                .map((l) => ({ chave: l.codigo, nome: l.nome, codigo: l.codigo, lancamentos: l.lancamentos, valor: l.valor_centavos }))} />
+                .map((l) => ({ chave: l.codigo, nome: l.nome, codigo: l.codigo, lancamentos: l.lancamentos, valor: l.valor_centavos, solto: !l.corretor_id }))} />
           </section>
+          <div className="mapfre-barra" role="group" aria-label="Decisão">
+            <p className="mapfre-fraco">
+              {previa.substitui ? 'Vai substituir o relatório publicado.' : `Vai publicar ${porExtenso(previa.mes)}.`}
+            </p>
+            <div className="mapfre-botoes">
+              <button type="button" className="btn btn-primary" disabled={ocupado !== null} onClick={publicar}>
+                {ocupado === 'publicando' ? 'Publicando…' : `Publicar ${porExtenso(previa.mes)}`}
+              </button>
+              <button type="button" className="btn btn-secondary" disabled={ocupado !== null} onClick={descartar}>
+                Descartar
+              </button>
+            </div>
+          </div>
         </>
       ) : null}
     </>
@@ -504,6 +637,9 @@ export function MapfrePage() {
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const enviando = /\/enviar\/?$/.test(location.pathname);
+  // o atalho de um mês sem relatório chega com ?mes=AAAA-MM
+  const pedido = new URLSearchParams(location.search).get('mes');
+  const mesInicial = pedido && /^\d{4}-(0[1-9]|1[0-2])$/.test(pedido) ? `${pedido}-01` : '';
 
   if (user && !podeVerMapfre(user.papel)) {
     return (
@@ -526,7 +662,7 @@ export function MapfrePage() {
     <AppShell sectionTitle="Produção" wide>
       <div className="mapfre-pagina">
         {enviando
-          ? <Envio publicado={publicado} />
+          ? <Envio publicado={publicado} mesInicial={mesInicial} />
           : <Ver ano={ano} setAno={setAno} escolhido={escolhido} setEscolhido={setEscolhido} aviso={aviso} />}
       </div>
     </AppShell>

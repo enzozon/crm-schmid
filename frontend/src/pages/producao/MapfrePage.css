@@ -1,69 +1,130 @@
-/* Produção MAPFRE (spec 064), conforme a imagem aprovada. */
-.mapfre-cartao { gap: 16px; margin-bottom: 24px; padding: 22px 24px; }
-.mapfre-resumo, .mapfre-previa { display: grid; grid-template-columns: minmax(280px, 5fr) 7fr; gap: 24px 48px; align-items: center; }
-.mapfre-mes > * { margin: 0; }
-.mapfre-mes h2 { font-size: 16px; }
-.mapfre-valor { font-size: clamp(30px, 4vw, 40px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.mapfre-fraco { color: var(--text-muted); font-size: 13.5px; }
-.mapfre-mes .mapfre-ano { margin: 18px 0 12px; font-size: 14px; }
+/* Produção MAPFRE (spec 064), no desenho da Visão geral do Bradesco: o número primeiro, depois a evolução, depois as corretoras. */
+.mapfre-pagina { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.mapfre-pagina h2, .mapfre-pagina p { margin: 0; }
+.mapfre-pagina > .alert { margin-bottom: 0; }
+.mapfre-fraco { color: var(--text-muted); font-size: 13.5px; line-height: 1.45; }
+.mapfre-neg { color: var(--error-text); }
+.mapfre-pos-valor { color: var(--success-text); }
 .mapfre-botoes { display: flex; flex-wrap: wrap; gap: 10px; }
-.mapfre-mes .mapfre-botoes { margin-top: 20px; }
+.mapfre-anos { width: auto; min-height: 34px; padding-block: 4px; }
+
+/* Cartões e placar */
+.mapfre-cartao, .mapfre-placar, .mapfre-indicador {
+  background: var(--bg-surface); border: 1px solid var(--border-hairline); min-width: 0;
+}
+.mapfre-cartao { border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.mapfre-cartao-topo { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.mapfre-titulo { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; color: var(--text-primary); }
+.mapfre-sub { margin-top: 2px; font-size: 13px; color: var(--text-muted); max-width: 70ch; }
+.mapfre-placar { border-radius: 20px; padding: 24px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 24px 40px; align-items: center; }
+.mapfre-placar-mes, .mapfre-placar-ano { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.mapfre-placar-ano { padding-left: 40px; border-left: 1px solid var(--border-hairline); }
+.mapfre-rotulo { font-size: 15px; font-weight: 600; color: var(--text-secondary); }
+.mapfre-grande { display: block; font-size: clamp(36px, 5vw, 56px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.mapfre-grande .peca-numero { font-size: inherit; font-weight: inherit; }
+.mapfre-grande .peca-numero-vista > span { white-space: pre; }
+.mapfre-ano-valor { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.mapfre-vazio-titulo { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.2; }
+.mapfre-placar .badge { white-space: normal; height: auto; }
+.mapfre-placar-mes { animation: mapfre-entra 0.28s ease-out; }
+
+/* Indicadores de apoio */
+.mapfre-indicadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mapfre-indicador { border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.mapfre-indicador-rotulo { font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.mapfre-indicador-valor { font-size: 20px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mapfre-indicador-sub { font-size: 12.5px; color: var(--text-secondary); line-height: 1.35; }
+
+/* Evolução mês a mês */
 .mapfre-meses { display: flex; gap: 6px; }
-.mapfre-meses button { flex: 1 1 0; min-width: 0; padding: 8px 2px; border-radius: var(--radius-sm); display: grid; gap: 6px; justify-items: center; color: var(--text-secondary); font-size: 13px; }
-.mapfre-meses button:enabled:hover { background: var(--bg-hover); }
-.mapfre-meses button:disabled { opacity: 1; cursor: default; }
+.mapfre-meses button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 8px 2px; border-radius: var(--radius-sm); display: grid; gap: 6px; justify-items: center; color: var(--text-secondary); font-size: 13px; transition: background-color 0.15s; }
+.mapfre-meses button:hover { background: var(--bg-hover); }
 .mapfre-meses small { font-size: 12px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mapfre-coluna { height: 132px; width: 62%; display: flex; align-items: flex-end; }
-.mapfre-coluna span { width: 100%; border-radius: 4px 4px 0 0; background: var(--s-base); }
+.mapfre-coluna span { width: 100%; border-radius: 4px 4px 0 0; background: var(--s-base); transform-origin: bottom; animation: mapfre-cresce 0.5s ease-out; transition: background-color 0.15s; }
 .mapfre-meses [aria-pressed='true'] { background: var(--bg-hover); color: var(--text-primary); }
 .mapfre-meses [aria-pressed='true'] .mapfre-coluna span { background: var(--schmid-dourado); }
 .mapfre-meses [aria-pressed='true'] small { color: var(--text-primary); font-weight: 700; }
-.mapfre-meses .falta .mapfre-coluna span { background: none; border: 1.5px dashed var(--warn-border); border-radius: 4px; }
+.mapfre-meses .falta .mapfre-coluna span { background: none; border: 1.5px dashed var(--warn-border); border-radius: 4px; animation: none; }
 .mapfre-meses .falta small { color: var(--warn-text); }
+.mapfre-meses .falta[aria-pressed='true'] .mapfre-coluna span { border-color: var(--schmid-dourado); }
+
+/* Tabelas */
 .mapfre-tabela { min-width: 0; }
 .mapfre-tabela td { font-variant-numeric: tabular-nums; }
 .mapfre-nome { font-weight: 700; }
-.mapfre-neg { color: var(--error-text); }
-.mapfre-trilho { display: block; height: 6px; min-width: 160px; margin-top: 6px; border-radius: 99px; background: var(--bg-surface-subtle); overflow: hidden; }
-.mapfre-trilho span { display: block; height: 100%; border-radius: 99px; background: var(--s-auto); }
+.mapfre-nome > span:last-child { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; vertical-align: middle; }
+.mapfre-pos { display: inline-grid; place-items: center; min-width: 24px; height: 24px; margin-right: 10px; border-radius: 99px; background: var(--bg-surface-subtle); color: var(--text-muted); font-size: 12px; font-weight: 700; vertical-align: middle; }
+.mapfre-solto { font-weight: 600; }
+.mapfre-parte { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.mapfre-pct { flex: none; min-width: 48px; text-align: right; font-size: 13px; color: var(--text-secondary); }
+.mapfre-trilho { display: block; flex: 1 1 auto; height: 6px; border-radius: 99px; background: var(--bg-surface-subtle); overflow: hidden; }
+.mapfre-trilho span { display: block; height: 100%; border-radius: 99px; background: var(--s-auto); animation: mapfre-largura 0.5s ease-out; }
+.mapfre-busca { flex: 0 1 280px; }
+.mapfre-mais { align-self: center; min-height: 44px; }
+
+/* Envio */
+.mapfre-passos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13.5px; color: var(--text-muted); }
+.mapfre-passos li { display: flex; align-items: center; gap: 8px; }
+.mapfre-passos b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 99px; border: 1px solid var(--border-subtle); font-size: 12px; }
+.mapfre-passos [aria-current='step'] { color: var(--text-primary); font-weight: 700; }
+.mapfre-passos [aria-current='step'] b { background: var(--schmid-dourado); border-color: var(--schmid-dourado); color: #1b2028; }
+.mapfre-passos .feito b { background: var(--bg-surface-subtle); }
 .mapfre-escolha { display: grid; grid-template-columns: 240px 1fr; gap: 16px 32px; align-items: start; }
 .mapfre-arquivo > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 42px; margin-top: 6px; overflow-wrap: anywhere; }
-.mapfre-previa { align-items: start; }
+.mapfre-previa { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.mapfre-previa .mapfre-grande { font-size: clamp(30px, 3.4vw, 44px); }
 .mapfre-checagem { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-size: 14px; line-height: 1.45; }
 .mapfre-checagem li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; }
 .mapfre-checagem svg { margin-top: 2px; width: 17px; height: 17px; }
 .mapfre-checagem .ok svg { color: var(--success-text); }
 .mapfre-checagem .aviso svg { color: var(--warn-text); }
 .mapfre-recusa { border-color: var(--error-border); background: var(--error-bg); gap: 10px; }
-.mapfre-recusa h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }
-.mapfre-recusa p { margin: 0; max-width: 70ch; }
+.mapfre-recusa h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.mapfre-recusa p { max-width: 70ch; }
+/* A decisão fica à vista enquanto se confere a tabela. */
+.mapfre-barra { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-surface); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.12); }
+
+@keyframes mapfre-entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes mapfre-cresce { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes mapfre-largura { from { width: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mapfre-placar-mes, .mapfre-coluna span, .mapfre-trilho span { animation: none; }
+  .mapfre-meses button, .mapfre-coluna span { transition: none; }
+}
+
 @media (max-width: 820px) {
   .mapfre-cartao { padding: 18px 16px; }
-  .mapfre-resumo, .mapfre-previa, .mapfre-escolha { grid-template-columns: minmax(0, 1fr); }
+  .mapfre-placar { padding: 20px 16px; grid-template-columns: minmax(0, 1fr); }
+  .mapfre-placar-ano { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--border-hairline); }
+  .mapfre-previa, .mapfre-escolha { grid-template-columns: minmax(0, 1fr); }
+  .mapfre-indicadores { grid-template-columns: minmax(0, 1fr); }
   /* 12 colunas não cabem com 44 px de toque: duas fileiras de 6 */
   .mapfre-meses { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 0; }
   .mapfre-meses small { font-size: 11px; }
   .mapfre-coluna { height: 72px; }
+  .mapfre-grande, .mapfre-previa .mapfre-grande { font-size: clamp(26px, 8vw, 40px); }
 }
-.mapfre-anos { width: auto; min-height: 34px; padding-block: 4px; }
-.mapfre-busca { flex: 0 1 280px; }
-.mapfre-pagina > .alert { margin-bottom: 16px; }
 @media (max-width: 640px) {
   .mapfre-cartao .table-wrap { border: 0; border-radius: 0; background: none; }
   .mapfre-tabela thead { display: none; }
   .mapfre-tabela tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
   .mapfre-tabela tr:last-child { border-bottom: 0; }
   .mapfre-tabela td { display: block; padding: 0; border: 0; text-align: left; }
+  .mapfre-tabela td.mapfre-nome { grid-column: 1; grid-row: 1; }
   .mapfre-tabela td[data-r='valor'] { grid-area: 1 / 2; text-align: right; }
   .mapfre-tabela td[data-r='lancamentos'] { grid-area: 2 / 1; text-align: left !important; color: var(--text-muted); font-size: 13px; }
   .mapfre-tabela td[data-r='lancamentos']::after { content: ' ' attr(data-unidade); }
   .mapfre-tabela td[data-r='codigo'] { grid-column: 1 / -1; text-align: left; font-size: 13px; }
   .mapfre-tabela td[data-r='codigo']:empty { display: none; }
   .mapfre-tabela td[data-r='codigo']::before { content: 'Código '; }
-  .mapfre-tabela td[data-r='anterior'] { grid-area: 2 / 2; text-align: right; font-size: 13px; }
+  .mapfre-tabela td[data-r='parte'] { grid-column: 1 / -1; margin-top: 6px; }
+  .mapfre-parte { min-width: 0; }
+  .mapfre-tabela td[data-r='anterior'] { grid-column: 1 / -1; text-align: left; font-size: 13px; }
   .mapfre-tabela td[data-r='anterior']::before { content: attr(data-mes) ': '; }
   .mapfre-tabela .mapfre-acao { grid-column: 1 / -1; text-align: left !important; margin-top: 8px; }
-  .mapfre-trilho { display: none; }
   .mapfre-busca { flex: 1 1 100%; }
+  .mapfre-barra { position: static; box-shadow: none; }
   .mapfre-pagina .btn, .mapfre-pagina .select, .mapfre-pagina .input { min-height: 44px; }
+  .mapfre-barra .btn { flex: 1 1 auto; }
 }
