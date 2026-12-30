@@ -88,6 +88,8 @@ interface Linha {
   codigo?: string;
   lancamentos: number;
   valor: number;
+  /** Lugar no ranking do mês inteiro, que a busca não muda. */
+  posicao?: number;
   /** Código que ainda não está ligado a uma corretora do CRM (só na prévia). */
   solto?: boolean;
 }
@@ -109,17 +111,18 @@ function Tabela({ linhas, titulo, total, anterior, ligar }: {
           {comCodigo ? <th className="num-col">Código</th> : null}
           <th className="num-col">Lançamentos</th>
           <th className="num-col">{titulo}</th>
-          {total ? <th>Participação</th> : null}
+          {total !== undefined ? <th>Participação</th> : null}
           {anterior ? <th className="num-col">Em {nomeMes(anterior.mes)}</th> : null}
           {ligar ? <th><span className="sr-only">Ação</span></th> : null}
         </tr></thead>
         <tbody>
           {linhas.map((l, i) => {
-            const parte = total && total > 0 && l.valor > 0 ? (l.valor / total) * 100 : 0;
+            // mês com total zero ou negativo não tem participação que faça sentido
+            const parte = total !== undefined && total > 0 && l.valor > 0 ? (l.valor / total) * 100 : null;
             return (
               <tr key={l.chave}>
                 <td className="mapfre-nome">
-                  {total ? <span className="mapfre-pos" aria-hidden="true">{i + 1}</span> : null}
+                  {total !== undefined ? <span className="mapfre-pos" aria-hidden="true">{l.posicao ?? i + 1}</span> : null}
                   <span>
                     {l.nome}
                     {l.solto ? <span className="badge badge-warn mapfre-solto">sem corretora no CRM</span> : null}
@@ -132,11 +135,11 @@ function Tabela({ linhas, titulo, total, anterior, ligar }: {
                 <td className="num-col" data-r="valor">
                   <strong className={l.valor < 0 ? 'mapfre-neg' : ''}>{reais(l.valor)}</strong>
                 </td>
-                {total ? (
+                {total !== undefined ? (
                   <td data-r="parte">
                     <span className="mapfre-parte">
-                      <span className="mapfre-trilho" aria-hidden="true"><span style={{ width: `${Math.min(100, parte)}%` }} /></span>
-                      <span className="mapfre-pct">{l.valor > 0 ? percentual(parte) : '—'}</span>
+                      <span className="mapfre-trilho" aria-hidden="true"><span style={{ width: `${Math.min(100, parte ?? 0)}%` }} /></span>
+                      <span className="mapfre-pct">{parte !== null ? percentual(parte) : '—'}</span>
                     </span>
                   </td>
                 ) : null}
@@ -165,8 +168,8 @@ function PorCorretora({ mes, antes }: { mes: Mes; antes: Mes | undefined }) {
   const alvo = busca.trim().toLocaleLowerCase('pt-BR');
   const longa = mes.corretoras.length > LISTA_CURTA;
   const achadas: Linha[] = mes.corretoras
-    .filter((c) => c.nome.toLocaleLowerCase('pt-BR').includes(alvo))
-    .map((c) => ({ chave: c.corretor_id, nome: c.nome, lancamentos: c.lancamentos, valor: c.valor_centavos }));
+    .map((c, i) => ({ chave: c.corretor_id, nome: c.nome, lancamentos: c.lancamentos, valor: c.valor_centavos, posicao: i + 1 }))
+    .filter((l) => l.nome.toLocaleLowerCase('pt-BR').includes(alvo));
   const recolher = longa && !tudo && !alvo;
   const linhas = recolher ? achadas.slice(0, LISTA_CURTA) : achadas;
   const valorAntes = (l: Linha) => {
@@ -263,6 +266,7 @@ function Ver({ ano, setAno, escolhido, setEscolhido, aviso }: {
         </select>
         {colunas.length ? (
           <select className="select mapfre-anos" aria-label="Mês" value={foco ?? ''} onChange={(e) => setEscolhido(e.target.value)}>
+            {foco ? null : <option value="" disabled>Mês</option>}
             {colunas.map((m) => (
               <option key={m} value={m}>{maiuscula(nomeMes(m))}{faltam.includes(m) ? ' (sem relatório)' : ''}</option>
             ))}
@@ -334,7 +338,7 @@ function Ver({ ano, setAno, escolhido, setEscolhido, aviso }: {
                   </span>
                 ) : <span className="mapfre-fraco">{nomeMes(mesAnterior(mes.mes))} não enviado</span>}
               </Indicador>
-              <Indicador rotulo="Corretoras com produção"
+              <Indicador rotulo="Corretoras do CRM com produção"
                 sub={`${plural(mes.lancamentos, 'lançamento', 'lançamentos')} no mês`}>
                 {formatarInteiro(mes.corretoras.length)}
               </Indicador>
