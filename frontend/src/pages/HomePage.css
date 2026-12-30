@@ -8,8 +8,8 @@
 .inicio-numero { display: grid; gap: 24px; margin-bottom: 20px; padding: 20px 18px; border: 1px solid var(--border-hairline); border-radius: 20px; background: var(--bg-surface); }
 .inicio-numero > div { min-width: 0; }
 .inicio-numero h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.inicio-valor { margin: 10px 0 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.inicio-numero .peca-numero { font-size: clamp(30px, 9.4vw, 52px); }
+.inicio-valor { container-type: inline-size; margin: 10px 0 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inicio-numero .peca-numero { font-size: clamp(30px, min(9.4vw, 14cqi), 52px); }
 .inicio-sem { margin: 10px 0 8px; font-size: 30px; font-weight: 700; }
 .inicio-nota { margin: 0; font-size: 14px; color: var(--text-muted); }
 .inicio > .inicio-nota { margin-bottom: 20px; }

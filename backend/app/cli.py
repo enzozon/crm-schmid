@@ -8,7 +8,13 @@ uv run python -m app.cli suhai-gravar <pacote.json> --tenant <id> [--dry-run]
     (spec 061; grava o pacote do leitor da Suhai; o ensaio confere e mostra só contagens)
 uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run]
     (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
+uv run python -m app.cli ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]...
+    [--corretora-do-cotador NUM=motivo]... [--dry-run]
+    (spec 060; Cotador Auto da Ezze; mostra o total por origem)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
+uv run python -m app.cli bradesco-consulta-gravar <pagina.html> --tenant <id> --de AAAA-MM-DD
+    --ate AAAA-MM-DD [--fora <código>]... [--dry-run]
+    (spec 067; grava um mês da Consulta Expressa; o ensaio mostra só contagens e totais)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
     cadastro, com ligações aprovadas)
@@ -94,9 +100,11 @@ from app.cadastros.importador import importar_historico
 from app.cadastros.vincular_corretor import vincular_corretor_cli
 from app.cadastros.vistoria import vistoria_cli
 from app.db import make_app_engine, sqlalchemy_url
+from app.ezze.cotador import ezze_cotador_gravar_cli
 from app.ezze.gravar import CONHECIDAS, ezze_gravar_cli
 from app.logs import configurar_logs
 from app.metas import coleta
+from app.producao.bradesco_consulta import bradesco_consulta_gravar_cli
 from app.producao.coletas import travar_fila
 from app.producao.importacoes import MAX_ARQUIVO, gravar_previa, impressao_conteudo, publicar
 from app.producao.importadores import ErroImportacao, LoteNormalizado, ler_arquivo
@@ -1818,6 +1826,35 @@ def main(argv: list[str] | None = None) -> int:
     ezze.add_argument("--tenant", required=True)
     ezze.add_argument("--conhecidas", type=Path, default=CONHECIDAS, help="arquivo para o leitor")
     ezze.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
+    cotador = comandos.add_parser(
+        "ezze-cotador-gravar", help="grava as apólices do Cotador Auto da Ezze (spec 060)"
+    )
+    cotador.add_argument("arquivo", type=Path)
+    cotador.add_argument("--tenant", required=True)
+    cotador.add_argument(
+        "--fora",
+        action="append",
+        default=[],
+        metavar="NUM=motivo",
+        help="apólice que não entra na produção; pode repetir",
+    )
+    cotador.add_argument(
+        "--corretora-do-cotador",
+        action="append",
+        default=[],
+        metavar="NUM=motivo",
+        help="apólice em que vale a corretora do Cotador, não a do Portal; pode repetir",
+    )
+    cotador.add_argument("--dry-run", action="store_true", help="mostra os totais, sem gravar")
+    consulta = comandos.add_parser(
+        "bradesco-consulta-gravar", help="grava um mês da Consulta Expressa (spec 067)"
+    )
+    consulta.add_argument("arquivo", type=Path)
+    consulta.add_argument("--tenant", required=True)
+    consulta.add_argument("--de", type=date.fromisoformat, required=True, help="início lido")
+    consulta.add_argument("--ate", type=date.fromisoformat, required=True, help="fim lido")
+    consulta.add_argument("--fora", action="append", default=[], help="código que não conta")
+    consulta.add_argument("--dry-run", action="store_true", help="confere e soma, sem gravar")
     coleta_youse = comandos.add_parser(
         "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
     )
@@ -2169,6 +2206,16 @@ def main(argv: list[str] | None = None) -> int:
         return youse_arquivo_gravar_cli(
             get_settings().migration_database_url, args.arquivo, args.tenant, args.dry_run
         )
+    if args.comando == "bradesco-consulta-gravar":
+        return bradesco_consulta_gravar_cli(
+            get_settings().migration_database_url,
+            args.arquivo,
+            args.tenant,
+            args.de,
+            args.ate,
+            args.fora,
+            args.dry_run,
+        )
     if args.comando == "suhai-gravar":
         return suhai_gravar_cli(
             get_settings().migration_database_url, args.arquivo, args.tenant, args.dry_run
@@ -2179,6 +2226,15 @@ def main(argv: list[str] | None = None) -> int:
             args.arquivo,
             args.tenant,
             args.conhecidas,
+            args.dry_run,
+        )
+    if args.comando == "ezze-cotador-gravar":
+        return ezze_cotador_gravar_cli(
+            get_settings().migration_database_url,
+            args.arquivo,
+            args.tenant,
+            args.fora,
+            args.corretora_do_cotador,
             args.dry_run,
         )
     if args.comando == "youse-coleta":

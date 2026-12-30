@@ -4,13 +4,27 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.ezze.juncao import Grupo, Origem
 from app.ezze.valor import ClassificacaoRamo
 
-GrupoEzze = Literal["sem_corretora", "lider_a_conferir", "transporte", "a_parte"]
+GrupoEzze = Literal[
+    "sem_corretora",
+    "lider_a_conferir",
+    "transporte",
+    "a_parte",
+    "boleto_a_conferir",
+    "fora",
+    "cancelada",
+    "situacao_a_conferir",
+]
+FonteEzze = Literal["portal", "cotador"]
 
 
 class NumeroEzze(BaseModel):
-    """Endossos, apólices distintas, valor do portal (com IOF) e prêmio líquido."""
+    """Endossos, apólices distintas, valor do portal (com IOF) e prêmio líquido.
+
+    Apólice que só está no Cotador conta um endosso e zero no valor do portal.
+    """
 
     endossos: int
     apolices: int
@@ -32,10 +46,12 @@ class LinhaCorretoraEzze(LinhaEzze):
 
 
 class LinhaSemCorretoraEzze(LinhaEzze):
-    """Código de pessoa física não sai: `codigo` nulo com `codigo_pf`."""
+    """Código de pessoa física não sai: `codigo` nulo com `codigo_pf`. `fonte` diz de que portal
+    é o código: o do Cotador não é o do Portal."""
 
     codigo: str | None
     codigo_pf: bool
+    fonte: FonteEzze
 
 
 class MesEzze(LinhaEzze):
@@ -43,7 +59,8 @@ class MesEzze(LinhaEzze):
 
     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês
     (só produção: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,
-    com `liquido_centavos` igual a 0.
+    com `liquido_centavos` igual a 0. `boleto_a_conferir` também fica fora: o líquido dele inclui
+    juros. `apolices_fora`, `canceladas_cotador` e `situacao_cotador_a_conferir` não somam em nada.
     """
 
     mes: date
@@ -56,9 +73,13 @@ class MesEzze(LinhaEzze):
     lider_a_conferir: LinhaEzze | None
     transporte: LinhaEzze | None
     a_parte: LinhaEzze | None
+    boleto_a_conferir: LinhaEzze | None
     endossos_divergentes: int
     apolices_a_conferir: int
     apolices_fora_da_lista: int
+    apolices_fora: int
+    canceladas_cotador: int
+    situacao_cotador_a_conferir: int
 
 
 class UltimaColetaEzze(BaseModel):
@@ -71,6 +92,7 @@ class ProducaoEzze(BaseModel):
     ano: int
     dados_em: datetime | None
     ultima_coleta: UltimaColetaEzze | None
+    cotador_em: datetime | None
     meses: list[MesEzze]
 
 
@@ -92,25 +114,41 @@ class EndossoEzze(BaseModel):
     parcelas: list[ParcelaEzze]
 
 
+class CotadorEzze(BaseModel):
+    """O que o Cotador diz da apólice; o valor já é líquido."""
+
+    emissao: date
+    situacao: str
+    valor_centavos: int
+
+
 class ApoliceEzze(BaseModel):
-    """A versão atual da apólice; `no_mes` diz quais endossos são do mês pedido."""
+    """A versão atual da apólice; `no_mes` diz quais endossos são do mês pedido.
+
+    Os campos que só o Portal tem ficam nulos com `origem` "cotador".
+    """
 
     numero: str
-    produto: str
-    ramo: str
-    classificacao_ramo: ClassificacaoRamo
+    origem: Origem
+    grupo: Grupo
+    fora_motivo: str | None
+    cotador: CotadorEzze | None
+    produto: str | None
+    ramo: str | None
+    classificacao_ramo: ClassificacaoRamo | None
     emissao: date
-    vigencia_ini: date
-    vigencia_fim: date
-    status: str
-    forma_pagamento: str
-    valor_total_centavos: int
+    vigencia_ini: date | None
+    vigencia_fim: date | None
+    status: str | None
+    forma_pagamento: str | None
+    valor_total_centavos: int | None
     corretor_id: UUID | None
     corretora: str | None
     codigo: str | None
     codigo_pf: bool
+    fonte: FonteEzze | None
     a_conferir: list[str]
-    na_lista: bool
+    na_lista: bool | None
     endossos: list[EndossoEzze]
 
 

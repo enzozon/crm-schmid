@@ -56,6 +56,7 @@ from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from pydantic import ValidationError
 
+from app.cadastros import codigo_email
 from app.cadastros.drive_legados import FalhaDrive, contexto_chrome
 from app.cadastros.listas import (
     _CAPTCHA_VISIVEL,
@@ -573,9 +574,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--meses", help="AAAA-MM separados por vírgula")
     parser.add_argument("--dias", help="AAAA-MM-DD separados por vírgula")
     parser.add_argument("--pode-entrar", action="store_true", help="permite um envio do login")
+    parser.add_argument("--codigo-fd", type=int, help="por onde pedir o código do e-mail")
     args = parser.parse_args(argv)
     anterior = signal.signal(signal.SIGTERM, _interromper)  # para passar pelos `finally`
     try:
+        codigo_email.abrir_canal(args.codigo_fd)
         resultado = coletar(args.meses, args.pode_entrar, args.dias)
     except SystemExit:
         resultado = Resultado("interrompido")

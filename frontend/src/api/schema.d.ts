@@ -1173,7 +1173,9 @@ export interface paths {
         };
         /**
          * Listar Apolices
-         * @description Apólices com endosso no mês, na versão atual, com todos os endossos e parcelas.
+         * @description Apólices que contam no mês, na versão atual, com todos os endossos e parcelas do Portal.
+         *
+         *     Sem filtro vêm também as que não somam: `grupo` diz por quê.
          */
         get: operations["listar_apolices_producao_ezze_apolices_get"];
         put?: never;
@@ -4282,40 +4284,46 @@ export interface components {
         /**
          * ApoliceEzze
          * @description A versão atual da apólice; `no_mes` diz quais endossos são do mês pedido.
+         *
+         *     Os campos que só o Portal tem ficam nulos com `origem` "cotador".
          */
         ApoliceEzze: {
             /** Numero */
             numero: string;
-            /** Produto */
-            produto: string;
-            /** Ramo */
-            ramo: string;
             /**
-             * Classificacao Ramo
+             * Origem
              * @enum {string}
              */
-            classificacao_ramo: "com_iof" | "sem_iof" | "transporte" | "a_parte";
+            origem: "cotador" | "portal" | "os_dois";
+            /**
+             * Grupo
+             * @enum {string}
+             */
+            grupo: "producao" | "transporte" | "a_parte" | "boleto_a_conferir" | "fora" | "cancelada" | "situacao_a_conferir";
+            /** Fora Motivo */
+            fora_motivo: string | null;
+            cotador: components["schemas"]["CotadorEzze"] | null;
+            /** Produto */
+            produto: string | null;
+            /** Ramo */
+            ramo: string | null;
+            /** Classificacao Ramo */
+            classificacao_ramo: ("com_iof" | "sem_iof" | "transporte" | "a_parte") | null;
             /**
              * Emissao
              * Format: date
              */
             emissao: string;
-            /**
-             * Vigencia Ini
-             * Format: date
-             */
-            vigencia_ini: string;
-            /**
-             * Vigencia Fim
-             * Format: date
-             */
-            vigencia_fim: string;
+            /** Vigencia Ini */
+            vigencia_ini: string | null;
+            /** Vigencia Fim */
+            vigencia_fim: string | null;
             /** Status */
-            status: string;
+            status: string | null;
             /** Forma Pagamento */
-            forma_pagamento: string;
+            forma_pagamento: string | null;
             /** Valor Total Centavos */
-            valor_total_centavos: number;
+            valor_total_centavos: number | null;
             /** Corretor Id */
             corretor_id: string | null;
             /** Corretora */
@@ -4324,10 +4332,12 @@ export interface components {
             codigo: string | null;
             /** Codigo Pf */
             codigo_pf: boolean;
+            /** Fonte */
+            fonte: ("portal" | "cotador") | null;
             /** A Conferir */
             a_conferir: string[];
             /** Na Lista */
-            na_lista: boolean;
+            na_lista: boolean | null;
             /** Endossos */
             endossos: components["schemas"]["EndossoEzze"][];
         };
@@ -6293,6 +6303,21 @@ export interface components {
              * @enum {string}
              */
             motivo: "sem_cadastro_na_justos" | "sem_ligacao" | "leitura_falhou" | "lida_antes_do_fim";
+        };
+        /**
+         * CotadorEzze
+         * @description O que o Cotador diz da apólice; o valor já é líquido.
+         */
+        CotadorEzze: {
+            /**
+             * Emissao
+             * Format: date
+             */
+            emissao: string;
+            /** Situacao */
+            situacao: string;
+            /** Valor Centavos */
+            valor_centavos: number;
         };
         /** CriarPedidoEquipe */
         CriarPedidoEquipe: {
@@ -8733,7 +8758,8 @@ export interface components {
         };
         /**
          * LinhaSemCorretoraEzze
-         * @description Código de pessoa física não sai: `codigo` nulo com `codigo_pf`.
+         * @description Código de pessoa física não sai: `codigo` nulo com `codigo_pf`. `fonte` diz de que portal
+         *     é o código: o do Cotador não é o do Portal.
          */
         LinhaSemCorretoraEzze: {
             atual: components["schemas"]["NumeroEzze"];
@@ -8743,6 +8769,11 @@ export interface components {
             codigo: string | null;
             /** Codigo Pf */
             codigo_pf: boolean;
+            /**
+             * Fonte
+             * @enum {string}
+             */
+            fonte: "portal" | "cotador";
         };
         /** LinhaSemCorretoraSuhai */
         LinhaSemCorretoraSuhai: {
@@ -9118,7 +9149,8 @@ export interface components {
          *
          *     Os três grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do mês
          *     (só produção: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,
-         *     com `liquido_centavos` igual a 0.
+         *     com `liquido_centavos` igual a 0. `boleto_a_conferir` também fica fora: o líquido dele inclui
+         *     juros. `apolices_fora`, `canceladas_cotador` e `situacao_cotador_a_conferir` não somam em nada.
          */
         MesEzze: {
             atual: components["schemas"]["NumeroEzze"];
@@ -9144,12 +9176,19 @@ export interface components {
             lider_a_conferir: components["schemas"]["LinhaEzze"] | null;
             transporte: components["schemas"]["LinhaEzze"] | null;
             a_parte: components["schemas"]["LinhaEzze"] | null;
+            boleto_a_conferir: components["schemas"]["LinhaEzze"] | null;
             /** Endossos Divergentes */
             endossos_divergentes: number;
             /** Apolices A Conferir */
             apolices_a_conferir: number;
             /** Apolices Fora Da Lista */
             apolices_fora_da_lista: number;
+            /** Apolices Fora */
+            apolices_fora: number;
+            /** Canceladas Cotador */
+            canceladas_cotador: number;
+            /** Situacao Cotador A Conferir */
+            situacao_cotador_a_conferir: number;
         };
         /** MesJustos */
         MesJustos: {
@@ -9433,6 +9472,8 @@ export interface components {
         /**
          * NumeroEzze
          * @description Endossos, apólices distintas, valor do portal (com IOF) e prêmio líquido.
+         *
+         *     Apólice que só está no Cotador conta um endosso e zero no valor do portal.
          */
         NumeroEzze: {
             /** Endossos */
@@ -10553,6 +10594,8 @@ export interface components {
             /** Dados Em */
             dados_em: string | null;
             ultima_coleta: components["schemas"]["UltimaColetaEzze"] | null;
+            /** Cotador Em */
+            cotador_em: string | null;
             /** Meses */
             meses: components["schemas"]["MesEzze"][];
         };
@@ -16185,7 +16228,7 @@ export interface operations {
                 mes: string;
                 pagina?: number;
                 corretor_id?: string | null;
-                grupo?: ("sem_corretora" | "lider_a_conferir" | "transporte" | "a_parte") | null;
+                grupo?: ("sem_corretora" | "lider_a_conferir" | "transporte" | "a_parte" | "boleto_a_conferir" | "fora" | "cancelada" | "situacao_a_conferir") | null;
             };
             header?: never;
             path?: never;

@@ -7,8 +7,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0131"
-# 0129 e 0130 estão em PRs abertas.
-down_revision = "0128"
+down_revision = "0130"
 branch_labels = None
 depends_on = None
 

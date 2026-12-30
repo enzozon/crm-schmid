@@ -16,6 +16,7 @@ import sys
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -27,7 +28,8 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.cadastros import listas
+from app.cadastros import codigo_email, listas
+from app.cadastros.leitura_gravador import avisar_login_unico
 from app.cadastros.listas import FalhaLista
 from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.db import sqlalchemy_url
@@ -203,25 +205,29 @@ def _chamar(meses: list[str], pode_entrar: bool, dias: list[str] | None = None) 
         comando.extend(["--dias", ",".join(dias)])
     if pode_entrar:
         comando.append("--pode-entrar")
-    try:
-        processo = subprocess.Popen(
-            comando,
-            cwd=RAIZ,
-            env=ambiente,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,  # pode citar conteúdo da tela
-            start_new_session=True,  # Ctrl-C chega só aqui; o coletor recebe um SIGTERM
-        )
-    except OSError:
-        raise FalhaGravador("coletor_nao_abriu") from None
-    try:
-        saida, _ = processo.communicate(timeout=PRAZO_COLETOR_S)
-    except subprocess.TimeoutExpired:
-        raise FalhaGravador("prazo_esgotado") from None
-    finally:  # também quando este processo é interrompido
-        if processo.poll() is None:
-            _encerrar(processo)
+    limite = monotonic() + PRAZO_COLETOR_S
+    with codigo_email.AtendenteCodigo("youse" if pode_entrar else None, limite) as atendente:
+        try:
+            processo = subprocess.Popen(
+                comando + atendente.argumentos,
+                cwd=RAIZ,
+                env=ambiente,
+                stdin=atendente.stdin,
+                pass_fds=atendente.fds,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,  # pode citar conteúdo da tela
+                start_new_session=True,  # Ctrl-C chega só aqui; o coletor recebe um SIGTERM
+            )
+        except OSError:
+            raise FalhaGravador("coletor_nao_abriu") from None
+        try:
+            atendente.atender()
+            saida, _ = processo.communicate(timeout=max(0.0, limite - monotonic()))
+        except subprocess.TimeoutExpired:
+            raise FalhaGravador("prazo_esgotado") from None
+        finally:  # também quando este processo é interrompido
+            if processo.poll() is None:
+                _encerrar(processo)
     try:
         resposta = json.loads(saida)
     except ValueError:
@@ -529,7 +535,11 @@ def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
     if saida["resultado"] in ("pulada", "dias_nao_lidos"):  # segunda fonte não avisa
         return
     if saida["resultado"] == "falha":
-        _avisar(engine, tenant, _motivo_aviso(saida["motivo"]), saida["motivo"])
+        motivo = _motivo_aviso(saida["motivo"])
+        if motivo == "youse_coleta_login" and codigo_email.ligado():
+            avisar_login_unico(engine, tenant, "youse", f"Youse: {saida['motivo']}")
+        else:
+            _avisar(engine, tenant, motivo, saida["motivo"])
         return
     for mes in saida["meses"]:
         for motivo in mes["motivos"]:
@@ -548,9 +558,10 @@ def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
     with engine.begin() as conn:
         queda = conn.execute(
             text(
-                "SELECT max(enviado_em) FROM robo_avisos WHERE tenant_id = :t AND robo = 'youse'"
+                "SELECT max(enviado_em) FROM robo_avisos WHERE tenant_id = :t AND (robo = 'youse'"
                 " AND motivo IN ('youse_coleta_login', 'youse_coleta_portal_mudou',"
-                " 'youse_coleta_falha')"
+                " 'youse_coleta_falha') OR robo = 'leitura_portais'"
+                " AND motivo = 'leitura_login' AND chave = 'youse')"
             ),
             {"t": tenant},
         ).scalar_one()

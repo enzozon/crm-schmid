@@ -35,6 +35,9 @@ FALHAS = {
     "navegador_indisponivel": "O Chrome dos robôs não respondeu.",
     "aba_nao_abriu": "A aba do portal não abriu no Chrome dos robôs.",
     "tela_inesperada_ou_incompleta": "A tela do portal não respondeu como esperado.",
+    "sem_tempo": "Faltou tempo na rodada para entrar no portal. A próxima coleta tenta de novo.",
+    "navegador_travado": "A entrada no portal passou do tempo máximo e foi encerrada.",
+    "navegador_caiu": "O programa que entra no portal parou no meio.",
     "erro_portal": "O portal da Justos está fora do ar ou respondeu com erro.",
     "excesso_de_consultas": "O portal da Justos bloqueou a leitura por excesso de consultas. "
     "A próxima coleta tenta de novo.",

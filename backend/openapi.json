@@ -3862,7 +3862,7 @@
           "producao"
         ],
         "summary": "Listar Apolices",
-        "description": "Ap\u00f3lices com endosso no m\u00eas, na vers\u00e3o atual, com todos os endossos e parcelas.",
+        "description": "Ap\u00f3lices que contam no m\u00eas, na vers\u00e3o atual, com todos os endossos e parcelas do Portal.\n\nSem filtro v\u00eam tamb\u00e9m as que n\u00e3o somam: `grupo` diz por qu\u00ea.",
         "operationId": "listar_apolices_producao_ezze_apolices_get",
         "parameters": [
           {
@@ -3915,7 +3915,11 @@
                     "sem_corretora",
                     "lider_a_conferir",
                     "transporte",
-                    "a_parte"
+                    "a_parte",
+                    "boleto_a_conferir",
+                    "fora",
+                    "cancelada",
+                    "situacao_a_conferir"
                   ],
                   "type": "string"
                 },
@@ -14835,21 +14839,85 @@
             "type": "string",
             "title": "Numero"
           },
-          "produto": {
+          "origem": {
             "type": "string",
+            "enum": [
+              "cotador",
+              "portal",
+              "os_dois"
+            ],
+            "title": "Origem"
+          },
+          "grupo": {
+            "type": "string",
+            "enum": [
+              "producao",
+              "transporte",
+              "a_parte",
+              "boleto_a_conferir",
+              "fora",
+              "cancelada",
+              "situacao_a_conferir"
+            ],
+            "title": "Grupo"
+          },
+          "fora_motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fora Motivo"
+          },
+          "cotador": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CotadorEzze"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "produto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Produto"
           },
           "ramo": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Ramo"
           },
           "classificacao_ramo": {
-            "type": "string",
-            "enum": [
-              "com_iof",
-              "sem_iof",
-              "transporte",
-              "a_parte"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "com_iof",
+                  "sem_iof",
+                  "transporte",
+                  "a_parte"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Classificacao Ramo"
           },
@@ -14859,25 +14927,60 @@
             "title": "Emissao"
           },
           "vigencia_ini": {
-            "type": "string",
-            "format": "date",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Vigencia Ini"
           },
           "vigencia_fim": {
-            "type": "string",
-            "format": "date",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Vigencia Fim"
           },
           "status": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Status"
           },
           "forma_pagamento": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Forma Pagamento"
           },
           "valor_total_centavos": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Valor Total Centavos"
           },
           "corretor_id": {
@@ -14918,6 +15021,21 @@
             "type": "boolean",
             "title": "Codigo Pf"
           },
+          "fonte": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "portal",
+                  "cotador"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fonte"
+          },
           "a_conferir": {
             "items": {
               "type": "string"
@@ -14926,7 +15044,14 @@
             "title": "A Conferir"
           },
           "na_lista": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Na Lista"
           },
           "endossos": {
@@ -14940,6 +15065,10 @@
         "type": "object",
         "required": [
           "numero",
+          "origem",
+          "grupo",
+          "fora_motivo",
+          "cotador",
           "produto",
           "ramo",
           "classificacao_ramo",
@@ -14953,12 +15082,13 @@
           "corretora",
           "codigo",
           "codigo_pf",
+          "fonte",
           "a_conferir",
           "na_lista",
           "endossos"
         ],
         "title": "ApoliceEzze",
-        "description": "A vers\u00e3o atual da ap\u00f3lice; `no_mes` diz quais endossos s\u00e3o do m\u00eas pedido."
+        "description": "A vers\u00e3o atual da ap\u00f3lice; `no_mes` diz quais endossos s\u00e3o do m\u00eas pedido.\n\nOs campos que s\u00f3 o Portal tem ficam nulos com `origem` \"cotador\"."
       },
       "ApolicesEzze": {
         "properties": {
@@ -21676,6 +21806,31 @@
           "motivo"
         ],
         "title": "CotacoesSemDadoJustos"
+      },
+      "CotadorEzze": {
+        "properties": {
+          "emissao": {
+            "type": "string",
+            "format": "date",
+            "title": "Emissao"
+          },
+          "situacao": {
+            "type": "string",
+            "title": "Situacao"
+          },
+          "valor_centavos": {
+            "type": "integer",
+            "title": "Valor Centavos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "emissao",
+          "situacao",
+          "valor_centavos"
+        ],
+        "title": "CotadorEzze",
+        "description": "O que o Cotador diz da ap\u00f3lice; o valor j\u00e1 \u00e9 l\u00edquido."
       },
       "CriarPedidoEquipe": {
         "properties": {
@@ -29508,6 +29663,14 @@
           "codigo_pf": {
             "type": "boolean",
             "title": "Codigo Pf"
+          },
+          "fonte": {
+            "type": "string",
+            "enum": [
+              "portal",
+              "cotador"
+            ],
+            "title": "Fonte"
           }
         },
         "type": "object",
@@ -29516,10 +29679,11 @@
           "fechado",
           "ajuste",
           "codigo",
-          "codigo_pf"
+          "codigo_pf",
+          "fonte"
         ],
         "title": "LinhaSemCorretoraEzze",
-        "description": "C\u00f3digo de pessoa f\u00edsica n\u00e3o sai: `codigo` nulo com `codigo_pf`."
+        "description": "C\u00f3digo de pessoa f\u00edsica n\u00e3o sai: `codigo` nulo com `codigo_pf`. `fonte` diz de que portal\n\u00e9 o c\u00f3digo: o do Cotador n\u00e3o \u00e9 o do Portal."
       },
       "LinhaSemCorretoraSuhai": {
         "properties": {
@@ -30738,6 +30902,16 @@
               }
             ]
           },
+          "boleto_a_conferir": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinhaEzze"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "endossos_divergentes": {
             "type": "integer",
             "title": "Endossos Divergentes"
@@ -30749,6 +30923,18 @@
           "apolices_fora_da_lista": {
             "type": "integer",
             "title": "Apolices Fora Da Lista"
+          },
+          "apolices_fora": {
+            "type": "integer",
+            "title": "Apolices Fora"
+          },
+          "canceladas_cotador": {
+            "type": "integer",
+            "title": "Canceladas Cotador"
+          },
+          "situacao_cotador_a_conferir": {
+            "type": "integer",
+            "title": "Situacao Cotador A Conferir"
           }
         },
         "type": "object",
@@ -30766,12 +30952,16 @@
           "lider_a_conferir",
           "transporte",
           "a_parte",
+          "boleto_a_conferir",
           "endossos_divergentes",
           "apolices_a_conferir",
-          "apolices_fora_da_lista"
+          "apolices_fora_da_lista",
+          "apolices_fora",
+          "canceladas_cotador",
+          "situacao_cotador_a_conferir"
         ],
         "title": "MesEzze",
-        "description": "Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o m\u00eas.\n\nOs tr\u00eas grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do m\u00eas\n(s\u00f3 produ\u00e7\u00e3o: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,\ncom `liquido_centavos` igual a 0."
+        "description": "Encerrado (`aberto` falso) com `fechado_em` nulo: nenhuma coleta fechou o m\u00eas.\n\nOs tr\u00eas grupos (`corretoras`, `sem_corretora`, `lider_a_conferir`) somam o total do m\u00eas\n(s\u00f3 produ\u00e7\u00e3o: `com_iof` e `sem_iof`). `transporte` e `a_parte` ficam fora do total,\ncom `liquido_centavos` igual a 0. `boleto_a_conferir` tamb\u00e9m fica fora: o l\u00edquido dele inclui\njuros. `apolices_fora`, `canceladas_cotador` e `situacao_cotador_a_conferir` n\u00e3o somam em nada."
       },
       "MesJustos": {
         "properties": {
@@ -31642,7 +31832,7 @@
           "liquido_centavos"
         ],
         "title": "NumeroEzze",
-        "description": "Endossos, ap\u00f3lices distintas, valor do portal (com IOF) e pr\u00eamio l\u00edquido."
+        "description": "Endossos, ap\u00f3lices distintas, valor do portal (com IOF) e pr\u00eamio l\u00edquido.\n\nAp\u00f3lice que s\u00f3 est\u00e1 no Cotador conta um endosso e zero no valor do portal."
       },
       "NumeroSuhai": {
         "properties": {
@@ -34986,6 +35176,18 @@
               }
             ]
           },
+          "cotador_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cotador Em"
+          },
           "meses": {
             "items": {
               "$ref": "#/components/schemas/MesEzze"
@@ -34999,6 +35201,7 @@
           "ano",
           "dados_em",
           "ultima_coleta",
+          "cotador_em",
           "meses"
         ],
         "title": "ProducaoEzze"

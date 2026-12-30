@@ -4,7 +4,7 @@
 /* A tabela só para leitor de tela da BarraValor não encolhe e vazava de lado no celular. */
 .painel-quem { position: relative; overflow: clip; padding: 20px 18px; border: 1px solid var(--border-hairline); border-radius: 20px; background: var(--bg-surface); }
 .painel-quem h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; }
-.painel-quem .painel-frase { margin: 4px 0 20px; font-size: 16px; color: var(--text-muted); }
+.painel-quem .painel-frase { margin: 4px 0 18px; font-size: 16px; color: var(--text-muted); }
 .painel-fatos { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--border-hairline); }
 .painel-fatos dt { font-size: 14px; color: var(--text-muted); }
 .painel-fatos dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
