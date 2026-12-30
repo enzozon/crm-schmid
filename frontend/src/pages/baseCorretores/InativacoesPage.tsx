@@ -16,6 +16,7 @@ import { BaseCorretoresSubnav } from '../../components/baseCorretores/BaseCorret
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { notificarInativacoesAtualizadas } from '../../hooks/useInativacoesPendentes';
 import { useRouter } from '../../router';
+import './baseCorretores.css';
 
 const FILTROS: readonly [StatusInativacao, string][] = [
   ['pendente', 'Pendentes'],
@@ -71,6 +72,7 @@ export function InativacoesPage() {
 
   return (
     <AppShell sectionTitle="Inativações" wide>
+      <div className="base-nova">
       <div className="page-header base-page-header">
         <div>
           <h1 className="page-title">Inativações</h1>
@@ -135,29 +137,33 @@ export function InativacoesPage() {
             </div>
           ) : (
             <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Corretora</th>
-                    <th scope="col">Motivo do pedido</th>
-                    <th scope="col">Pedido em</th>
-                    <th scope="col">Pedido por</th>
-                    <th scope="col" className={pendentes ? 'col-acoes' : undefined}>
+              <table role="table" className="data-table tabela-bloco-movel">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">Corretora</th>
+                    <th role="columnheader" scope="col">Motivo do pedido</th>
+                    <th role="columnheader" scope="col">Pedido em</th>
+                    <th role="columnheader" scope="col">Pedido por</th>
+                    <th role="columnheader" scope="col" className={pendentes ? 'col-acoes' : undefined}>
                       {pendentes ? <span className="sr-only">Ações</span> : 'Decisão'}
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {itens.map((i) => (
-                    <tr key={i.id}>
-                      <td>{i.corretor_nome}</td>
-                      <td>
+                    <tr role="row" key={i.id}>
+                      <td role="cell" data-rotulo="Corretora">{i.corretor_nome}</td>
+                      <td role="cell" data-rotulo="Motivo">
                         {i.motivo}
                         {i.seguradoras.length > 0 ? ` (${i.seguradoras.join(', ')})` : ''}
                       </td>
-                      <td className="tabular">{data(i.data_pedido)}</td>
-                      <td>{i.criado_por_nome ?? '—'}</td>
-                      <td className={pendentes ? 'col-acoes' : undefined}>
+                      <td role="cell" data-rotulo="Pedido em" className="tabular">{data(i.data_pedido)}</td>
+                      <td role="cell" data-rotulo="Pedido por">{i.criado_por_nome ?? '—'}</td>
+                      <td
+                        role="cell"
+                        data-rotulo={pendentes ? undefined : 'Decisão'}
+                        className={pendentes ? 'col-acoes bloco-acoes' : undefined}
+                      >
                         {!pendentes ? (
                           <>
                             {i.decidido_por_nome ?? '—'}
@@ -193,6 +199,7 @@ export function InativacoesPage() {
           )}
         </div>
       )}
+      </div>
 
       {alvo ? (
         <DecisaoDialog

@@ -31,6 +31,7 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { BaseCorretoresSubnav } from '../../components/baseCorretores/BaseCorretoresSubnav';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
+import './baseCorretores.css';
 
 const POR_PAGINA = 50;
 
@@ -747,6 +748,7 @@ export function BaseCorretoresRevisaoPage() {
 
   return (
     <AppShell sectionTitle="Fila de revisão" wide>
+      <div className="base-nova">
       <div className="page-header base-page-header">
         <div>
           <h1 className="page-title">Fila de revisão</h1>
@@ -782,7 +784,7 @@ export function BaseCorretoresRevisaoPage() {
 
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-secondary"
             disabled={batchBusy || loading || totalGeral === 0}
             onClick={handleAprovarPreAprovados}
           >
@@ -1050,6 +1052,8 @@ export function BaseCorretoresRevisaoPage() {
           </div>
         </>
       )}
+
+      </div>
 
       <div className="revisao-toast-region">
         {feedback ? (
