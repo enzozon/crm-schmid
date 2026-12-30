@@ -67,22 +67,25 @@ def gravar(
     itens: Sequence[ItemSegundaFonte],
 ) -> None:
     """Substitui a leitura na transação do chamador."""
-    db.execute(
-        text(
-            "SELECT trocar_conferencia_segunda_fonte("
-            ":tenant, :seguradora, :fonte, :mes, :corte, :base, :lida_em, CAST(:itens AS jsonb))"
-        ),
-        {
-            "tenant": tenant,
-            "seguradora": seguradora,
-            "fonte": fonte,
-            "mes": mes,
-            "corte": corte,
-            "base": base,
-            "lida_em": lida_em,
-            "itens": json.dumps([i.model_dump(mode="json") for i in itens]),
-        },
-    )
+    # Savepoint: a recusa do banco não pode abortar a coleta que chamou.
+    with db.begin_nested():
+        db.execute(
+            text(
+                "SELECT trocar_conferencia_segunda_fonte("
+                ":tenant, :seguradora, :fonte, :mes, :corte, :base, :lida_em,"
+                " CAST(:itens AS jsonb))"
+            ),
+            {
+                "tenant": tenant,
+                "seguradora": seguradora,
+                "fonte": fonte,
+                "mes": mes,
+                "corte": corte,
+                "base": base,
+                "lida_em": lida_em,
+                "itens": json.dumps([i.model_dump(mode="json") for i in itens]),
+            },
+        )
 
 
 def _cobre_periodo(

@@ -361,7 +361,7 @@ def test_troca_recusa_leitura_invalida_e_preserva_anterior(
     ajustado = item.model_copy(update={"situacao": "confere", "motivo": None, "valor_crm": 2})
     consulta = text("SELECT base, corte, lida_em, situacao FROM conferencia_segunda_fonte")
     with Session(owner_engine) as db, db.begin():
-        with pytest.raises(DBAPIError, match=mensagem), db.begin_nested():
+        with pytest.raises(DBAPIError, match=mensagem):
             gravar_youse(
                 db,
                 time_a,
