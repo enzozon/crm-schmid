@@ -4,6 +4,7 @@
 import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -12,6 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.producao import segunda_fonte
 from app.producao.segunda_fonte import (
     ItemSegundaFonte,
     Situacao,
@@ -627,6 +629,35 @@ def test_aviso_de_diferenca_sem_explicacao(
         )
         assert db.execute(sql, {"t": time_a.tenant}).scalar_one() == 2
         assert db.execute(sql, {"t": time_b.tenant}).scalar_one() == 0
+
+    # leitura quebrada de um tenant e envio quebrado de um aviso não calam os outros
+    with Session(owner_engine) as db, db.begin():
+        gravar_youse(db, time_b, base, _ficticia(90100))
+    ler = segunda_fonte.ler
+
+    def ler_quebrado(db: Session, tenant: UUID, *resto: Any, **nomeados: Any) -> Any:
+        if tenant == time_b.tenant:
+            db.execute(text("SELECT 1/0"))
+        return ler(db, tenant, *resto, **nomeados)
+
+    with monkeypatch.context() as m:
+        m.setattr(segunda_fonte, "ler", ler_quebrado)
+        assert len(rodar(_ficticia(90300))) == 1
+
+    avisar = avisos.avisar
+
+    def avisar_quebrado(engine: Engine, tenant: UUID, *resto: Any, **nomeados: Any) -> int:
+        if tenant == time_b.tenant:
+            raise RuntimeError("ficticio")
+        return avisar(engine, tenant, *resto, **nomeados)
+
+    achados = [(t.tenant, "youse", NOV, 1, "impressao") for t in (time_b, time_a)]
+    with monkeypatch.context() as m:
+        m.setattr(segunda_fonte, "sem_explicacao", lambda _: achados)
+        m.setattr(avisos, "avisar", avisar_quebrado)
+        textos.clear()
+        assert avisos._avisar_conferencia(owner_engine, cliente) == 1
+        assert len(textos) == 1
 
     # a falha desta parte não derruba o ciclo
     def quebrar(*_: object) -> None:

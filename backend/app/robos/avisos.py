@@ -435,7 +435,11 @@ def _avisar_conferencia(engine: Engine, cliente: httpx.Client | None) -> int:
     try:
         with Session(engine) as db:
             achados = segunda_fonte.sem_explicacao(db)
-        for tenant, seguradora, mes, itens, impressao in achados:
+    except Exception as erro:  # noqa: BLE001 — não segura os outros avisos
+        log.warning("aviso Telegram: conferência falhou (%s)", type(erro).__name__)
+        return 0
+    for tenant, seguradora, mes, itens, impressao in achados:
+        try:
             enviados += avisar(
                 engine,
                 tenant,
@@ -446,8 +450,8 @@ def _avisar_conferencia(engine: Engine, cliente: httpx.Client | None) -> int:
                 chave=f"{seguradora}:{mes:%Y-%m}:{impressao}",
                 desde=datetime.min.replace(tzinfo=FUSO),
             )
-    except Exception as erro:  # noqa: BLE001 — não segura os outros avisos
-        log.warning("aviso Telegram: conferência falhou (%s)", type(erro).__name__)
+        except Exception as erro:  # noqa: BLE001 — um aviso ruim não segura os outros
+            log.warning("aviso Telegram: conferência falhou (%s)", type(erro).__name__)
     return enviados
 
 

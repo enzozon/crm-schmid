@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from calendar import monthrange
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -11,6 +12,8 @@ from uuid import UUID
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+log = logging.getLogger(__name__)
 
 Situacao = Literal["confere", "explicada", "sem_explicacao", "sem_prova"]
 TipoItem = Literal["mes", "dia", "corretora", "apolice"]
@@ -194,28 +197,40 @@ def sem_explicacao(db: Session) -> list[tuple[UUID, str, date, int, str]]:
     ).all()
     saida = []
     for tenant, seguradora, mes in achados:
-        p = {"t": tenant, "m": mes}
-        base: str | None = None
-        corte: date | None = None
-        if seguradora == "justos":
-            posicao = db.execute(text(POSICAO_JUSTOS), p).first()
-            if posicao:
-                base, corte = str(posicao.id), min(posicao.fim, posicao.lida)
-        else:
-            atual = db.execute(text(_BASE_ATUAL[seguradora]), p).first()
-            if atual:
-                base, corte = str(atual[0]), atual[1]
-        resumo, itens = ler(db, tenant, seguradora, mes, base=base, corte=corte)
-        if resumo.situacao != "sem_explicacao":
+        try:
+            with db.begin_nested():
+                achado = _conjunto_atual(db, tenant, seguradora, mes, POSICAO_JUSTOS)
+        except Exception as erro:  # noqa: BLE001 — um mês ruim não cala os outros
+            log.warning("segunda fonte: %s ilegível (%s)", seguradora, type(erro).__name__)
             continue
-        conjunto = [
-            [i.item_tipo, i.item, i.medida, i.valor_crm, i.valor_fonte]
-            for i in itens
-            if i.situacao == "sem_explicacao"
-        ]
-        impressao = hashlib.sha256(json.dumps(conjunto).encode()).hexdigest()
-        saida.append((tenant, seguradora, mes, resumo.sem_explicacao, impressao))
+        if achado:
+            saida.append((tenant, seguradora, mes, *achado))
     return saida
+
+
+def _conjunto_atual(
+    db: Session, tenant: UUID, seguradora: str, mes: date, posicao_justos: str
+) -> tuple[int, str] | None:
+    p = {"t": tenant, "m": mes}
+    base: str | None = None
+    corte: date | None = None
+    if seguradora == "justos":
+        posicao = db.execute(text(posicao_justos), p).first()
+        if posicao:
+            base, corte = str(posicao.id), min(posicao.fim, posicao.lida)
+    else:
+        atual = db.execute(text(_BASE_ATUAL[seguradora]), p).first()
+        if atual:
+            base, corte = str(atual[0]), atual[1]
+    resumo, itens = ler(db, tenant, seguradora, mes, base=base, corte=corte)
+    if resumo.situacao != "sem_explicacao":
+        return None
+    conjunto = [
+        [i.item_tipo, i.item, i.medida, i.valor_crm, i.valor_fonte]
+        for i in itens
+        if i.situacao == "sem_explicacao"
+    ]
+    return resumo.sem_explicacao, hashlib.sha256(json.dumps(conjunto).encode()).hexdigest()
 
 
 class Diferenca(BaseModel):
