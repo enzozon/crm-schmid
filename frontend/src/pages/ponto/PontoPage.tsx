@@ -160,6 +160,8 @@ export function PontoPage() {
   const recarregar = () => setReload((k) => k + 1);
 
   const trocarParticipante = (id: string) => {
+    // Mesma pessoa não refaz a leitura: 'carregando' ficaria para sempre.
+    if (id === membroSelecionado) return;
     setMembro(id);
     setEstado('carregando');
     setAviso(null);

@@ -255,4 +255,12 @@ describe('Ponto (spec 021c)', () => {
     expect(within(decisoesColega).getByText(/17h30/)).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
+
+  it('clicar na pessoa já escolhida em "Equipe no ponto" não prende a tela no carregamento', async () => {
+    abrir('/ponto', { editor: true });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Participante' }), { target: { value: COLEGA } });
+    fireEvent.click(await screen.findByRole('button', { name: /^Colega Teste/, pressed: true }));
+    expect(screen.queryByText('Carregando ponto…')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Colega Teste/, pressed: true })).toBeInTheDocument();
+  });
 });
