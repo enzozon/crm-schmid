@@ -28,7 +28,7 @@ from app.base_corretores.matcher import RegistroFonte
 from app.base_corretores.receita import DadosReceita
 from app.base_corretores.receita import consultar as consultar_receita
 from app.base_corretores.susep import RegistroSusep, consultar_susep
-from app.cadastros import leitura_arquivo
+from app.cadastros import codigo_email, leitura_arquivo
 from app.cadastros.leitura_arquivo import Coleta, FalhaLista, Linha
 from app.db import ROLE_CHECK_SQL
 
@@ -278,11 +278,25 @@ def aplicar_coleta(
     return "concluida", None, total[0] if total else None, contagem
 
 
+def avisar_login_unico(engine: Engine, tenant: UUID, portal: str, texto: str) -> None:
+    """Com o leitor de código ligado: um aviso de login por portal por dia, da lista ou da
+    produção, o que falhar primeiro."""
+    from app.robos.avisos import FUSO, avisar
+
+    hoje = datetime.now(FUSO).replace(hour=0, minute=0, second=0, microsecond=0)
+    avisar(engine, tenant, ROBO, "leitura_login", texto, chave=portal, desde=hoje)
+
+
 def _avisar(engine: Engine, tenant: UUID, resultados: dict[str, tuple[str, Counter[str]]]) -> None:
     from app.robos.avisos import avisar
 
     nomes = {s: s.capitalize() for s in resultados}
-    if login := [nomes[s] for s, (sit, _) in resultados.items() if sit == "precisa_login"]:
+    sem_login = [s for s, (sit, _) in resultados.items() if sit == "precisa_login"]
+    if codigo_email.ligado():
+        for portal in codigo_email.PORTAIS.intersection(sem_login):
+            avisar_login_unico(engine, tenant, portal, nomes[portal])
+        sem_login = [s for s in sem_login if s not in codigo_email.PORTAIS]
+    if login := [nomes[s] for s in sem_login]:
         avisar(engine, tenant, ROBO, "leitura_login", ", ".join(login))
     if freio := [nomes[s] for s, (sit, _) in resultados.items() if sit == "freio"]:
         avisar(engine, tenant, ROBO, "leitura_freio", ", ".join(freio))
