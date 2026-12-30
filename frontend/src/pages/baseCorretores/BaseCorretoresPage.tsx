@@ -466,7 +466,7 @@ export function BaseCorretoresPage() {
                 onClick={() => toggleSituacao(sit)}
               >
                 <span>{meta.label}</span>
-                <span className="base-fchip-count">{count}</span>
+                <span className="base-fchip-count">{pageError ? '—' : count}</span>
               </button>
             );
           })}
@@ -478,7 +478,7 @@ export function BaseCorretoresPage() {
             onClick={() => toggleSituacao('vazio')}
           >
             <span>Sem informação</span>
-            <span className="base-fchip-count">{contagemSituacao.vazio ?? 0}</span>
+            <span className="base-fchip-count">{pageError ? '—' : (contagemSituacao.vazio ?? 0)}</span>
           </button>
         </div>
       </section>

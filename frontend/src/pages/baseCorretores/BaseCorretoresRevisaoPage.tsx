@@ -836,7 +836,7 @@ export function BaseCorretoresRevisaoPage() {
               onClick={() => handleSelectTipo('')}
             >
               <span>Todos</span>
-              <span className="chip-count">{totalGeral}</span>
+              <span className="chip-count">{pageError ? '—' : totalGeral}</span>
             </button>
 
             {tiposOrdenados.map(([tipo, count]) => {

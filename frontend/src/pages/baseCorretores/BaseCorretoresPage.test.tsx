@@ -502,6 +502,7 @@ describe('BaseCorretoresPage (/base-corretores)', () => {
     expect(alerta).toHaveTextContent('Não foi possível carregar a base de corretores.');
     expect(screen.queryByText('Nenhuma corretora encontrada')).not.toBeInTheDocument();
     expect(screen.queryByText('Ainda não há corretoras carregadas na base.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sem informação/ })).toHaveTextContent('—');
 
     falhar = false;
     fireEvent.click(within(alerta).getByRole('button', { name: 'Tentar novamente' }));
