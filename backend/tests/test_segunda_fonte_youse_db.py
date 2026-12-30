@@ -1,10 +1,12 @@
 # ruff: noqa: F811, E402
 """Youse: conferência dia a dia contra os CSVs guardados (spec 066, parte 5)."""
 
+import json
 import os
 from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -296,3 +298,65 @@ def test_preserva_dias_ja_lidos_e_reavalia_em_nova_coleta(
             .all()
         )
     assert diferentes == ["2026-11-20"]
+
+
+def test_gravar_arquivo_json_ignora_sem_segunda_fonte_e_repete_igual(
+    time_a: Time, owner_engine: Engine, tmp_path: Path
+) -> None:
+    _postar_mes(time_a, (_venda("900001", "03/11/2026"),))
+    payload = {NOV.replace(day=d).isoformat(): _zero_dia() for d in range(1, 31)}
+    # Um dia sem os dois campos ignorados; outro com texto qualquer neles.
+    del payload["2026-11-02"]["apolices_ativas"]
+    del payload["2026-11-02"]["cotacoes_realizadas"]
+    payload["2026-11-03"] |= {
+        "vendas_novas": "100.00",
+        "premio_emitido": "1000.00",
+        "premio_liquido": "900.00",
+        "vendas_realizadas": "1",
+        "apolices_ativas": "999",
+        "cotacoes_realizadas": "888",
+    }
+    arquivo = tmp_path / "dias.json"
+    arquivo.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert sfy.gravar_arquivo(arquivo, tenant=time_a.tenant) == [NOV]
+
+    consulta = text(
+        "SELECT item_tipo, item, medida, valor_crm, valor_fonte, situacao, motivo,"
+        " precisao_reais, corte, base FROM conferencia_segunda_fonte"
+        " WHERE tenant_id = :t ORDER BY item_tipo, item, medida"
+    )
+    with owner_engine.connect() as conn:
+        primeira = conn.execute(consulta, {"t": time_a.tenant}).all()
+
+    detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={NOV}").json()
+    assert detalhe["estado"] == "bate"
+
+    with Session(owner_engine) as db, db.begin():
+        assert sfy.gravar_arquivo(arquivo, tenant=time_a.tenant, db=db) == [NOV]
+    with owner_engine.connect() as conn:
+        segunda = conn.execute(consulta, {"t": time_a.tenant}).all()
+    assert segunda == primeira
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        "{}",
+        '{"01/11/2026": {"vendas_realizadas": "0"}}',
+        '{"2026-11-01": {"vendas_realizadas": 0, "premio_emitido": "0.00",'
+        ' "premio_liquido": "0.00", "vendas_novas": "0.00", "renovacoes": "0",'
+        ' "cancelamentos_qtd": "0", "cancelamento_valor": "0.00"}}',
+        '{"2026-11-01": {"vendas_realizadas": "0", "premio_emitido": "0.00",'
+        ' "premio_liquido": "0.00", "vendas_novas": "0.00", "renovacoes": "0",'
+        ' "cancelamentos_qtd": "0", "cancelamento_valor": "0.00", "extra": "1"}}',
+        '{"2026-11-01": {"vendas_realizadas": "0"}, "2026-11-01": {"vendas_realizadas": "0"}}',
+    ],
+)
+def test_gravar_arquivo_recusa_json_invalido(
+    time_a: Time, owner_engine: Engine, tmp_path: Path, conteudo: str
+) -> None:
+    arquivo = tmp_path / "invalido.json"
+    arquivo.write_text(conteudo, encoding="utf-8")
+    with Session(owner_engine) as db, pytest.raises(ValueError):
+        sfy.gravar_arquivo(arquivo, tenant=time_a.tenant, db=db)

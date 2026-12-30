@@ -6,19 +6,23 @@ Só grava resultados de conferência: não publica nem altera a Produção.
 
 import csv
 import io
+import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.db import sqlalchemy_url
 from app.producao import segunda_fonte
 from app.producao import youse_conferencia as yc
 from app.producao.segunda_fonte import COBERTURA, ItemSegundaFonte, Situacao
+from app.settings import get_settings
 
 FONTE = "relatorios"
 MEDIDAS = COBERTURA["youse"][1]
@@ -361,3 +365,60 @@ def gravar_dias(
         )
         gravados.append(mes)
     return gravados
+
+
+def _sem_repetir(pares: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len({chave for chave, _ in pares}) != len(pares):
+        raise ValueError("chave_repetida")
+    return dict(pares)
+
+
+def _ler_arquivo_dias(caminho: Path) -> dict[date, dict[str, str]]:
+    bruto = json.loads(caminho.read_text(encoding="utf-8"), object_pairs_hook=_sem_repetir)
+    if not isinstance(bruto, dict) or not bruto:
+        raise ValueError("json_invalido")
+    dias: dict[date, dict[str, str]] = {}
+    permitidos = MEDIDAS | IGNORADAS
+    for chave, valores in bruto.items():
+        if not isinstance(chave, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", chave):
+            raise ValueError("data_invalida")
+        dia = date.fromisoformat(chave)
+        if not isinstance(valores, dict):
+            raise ValueError("valores_invalidos")
+        if extras := set(valores) - permitidos:
+            raise ValueError(f"campo_inesperado:{sorted(extras)[0]}")
+        for campo, texto in valores.items():
+            if not isinstance(texto, str):
+                raise ValueError(f"valor_nao_textual:{campo}")
+        dias[dia] = valores
+    return dias
+
+
+def gravar_arquivo(
+    caminho: Path | str,
+    *,
+    tenant: UUID | None = None,
+    db: Session | None = None,
+) -> list[date]:
+    """Grava dias já lidos de um JSON (`{"AAAA-MM-DD": {...}}`) pela mesma regra da coleta."""
+    dias = _ler_arquivo_dias(Path(caminho))
+    if db is not None:
+        if tenant is None:
+            raise ValueError("tenant_obrigatorio")
+        return gravar_dias(db, tenant, dias)
+
+    url = get_settings().migration_database_url
+    if not url:
+        raise RuntimeError("MIGRATION_DATABASE_URL não configurada")
+    engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
+    try:
+        with Session(engine) as sessao, sessao.begin():
+            alvo = tenant
+            if alvo is None:
+                tenants = sessao.execute(text("SELECT id FROM inquilinos")).scalars().all()
+                if len(tenants) != 1:
+                    raise ValueError("tenant_obrigatorio")
+                alvo = tenants[0]
+            return gravar_dias(sessao, alvo, dias)
+    finally:
+        engine.dispose()
