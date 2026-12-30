@@ -554,7 +554,7 @@ export function BaseCorretoresPage() {
                     // Linha sob o nome (só CSS); as colunas completas ficam depois das seguradoras.
                     const resumo = [docFmt, cidadeFmt, corretora.susep && `SUSEP ${corretora.susep}`]
                       .filter(Boolean)
-                      .join(' · ');
+                      .join('\n');
 
                     return (
                       <tr

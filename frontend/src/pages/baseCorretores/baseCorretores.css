@@ -9,12 +9,9 @@
 .base-nova .col-acoes .row-actions { gap: 16px !important; }
 
 /* Pendências: lado a lado, como no Início */
-.base-nova .peca-decisoes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  margin-bottom: 16px;
-}
-.base-nova .peca-decisoes-topo { grid-column: 1 / -1; }
+.base-nova .peca-decisoes { display: flex; flex-wrap: wrap; margin-bottom: 16px; }
+.base-nova .peca-decisoes-topo { flex: 1 0 100%; }
+.base-nova .peca-decisoes > .peca-decisao { flex: 1 1 280px; }
 .base-nova .peca-decisao-dentro { height: 100%; }
 
 .base-filtro-botao { display: none; }
@@ -26,13 +23,14 @@
   content: attr(data-resumo) / '';
   display: block;
   margin-top: 3px;
+  white-space: pre-line;
   font-size: 12px;
   line-height: 1.35;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 .base-nova .base-matrix-table thead th.base-seg-th { min-width: 110px; width: 110px; }
-.base-nova .base-matrix-table tbody td.base-seg-td { padding-inline: 4px; }
+.base-nova .base-matrix-table tbody td.base-seg-td { min-width: 110px; width: 110px; padding-inline: 4px; }
 .base-nova .base-seg-logo-large { width: 92px; }
 .base-nova .base-seg-logo-large img { max-width: 76px; }
 .base-nova .base-chip-pill { white-space: normal; text-align: center; line-height: 1.2; }
@@ -45,7 +43,9 @@
   .base-nova .base-filter-select { flex: 1 1 100%; max-width: none; }
   .base-nova .revisao-actions-cell > .btn { flex: 1 1 100%; }
   .base-nova .revisao-actions-cell > .btn-ghost { margin: 8px 0 0; }
-  .base-nova .col-acoes .row-actions > .btn { flex: 1; }
+  .base-nova .data-table td.col-acoes { position: static; width: auto; min-width: 0; padding-inline: 0; border-left: 0; box-shadow: none; background: none; }
+  .base-nova .col-acoes .row-actions { display: flex; width: 100%; }
+  .base-nova .col-acoes .row-actions > .btn { flex: 1; justify-content: center; }
 
   .base-filtro-botao { display: inline-flex; justify-content: center; }
   .base-nova .base-situacoes-bar:not([data-aberto]) { display: none; }
@@ -67,6 +67,7 @@
   .base-nova .base-matrix-table tbody .base-col-corretora {
     grid-column: 1 / -1;
     position: static;
+    width: auto;
     min-width: 0;
     max-width: none;
     padding: 0;
