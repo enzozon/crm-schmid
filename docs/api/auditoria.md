@@ -117,7 +117,7 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 
 ## Regras de negócio
 
-A consulta é restrita ao gestor e retorna 50 registros por página (mais recentes primeiro). Datas sem horário são interpretadas em America/Sao_Paulo. Usuário ou pedido removido retorna os respectivos campos como `null`.
+A consulta é restrita ao gestor e retorna 50 registros por página (mais recentes primeiro). Datas sem horário são interpretadas em America/Sao_Paulo. Em `GET /auditoria/pottencial`, usuário removido vem com `usuario_nome` nulo e pedido removido, com `razao_social` nula; o identificador do registro histórico pode permanecer.
 
 Specs do módulo.
 
