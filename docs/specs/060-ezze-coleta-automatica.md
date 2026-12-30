@@ -52,7 +52,7 @@ Trazer para o CRM a produção da Ezze (apólices, endossos e parcelas, por corr
 14. **Não foi encontrado total no portal** para conferir a soma. O widget `CorretorWidget/obter-premio` não apareceu no login da prova. Enquanto não houver, a tela diz "sem total do portal para conferir".
 15. A rodada só é gravada se: todas as corretoras responderam (lista ou vazio); cada lista trouxe todas as páginas, ou partes que cobrem o período sem buraco nem sobreposição (salvo `listas_cortadas`), sem apólice repetida entre páginas (o portal conta linhas por endosso e mostra cada apólice uma vez: página vazia só é aceita no fim, depois de uma com apólice); toda apólice nova tem as quatro respostas; valores e datas são legíveis. Falhou um item: não grava nada da rodada e avisa. O teto da regra 7 é o único corte aceito, e a rodada fica marcada "incompleta".
 16. Soma das parcelas diferente do `ValorTotal` do endosso é registrada como "diverge" e mostrada. Não recusa a rodada até a parte 1 provar a relação entre os dois.
-17. **Mês aberto:** mês corrente e, até o 5º dia útil, o anterior. **Mês fechado:** os demais. Mudança vinda depois do fechamento é gravada, mas o número fechado não muda: a diferença aparece à parte, como ajuste. Atual é a versão mais recente de cada apólice inteira, e cada endosso conta no mês da sua emissão. Fechado é a última versão de cada apólice até a coleta que fecha o mês: a última `ok` que cobre o mês inteiro, feita depois do último dia dele e até o 5º dia útil seguinte (São Paulo); sem ela, a primeira `ok` posterior que também o cobre inteiro, marcada "fechado depois do prazo". `incompleta` e `falha` não fecham; sem coleta que feche, fechado e ajuste são nulos. Endosso antigo trazido pelo rodízio entra no atual e no ajuste. O ajuste compara números, não linhas, e a corretora é a da versão atual, também no fechado.
+17. **Mês aberto:** mês corrente e, até o 5º dia útil, o anterior. **Mês fechado:** os demais. Mudança vinda depois do fechamento é gravada, mas o número fechado não muda: a diferença aparece à parte, como ajuste. Atual é a versão mais recente de cada apólice inteira, e cada endosso conta no mês da sua emissão. Fechado é a última versão de cada apólice até a coleta que fecha o mês: a última `ok` que cobre o mês inteiro, feita depois do último dia dele e até o 5º dia útil seguinte (São Paulo); sem ela, a primeira `ok` posterior que também o cobre inteiro, marcada "fechado depois do prazo". `incompleta` e `falha` não fecham; sem coleta que feche, fechado e ajuste são nulos. Endosso antigo trazido pelo rodízio entra no atual e no ajuste. O ajuste compara números, não linhas, e a corretora é a da versão atual, também no fechado. O ramo do fechado é o da coleta que fechou o mês.
 18. **Nada é sobrescrito.** Cada mudança é uma linha nova com a coleta que a viu; vale a mais recente. Apólice que sumiu da lista não é apagada: fica marcada e vai para conferência.
 19. Os números da Ezze **não entram em Metas** nem em comissão sem o sim do Enzo.
 
@@ -84,6 +84,34 @@ Migração: nova, no próximo número livre na hora de implementar; inclui `ezze
 |---|---|---|---|---|---|
 | GET | `/producao/ezze` | gestor | ano | totais por mês e por corretora, ajustes, data e situação da coleta | 403 |
 | GET | `/producao/ezze/apolices` | gestor | mês, corretora, página | apólices com endossos e parcelas | 403 |
+
+## Dois portais: Cotador Auto e Portal do Corretor (#664)
+Parte das apólices de 2026 só existe no Cotador Auto, e o gravador só aceita o pacote do Portal. Regras aprovadas pelo Enzo:
+
+1. **Casar por número de apólice.** Nos dois: vale o valor do Cotador, que já é líquido (sem IOF e sem juros). Só em um: vale o que ele diz. A origem fica marcada: `cotador`, `portal` ou `os_dois`.
+2. **Conta emitida.** Cancelada no Cotador não soma, nem quando o Portal a tem. Outra situação também não soma e é contada em "situação a conferir".
+3. **Apólices fora:** lista explícita (`--fora NUM=motivo`), guardada com o motivo e contada. A exclusão continua valendo nas gravações seguintes, sem repetir o parâmetro.
+4. **Boleto longo:** só do Portal, forma "FICHA DE COMPENSAÇÃO" e mais de 5 parcelas num mesmo endosso: o valor inclui juros. Não há fator para tirá-los: fica "a conferir", em linha própria do mês, **fora do total**.
+
+Como a junção conta:
+- A apólice que está no Cotador entra inteira, uma vez, no mês da emissão do Cotador e na produção, qualquer que seja o ramo no Portal. Os endossos do Portal deixam de somar no líquido; o "Valor no portal (com IOF)" deles vai para o mesmo mês, e é zero na apólice que só está no Cotador.
+- Corretora: a do Portal (ligada pelo código); sem ela, a do Cotador. O código do Cotador **não é** o do Portal: a ligação é pelo nome normalizado, igual ao do cadastro, à razão social ou ao apelido já aprovado da Ezze. Nenhum ou mais de um corretor: fica sem vínculo, com o código, e é contada.
+- Corretora fixada (`--corretora-do-cotador NUM=motivo`): na apólice que está nos dois vale a do Cotador, mesmo sem vínculo (nunca volta para a do Portal); guardada como o `--fora`, vale nas gravações seguintes, e número que não está nos dois é contado como não encontrado. O ensaio conta também, nas apólices dos dois portais, valor, mês (o do primeiro endosso) e corretora (só com vínculo dos dois lados) diferentes, sem número nem nome.
+- Em `diferencas_os_dois.valor`, o ensaio compara apenas líquidos conhecidos nos dois portais. Ramo sem cálculo de líquido no Portal e boleto longo contam uma vez por apólice em `diferencas_os_dois.nao_comparaveis.apolices`. As comparações de mês e corretora continuam independentes do valor.
+- Mês fechado (regra 17): vale o que o CRM sabia na coleta que fechou o mês. Cotador ou exclusão gravados depois aparecem como ajuste.
+
+**Comando:** `ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]... [--corretora-do-cotador NUM=motivo]... [--dry-run]`. O arquivo é `{numero_proposta: {apolice, codigo, nome, emissao, situacao, valor, endosso}}`, com `emissao` em `AAAA-MM-DD` e `valor` em texto decimal. Uma transação, com a mesma trava por tenant do `ezze-gravar`. Só entra versão nova do que mudou: o mesmo arquivo de novo não grava nada. Linha com endosso (`endosso` vem do robô como verdadeiro/falso e verdadeiro não entra; texto e número seguem aceitos, entrando vazio ou zero) ou sem apólice não entra e é contada. Mesmo número em duas propostas: vale a emitida; duas emitidas recusam o arquivo. A saída, também no ensaio, traz contagens e o total por origem, sem nome nem número de apólice.
+
+**Modelo** (migração 0130; RLS forçada, `crm_app` só lê e só o gestor do tenant, nada é apagado; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`):
+
+| Tabela | Campos | Observação |
+|---|---|---|
+| `ezze_cotador_leituras` | id, gravada_em, contagens | uma por gravação que mudou algo |
+| `ezze_cotador_apolices` | numero, leitura_id, emissao, situacao, valor_centavos, corretor_codigo, corretor_id | vale a versão da leitura mais recente; nome e número da proposta não são guardados |
+| `ezze_fora` | numero, leitura_id, motivo | vale a mais recente |
+| `ezze_corretora_cotador` | numero, leitura_id, motivo | vale a mais recente |
+
+**Rotas afetadas:** `GET /producao/ezze` e `GET /producao/ezze/apolices` passam a usar a junção. O mês ganha a linha `boleto_a_conferir` e as contagens `apolices_fora`, `canceladas_cotador` e `situacao_cotador_a_conferir`; a apólice ganha `origem`, `grupo`, `cotador` e `fora_motivo`, e os campos que só o Portal tem ficam nulos na que só está no Cotador.
 
 ## Telas
 - **Produção → Ezze:** mês e ano, por corretora, com a data dos dados e o aviso "sem total do portal". Vazio: "nenhuma coleta ainda". Erro: último dado mantido, com o motivo. Os rótulos de valor são **"Líquido"** e **"Valor no portal (com IOF)"**; transporte e pessoas/habitacional aparecem à parte no mês, fora da produção. Não soma com outras seguradoras (spec 050).
