@@ -277,6 +277,7 @@ export function CadastrosPedidosPage() {
           </div>
         ) : null}
 
+        {(!erro || loading) && (
         <div className="table-wrap cad-pedidos-lista">
           {!loading && !erro && itens.length > 0 && (
             <h2 className="cad-secao-titulo">{total} {total === 1 ? 'cadastro encontrado' : 'cadastros encontrados'}</h2>
@@ -377,6 +378,7 @@ export function CadastrosPedidosPage() {
             </>
           )}
         </div>
+        )}
       </div>
     </AppShell>
   );

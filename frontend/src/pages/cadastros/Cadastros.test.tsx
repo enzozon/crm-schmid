@@ -2350,6 +2350,11 @@ describe('Cadastros — descarte da marca "já cadastrado" (#550)', () => {
 });
 
 describe('Cadastros — ajustes da tela aprovada (#127)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   const regras = (consulta: string) => readFileSync('src/pages/cadastros/proposta.css', 'utf8').split('@media ').filter((bloco) => bloco.startsWith(consulta)).join('');
 
   it('mostra o rótulo da busca de pedidos', async () => {
@@ -2389,5 +2394,16 @@ describe('Cadastros — ajustes da tela aprovada (#127)', () => {
     const computador = regras('(min-width: 821px)');
     expect(computador).toMatch(/\.cad-indicadores \{[^}]*grid-template-columns: auto/);
     expect(computador).toMatch(/\.cad-decisoes \.peca-decisao-dentro \{[^}]*display: grid/);
+  });
+
+  it('não exibe estado vazio quando a lista de pedidos falha', async () => {
+    mockApi({ papel: 'gestor' });
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: RequestInfo | URL, init?: RequestInit) => (
+      String(url).includes('/cadastros/pares?') ? Promise.resolve(new Response('{}', { status: 500 })) : original(url, init))));
+    window.history.replaceState(null, '', '/cadastros/pedidos');
+    render(<App />);
+    expect(await screen.findByText('Não foi possível carregar os pedidos.')).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum pedido encontrado')).not.toBeInTheDocument();
   });
 });

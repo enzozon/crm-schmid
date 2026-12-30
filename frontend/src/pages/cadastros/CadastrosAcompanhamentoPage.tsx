@@ -708,7 +708,7 @@ export function CadastrosAcompanhamentoPage() {
             </p>
           </header>
           <CadastrosSubnav />
-          {podeEditar && (
+          {podeEditar && !erro && (
             <ListaJaCadastrados
               itens={jaCadastrados}
               filtrado={Boolean(filtros.ja_cadastrado)}
@@ -816,7 +816,7 @@ export function CadastrosAcompanhamentoPage() {
                 }}>Limpar filtros</button>
               )}
             </div>
-            {dados && (
+            {dados && !erro && (
               <div className="acomp-legenda">
                 <div className="acomp-legenda-itens" role="group" aria-label="Legenda de status (clique para filtrar)">
                   <span className="acomp-legenda-titulo">Legenda:</span>
