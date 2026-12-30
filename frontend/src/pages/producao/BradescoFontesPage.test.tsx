@@ -275,6 +275,36 @@ describe('BradescoFontesPage (/producao/bradesco/fontes)', () => {
     );
   });
 
+  it('parcela retirada negativa entra somando, para a conta fechar', async () => {
+    window.history.replaceState(null, '', '/producao/bradesco/fontes?mes=2026-11-01');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/producao/bradesco/fontes')) {
+        return jsonResponse({
+          ...NOVEMBRO_INTEIRO,
+          consulta: {
+            ...NOVEMBRO_INTEIRO.consulta,
+            soma_crua: '576.00',
+            frota: '300.00',
+            endosso: '-50.00',
+            corretoras_fora: '16.00',
+            total: '310.00',
+          },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    const fora = await screen.findByRole('region', { name: 'O que a Consulta deixou de fora' });
+    expect(fora).toHaveTextContent(/Frota.*− R\$\s300,00/);
+    expect(fora).toHaveTextContent(/apólice\+ R\$\s50,00/);
+    expect(fora).toHaveTextContent(/gestão− R\$\s16,00/);
+    expect(fora).toHaveTextContent(/Valor da ConsultaR\$\s310,00/);
+  });
+
   it('parcial: exibe aviso com primeiro dia lido e motivo período diferente nas diferenças', async () => {
     window.history.replaceState(null, '', '/producao/bradesco/fontes?mes=2026-07-01');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

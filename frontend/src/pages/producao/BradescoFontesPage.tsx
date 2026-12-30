@@ -114,6 +114,13 @@ function formatarDiferenca(centavos: number): string {
   return `${centavos > 0 ? '+ ' : ''}${formatarReais(centavos)}`;
 }
 
+// parcela retirada do total: se ela for negativa, retirar soma
+function formatarRetirada(centavos: number | null): string {
+  return centavos === null
+    ? '—'
+    : `${centavos < 0 ? '+' : '−'} ${formatarReais(Math.abs(centavos))}`;
+}
+
 function foraDaJanela180Dias(mesIso: string): boolean {
   const partes = parsePartesMes(mesIso);
   if (!partes) return false;
@@ -488,31 +495,21 @@ export function BradescoFontesPage() {
                       Frota
                       <small>itens já somados na linha da frota</small>
                     </dt>
-                    <dd>
-                      {frotaCentavos === null
-                        ? '—'
-                        : `− ${formatarReais(Math.abs(frotaCentavos))}`}
-                    </dd>
+                    <dd>{formatarRetirada(frotaCentavos)}</dd>
                   </div>
                   <div>
                     <dt>
                       Endosso
                       <small>alterações de apólice</small>
                     </dt>
-                    <dd>
-                      {endossoCentavos === null
-                        ? '—'
-                        : `− ${formatarReais(Math.abs(endossoCentavos))}`}
-                    </dd>
+                    <dd>{formatarRetirada(endossoCentavos)}</dd>
                   </div>
                   <div>
                     <dt>
                       Corretoras fora
                       <small>lista definida pela gestão</small>
                     </dt>
-                    <dd>
-                      {foraCentavos === null ? '—' : `− ${formatarReais(Math.abs(foraCentavos))}`}
-                    </dd>
+                    <dd>{formatarRetirada(foraCentavos)}</dd>
                   </div>
                   <div className="total">
                     <dt>Valor da Consulta</dt>
