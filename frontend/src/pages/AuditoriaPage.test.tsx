@@ -316,6 +316,8 @@ describe('AuditoriaPage (/auditoria)', () => {
       'true',
     );
 
+    // a lista de usuários chega em outra resposta; sem a opção, a troca não tem efeito
+    await screen.findByRole('option', { name: /Bruno Comercial/ });
     fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-11-01' } });
     fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-12-03' } });
     fireEvent.change(screen.getByLabelText('Usuário'), { target: { value: 'u-com' } });

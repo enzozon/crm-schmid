@@ -6,6 +6,7 @@ Create Date: 2026-12-30
 
 - auditoria_pottencial_listar(...): leitura das linhas 'abrir_pottencial' de auditoria_cadastro,
   só para gestor e só do inquilino da sessão. Não devolve dado pessoal do sócio.
+- Índice parcial para o período e a ordem da consulta.
 - Usuário ou pedido apagado não esconde a linha (nome/razão social nulos).
 """
 
@@ -52,7 +53,15 @@ $$;
 """
 
 
+INDICE = """
+CREATE INDEX auditoria_cadastro_pottencial
+    ON public.auditoria_cadastro (tenant_id, em DESC, id DESC)
+ WHERE acao = 'abrir_pottencial'
+"""
+
+
 def upgrade() -> None:
+    op.execute(INDICE)
     op.execute(LISTAR)
     op.execute(f"REVOKE EXECUTE ON FUNCTION {ASSINATURA} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION {ASSINATURA} TO crm_app")
@@ -60,3 +69,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute(f"DROP FUNCTION {ASSINATURA}")
+    op.execute("DROP INDEX public.auditoria_cadastro_pottencial")
