@@ -601,13 +601,13 @@ def _arquivos_dias(tmp_path: Path) -> list[Path]:
     return sorted(pasta.glob("dias-*.json")) if pasta.exists() else []
 
 
-def test_dias_lidos_no_fim_da_sessao_ontem_primeiro_max_10(
+def test_dias_lidos_no_fim_da_sessao_na_ordem_do_pedido_max_10(
     rodar: Any, portal: PortalFalso, tmp_path: Path
 ) -> None:
     portal.logado = False
     ontem = ultimo_dia()
-    # 12 dias: deve ler apenas os 10 mais recentes, do mais novo para o mais antigo.
-    pedir = [ontem - timedelta(days=i) for i in range(12)]
+    # Um dia antigo prioritário entra antes dos demais, sem gastar uma vaga com duplicatas.
+    pedir = [ontem - timedelta(days=i) for i in (11, 0, 0, *range(1, 11))]
     portal.dias[ontem.isoformat()] = {
         "vendas_novas": Decimal("100.00"),
         "premio_emitido": Decimal("1000.00"),
@@ -620,7 +620,7 @@ def test_dias_lidos_no_fim_da_sessao_ontem_primeiro_max_10(
         "cancelamentos_qtd": 0,
     }
     saida = rodar(PRINCIPAIS, "--pode-entrar", "--dias", ",".join(d.isoformat() for d in pedir))
-    esperados = [d.isoformat() for d in pedir[:10]]
+    esperados = [d.isoformat() for d in list(dict.fromkeys(pedir))[:10]]
     assert saida["codigo"] == "ok"
     assert saida["dias"] == esperados
     assert saida["dias_perdidos"] == {}

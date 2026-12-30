@@ -294,6 +294,24 @@ def test_preserva_dias_ja_lidos_e_reavalia_em_nova_coleta(
         assert sfy.dias_faltantes(db, time_a.tenant, limite) == []
 
 
+def test_csv_alterado_tem_vez_antes_de_dias_nao_lidos_e_divergentes(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    dia_alterado, divergente = NOV.replace(day=3), NOV.replace(day=30)
+    _postar_mes(time_a, (_venda("900001", "03/11/2026"),), idade=60)
+    with Session(owner_engine) as db, db.begin():
+        sfy.gravar_dias(
+            db,
+            time_a.tenant,
+            {dia_alterado: _zero_dia(), divergente: _zero_dia() | {"renovacoes": "1"}},
+        )
+    _postar_mes(time_a, (_venda("900002", "03/11/2026"),), idade=30)
+    with Session(owner_engine) as db, db.begin():
+        ordem = sfy.dias_faltantes(db, time_a.tenant, {NOV: divergente})
+    assert ordem[:10] == [dia_alterado, *(NOV.replace(day=d) for d in range(29, 20, -1))]
+    assert ordem[-1] == divergente
+
+
 def test_gravar_arquivo_json_ignora_sem_segunda_fonte_e_repete_igual(
     time_a: Time, owner_engine: Engine, tmp_path: Path
 ) -> None:

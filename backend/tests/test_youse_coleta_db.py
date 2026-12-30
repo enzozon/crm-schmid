@@ -1273,7 +1273,7 @@ def test_mes_fechado_na_janela_pede_dias_com_csv_guardado(
 
 
 @pytest.mark.navegador
-def test_fluxo_completo_no_portal_simulado_e_reles_dia_alterado(
+def test_fluxo_completo_prioriza_dias_sem_leitura_antes_de_divergente(
     rodar: Any,
     chrome: str,
     portal: PortalFalso,
@@ -1293,7 +1293,7 @@ def test_fluxo_completo_no_portal_simulado_e_reles_dia_alterado(
     monkeypatch.setattr(gravador, "COMANDO", _em_outro_processo(chrome, portal, tmp_path))
     monkeypatch.setattr(gravador, "PASTA", tmp_path / ".local/state/crm/youse-coleta")
     alvo = ultimo_dia()
-    # Simula mudança no indicador entre a leitura do mês e a do dia.
+    # A primeira leitura diária diverge do CSV.
     portal.dias[alvo.isoformat()] = {
         "vendas_novas": 0,
         "premio_emitido": 123,
@@ -1311,19 +1311,19 @@ def test_fluxo_completo_no_portal_simulado_e_reles_dia_alterado(
     detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={CORRENTE}").json()
     assert [d["dia"] for d in detalhe["diferencas"] if d["tipo"] == "dia"] == [alvo.isoformat()]
 
-    # Na rodada seguinte, corrige o portal: os 9 dias já conferidos não são relidos, mas `alvo` é.
+    # Na rodada seguinte, há mais de 10 dias sem leitura. A divergência espera.
     portal.consultas_dias.clear()
     portal.dias[alvo.isoformat()]["premio_emitido"] = 0
     outro_dia(owner_engine)
     codigo, saida = rodar()
     assert codigo == 0
-    assert alvo.isoformat() in portal.consultas_dias
+    assert alvo.isoformat() not in portal.consultas_dias
     # Os 9 dias conferidos da 1ª rodada ficam fora da lista.
     ja_conferidos = {(alvo - timedelta(days=i)).isoformat() for i in range(1, 10)}
     assert ja_conferidos.isdisjoint(portal.consultas_dias)
     assert len(portal.consultas_dias) <= 10
     detalhe2 = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={CORRENTE}").json()
-    assert [d for d in detalhe2["diferencas"] if d["dia"] == alvo.isoformat()] == []
+    assert [d["dia"] for d in detalhe2["diferencas"] if d["tipo"] == "dia"] == [alvo.isoformat()]
     assert [s for _, s in situacoes(owner_engine)] == ["ativo", "ativo"]
     assert ANTERIOR != CORRENTE
 
