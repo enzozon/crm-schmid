@@ -333,6 +333,9 @@ export function AlertasPage() {
     setSituacao('aberto');
     setTipo(novo.tipo ?? '');
     setUrgencia(novo.urgencia ?? '');
+    // O número do atalho é da carteira toda: mês e responsável não podem continuar recortando a lista.
+    setMes('');
+    setResponsavel('');
     setPagina(1);
     focarLista();
   };
@@ -364,7 +367,8 @@ export function AlertasPage() {
     : [];
 
   const decisoes: ItemDecisao[] = [];
-  const tipoAtivo = (alvo: TipoAlerta) => situacao === 'aberto' && tipo === alvo && !urgencia;
+  const semRecorte = situacao === 'aberto' && !mes && !responsavel;
+  const tipoAtivo = (alvo: TipoAlerta) => semRecorte && tipo === alvo && !urgencia;
 
   const adicionarGrupo = (
     id: string,
@@ -420,7 +424,7 @@ export function AlertasPage() {
   };
 
   if (resumo && urgentes > 0) {
-    const filtrandoUrgentes = situacao === 'aberto' && urgencia === 'alta' && !tipo;
+    const filtrandoUrgentes = semRecorte && urgencia === 'alta' && !tipo;
     decisoes.push({
       id: 'urgentes',
       titulo: plural(urgentes, 'alerta urgente', 'alertas urgentes'),

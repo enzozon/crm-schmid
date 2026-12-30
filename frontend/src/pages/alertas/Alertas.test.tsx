@@ -242,6 +242,23 @@ describe('Alertas comerciais (spec 018)', () => {
     });
   });
 
+  it('atalho tira mês e responsável, para a lista bater com o número do botão', async () => {
+    const spy = abrir({ papel: 'gestor', resumo: { por_tipo: { parada: 2 }, urgencia_alta: 0 } });
+    await screen.findByRole('option', { name: 'Comercial Teste' });
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'parada' } });
+    fireEvent.change(screen.getByLabelText('Competência'), { target: { value: '2027-03' } });
+    fireEvent.change(screen.getByLabelText('Responsável'), { target: { value: 'u-2' } });
+    await waitFor(() => expect(chamadasLista(spy).at(-1)).toContain('responsavel_id=u-2'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver paradas' }));
+    await waitFor(() => {
+      const params = new URL(chamadasLista(spy).at(-1)!, 'http://x').searchParams;
+      expect(params.get('tipo')).toBe('parada');
+      expect(params.get('competencia')).toBeNull();
+      expect(params.get('responsavel_id')).toBeNull();
+    });
+  });
+
   it('atalho de quedas com um único tipo ativo mantém botão único batendo com o total', async () => {
     const spy = abrir({
       papel: 'comercial',
