@@ -222,7 +222,7 @@ export function BarraValor({
         </div>
 
         {contam.length > 0 ? (
-          <ul className="peca-rosca-lista" onPointerLeave={() => setFoco(null)}>
+          <ul className="peca-rosca-lista" aria-hidden="true" onPointerLeave={() => setFoco(null)}>
             {contam.map((s, i) => (
               <li
                 key={s.id}
@@ -262,14 +262,16 @@ export function BarraValor({
               <th scope="col">{coluna}</th>
               <th scope="col">Situação</th>
               <th scope="col">Valor</th>
+              <th scope="col">Participação</th>
             </tr>
           </thead>
           <tbody>
-            {contam.map((s) => (
+            {contam.map((s, i) => (
               <tr key={s.id}>
-                <th scope="row">{s.nome}</th>
+                <th scope="row">{s.detalhe ? `${s.nome} (${s.detalhe})` : s.nome}</th>
                 <td>{s.rotuloTabela}</td>
                 <td>{s.texto}</td>
+                <td>{formatarPercentual(fatias[i]!.pct)}</td>
               </tr>
             ))}
           </tbody>

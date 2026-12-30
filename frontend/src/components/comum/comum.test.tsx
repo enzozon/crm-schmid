@@ -20,13 +20,13 @@ describe('peças comuns com dados que não são de seguradora', () => {
     );
     const linhas = within(screen.getByRole('table', { name: 'Horas por projeto' })).getAllByRole('row');
     expect(linhas.map((l) => l.textContent)).toEqual([
-      'ProjetoSituaçãoValor',
-      'Projeto AlfaEntregue3 h',
-      'Projeto BetaEm aberto1 h',
+      'ProjetoSituaçãoValorParticipação',
+      'Projeto AlfaEntregue3 h75,0%',
+      'Projeto BetaEm aberto1 h25,0%',
     ]);
     expect(container.querySelectorAll('.peca-rosca-caixa svg path')).toHaveLength(2);
-    expect(screen.getByText('75,0%')).toBeInTheDocument();
-    expect(screen.getByText('25,0%')).toBeInTheDocument();
+    expect(screen.getAllByText('75,0%')).toHaveLength(2);
+    expect(screen.getAllByText('25,0%')).toHaveLength(2);
   });
 
   it('fatia menor que 1% recebe piso visível na rosca e mantém percentual real escrito', () => {
@@ -44,8 +44,8 @@ describe('peças comuns com dados que não são de seguradora', () => {
     const fatias = calcularFatias([995, 5]);
     expect(fatias[1]!.fim - fatias[1]!.inicio).toBeGreaterThanOrEqual(8);
     expect(container.querySelectorAll('.peca-rosca-caixa svg path')).toHaveLength(2);
-    expect(screen.getByText('0,5%')).toBeInTheDocument();
-    expect(screen.getByText('99,5%')).toBeInTheDocument();
+    expect(screen.getAllByText('0,5%')).toHaveLength(2);
+    expect(screen.getAllByText('99,5%')).toHaveLength(2);
   });
 
   it('soma zero e itens negativos não quebram a rosca', () => {
@@ -77,7 +77,7 @@ describe('peças comuns com dados que não são de seguradora', () => {
     );
     expect(container.querySelectorAll('.peca-rosca-caixa svg circle')).toHaveLength(1);
     expect(container.querySelectorAll('.peca-rosca-caixa svg path')).toHaveLength(0);
-    expect(screen.getByText('100,0%')).toBeInTheDocument();
+    expect(screen.getAllByText('100,0%')).toHaveLength(2);
   });
 
   it('cinco ou mais itens mantêm todas as fatias positivas e somando 100%', () => {
