@@ -180,7 +180,7 @@ function PorCorretora({ mes, antes }: { mes: Mes; antes: Mes | undefined }) {
         <div>
           <h2 id="mapfre-ranking" className="mapfre-titulo">Por corretora</h2>
           <p className="mapfre-sub">
-            Da maior para a menor em {nomeMes(mes.mes)}; a participação é sobre o total do mês, sem os códigos ainda sem corretora.
+            Da maior para a menor em {nomeMes(mes.mes)}; a participação é sobre o total do mês, que inclui os códigos ainda sem corretora.
           </p>
         </div>
         {longa ? (
