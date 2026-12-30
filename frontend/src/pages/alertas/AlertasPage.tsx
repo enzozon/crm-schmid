@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { MotionConfig } from 'motion/react';
 import { ApiError, listResponsaveis } from '../../api/client';
 import { podeGerirCarteira, type ResponsavelOut } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
 import { IconAlert } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
+import { BarraValor, type ItemBarra } from '../../components/comum/BarraValor';
+import { Decisoes, type ItemDecisao } from '../../components/comum/Decisoes';
+import { Numero } from '../../components/comum/Numero';
 import {
   ACAO_LABEL,
   ACOES_ORDEM,
@@ -22,11 +26,12 @@ import {
   descreverVariacao,
   diasAte,
   formatarValorAlerta,
+  useResumoAlertas,
 } from '../../components/alertas/alertas';
-import '../../components/cadastros/cadastros.css';
+import '../../components/alertas/alertas.css';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
-import { formatarCompetencia } from '../../utils/producaoFormat';
+import { formatarCompetencia, formatarInteiro } from '../../utils/producaoFormat';
 import {
   POR_PAGINA,
   alterarSituacao,
@@ -49,6 +54,19 @@ export function podeAtuarEmAlertas(papel: string | undefined): boolean {
 }
 
 type Modo = 'tratado' | 'descartado';
+
+function plural(n: number, um: string, varios: string): string {
+  return `${formatarInteiro(n)} ${n === 1 ? um : varios}`;
+}
+
+function tipoEhPrioritario(tipo: TipoAlerta): boolean {
+  return tipo === 'parada' || tipo === 'renovacao_valor_alto' || tipo === 'sinistralidade_alta';
+}
+
+const ESTADOS_BARRA = [
+  { id: 'ruim', rotulo: 'Parada ou urgente' },
+  { id: 'espera', rotulo: 'Queda ou atenção' },
+] as const;
 
 function mensagemDeErro(error: unknown, campo: string): string {
   if (error instanceof ApiError) {
@@ -122,7 +140,7 @@ function TratarDialog({ alerta, modo, onClose, onSalvo }: TratarDialogProps) {
       }
     >
       <form id={`${campoId}-form`} onSubmit={enviar} noValidate>
-        <label htmlFor={campoId} className="cad-filtro-label">
+        <label htmlFor={campoId} className="alertas-filtro-label">
           {rotulo}
         </label>
         <select
@@ -157,12 +175,19 @@ function mesParaCompetencia(mes: string): string {
   return /^\d{4}-\d{2}$/.test(mes) ? `${mes}-01` : '';
 }
 
+function focarLista() {
+  const titulo = document.getElementById('alertas-lista-heading');
+  titulo?.focus({ preventScroll: true });
+  titulo?.closest('section')?.scrollIntoView?.({ block: 'start' });
+}
+
 export function AlertasPage() {
   useDocumentTitle('Alertas');
   const { user, clearSession } = useAuth();
   const { navigate } = useRouter();
   const gestao = podeGerirCarteira(user?.papel);
   const podeAtuar = podeAtuarEmAlertas(user?.papel);
+  const resumo = useResumoAlertas(Boolean(user));
 
   const [situacao, setSituacao] = useState<SituacaoAlerta | ''>('aberto');
   const [tipo, setTipo] = useState<TipoAlerta | ''>('');
@@ -287,321 +312,520 @@ export function AlertasPage() {
     setPagina(1);
   };
 
+  const aplicarAtalho = (novo: { tipo?: TipoAlerta | ''; urgencia?: UrgenciaAlerta | '' }) => {
+    setSituacao('aberto');
+    setTipo(novo.tipo ?? '');
+    setUrgencia(novo.urgencia ?? '');
+    setPagina(1);
+    focarLista();
+  };
+
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const inicio = total === 0 ? 0 : (pagina - 1) * POR_PAGINA + 1;
   const fim = Math.min(total, pagina * POR_PAGINA);
 
-  return (
-    <AppShell sectionTitle="Alertas" wide>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Alertas comerciais</h1>
-          <p className="page-desc">
-            Corretoras da carteira que pedem atenção: queda, parada e renovações.
-            {podeAtuar ? '' : ' Visão somente leitura.'}
-          </p>
-        </div>
-      </div>
+  const abertos = resumo?.abertos ?? 0;
+  const urgentes = resumo?.urgentes ?? 0;
+  const normais = Math.max(0, abertos - urgentes);
 
-      <AlertasSubnav />
+  const itensBarra: ItemBarra[] = resumo
+    ? TIPOS_ORDEM.flatMap((t) => {
+        const qtd = resumo.porTipo[t] ?? 0;
+        if (qtd <= 0) return [];
+        const prioritario = tipoEhPrioritario(t);
+        return [
+          {
+            id: t,
+            nome: TIPO_LABEL[t],
+            estado: prioritario ? 'ruim' : 'espera',
+            selo: prioritario ? 'Prioridade' : 'Atenção',
+            valor: qtd,
+            texto: plural(qtd, 'alerta', 'alertas'),
+          },
+        ];
+      })
+    : [];
 
-      <section className="cad-filtros" aria-label="Filtros">
-        <div className="cad-filtro">
-          <label htmlFor={situacaoId} className="cad-filtro-label">
-            Situação
-          </label>
-          <select
-            id={situacaoId}
-            className="select filter-select"
-            value={situacao}
-            onChange={(e) => {
-              setSituacao(e.target.value as SituacaoAlerta | '');
-              setPagina(1);
-            }}
-          >
-            <option value="">Todas</option>
-            {SITUACOES_ORDEM.map((s) => (
-              <option key={s} value={s}>
-                {SITUACAO_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </div>
+  const decisoes: ItemDecisao[] = [];
+  if (resumo && urgentes > 0) {
+    const filtrandoUrgentes = situacao === 'aberto' && urgencia === 'alta' && !tipo;
+    decisoes.push({
+      id: 'urgentes',
+      titulo: plural(urgentes, 'alerta urgente', 'alertas urgentes'),
+      texto: 'Corretoras paradas ou renovações de valor alto para priorizar agora.',
+      acoes: (
+        <button
+          type="button"
+          className={filtrandoUrgentes ? 'btn btn-secondary' : 'btn btn-primary'}
+          onClick={() => aplicarAtalho({ urgencia: filtrandoUrgentes ? '' : 'alta' })}
+        >
+          {filtrandoUrgentes ? 'Mostrando urgentes' : 'Filtrar urgentes'}
+        </button>
+      ),
+    });
+  }
+  if (resumo) {
+    const paradas = resumo.porTipo.parada ?? 0;
+    const quedaMes = resumo.porTipo.queda_mes_ano_anterior ?? 0;
+    const quedaAno = resumo.porTipo.queda_acumulado_ano ?? 0;
+    const quedas = quedaMes + quedaAno;
+    const renovacoesOutras =
+      (resumo.porTipo.renovacao_baixa_auto ?? 0) +
+      (resumo.porTipo.renovacao_baixa_re ?? 0) +
+      (resumo.porTipo.sinistralidade_alta ?? 0);
 
-        <div className="cad-filtro">
-          <label htmlFor={tipoId} className="cad-filtro-label">
-            Tipo
-          </label>
-          <select
-            id={tipoId}
-            className="select filter-select"
-            value={tipo}
-            onChange={(e) => {
-              setTipo(e.target.value as TipoAlerta | '');
-              setPagina(1);
-            }}
-          >
-            <option value="">Todos</option>
-            {TIPOS_ORDEM.map((t) => (
-              <option key={t} value={t}>
-                {TIPO_LABEL[t]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="cad-filtro">
-          <label htmlFor={urgenciaId} className="cad-filtro-label">
-            Urgência
-          </label>
-          <select
-            id={urgenciaId}
-            className="select filter-select"
-            value={urgencia}
-            onChange={(e) => {
-              setUrgencia(e.target.value as UrgenciaAlerta | '');
-              setPagina(1);
-            }}
-          >
-            <option value="">Todas</option>
-            <option value="alta">Alta</option>
-            <option value="normal">Normal</option>
-          </select>
-        </div>
-
-        <div className="cad-filtro">
-          <label htmlFor={mesId} className="cad-filtro-label">
-            Competência
-          </label>
-          <input
-            id={mesId}
-            type="month"
-            className="input cad-data"
-            value={mes}
-            onChange={(e) => {
-              setMes(e.target.value);
-              setPagina(1);
-            }}
-          />
-        </div>
-
-        {gestao ? (
-          <div className="cad-filtro">
-            <label htmlFor={responsavelId} className="cad-filtro-label">
-              Responsável
-            </label>
-            <select
-              id={responsavelId}
-              className="select filter-select"
-              value={responsavel}
-              onChange={(e) => {
-                setResponsavel(e.target.value);
-                setPagina(1);
-              }}
-            >
-              <option value="">Todos</option>
-              {responsaveis.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.nome}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-
-        {temFiltro ? (
-          <button type="button" className="btn btn-ghost btn-sm cad-limpar" onClick={limpar}>
-            Limpar filtros
-          </button>
-        ) : null}
-      </section>
-
-      {erro ? (
-        <div className="alert alert-error" role="alert">
-          {IconAlert}
-          <span style={{ flex: 1 }}>{erro}</span>
+    if (paradas > 0) {
+      const filtrandoParadas = situacao === 'aberto' && tipo === 'parada';
+      decisoes.push({
+        id: 'paradas',
+        titulo: plural(paradas, 'corretora parada', 'corretoras paradas'),
+        texto: 'Sem produção na janela configurada.',
+        acoes: (
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setReloadKey((k) => k + 1)}
-            disabled={loading}
+            className="btn btn-secondary"
+            onClick={() => aplicarAtalho({ tipo: filtrandoParadas ? '' : 'parada' })}
           >
-            {loading ? 'Tentando…' : 'Tentar novamente'}
+            {filtrandoParadas ? 'Mostrando paradas' : 'Ver paradas'}
           </button>
-        </div>
-      ) : null}
+        ),
+      });
+    }
 
-      {erroAcao ? (
-        <div className="alert alert-error" role="alert">
-          {IconAlert}
-          <span style={{ flex: 1 }}>{erroAcao}</span>
-        </div>
-      ) : null}
+    if (quedas > 0) {
+      const tipoQueda: TipoAlerta = quedaMes >= quedaAno ? 'queda_mes_ano_anterior' : 'queda_acumulado_ano';
+      const filtrandoQueda = situacao === 'aberto' && (tipo === 'queda_mes_ano_anterior' || tipo === 'queda_acumulado_ano');
+      decisoes.push({
+        id: 'quedas',
+        titulo: plural(quedas, 'queda de produção', 'quedas de produção'),
+        texto: 'Produção abaixo do mesmo mês do ano anterior ou do acumulado do ano.',
+        acoes: (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => aplicarAtalho({ tipo: filtrandoQueda ? '' : tipoQueda })}
+          >
+            {filtrandoQueda ? 'Mostrando quedas' : 'Ver quedas'}
+          </button>
+        ),
+      });
+    }
 
-      <div className="table-wrap">
-        {loading ? (
-          <div className="empty-state" role="status" aria-live="polite">
-            <p className="empty-desc">Carregando alertas…</p>
+    if (renovacoesOutras > 0) {
+      const tipoRenov =
+        (['renovacao_baixa_auto', 'renovacao_baixa_re', 'sinistralidade_alta'] as const).find(
+          (t) => (resumo.porTipo[t] ?? 0) > 0,
+        ) ?? 'renovacao_baixa_auto';
+      const filtrandoRenov = situacao === 'aberto' && tipo === tipoRenov;
+      decisoes.push({
+        id: 'renovacoes',
+        titulo: plural(renovacoesOutras, 'renovação baixa ou sinistralidade', 'renovações baixas ou sinistralidade'),
+        texto: 'Índices de carteira fora do limiar configurado.',
+        acoes: (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => aplicarAtalho({ tipo: filtrandoRenov ? '' : tipoRenov })}
+          >
+            {filtrandoRenov ? 'Mostrando índices' : 'Ver índices'}
+          </button>
+        ),
+      });
+    }
+  }
+
+  const subtituloLista =
+    total > 0
+      ? `${inicio}–${fim} de ${total} · situação: ${situacao ? SITUACAO_LABEL[situacao] : 'Todas'}`
+      : `Situação: ${situacao ? SITUACAO_LABEL[situacao] : 'Todas'}`;
+
+  return (
+    <AppShell sectionTitle="Alertas" wide>
+      <MotionConfig reducedMotion="user">
+        <div className="alertas-pagina">
+          <div className="page-header">
+            <div>
+              <h1 className="page-title">Alertas comerciais</h1>
+              <p className="page-desc">
+                Corretoras da carteira que pedem atenção: queda, parada e renovações.
+                {podeAtuar ? '' : ' Visão somente leitura.'}
+              </p>
+            </div>
           </div>
-        ) : itens.length === 0 ? (
-          <div className="empty-state">
-            <h2 className="empty-title">
-              {temFiltro ? 'Nenhum alerta encontrado' : 'Nenhum alerta na sua carteira'}
-            </h2>
-            {temFiltro ? (
-              <>
-                <p className="empty-desc">Ajuste os filtros.</p>
-                <button type="button" className="btn btn-secondary" onClick={limpar}>
+
+          <AlertasSubnav />
+
+          {resumo ? (
+            <div className="alertas-topo">
+              <section className="alertas-resumo" aria-label="Resumo dos alertas abertos">
+                <h2>Alertas abertos</h2>
+                <Numero texto={formatarInteiro(abertos)} />
+                <p className="alertas-frase">
+                  {abertos === 0
+                    ? 'Nenhum alerta aberto na carteira no momento.'
+                    : `${urgentes === 1 ? '1 urgente' : `${formatarInteiro(urgentes)} urgentes`} · ${
+                        normais === 1 ? '1 normal' : `${formatarInteiro(normais)} normais`
+                      } aguardando análise`}
+                </p>
+                {abertos > 0 ? (
+                  <BarraValor
+                    titulo="Alertas abertos por tipo"
+                    coluna="Tipo"
+                    estados={ESTADOS_BARRA}
+                    itens={itensBarra}
+                    centro={{
+                      valor: plural(abertos, 'alerta', 'alertas'),
+                      rotulo: abertos === 1 ? 'aberto' : 'abertos',
+                    }}
+                  />
+                ) : null}
+              </section>
+
+              <Decisoes
+                rotulo="O que pede ação"
+                titulo={
+                  decisoes.length > 0
+                    ? plural(decisoes.length, 'frente para agir', 'frentes para agir')
+                    : 'Tudo em dia'
+                }
+                vazio="Nenhum alerta aberto na carteira. Use os filtros abaixo para consultar vistos, tratados ou descartados."
+                itens={decisoes}
+              />
+            </div>
+          ) : null}
+
+          <section className="surface-card alertas-filtros" aria-label="Filtros">
+            <div className="alertas-filtros-grid">
+              <div className="alertas-filtro">
+                <label htmlFor={situacaoId} className="alertas-filtro-label">
+                  Situação
+                </label>
+                <select
+                  id={situacaoId}
+                  className="select filter-select"
+                  value={situacao}
+                  onChange={(e) => {
+                    setSituacao(e.target.value as SituacaoAlerta | '');
+                    setPagina(1);
+                  }}
+                >
+                  <option value="">Todas</option>
+                  {SITUACOES_ORDEM.map((s) => (
+                    <option key={s} value={s}>
+                      {SITUACAO_LABEL[s]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="alertas-filtro alertas-filtro-tipo">
+                <label htmlFor={tipoId} className="alertas-filtro-label">
+                  Tipo
+                </label>
+                <select
+                  id={tipoId}
+                  className="select filter-select"
+                  value={tipo}
+                  onChange={(e) => {
+                    setTipo(e.target.value as TipoAlerta | '');
+                    setPagina(1);
+                  }}
+                >
+                  <option value="">Todos</option>
+                  {TIPOS_ORDEM.map((t) => (
+                    <option key={t} value={t}>
+                      {TIPO_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="alertas-filtro">
+                <label htmlFor={urgenciaId} className="alertas-filtro-label">
+                  Urgência
+                </label>
+                <select
+                  id={urgenciaId}
+                  className="select filter-select"
+                  value={urgencia}
+                  onChange={(e) => {
+                    setUrgencia(e.target.value as UrgenciaAlerta | '');
+                    setPagina(1);
+                  }}
+                >
+                  <option value="">Todas</option>
+                  <option value="alta">Alta</option>
+                  <option value="normal">Normal</option>
+                </select>
+              </div>
+
+              <div className="alertas-filtro alertas-filtro-data">
+                <label htmlFor={mesId} className="alertas-filtro-label">
+                  Competência
+                </label>
+                <input
+                  id={mesId}
+                  type="month"
+                  className="input"
+                  value={mes}
+                  onChange={(e) => {
+                    setMes(e.target.value);
+                    setPagina(1);
+                  }}
+                />
+              </div>
+
+              {gestao ? (
+                <div className="alertas-filtro alertas-filtro-largo">
+                  <label htmlFor={responsavelId} className="alertas-filtro-label">
+                    Responsável
+                  </label>
+                  <select
+                    id={responsavelId}
+                    className="select filter-select"
+                    value={responsavel}
+                    onChange={(e) => {
+                      setResponsavel(e.target.value);
+                      setPagina(1);
+                    }}
+                  >
+                    <option value="">Todos</option>
+                    {responsaveis.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              {temFiltro ? (
+                <button type="button" className="btn btn-secondary btn-sm alertas-limpar" onClick={limpar}>
                   Limpar filtros
                 </button>
-              </>
-            ) : null}
-          </div>
-        ) : (
-          <>
-            <div className="table-scroll">
-              <table className="data-table cad-tabela">
-                <caption className="sr-only">Alertas comerciais por corretora</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Corretora</th>
-                    <th scope="col">Tipo</th>
-                    <th scope="col">Atual × referência</th>
-                    <th scope="col">Limiar aplicado</th>
-                    <th scope="col">Situação</th>
-                    {podeAtuar ? <th scope="col" className="col-acoes">Ações</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {itens.map((alerta) => {
-                    const dias = diasAte(alerta.vencimento);
-                    const variacao = descreverVariacao(alerta.variacao);
-                    return (
-                      <tr key={alerta.id}>
-                        <td>
-                          <div className="cad-corretora">
-                            <Link
-                              to={`/producao/bradesco/corretoras/${alerta.corretor.id}`}
-                              className="corretor-link"
-                              onClick={() => aoAbrirFicha(alerta)}
-                            >
-                              {alerta.corretor.nome}
-                            </Link>
-                            {alerta.urgencia === 'alta' ? (
-                              <span className="badge badge-error">Urgente</span>
-                            ) : null}
-                          </div>
-                          <div className="cad-sub">
-                            {formatarCompetencia(alerta.competencia)}
-                            {alerta.responsavel ? ` · ${alerta.responsavel.nome}` : ' · sem responsável'}
-                          </div>
-                        </td>
-                        <td>
-                          {TIPO_LABEL[alerta.tipo]}
-                          {alerta.marco_dias !== null ? (
-                            <div className="cad-sub">marco de {alerta.marco_dias} dias</div>
-                          ) : null}
-                          {dias !== null ? (
-                            <div className="cad-sub">
-                              {dias >= 0 ? `vence em ${dias} dias` : `venceu há ${-dias} dias`}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="tabular">
-                          {formatarValorAlerta(alerta.tipo, alerta.valor_atual)}
-                          {' × '}
-                          {formatarValorAlerta(alerta.tipo, alerta.valor_referencia)}
-                          {variacao ? <div className="cad-sub">variação {variacao}</div> : null}
-                        </td>
-                        <td>{descreverLimiar(alerta.tipo, alerta.limiar_aplicado)}</td>
-                        <td>
-                          <SituacaoBadge situacao={alerta.situacao} />
-                          {alerta.acao ? <div className="cad-sub">{ACAO_LABEL[alerta.acao]}</div> : null}
-                          {alerta.motivo ? <div className="cad-sub">{MOTIVO_LABEL[alerta.motivo]}</div> : null}
-                        </td>
-                        {podeAtuar ? (
-                          <td className="col-acoes">
-                            <div className="cad-corretora">
-                              {alerta.situacao === 'aberto' ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  disabled={agindo === alerta.id}
-                                  onClick={() => void marcarVisto(alerta)}
-                                >
-                                  Visto
-                                </button>
-                              ) : null}
-                              {alerta.situacao === 'visto' ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={() => setDialogo({ alerta, modo: 'tratado' })}
-                                  >
-                                    Tratado
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => setDialogo({ alerta, modo: 'descartado' })}
-                                  >
-                                    Descartar
-                                  </button>
-                                </>
-                              ) : null}
-                            </div>
-                          </td>
-                        ) : null}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              ) : null}
             </div>
+          </section>
 
-            <div className="pagination-bar" aria-label="Paginação dos alertas">
-              <span className="tabular" aria-live="polite">
-                {inicio}–{fim} de {total}
-              </span>
-              <div className="pagination-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={pagina <= 1}
-                  onClick={() => setPagina((p) => Math.max(1, p - 1))}
-                >
-                  Anterior
-                </button>
-                <span className="tabular">
-                  Página {pagina} de {totalPaginas}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={pagina >= totalPaginas}
-                  onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
-                >
-                  Próxima
-                </button>
+          {erro ? (
+            <div className="alert alert-error alertas-aviso" role="alert">
+              {IconAlert}
+              <span style={{ flex: 1 }}>{erro}</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setReloadKey((k) => k + 1)}
+                disabled={loading}
+              >
+                {loading ? 'Tentando…' : 'Tentar novamente'}
+              </button>
+            </div>
+          ) : null}
+
+          {erroAcao ? (
+            <div className="alert alert-error alertas-aviso" role="alert">
+              {IconAlert}
+              <span style={{ flex: 1 }}>{erroAcao}</span>
+            </div>
+          ) : null}
+
+          <section className="table-wrap alertas-lista" aria-labelledby="alertas-lista-heading">
+            <div className="alertas-lista-head">
+              <div>
+                <h2 id="alertas-lista-heading" className="chart-card-title" tabIndex={-1}>
+                  Lista de alertas
+                </h2>
+                <p className="chart-card-sub">{subtituloLista}</p>
               </div>
+              {loading && itens.length > 0 ? (
+                <span className="kpi-sub" role="status" aria-live="polite">
+                  Atualizando…
+                </span>
+              ) : null}
             </div>
-          </>
-        )}
-      </div>
 
-      {dialogo ? (
-        <TratarDialog
-          key={`${dialogo.alerta.id}-${dialogo.modo}`}
-          alerta={dialogo.alerta}
-          modo={dialogo.modo}
-          onClose={() => setDialogo(null)}
-          onSalvo={() => {
-            setDialogo(null);
-            recarregar();
-          }}
-        />
-      ) : null}
+            {loading && itens.length === 0 ? (
+              <div className="alertas-skeleton" role="status" aria-live="polite">
+                <p className="sr-only">Carregando alertas…</p>
+                <div className="alertas-skeleton-linha" aria-hidden="true" />
+                <div className="alertas-skeleton-linha" aria-hidden="true" />
+                <div className="alertas-skeleton-linha" aria-hidden="true" />
+              </div>
+            ) : itens.length === 0 ? (
+              <div className="empty-state">
+                <h3 className="empty-title">
+                  {temFiltro ? 'Nenhum alerta encontrado' : 'Nenhum alerta na sua carteira'}
+                </h3>
+                {temFiltro ? (
+                  <>
+                    <p className="empty-desc">Ajuste os filtros.</p>
+                    <button type="button" className="btn btn-secondary" onClick={limpar}>
+                      Limpar filtros
+                    </button>
+                  </>
+                ) : (
+                  <p className="empty-desc">
+                    Quando alguma corretora parar de produzir ou cair abaixo do limiar, ela aparece aqui.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="table-scroll">
+                  <table className="data-table alertas-tabela">
+                    <caption className="sr-only">Alertas comerciais por corretora</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Corretora</th>
+                        <th scope="col">Tipo</th>
+                        <th scope="col">Atual × referência</th>
+                        <th scope="col">Limiar aplicado</th>
+                        <th scope="col">Situação</th>
+                        {podeAtuar ? <th scope="col" className="col-acoes">Ações</th> : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itens.map((alerta) => {
+                        const dias = diasAte(alerta.vencimento);
+                        const variacao = descreverVariacao(alerta.variacao);
+                        const prazoCurto = dias !== null && dias <= 15;
+                        return (
+                          <tr key={alerta.id}>
+                            <td>
+                              <div className="alertas-corretora">
+                                <Link
+                                  to={`/producao/bradesco/corretoras/${alerta.corretor.id}`}
+                                  className="corretor-link"
+                                  onClick={() => aoAbrirFicha(alerta)}
+                                >
+                                  {alerta.corretor.nome}
+                                </Link>
+                                {alerta.urgencia === 'alta' ? (
+                                  <span className="badge badge-error">Urgente</span>
+                                ) : null}
+                              </div>
+                              <div className="alertas-sub">
+                                {formatarCompetencia(alerta.competencia)}
+                                {alerta.responsavel ? ` · ${alerta.responsavel.nome}` : ' · sem responsável'}
+                              </div>
+                            </td>
+                            <td data-rotulo="Tipo">
+                              {TIPO_LABEL[alerta.tipo]}
+                              {alerta.marco_dias !== null ? (
+                                <div className="alertas-sub">marco de {alerta.marco_dias} dias</div>
+                              ) : null}
+                              {dias !== null ? (
+                                <div className={prazoCurto ? 'alertas-prazo-curto' : 'alertas-sub'}>
+                                  {dias >= 0 ? `vence em ${dias} dias` : `venceu há ${-dias} dias`}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="tabular" data-rotulo="Atual × referência">
+                              {formatarValorAlerta(alerta.tipo, alerta.valor_atual)}
+                              {' × '}
+                              {formatarValorAlerta(alerta.tipo, alerta.valor_referencia)}
+                              {variacao ? (
+                                <div className={alerta.variacao !== null && alerta.variacao < 0 ? 'alertas-var-neg' : 'alertas-sub'}>
+                                  variação {variacao}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td data-rotulo="Limiar aplicado">
+                              {descreverLimiar(alerta.tipo, alerta.limiar_aplicado)}
+                            </td>
+                            <td>
+                              <SituacaoBadge situacao={alerta.situacao} />
+                              {alerta.acao ? <div className="alertas-sub">{ACAO_LABEL[alerta.acao]}</div> : null}
+                              {alerta.motivo ? <div className="alertas-sub">{MOTIVO_LABEL[alerta.motivo]}</div> : null}
+                            </td>
+                            {podeAtuar ? (
+                              <td className="col-acoes">
+                                <div className="alertas-acoes">
+                                  {alerta.situacao === 'aberto' ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      disabled={agindo === alerta.id}
+                                      onClick={() => void marcarVisto(alerta)}
+                                    >
+                                      Visto
+                                    </button>
+                                  ) : null}
+                                  {alerta.situacao === 'visto' ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="btn btn-primary btn-sm"
+                                        onClick={() => setDialogo({ alerta, modo: 'tratado' })}
+                                      >
+                                        Tratado
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        onClick={() => setDialogo({ alerta, modo: 'descartado' })}
+                                      >
+                                        Descartar
+                                      </button>
+                                    </>
+                                  ) : null}
+                                  {alerta.situacao !== 'aberto' && alerta.situacao !== 'visto' ? (
+                                    <span className="alertas-sem-acao">—</span>
+                                  ) : null}
+                                </div>
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="pagination-bar" aria-label="Paginação dos alertas">
+                  <span className="tabular" aria-live="polite">
+                    {inicio}–{fim} de {total}
+                  </span>
+                  <div className="pagination-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={pagina <= 1}
+                      onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                    >
+                      Anterior
+                    </button>
+                    <span className="tabular">
+                      Página {pagina} de {totalPaginas}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={pagina >= totalPaginas}
+                      onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                    >
+                      Próxima
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+
+          {dialogo ? (
+            <TratarDialog
+              key={`${dialogo.alerta.id}-${dialogo.modo}`}
+              alerta={dialogo.alerta}
+              modo={dialogo.modo}
+              onClose={() => setDialogo(null)}
+              onSalvo={() => {
+                setDialogo(null);
+                recarregar();
+              }}
+            />
+          ) : null}
+        </div>
+      </MotionConfig>
     </AppShell>
   );
 }

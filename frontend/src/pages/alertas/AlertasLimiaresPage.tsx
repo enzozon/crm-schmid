@@ -11,7 +11,7 @@ import {
   TIPOS_SEM_FONTE,
   descreverLimiar,
 } from '../../components/alertas/alertas';
-import '../../components/cadastros/cadastros.css';
+import '../../components/alertas/alertas.css';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useRouter } from '../../router';
 import { alterarLimiar, listarLimiares, type AlterarLimiar, type Limiar, type TipoAlerta } from './api';
@@ -29,6 +29,7 @@ function LimiarCard({ limiar, editavel, onSalvo }: { limiar: Limiar; editavel: b
   const { tipo } = limiar;
   const id = useId();
   const semFonte = TIPOS_SEM_FONTE.has(tipo);
+  const bloqueadoSemFonte = semFonte && !limiar.ativo;
   const [ativo, setAtivo] = useState(limiar.ativo);
   const [valor, setValor] = useState(
     limiar.limiar === null ? '' : String(usaPercentual(tipo) ? Math.round(limiar.limiar * 10000) / 100 : limiar.limiar),
@@ -85,74 +86,92 @@ function LimiarCard({ limiar, editavel, onSalvo }: { limiar: Limiar; editavel: b
     }
   };
 
-  return (
-    <form className="surface-card" onSubmit={enviar} aria-labelledby={`${id}-t`} noValidate>
-      <h2 id={`${id}-t`} className="surface-card-title">
-        {TIPO_LABEL[tipo]}
-      </h2>
-      <p className="surface-card-desc">
-        {semFonte && !limiar.ativo ? 'Aguardando relatório do Bradesco' : descreverLimiar(tipo, limiar)}
-      </p>
+  const badgeClasse = limiar.ativo ? 'badge badge-success' : 'badge badge-neutral';
+  const badgeTexto = limiar.ativo ? 'Ativa' : bloqueadoSemFonte ? 'Sem fonte' : 'Desligada';
 
-      <label className="cad-filtro-label" htmlFor={`${id}-ativo`}>
+  return (
+    <form
+      className={bloqueadoSemFonte ? 'surface-card alertas-limiar-card alertas-limiar-card-inativo' : 'surface-card alertas-limiar-card'}
+      onSubmit={enviar}
+      aria-labelledby={`${id}-t`}
+      noValidate
+    >
+      <div>
+        <div className="alertas-limiar-head">
+          <h2 id={`${id}-t`} className="surface-card-title">
+            {TIPO_LABEL[tipo]}
+          </h2>
+          <span className={badgeClasse}>
+            <span className="badge-dot" aria-hidden="true" />
+            <span>{badgeTexto}</span>
+          </span>
+        </div>
+        <p className="surface-card-desc">
+          {bloqueadoSemFonte ? 'Aguardando relatório do Bradesco' : descreverLimiar(tipo, limiar)}
+        </p>
+      </div>
+
+      <label className="alertas-check" htmlFor={`${id}-ativo`}>
         <input
           id={`${id}-ativo`}
           type="checkbox"
           checked={ativo}
-          disabled={!editavel || (semFonte && !limiar.ativo)}
+          disabled={!editavel || bloqueadoSemFonte}
           onChange={(e) => setAtivo(e.target.checked)}
-        />{' '}
-        Ativo
+        />
+        <span>Ativo</span>
       </label>
 
-      {tipo === 'parada' ? (
-        <div className="cad-filtro">
-          <label htmlFor={`${id}-janela`} className="cad-filtro-label">
-            Janela (meses sem produção)
-          </label>
-          <input
-            id={`${id}-janela`}
-            className="input cad-data"
-            inputMode="numeric"
-            value={janela}
-            disabled={!editavel}
-            onChange={(e) => setJanela(e.target.value)}
-          />
-        </div>
-      ) : (
-        <div className="cad-filtro">
-          <label htmlFor={`${id}-limiar`} className="cad-filtro-label">
-            {usaPercentual(tipo) ? 'Limiar (%)' : 'Limiar (R$)'}
-          </label>
-          <input
-            id={`${id}-limiar`}
-            className="input cad-data"
-            inputMode="decimal"
-            value={valor}
-            disabled={!editavel}
-            onChange={(e) => setValor(e.target.value)}
-          />
-        </div>
-      )}
+      <div className="alertas-limiar-campos">
+        {tipo === 'parada' ? (
+          <div className="alertas-filtro">
+            <label htmlFor={`${id}-janela`} className="alertas-filtro-label">
+              Janela (meses sem produção)
+            </label>
+            <input
+              id={`${id}-janela`}
+              className="input tabular"
+              inputMode="numeric"
+              value={janela}
+              disabled={!editavel}
+              onChange={(e) => setJanela(e.target.value)}
+            />
+          </div>
+        ) : (
+          <div className="alertas-filtro">
+            <label htmlFor={`${id}-limiar`} className="alertas-filtro-label">
+              {usaPercentual(tipo) ? 'Limiar (%)' : 'Limiar (R$)'}
+            </label>
+            <input
+              id={`${id}-limiar`}
+              className="input tabular"
+              inputMode="decimal"
+              value={valor}
+              disabled={!editavel}
+              onChange={(e) => setValor(e.target.value)}
+            />
+          </div>
+        )}
 
-      {usaBase(tipo) ? (
-        <div className="cad-filtro">
-          <label htmlFor={`${id}-base`} className="cad-filtro-label">
-            Base mínima (R$)
-          </label>
-          <input
-            id={`${id}-base`}
-            className="input cad-data"
-            inputMode="decimal"
-            value={base}
-            disabled={!editavel}
-            onChange={(e) => setBase(e.target.value)}
-          />
-        </div>
-      ) : null}
+        {usaBase(tipo) ? (
+          <div className="alertas-filtro">
+            <label htmlFor={`${id}-base`} className="alertas-filtro-label">
+              Base mínima (R$)
+            </label>
+            <input
+              id={`${id}-base`}
+              className="input tabular"
+              inputMode="decimal"
+              value={base}
+              disabled={!editavel}
+              onChange={(e) => setBase(e.target.value)}
+            />
+          </div>
+        ) : null}
+      </div>
 
       {limiar.marcos_dias ? (
-        <p className="cad-sub">Marcos: {limiar.marcos_dias.join(', ')} dias antes do vencimento</p>
+        <p className="alertas-sub">Marcos: {limiar.marcos_dias.join(', ')} dias antes do vencimento</p>
       ) : null}
 
       {erro ? (
@@ -167,9 +186,15 @@ function LimiarCard({ limiar, editavel, onSalvo }: { limiar: Limiar; editavel: b
       ) : null}
 
       {editavel ? (
-        <button type="submit" className="btn btn-primary btn-sm" disabled={salvando}>
-          {salvando ? 'Salvando…' : 'Salvar'}
-        </button>
+        <div className="alertas-limiar-rodape">
+          <button
+            type="submit"
+            className={bloqueadoSemFonte ? 'btn btn-secondary' : 'btn btn-primary'}
+            disabled={salvando}
+          >
+            {salvando ? 'Salvando…' : 'Salvar'}
+          </button>
+        </div>
       ) : null}
     </form>
   );
@@ -217,49 +242,79 @@ export function AlertasLimiaresPage() {
     ? [...limiares].sort((a, b) => TIPOS_ORDEM.indexOf(a.tipo) - TIPOS_ORDEM.indexOf(b.tipo))
     : null;
 
+  const disponiveis = ordenados?.filter((l) => !TIPOS_SEM_FONTE.has(l.tipo) || l.ativo) ?? [];
+  const aguardando = ordenados?.filter((l) => TIPOS_SEM_FONTE.has(l.tipo) && !l.ativo) ?? [];
+
+  const aoSalvar = (novo: Limiar) => {
+    setLimiares((atual) => atual?.map((x) => (x.tipo === novo.tipo ? novo : x)) ?? null);
+    window.dispatchEvent(new Event(ALERTAS_ATUALIZADOS));
+  };
+
   return (
     <AppShell sectionTitle="Alertas" wide>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Limiares de alerta</h1>
-          <p className="page-desc">
-            {editavel
-              ? 'Mudanças valem a partir do próximo cálculo; alertas já gerados não mudam.'
-              : 'Somente o gestor altera os limiares.'}
-          </p>
+      <div className="alertas-pagina">
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Limiares de alerta</h1>
+            <p className="page-desc">
+              {editavel
+                ? 'Mudanças valem a partir do próximo cálculo; alertas já gerados não mudam.'
+                : 'Somente o gestor altera os limiares.'}
+            </p>
+          </div>
         </div>
-      </div>
 
-      <AlertasSubnav />
+        <AlertasSubnav />
 
-      {erro ? (
-        <div className="alert alert-error" role="alert">
-          {IconAlert}
-          <span style={{ flex: 1 }}>{erro}</span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
-            Tentar novamente
-          </button>
-        </div>
-      ) : null}
+        {erro ? (
+          <div className="alert alert-error alertas-aviso" role="alert">
+            {IconAlert}
+            <span style={{ flex: 1 }}>{erro}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
+              Tentar novamente
+            </button>
+          </div>
+        ) : null}
 
-      {ordenados === null && !erro ? (
-        <div className="empty-state" role="status" aria-live="polite">
-          <p className="empty-desc">Carregando limiares…</p>
-        </div>
-      ) : null}
+        {ordenados === null && !erro ? (
+          <div className="alertas-skeleton" role="status" aria-live="polite">
+            <p className="sr-only">Carregando limiares…</p>
+            <div className="alertas-skeleton-linha" aria-hidden="true" />
+            <div className="alertas-skeleton-linha" aria-hidden="true" />
+          </div>
+        ) : null}
 
-      <div className="alertas-limiares">
-        {ordenados?.map((l) => (
-          <LimiarCard
-            key={`${l.tipo}-${l.atualizado_em}`}
-            limiar={l}
-            editavel={editavel}
-            onSalvo={(novo) => {
-              setLimiares((atual) => atual?.map((x) => (x.tipo === novo.tipo ? novo : x)) ?? null);
-              window.dispatchEvent(new Event(ALERTAS_ATUALIZADOS));
-            }}
-          />
-        ))}
+        {disponiveis.length > 0 ? (
+          <section className="alertas-limiares-secao" aria-labelledby="limiares-disponiveis-h">
+            <h2 id="limiares-disponiveis-h" className="alertas-secao-titulo">
+              Regras ativas na rotina
+            </h2>
+            <p className="alertas-secao-desc">
+              Regras já ligadas aos dados de produção do Bradesco.
+            </p>
+            <div className="alertas-limiares">
+              {disponiveis.map((l) => (
+                <LimiarCard key={`${l.tipo}-${l.atualizado_em}`} limiar={l} editavel={editavel} onSalvo={aoSalvar} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {aguardando.length > 0 ? (
+          <section className="alertas-limiares-secao" aria-labelledby="limiares-aguardando-h">
+            <h2 id="limiares-aguardando-h" className="alertas-secao-titulo">
+              Em breve · dependem de novos relatórios
+            </h2>
+            <p className="alertas-secao-desc">
+              Ficam desligadas até a entrada dos relatórios de renovação e sinistralidade.
+            </p>
+            <div className="alertas-limiares">
+              {aguardando.map((l) => (
+                <LimiarCard key={`${l.tipo}-${l.atualizado_em}`} limiar={l} editavel={editavel} onSalvo={aoSalvar} />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     </AppShell>
   );
