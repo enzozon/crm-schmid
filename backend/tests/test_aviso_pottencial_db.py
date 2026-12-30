@@ -74,10 +74,10 @@ def test_nove_nao_avisa_e_dez_avisa_uma_vez(
     avisos.verificar(owner_engine, cliente)
     abrir(owner_engine, quem, tenant, 1)
     avisos.verificar(owner_engine, cliente)
-    # texto inteiro: só quantidade, janela e caminho, sem dado pessoal
+    # texto inteiro: só quantidade, janela e onde está o registro, sem dado pessoal
     assert fichas(textos) == [
         "Cadastro: um usuário abriu a ficha da Pottencial de 10 pedidos diferentes em 60 "
-        "minutos.\nConfira na Auditoria: https://crm.tschmid.com.br/auditoria"
+        "minutos.\nQuem abriu e quando está registrado no banco; a tela Auditoria ainda não mostra."
     ]
 
 
