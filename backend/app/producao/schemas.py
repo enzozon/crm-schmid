@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -693,3 +694,57 @@ class RegioesProducao(BaseModel):
     ranking: list[CorretoraRanking]
     responsaveis: list[ResponsavelRegiao]
     faixas: FaixasRegioes
+
+
+SituacaoConsultaBradesco = Literal["inteiro", "parcial", "sem_leitura"]
+MotivoSemDiferencaBradesco = Literal["sem_consulta", "sem_fonte", "periodo_diferente"]
+
+
+class MesFontesBradesco(BaseModel):
+    mes: date
+    consulta: SituacaoConsultaBradesco
+
+
+class ConsultaFonteBradesco(BaseModel):
+    situacao: SituacaoConsultaBradesco
+    lida_em: datetime | None
+    lida_de: date | None
+    lida_ate: date | None
+    total: Decimal | None
+    soma_crua: Decimal | None
+    frota: Decimal | None
+    endosso: Decimal | None
+    corretoras_fora: Decimal | None
+    frotas_sem_item_0: int | None
+
+
+class MapaFonteBradesco(BaseModel):
+    origem: Literal["mapa_pdf", "bi_xlsx"] | None
+    corte: date | None
+    total: Decimal | None
+
+
+class PremioAceitoFonteBradesco(BaseModel):
+    competencia: date | None
+    total: Decimal | None
+
+
+class CorretoraFontesBradesco(BaseModel):
+    nome: str
+    fora: bool
+    consulta: Decimal | None
+    mapa: Decimal | None
+    premio_aceito: Decimal | None
+    dif_mapa: Decimal | None
+    dif_premio_aceito: Decimal | None
+
+
+class FontesBradesco(BaseModel):
+    mes: date
+    meses: list[MesFontesBradesco]
+    consulta: ConsultaFonteBradesco
+    mapa: MapaFonteBradesco
+    premio_aceito: PremioAceitoFonteBradesco
+    sem_diferenca_mapa: MotivoSemDiferencaBradesco | None
+    sem_diferenca_premio_aceito: MotivoSemDiferencaBradesco | None
+    corretoras: list[CorretoraFontesBradesco]

@@ -1186,6 +1186,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/producao/bradesco/fontes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fontes Bradesco */
+        get: operations["fontes_bradesco_producao_bradesco_fontes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/producao/referencias": {
         parameters: {
             query?: never;
@@ -5498,6 +5515,32 @@ export interface components {
             /** Codigo */
             codigo: string;
         };
+        /** ConsultaFonteBradesco */
+        ConsultaFonteBradesco: {
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "inteiro" | "parcial" | "sem_leitura";
+            /** Lida Em */
+            lida_em: string | null;
+            /** Lida De */
+            lida_de: string | null;
+            /** Lida Ate */
+            lida_ate: string | null;
+            /** Total */
+            total: string | null;
+            /** Soma Crua */
+            soma_crua: string | null;
+            /** Frota */
+            frota: string | null;
+            /** Endosso */
+            endosso: string | null;
+            /** Corretoras Fora */
+            corretoras_fora: string | null;
+            /** Frotas Sem Item 0 */
+            frotas_sem_item_0: number | null;
+        };
         /** ConsultaJustos */
         ConsultaJustos: {
             /** Comissao Visivel */
@@ -6089,6 +6132,23 @@ export interface components {
             metas?: string | null;
             /** Falta */
             falta: string;
+        };
+        /** CorretoraFontesBradesco */
+        CorretoraFontesBradesco: {
+            /** Nome */
+            nome: string;
+            /** Fora */
+            fora: boolean;
+            /** Consulta */
+            consulta: string | null;
+            /** Mapa */
+            mapa: string | null;
+            /** Premio Aceito */
+            premio_aceito: string | null;
+            /** Dif Mapa */
+            dif_mapa: string | null;
+            /** Dif Premio Aceito */
+            dif_premio_aceito: string | null;
         };
         /** CorretoraJustos */
         CorretoraJustos: {
@@ -7817,6 +7877,25 @@ export interface components {
             /** Orientacao */
             orientacao?: string | null;
         };
+        /** FontesBradesco */
+        FontesBradesco: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /** Meses */
+            meses: components["schemas"]["MesFontesBradesco"][];
+            consulta: components["schemas"]["ConsultaFonteBradesco"];
+            mapa: components["schemas"]["MapaFonteBradesco"];
+            premio_aceito: components["schemas"]["PremioAceitoFonteBradesco"];
+            /** Sem Diferenca Mapa */
+            sem_diferenca_mapa: ("sem_consulta" | "sem_fonte" | "periodo_diferente") | null;
+            /** Sem Diferenca Premio Aceito */
+            sem_diferenca_premio_aceito: ("sem_consulta" | "sem_fonte" | "periodo_diferente") | null;
+            /** Corretoras */
+            corretoras: components["schemas"]["CorretoraFontesBradesco"][];
+        };
         /** ForaES */
         ForaES: {
             /** Realizado */
@@ -8903,6 +8982,15 @@ export interface components {
             /** Erros */
             erros: components["schemas"]["ErroLote"][];
         };
+        /** MapaFonteBradesco */
+        MapaFonteBradesco: {
+            /** Origem */
+            origem: ("mapa_pdf" | "bi_xlsx") | null;
+            /** Corte */
+            corte: string | null;
+            /** Total */
+            total: string | null;
+        };
         /** MarcaFechamento */
         MarcaFechamento: {
             /** Por */
@@ -9194,6 +9282,19 @@ export interface components {
             canceladas_cotador: number;
             /** Situacao Cotador A Conferir */
             situacao_cotador_a_conferir: number;
+        };
+        /** MesFontesBradesco */
+        MesFontesBradesco: {
+            /**
+             * Mes
+             * Format: date
+             */
+            mes: string;
+            /**
+             * Consulta
+             * @enum {string}
+             */
+            consulta: "inteiro" | "parcial" | "sem_leitura";
         };
         /** MesJustos */
         MesJustos: {
@@ -10432,6 +10533,13 @@ export interface components {
             /** Competencias Fora */
             competencias_fora: string[];
             pacote: components["schemas"]["PacoteLido"];
+        };
+        /** PremioAceitoFonteBradesco */
+        PremioAceitoFonteBradesco: {
+            /** Competencia */
+            competencia: string | null;
+            /** Total */
+            total: string | null;
         };
         /** Presenca */
         Presenca: {
@@ -16255,6 +16363,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApolicesEzze"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fontes_bradesco_producao_bradesco_fontes_get: {
+        parameters: {
+            query?: {
+                mes?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FontesBradesco"];
                 };
             };
             /** @description Unauthorized */
