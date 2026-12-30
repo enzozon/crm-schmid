@@ -230,7 +230,16 @@ if [[ "$modo" == consulta ]]; then
   paginas=$(mktemp -d "$ESTADO/consulta.XXXXXX") # 0700; as páginas têm dado pessoal
   trap 'rm -rf "$paginas"' EXIT
   trap 'exit 143' TERM INT
-  saida=$(coletor --fontes consulta --destino "$paginas" --so-conferir)
+  # stderr descartado: o texto do Playwright pode trazer a tela; o erro vem como código no JSON
+  saida=$(coletor --fontes consulta --destino "$paginas" --so-conferir 2> /dev/null)
+  # o jq entrega o prefixo antes de rejeitar o resto: confere tudo antes de gravar qualquer mês
+  jq -es 'def linha: type == "string" and length > 0 and (contains("\n") | not);
+    length == 1 and (.[0] | type == "object" and (.meses | type == "array"
+      and all(.[]; type == "object" and (.mes | linha)
+        and (.paginas | type == "array" and length > 0
+          and all(.[]; type == "object" and ([.caminho, .de, .ate] | all(linha))))))
+      and ([.meses[].mes] | length == (unique | length)))' <<< "$saida" > /dev/null 2>&1 \
+    || saida='{"situacao":"erro","erro":"formato_invalido","meses":[]}'
   situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
     <<< "$saida" 2> /dev/null) || situacao=erro
   recusados=0
@@ -256,7 +265,13 @@ if [[ "$modo" == consulta ]]; then
     ok) ((lidos)) || parou=sem_meses ;;
     precisa_login) parou="precisa_login ($(motivo_login "$saida"))" ;;
     manutencao) parou=manutencao ;;
-    *) parou=$(codigo_coletor "$(jq -r '.erro // ""' <<< "$saida" 2> /dev/null)") ;;
+    *)
+      parou=$(jq -r '.erro // ""' <<< "$saida" 2> /dev/null) || parou=""
+      case $parou in
+        dialogo | resposta | rede | chrome | zoom | timeout | seletor | interrompido | formato_invalido) ;;
+        *) parou=coletor ;;
+      esac
+      ;;
   esac
   info "Consulta Expressa: $lidos mês(es) lido(s), $recusados recusado(s)${parou:+, parou: $parou}"
   if [[ -z "$parou" ]] && ((!recusados)); then exit 0; fi

@@ -34,15 +34,17 @@ from contextlib import suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import IO
-from urllib.parse import urlparse
+from urllib.parse import unquote_plus, urlparse
 from zoneinfo import ZoneInfo
 
 from playwright.async_api import (
     BrowserContext,
+    Dialog,
     FloatRect,
     Frame,
     Page,
     Playwright,
+    Response,
     async_playwright,
 )
 from playwright.async_api import TimeoutError as PlaywrightTimeout
@@ -196,6 +198,10 @@ async def _texto(pg: Page) -> str:
         return ""
 
 
+# fonte consulta: a tela tem dado pessoal (nada de print nem HTML) e é só leitura (nada de vínculo)
+SO_CONSULTA = False
+
+
 def limpar_prints(agora: float | None = None) -> None:
     limite = (time.time() if agora is None else agora) - RETENCAO_FALHAS_SEGUNDOS
     for pasta in FALHAS.glob("bradesco-*"):
@@ -204,6 +210,8 @@ def limpar_prints(agora: float | None = None) -> None:
 
 
 async def guardar_print(pg: Page, prefixo: str = "login") -> None:
+    if SO_CONSULTA:
+        return
     try:
         FALHAS.mkdir(mode=0o700, parents=True, exist_ok=True)
         FALHAS.chmod(0o700)
@@ -226,6 +234,8 @@ PAGINA: Path | None = (
 async def guardar_pagina(pg: Page) -> None:
     """Spec 022: HTML bruto fica local (0600); só o retrato saneado pelo CRM vai para a IA."""
     global PAGINA
+    if SO_CONSULTA:
+        return
     try:
         FALHAS.mkdir(mode=0o700, parents=True, exist_ok=True)
         pasta = FALHAS / f"bradesco-{date.today().isoformat()}"
@@ -433,7 +443,7 @@ async def entrar(pg: Page) -> None:
 
 async def escolher_vinculo(pg: Page) -> None:
     """Sessão sem corretora escolhida: entra no vínculo configurado, como o usuário faz."""
-    if not VINCULO:
+    if not VINCULO or SO_CONSULTA:
         return
     if "alterarvinculo" not in pg.url:
         await ir(pg, f"{PORTAL}/painel-do-usuario/alterarvinculo/")
@@ -828,7 +838,7 @@ async def _tela_ruim(pg: Page) -> None:
         raise PrecisaLogin(motivo_login(texto))
 
 
-async def _abrir_consulta(pg: Page) -> Page:
+async def _abrir_consulta(pg: Page) -> None:
     """Só pelo menu: o endereço direto dá "Acesso Proibido"."""
     await pg.mouse.click(1436, 32)
     await pg.wait_for_timeout(2500)
@@ -845,22 +855,39 @@ async def _abrir_consulta(pg: Page) -> Page:
     if not await item.count():
         await _tela_ruim(pg)
         raise RuntimeError("item da Consulta Expressa não encontrado no menu")
-    antes = set(pg.context.pages)
     await item.first.click(timeout=4000)
     await pg.wait_for_timeout(10000)
-    novas = [aba for aba in pg.context.pages if aba not in antes]
-    return novas[0] if novas else pg
+
+
+FORMULARIO_PRONTO = (
+    "document.readyState=='complete'&&!!document.getElementById('codigoCorretor')"
+)
+
+
+async def _frame_consulta(pg: Page) -> Frame | None:
+    for f in pg.frames:
+        if "AUTO-AssessoriasConsulta" in f.url and "aguarde" not in f.url:
+            with suppress(Exception):  # frame navegando
+                if await f.evaluate(FORMULARIO_PRONTO):
+                    return f
+    return None
+
+
+async def _aba_consulta(pg: Page, abertas: list[Page]) -> Page:
+    """A aba que o clique abriu e que tem o formulário; se não abriu nenhuma, a própria."""
+    for _ in range(30):
+        for aba in list(abertas) or [pg]:
+            if await _frame_consulta(aba):
+                return aba
+        await pg.wait_for_timeout(500)
+    await _tela_ruim(abertas[0] if abertas else pg)
+    raise RuntimeError("formulário da Consulta Expressa não carregou")
 
 
 async def _formulario(pg: Page) -> Frame:
     for _ in range(30):
-        for f in pg.frames:
-            if "AUTO-AssessoriasConsulta" in f.url and "aguarde" not in f.url:
-                with suppress(Exception):  # frame navegando
-                    if await f.evaluate(
-                        "document.readyState=='complete'&&!!document.getElementById('codigoCorretor')"
-                    ):
-                        return f
+        if f := await _frame_consulta(pg):
+            return f
         await pg.wait_for_timeout(500)
     await _tela_ruim(pg)
     raise RuntimeError("formulário da Consulta Expressa não carregou")
@@ -906,26 +933,40 @@ async def _pesquisar(pg: Page, todos: str, de: date, ate: date) -> str:
     f = await _formulario(pg)
     await f.select_option("#codigoCorretor", todos)
     await f.select_option("#tipoConsulta", label="Seguros Emitidos")
-    await f.evaluate(
-        "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}",
-        pedido,
-    )
+
+    def minha(r: Response) -> bool:
+        """Navegação do frame do formulário que leva o período pedido."""
+        q = r.request
+        if not q.is_navigation_request() or q.frame != f:
+            return False
+        envio = unquote_plus(f"{q.url} {q.post_data or ''}")
+        return all(dia in envio for dia in pedido)
+
+    async with pg.expect_response(minha, timeout=60000) as resposta:
+        await f.evaluate(
+            "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}",
+            pedido,
+        )
+    if (await resposta.value).status >= 400:
+        raise RuntimeError("portal respondeu HTTP de erro na Consulta Expressa")
     for _ in range(120):
         await pg.wait_for_timeout(500)
-        f = await _formulario(pg)
         with suppress(Exception):  # frame trocando
-            if not await f.evaluate("!!window.__velho"):
+            if "aguarde" not in f.url and await f.evaluate(
+                f"!window.__velho&&{FORMULARIO_PRONTO}"
+            ):
                 break
     else:
         await _tela_ruim(pg)
         raise RuntimeError("resposta da Consulta Expressa não carregou")
     await _tela_ruim(pg)
     html = await f.content()
-    if (
-        not await f.evaluate(
-            "([a,b])=>iniPeriodo.value==a&&fimPeriodo.value==b", pedido
-        )
-        or "Seguros" not in html
+    if not await f.evaluate(
+        "([a,b,t])=>iniPeriodo.value==a&&fimPeriodo.value==b"
+        "&&tipoConsulta.selectedOptions[0]?.text.trim()=='Seguros Emitidos'"
+        "&&codigoCorretor.value==t"
+        "&&codigoCorretor.selectedOptions[0]?.text.trim().toUpperCase()=='TODOS'",
+        [*pedido, todos],
     ):
         raise RuntimeError("resposta estranha da Consulta Expressa")
     return html
@@ -939,29 +980,54 @@ def _salvar(caminho: Path, html: str) -> None:
 
 async def consulta(pg: Page, destino: Path, lidos: Meses, hoje: date) -> None:
     """O mês só entra em `lidos` com todas as metades salvas."""
-    antes = set(pg.context.pages)
+    abertas: list[Page] = []  # só o que o clique da consulta abriu
+    barrados: list[str] = []
+    inesperado = "diálogo inesperado na Consulta Expressa"
+
+    async def dialogo(d: Dialog) -> None:
+        if d.type == "alert":  # só avisa
+            await d.accept()
+            return
+        barrados.append(d.type)
+        await d.dismiss()
+
+    def nova(aba: Page) -> None:
+        abertas.append(aba)
+        aba.on("dialog", dialogo)
+        aba.on("popup", nova)
+
+    def sem_dialogo() -> None:
+        if barrados:
+            raise RuntimeError(inesperado)
+
+    pg.on("dialog", dialogo)
+    pg.on("popup", nova)
     try:
-        aba = await _abrir_consulta(pg)
-        aba.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+        await _abrir_consulta(pg)
+        aba = await _aba_consulta(pg, abertas)
         todos = await _escolher_todos(aba)
+        sem_dialogo()
         for metades in periodos_consulta(hoje):
             paginas = []
             for de, ate in metades:
                 caminho = destino / f"{de}_{ate}.html"
-                _salvar(caminho, await _pesquisar(aba, todos, de, ate))
+                html = await _pesquisar(aba, todos, de, ate)
+                sem_dialogo()
+                _salvar(caminho, html)
                 paginas.append(
                     {"caminho": str(caminho), "de": str(de), "ate": str(ate)}
                 )
                 await aba.wait_for_timeout(1500)
             lidos.append({"mes": f"{metades[0][0]:%Y-%m}", "paginas": paginas})
     except Exception as erro:
+        falha = RuntimeError(inesperado) if barrados else erro
         # a tela tem dado pessoal: o _na_aba não a guarda para o diagnóstico
-        erro.pagina_do_mapa = True  # type: ignore[attr-defined]
-        raise
+        falha.pagina_do_mapa = True  # type: ignore[attr-defined]
+        raise falha from None
     finally:
-        for nova in [a for a in pg.context.pages if a not in antes]:
+        for aberta in abertas:
             with suppress(Exception):
-                await nova.close()
+                await aberta.close()
 
 
 async def coletar_consulta(destino: Path, lidos: Meses) -> dict[str, object]:
@@ -969,6 +1035,26 @@ async def coletar_consulta(destino: Path, lidos: Meses) -> dict[str, object]:
     async with async_playwright() as p:
         await _na_aba(p, lambda pg: consulta(pg, destino, lidos, hoje))
     return {"situacao": "ok", "arquivos": [], "erro": None}
+
+
+# o texto do Playwright pode trazer a tela: na consulta só sai o código (o 1º que casar)
+CODIGOS_CONSULTA = (
+    ("dialogo", r"diálogo inesperado"),
+    ("resposta", r"resposta estranha"),
+    ("rede", r"net::ERR_|ERR_CONNECTION|ERR_EMPTY_RESPONSE|ERR_NAME|HTTP"),
+    ("chrome", r"\(9223\)|ECONNREFUSED|has been closed"),
+    ("zoom", r"zoom do Chrome"),
+    ("timeout", r"Timeout \d+ms"),
+    ("seletor", r"não encontrad|não apareceu|não carregou"),
+)
+
+
+def codigo_consulta(erro: BaseException) -> str:
+    texto = str(erro)
+    for codigo, padrao in CODIGOS_CONSULTA:
+        if re.search(padrao, texto):
+            return codigo
+    return "timeout" if isinstance(erro, PlaywrightTimeout) else "coletor"
 
 
 def competencias_padrao(hoje: date) -> list[date]:
@@ -1114,7 +1200,8 @@ def main() -> int:
     tentativas: dict[str, int] = {}
     resultado: dict[str, object]
     try:
-        global SO_CONFERIR
+        global SO_CONFERIR, SO_CONSULTA
+        SO_CONSULTA = so_consulta
         SO_CONFERIR = args.so_conferir or so_consulta  # consulta nunca tenta login
         with travar():
             if args.manter:
@@ -1136,7 +1223,8 @@ def main() -> int:
     ):  # SIGTERM; "erro" é a situação que o bradesco.sh aceita
         resultado = {"situacao": "erro", "arquivos": [], "erro": "interrompido"}
     except Exception as erro:  # o wrapper registra a falha na coleta
-        resultado = {"situacao": "erro", "arquivos": [], "erro": str(erro)[:300]}
+        texto = codigo_consulta(erro) if so_consulta else str(erro)[:300]
+        resultado = {"situacao": "erro", "arquivos": [], "erro": texto}
         resultado["passo"] = next(reversed(tentativas), "coletor")
         if PAGINA is not None:
             resultado["pagina"] = str(PAGINA)

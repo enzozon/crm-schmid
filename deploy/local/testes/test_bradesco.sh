@@ -583,4 +583,36 @@ wait "$pai"
 sem_paginas "$dir"
 [[ "$(wc -l < "$dir/cli.log")" == 1 ]] || falhar "sigterm: seguiu gravando"
 
+# coletor que devolve saída fixa: nada é gravado se a forma não confere
+pagina='{"caminho":"/dev/null","de":"2026-12-01","ate":"2026-12-15"}'
+bom='{"mes":"2026-12","paginas":['$pagina']}'
+n=0
+for ruim in \
+  '{"situacao":"ok","meses":['"$bom"']} lixo' \
+  '{"situacao":"ok","meses":['"$bom"']} {}' \
+  '{"situacao":"ok","meses":['"$bom"',{"mes":"2026-11","paginas":[]}]}' \
+  '{"situacao":"ok","meses":['"$bom"',{"mes":"2026-11","paginas":[{"caminho":"/x","de":"2026-11-01"}]}]}' \
+  '{"situacao":"ok","meses":['"$bom"','"$bom"']}'; do
+  n=$((n + 1))
+  preparar_consulta "forma$n" ok "${LIGADA[@]}"
+  dir=$TMP_BASE/forma$n
+  printf '#!/usr/bin/env bash\ncat <<"FIM"\n%s\nFIM\n' "$ruim" > "$dir/bin/mise-falso"
+  consultar "forma$n"
+  [[ "$rc" -eq 1 && ! -e "$dir/cli.log" ]] || falhar "forma$n: gravou ou rc=$rc"
+  grep -q 'parou: formato_invalido' "$dir/stdout.log" || falhar "forma$n: motivo"
+  grep -q 'Consulta Expressa incompleta' "$dir/notificar.log" || falhar "forma$n: sem aviso"
+done
+
+# erro e stderr do coletor: só o código chega ao journal e ao aviso
+for par in 'rede:rede' 'TELA-DO-PORTAL:coletor'; do
+  nome=erro_${par#*:}
+  preparar_consulta "$nome" ok "${LIGADA[@]}"
+  dir=$TMP_BASE/$nome
+  printf '#!/usr/bin/env bash\necho TELA-DO-PORTAL >&2\necho %s\n' \
+    "'{\"situacao\":\"erro\",\"erro\":\"${par%:*}\",\"meses\":[]}'" > "$dir/bin/mise-falso"
+  consultar "$nome"
+  grep -q "parou: ${par#*:}\$" "$dir/stdout.log" || falhar "$nome: código"
+  ! grep -q TELA-DO-PORTAL "$dir/stdout.log" "$dir/stderr.log" "$dir/notificar.log" || falhar "$nome: vazou"
+done
+
 echo "OK: todos os testes de bradesco.sh passaram."

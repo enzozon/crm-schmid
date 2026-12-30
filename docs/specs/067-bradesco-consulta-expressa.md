@@ -28,7 +28,9 @@ As duas com `tenant_id`, `ENABLE` e `FORCE` RLS, teste de isolamento. Permissõe
 - Mensal (dia 2, `crm-bradesco-consulta.timer`), **desligada ao nascer**: sem `CRM_BRADESCO_CONSULTA=1` em `~/.config/crm/bradesco.env`, o script sai em silêncio e não abre o portal; só o ensaio roda. O gestor liga depois do ensaio.
 - `CRM_BRADESCO_CONSULTA_FORA` (códigos separados por vírgula) é obrigatória, também no ensaio: sem a lista, recusa.
 - Comandos: `bradesco.sh consulta --ensaio` (lê e confere, não grava) e `bradesco.sh consulta`.
-- Só leitura, na sessão já aberta, sem nenhuma tentativa de login, e só pelo menu (o endereço direto dá "Acesso Proibido"): corretor TODOS, Seguros Emitidos. Sessão caída, manutenção, captcha ou tela estranha: para. Os meses já lidos inteiros são gravados.
+- Só leitura, na sessão já aberta, sem nenhuma tentativa de login, e só pelo menu (o endereço direto dá "Acesso Proibido"): corretor TODOS, Seguros Emitidos. Sessão caída, sessão sem vínculo escolhido (a consulta não escolhe), manutenção, captcha ou tela estranha: para. Os meses já lidos inteiros são gravados.
+- A resposta aceita é a da pesquisa disparada, no frame do formulário, e a página devolvida confere período, tipo e corretor. `alert` é aceito; qualquer outro diálogo é dispensado e a leitura para.
+- Na consulta não há print nem HTML guardado, e o erro sai só como código fixo. A saída do coletor fora do formato não grava nada.
 - Lê do mês corrente (até ontem) para trás, em metades (1 a 15, 16 ao fim), os meses cujo dia 1º cabe nos 180 dias, e o mês parcial da ponta (a partir de 179 dias atrás). Confere que o período devolvido é o pedido.
 - Um mês é gravado de uma vez, numa transação, com todas as páginas: contíguas, sem buraco nem sobreposição; emissão dentro do período da própria página; linha repetida entre páginas recusa. Frota e resumo são do mês junto. Mês recusado não impede os outros.
 - Relê os meses cujo dia 1º ainda está dentro dos 180 dias, inclusive o corrente. A primeira coleta pega tudo o que a janela alcança.
