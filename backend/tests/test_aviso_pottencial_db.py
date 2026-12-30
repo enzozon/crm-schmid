@@ -91,7 +91,7 @@ def test_mesma_ficha_e_fora_da_janela_nao_contam(
         for _ in range(10):
             _registrar(conn, quem, tenant, pedido, 1)
     abrir(owner_engine, quem, tenant, 8)
-    abrir(owner_engine, quem, tenant, 5, ha=61)
+    abrir(owner_engine, quem, tenant, 5, ha=62)
     avisos.verificar(owner_engine, cliente)
     assert fichas(textos) == []
 
@@ -138,3 +138,59 @@ def test_falha_na_leitura_nao_derruba_os_outros(
         avisos.verificar(owner_engine, telegram[0])
     assert depois == [True]
     assert "fichas da Pottencial falhou (RuntimeError)" in caplog.text
+
+
+def test_segundo_aviso_so_depois_de_24_horas(
+    owner_engine: Engine, tenant: uuid.UUID, telegram: tuple[httpx.Client, Enviados]
+) -> None:
+    cliente, textos = telegram
+    abrir(owner_engine, pessoa(owner_engine, tenant, "um"), tenant, 10)
+    avisos.verificar(owner_engine, cliente)
+    for horas, total in ((23, 1), (25, 2)):
+        with owner_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE robo_avisos SET enviado_em = now() - make_interval(hours => :h)"
+                    " WHERE motivo = 'fichas_pottencial'"
+                ),
+                {"h": horas},
+            )
+        avisos.verificar(owner_engine, cliente)
+        assert len(fichas(textos)) == total
+
+
+def test_rajada_antiga_sai_quando_o_telegram_volta(
+    owner_engine: Engine, tenant: uuid.UUID, telegram: tuple[httpx.Client, Enviados]
+) -> None:
+    _, textos = telegram
+    quem = pessoa(owner_engine, tenant, "um")
+    abrir(owner_engine, quem, tenant, 10, ha=5 * 60)
+    fora = httpx.MockTransport(lambda _: httpx.Response(500))
+    with httpx.Client(transport=fora) as caido:
+        avisos.verificar(owner_engine, caido)
+    with owner_engine.connect() as conn:
+        assert not conn.execute(
+            text("SELECT 1 FROM robo_avisos WHERE motivo = 'fichas_pottencial'")
+        ).all()
+    avisos.verificar(owner_engine, telegram[0])
+    assert len(fichas(textos)) == 1
+
+
+def test_rajada_de_mais_de_24_horas_nao_avisa(
+    owner_engine: Engine, tenant: uuid.UUID, telegram: tuple[httpx.Client, Enviados]
+) -> None:
+    abrir(owner_engine, pessoa(owner_engine, tenant, "um"), tenant, 10, ha=25 * 60)
+    avisos.verificar(owner_engine, telegram[0])
+    assert fichas(telegram[1]) == []
+
+
+def test_falha_nas_outras_etapas_nao_cala_este_aviso(
+    owner_engine: Engine,
+    tenant: uuid.UUID,
+    telegram: tuple[httpx.Client, Enviados],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abrir(owner_engine, pessoa(owner_engine, tenant, "um"), tenant, 10)
+    monkeypatch.setattr(avisos, "RECENTES", text("SELECT 1 / 0"))
+    assert avisos.verificar(owner_engine, telegram[0]) == 1
+    assert len(fichas(telegram[1])) == 1

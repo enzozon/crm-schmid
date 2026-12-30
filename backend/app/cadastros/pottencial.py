@@ -21,16 +21,28 @@ JANELA_MINUTOS = 60
 
 
 def muitas_fichas(db: Session) -> list[tuple[UUID, UUID, int]]:
-    """(tenant, usuário, pedidos diferentes) de quem atingiu o limite na janela. Lê a auditoria
+    """(tenant, usuário, pedidos diferentes) de quem atingiu o limite em algum intervalo de
+    JANELA_MINUTOS das últimas 24 h: Telegram ou timer parado não perde a rajada. Lê a auditoria
     como dono do banco: o agrupamento por tenant é o que separa os inquilinos."""
     linhas = db.execute(
         text("""
-            SELECT tenant_id, usuario_id, count(DISTINCT pedido_id)
-              FROM auditoria_cadastro
-             WHERE acao = 'abrir_pottencial' AND usuario_id IS NOT NULL
-               AND em > now() - make_interval(mins => :janela)
+            WITH aberturas AS (
+                SELECT id, tenant_id, usuario_id, pedido_id, em
+                  FROM auditoria_cadastro
+                 WHERE acao = 'abrir_pottencial' AND usuario_id IS NOT NULL
+                   AND em > now() - interval '24 hours'
+            ), janelas AS (
+                SELECT fim.tenant_id, fim.usuario_id, count(DISTINCT a.pedido_id) AS total
+                  FROM aberturas fim
+                  JOIN aberturas a
+                    ON a.tenant_id = fim.tenant_id AND a.usuario_id = fim.usuario_id
+                   AND a.em <= fim.em AND a.em > fim.em - make_interval(mins => :janela)
+                 GROUP BY fim.id, fim.tenant_id, fim.usuario_id
+            )
+            SELECT tenant_id, usuario_id, max(total)
+              FROM janelas
              GROUP BY tenant_id, usuario_id
-            HAVING count(DISTINCT pedido_id) >= :limite
+            HAVING max(total) >= :limite
         """),
         {"janela": JANELA_MINUTOS, "limite": LIMITE_FICHAS},
     )

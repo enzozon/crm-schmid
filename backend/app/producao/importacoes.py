@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 from pathlib import PurePath
@@ -159,6 +159,59 @@ def aviso_ramos(db: Session, tenant_id: UUID, parcelas: list[Parcela]) -> str | 
         f" (ramo interno: {', '.join(lista[:10])}{resto})."
         " Entram como RE sem classificação até o de-para em Ramos internos."
     )
+
+
+def ramos_sem_classificacao_da_coleta(
+    db: Session, desde: datetime
+) -> list[tuple[UUID, int, list[str]]]:
+    """Conta as parcelas da última publicação recente do Prêmio Aceito por tenant."""
+    dados = db.execute(
+        text("""
+        WITH coletas AS (
+            SELECT DISTINCT ON (tenant_id) tenant_id, coalesce(iniciado_em, criado_em) AS inicio,
+                   concluido_em,
+                   resumo->'premio_aceito_xls' AS publicacoes
+              FROM coletas_bradesco
+             WHERE concluido_em >= :desde
+               AND resumo @> '{"premio_aceito_xls": [{"situacao": "publicada"}]}'
+             ORDER BY tenant_id, concluido_em DESC, id DESC
+        ), sem_de_para AS (
+            SELECT p.tenant_id, ramo.codigo, p.ramo_interno IS NULL AS sem_codigo
+              FROM coletas c
+              JOIN importacoes_producao i ON i.tenant_id = c.tenant_id
+               AND i.confirmado_em BETWEEN c.inicio AND c.concluido_em
+               AND i.confirmado_em = i.importado_em
+               AND c.publicacoes @> jsonb_build_array(jsonb_build_object(
+                   'situacao', 'publicada', 'referencia', to_char(i.referencia, 'YYYY-MM-DD')))
+              JOIN premio_aceito_parcelas p
+                ON (p.tenant_id, p.importacao_id) = (i.tenant_id, i.id)
+             CROSS JOIN LATERAL (
+                 SELECT CASE WHEN p.ramo_interno ~ '^[0-9]{1,9}$'
+                             THEN p.ramo_interno::int END AS codigo
+             ) ramo
+              LEFT JOIN ramos_internos r ON (r.tenant_id, r.codigo) = (p.tenant_id, ramo.codigo)
+             WHERE i.seguradora = 'bradesco' AND i.fonte = 'premio_aceito_xls'
+               AND i.situacao = 'ativo' AND i.resumo @> '{"automatico": true}'
+               AND upper(btrim(p.ramo)) IS DISTINCT FROM 'AUT' AND r.codigo IS NULL
+        )
+        SELECT tenant_id, count(*) AS parcelas,
+               array_agg(DISTINCT codigo ORDER BY codigo)
+                   FILTER (WHERE codigo IS NOT NULL) AS codigos,
+               bool_or(sem_codigo) AS sem_codigo,
+               bool_or(codigo IS NULL AND NOT sem_codigo) AS ilegivel
+          FROM sem_de_para GROUP BY tenant_id
+        """),
+        {"desde": desde},
+    )
+    achados = []
+    for tenant, parcelas, codigos, sem_codigo, ilegivel in dados:
+        ramos = [str(codigo) for codigo in codigos or []]
+        if sem_codigo:
+            ramos.append("sem código")
+        if ilegivel:
+            ramos.append("código ilegível")
+        achados.append((tenant, parcelas, ramos))
+    return achados
 
 
 @router.post(

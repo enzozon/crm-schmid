@@ -1,5 +1,6 @@
 """Verifica eventos e batimentos pelo timer de operação e envia avisos ao Telegram."""
 
+import hashlib
 import logging
 import os
 import uuid
@@ -14,6 +15,7 @@ from app.base_corretores.dias_uteis import proxima_visita
 from app.cadastros import pottencial
 from app.justos.lembrete import pendentes
 from app.producao import segunda_fonte
+from app.producao.importacoes import ramos_sem_classificacao_da_coleta
 from app.robos.batimento import LIMITES
 from app.robos.catalogo import CATALOGO
 from app.robos.conexao import abrir_engine
@@ -26,6 +28,7 @@ CRM = "https://crm.tschmid.com.br"
 LINK = f"{CRM}/robos"
 FUSO = ZoneInfo("America/Sao_Paulo")
 SILENCIO = timedelta(hours=1)
+JANELA_AVISO_RAMOS = timedelta(hours=24)
 NOMES = {
     "excelsior": "Excelsior",
     "canario": "Canário",
@@ -478,6 +481,34 @@ def _avisar_fichas_pottencial(engine: Engine, cliente: httpx.Client | None) -> i
     return enviados
 
 
+def _avisar_ramos(engine: Engine, cliente: httpx.Client | None, agora: datetime) -> int:
+    try:
+        with Session(engine) as db:
+            achados = ramos_sem_classificacao_da_coleta(db, agora - JANELA_AVISO_RAMOS)
+    except Exception as erro:  # noqa: BLE001 — a leitura não segura os outros avisos
+        log.warning("aviso Telegram: leitura de ramos falhou (%s)", type(erro).__name__)
+        return 0
+    enviados = 0
+    for tenant, parcelas, ramos in achados:
+        chave = hashlib.sha256(",".join(ramos).encode()).hexdigest()
+        lista = ", ".join(ramos[:10])
+        resto = f" e mais {len(ramos) - 10}" if len(ramos) > 10 else ""
+        try:
+            enviados += avisar(
+                engine,
+                tenant,
+                "bradesco",
+                "ramo_sem_classificacao",
+                f"{parcelas} parcela(s) de ramo sem classificação (ramo interno: {lista}{resto}).",
+                cliente,
+                chave=chave,
+                desde=datetime.min.replace(tzinfo=FUSO),
+            )
+        except Exception as erro:  # noqa: BLE001 — outro tenant ainda pode receber o aviso
+            log.warning("aviso Telegram: aviso de ramos falhou (%s)", type(erro).__name__)
+    return enviados
+
+
 def configuracao() -> tuple[str, str] | None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -500,6 +531,12 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
             f"Cadastro: um usuário abriu a ficha da Pottencial de {codigo} pedidos diferentes "
             f"em {pottencial.JANELA_MINUTOS} minutos.\nQuem abriu e quando está registrado no "
             "banco; a tela Auditoria ainda não mostra."
+        )
+    if motivo == "ramo_sem_classificacao":
+        return (
+            f"Robô Bradesco: {codigo}\n"
+            "Revise o de-para em Produção → Bradesco → Ramos internos.\n"
+            f"{CRM}/producao/bradesco/ramos-internos"
         )
     descricao = MOTIVOS[motivo]
     if robo == "youse" and motivo == "precisa_login":
@@ -590,6 +627,8 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
     """Avisa as falhas recentes de todos os robôs; devolve quantos avisos saíram. Nunca levanta."""
     if configuracao() is None:
         return 0
+    # primeiro e com try próprio: falha nas etapas abaixo não cala este aviso
+    enviados = _avisar_fichas_pottencial(engine, cliente)
     try:
         with Session(engine) as db:
             agora = db.execute(text("SELECT now()")).scalar_one().astimezone(FUSO)
@@ -599,7 +638,6 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
             atualizacoes = db.execute(ATUALIZACOES).all()
             filtros = db.execute(FILTROS_BI, {"desde": hoje}).scalars().all()
         vistos: set[tuple[uuid.UUID, str, str, str]] = set()
-        enviados = 0
         for tenant, robo, motivo, codigo, chave in linhas:
             evento = (tenant, robo, motivo, chave)
             if evento in vistos:
@@ -665,12 +703,12 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
         enviados += _avisar_mes_sem_final(engine, cliente, agora.date())
         enviados += _avisar_pendencias(engine, cliente)
         enviados += _avisar_conferencia(engine, cliente)
-        enviados += _avisar_fichas_pottencial(engine, cliente)
+        enviados += _avisar_ramos(engine, cliente, agora)
         # por último: falha no lembrete não segura os avisos dos robôs
         return enviados + _lembrar_justos(engine, cliente, agora)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
         log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
-        return 0
+        return enviados
 
 
 def testar() -> int:
