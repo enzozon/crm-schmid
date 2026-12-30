@@ -160,7 +160,8 @@ BEGIN
            c.fonte_tem_centavos, c.lida_em
       FROM public.conferencia_segunda_fonte c
       WHERE (c.tenant_id, c.seguradora, c.fonte, c.mes, c.corte)
-          = (p_tenant, 'bradesco', 'mapa_pdf', p_mes, p_corte);
+          = (p_tenant, 'bradesco', 'mapa_pdf', p_mes, p_corte)
+        AND (c.valor_fonte IS NOT NULL OR c.ambigua_no_pdf);
 END
 $$;
 REVOKE ALL ON FUNCTION public.ler_pdf_segunda_fonte_bradesco(uuid, date, date)
