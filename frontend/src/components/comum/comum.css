@@ -27,7 +27,7 @@
 .peca-sanfona i[data-estado='fora'] { border: 2px dashed var(--peca-suave); background: none; }
 
 /* Rosca fechada 360° + lista direta (opção C) */
-.peca-rosca-cabecalho { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--text-secondary); }
+.peca-rosca-cabecalho { margin: 0 0 26px; font-size: 15px; font-weight: 600; color: var(--text-secondary); }
 .peca-rosca-layout { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 20px; align-items: center; min-width: 0; }
 .peca-barra-caixa[data-muitos] .peca-rosca-layout { align-items: start; }
 .peca-rosca-caixa { position: relative; width: 152px; height: 152px; margin: 0 auto; display: grid; place-items: center; flex: none; }
