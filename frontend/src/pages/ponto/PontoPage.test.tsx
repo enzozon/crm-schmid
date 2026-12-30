@@ -52,9 +52,10 @@ interface Opcoes {
   participantes?: () => Response;
   jornadas?: unknown[];
   semBatida?: { data: string; decisao: string | null; motivo: string | null }[];
+  pendentes?: number;
 }
 
-function mockApi({ editor = false, participantes, jornadas = [jornada()], semBatida = [] }: Opcoes) {
+function mockApi({ editor = false, participantes, jornadas = [jornada()], semBatida = [], pendentes = 0 }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
@@ -68,14 +69,14 @@ function mockApi({ editor = false, participantes, jornadas = [jornada()], semBat
       const colega = { membro_id: COLEGA, nome: 'Colega Teste', active_from: '2026-12-01', active_until: null, ativo: true, pendentes: 1, a_justificar: 2 };
       return json(editor ? [eu, colega] : [eu]);
     }
-    if (url.includes('/ponto/presenca')) return json({ membro_id: EU.id, jornadas, referencias: [], pendentes: 0 });
+    if (url.includes('/ponto/presenca')) return json({ membro_id: EU.id, jornadas, referencias: [], pendentes });
     if (url.includes('/ponto/banco')) {
       return json({
         membro_id: EU.id,
         saldo_atual: -7200,
         a_justificar: semBatida.filter((d) => d.decisao === null).length,
         sem_batida: semBatida,
-        semanas: [{ semana: '2026-11-30', fim: '2026-12-06', trabalhado: 108000, esperado: 120960, delta: -12960, saldo_abertura: 0, saldo_final: -12960, dias: [] }],
+        semanas: [{ semana: '2026-11-23', fim: '2026-11-29', trabalhado: 0, esperado: 0, delta: 0, saldo_abertura: 0, saldo_final: 0, dias: [] }, { semana: '2026-11-30', fim: '2026-12-06', trabalhado: 108000, esperado: 120960, delta: -12960, saldo_abertura: 0, saldo_final: -12960, dias: [] }],
       });
     }
     if (url.endsWith('/ponto/jornadas-longas')) {
@@ -144,6 +145,21 @@ describe('Ponto (spec 021c)', () => {
     abrir('/ponto', { jornadas: [jornada({ estourada: true })] });
     expect(await screen.findByText(/aberta há mais de 16 h/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bater saída para almoço' })).toBeDisabled();
+    const decisoes = screen.getByRole('region', { name: 'O que pede ação' });
+    expect(within(decisoes).getByText(/^Jornada de .* sem saída$/)).toBeInTheDocument();
+    expect(within(decisoes).getByText('Aguardando editor')).toBeInTheDocument();
+  });
+
+  it('o quadro de hoje mostra a semana mais recente, não a mais antiga', async () => {
+    abrir('/ponto');
+    expect(await screen.findByText(/Semana atual \(30\/11\/2026\)/)).toBeInTheDocument();
+  });
+
+  it('jornada sem saída de antes do período aparece em "O que pede ação"', async () => {
+    abrir('/ponto', { pendentes: 1 });
+    const decisoes = await screen.findByRole('region', { name: 'O que pede ação' });
+    expect(within(decisoes).getByText('1 jornada antiga sem saída')).toBeInTheDocument();
+    expect(within(decisoes).getByText(/fora do período mostrado/)).toBeInTheDocument();
   });
 
   it('sem participação (403): sem item de menu e a URL direta mostra sem acesso', async () => {
@@ -198,6 +214,7 @@ describe('Ponto (spec 021c)', () => {
     expect(screen.getByText(/17h30/)).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: /Colega Teste.*2 a justificar/ })).toBeInTheDocument();
 
+    const antes = spy.mock.calls.filter(([u]) => String(u).includes('/ponto/participantes')).length;
     fireEvent.click(await screen.findByRole('button', { name: 'Decidir 15/12/2026' }));
     const dialogo = await screen.findByRole('dialog');
     fireEvent.change(within(dialogo).getByLabelText('Decisão'), { target: { value: 'falta' } });
@@ -213,6 +230,10 @@ describe('Ponto (spec 021c)', () => {
         motivo: 'Não avisou',
       }),
     );
+    // Depois de decidir, a lista da equipe é relida e os dados não são buscados em dobro.
+    const vezes = (trecho: string) => spy.mock.calls.filter(([u]) => String(u).includes(trecho)).length;
+    await waitFor(() => expect(vezes('/ponto/banco')).toBe(2));
+    expect(vezes('/ponto/participantes')).toBe(antes + 1);
   });
 
   it('editor vê "Lançar dia" uma única vez e "O que pede ação" não mistura a pessoa escolhida com outra da equipe', async () => {

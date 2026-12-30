@@ -72,6 +72,9 @@ function inicioPeriodo(hoje: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Data de São Paulo de um instante ISO (à noite, a data em UTC já é a do dia seguinte). */
+const diaSP = (iso: string) => dataBR(hojeSP(new Date(iso)));
+
 const sinalClasse = (segundos: number) => (segundos < 0 ? 'ponto-neg' : segundos > 0 ? 'ponto-pos' : undefined);
 const sinalSaldo = (segundos: number) => (segundos < 0 ? 'neg' : segundos > 0 ? 'pos' : '');
 
@@ -120,7 +123,7 @@ export function PontoPage() {
       })
       .catch(tratarErro);
     return () => c.abort();
-  }, [tratarErro]);
+  }, [reload, tratarErro]);
 
   const souParticipante = participantes?.some((p) => p.membro_id === user?.id) ?? false;
   // Editor que não participa do ponto começa no primeiro participante da lista.
@@ -129,8 +132,10 @@ export function PontoPage() {
   const proprio = alvo === null;
   const participanteAtual = participantes?.find((p) => p.membro_id === membroSelecionado) ?? null;
 
+  const temParticipantes = (participantes?.length ?? 0) > 0;
+
   useEffect(() => {
-    if (!participantes || participantes.length === 0) return;
+    if (!temParticipantes) return;
     const c = new AbortController();
     Promise.all([
       lerPresenca(alvo, inicioPeriodo(hoje), hoje, c.signal),
@@ -143,7 +148,7 @@ export function PontoPage() {
       })
       .catch(tratarErro);
     return () => c.abort();
-  }, [participantes, alvo, hoje, reload, tratarErro]);
+  }, [temParticipantes, alvo, hoje, reload, tratarErro]);
 
   useEffect(() => {
     if (!editor) return;
@@ -203,20 +208,38 @@ export function PontoPage() {
 
   const itensDecisao: ItemDecisao[] = [];
   if (dados) {
-    // 1. Jornadas abertas acima de 16 h (para o editor fechar; o titular vê o alerta dentro de Hoje).
-    if (editor) {
-      for (const j of dados.presenca.jornadas.filter((item) => item.estourada)) {
-        itensDecisao.push({
-          id: `estourada-${j.id}`,
-          titulo: `Jornada de ${dataBR(j.data_trabalho)} aberta há mais de 16 h`,
-          texto: `Entrada às ${hora(j.entrada_em)}. Informe o horário de saída para encerrar o dia.`,
-          acoes: (
-            <button type="button" className="btn btn-primary" onClick={() => setCorrigindo(j)}>
-              Fechar jornada
-            </button>
-          ),
-        });
-      }
+    // 1. Jornadas abertas acima de 16 h: o editor fecha; o titular acompanha.
+    const estouradas = dados.presenca.jornadas.filter((item) => item.estourada);
+    for (const j of estouradas) {
+      itensDecisao.push(
+        editor
+          ? {
+              id: `estourada-${j.id}`,
+              titulo: `Jornada de ${dataBR(j.data_trabalho)} aberta há mais de 16 h`,
+              texto: `Entrada às ${hora(j.entrada_em)}. Informe o horário de saída para encerrar o dia.`,
+              acoes: (
+                <button type="button" className="btn btn-primary" onClick={() => setCorrigindo(j)}>
+                  Fechar jornada
+                </button>
+              ),
+            }
+          : {
+              id: `estourada-${j.id}`,
+              titulo: `Jornada de ${dataBR(j.data_trabalho)} sem saída`,
+              texto: `Entrada às ${hora(j.entrada_em)}. O editor de metas e ponto precisa informar a saída.`,
+              acoes: <span className="badge badge-warn">Aguardando editor</span>,
+            },
+      );
+    }
+    // A contagem da API cobre todo o histórico; a lista, só o período mostrado.
+    const estouradasAntigas = Math.max(0, dados.presenca.pendentes - estouradas.length);
+    if (estouradasAntigas > 0) {
+      itensDecisao.push({
+        id: 'estouradas-antigas',
+        titulo: `${estouradasAntigas} ${estouradasAntigas === 1 ? 'jornada antiga' : 'jornadas antigas'} sem saída`,
+        texto: `Começou antes de ${dataBR(inicioPeriodo(hoje))}, fora do período mostrado, e continua sem saída.`,
+        acoes: <span className="badge badge-warn">{editor ? 'Fechamento pendente' : 'Aguardando editor'}</span>,
+      });
     }
 
     // 2. Dias úteis sem batida aguardando decisão.
@@ -281,7 +304,7 @@ export function PontoPage() {
         itensDecisao.push({
           id: `espelho-pendente-${f.id}`,
           titulo: `Espelho de ${mesBR(f.competencia)} sem aceite`,
-          texto: `Enviado em ${dataBR(f.solicitado_em)}. Aguardando aceite de ${participanteAtual?.nome ?? 'participante'}.`,
+          texto: `Enviado em ${diaSP(f.solicitado_em)}. Aguardando aceite de ${participanteAtual?.nome ?? 'participante'}.`,
           acoes: (
             <a href="#ponto-espelho" className="btn btn-secondary">
               Ver espelhos
@@ -303,11 +326,12 @@ export function PontoPage() {
               `${dataBR(j.data_trabalho)}: ${hora(j.entrada_em)} a ${hora(j.saida_em)} (${duracao((Date.parse(j.saida_em) - Date.parse(j.entrada_em)) / 1000)})`,
           )
           .join(' · '),
-        acoes: (
+        // A lista de jornadas só tem o período mostrado.
+        acoes: longasPessoa.some((j) => j.data_trabalho >= inicioPeriodo(hoje)) ? (
           <a href="#ponto-jornadas" className="btn btn-secondary">
             Conferir nas jornadas
           </a>
-        ),
+        ) : null,
       });
     }
   }
@@ -577,7 +601,7 @@ function BaterPonto({
   const [confirmando, setConfirmando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const exibida = atual ?? fechadaHoje;
-  const ultimaSemana = banco.semanas[0] ?? null;
+  const ultimaSemana = banco.semanas.at(-1) ?? null;
 
   const confirmar = async () => {
     setEnviando(true);
@@ -1137,7 +1161,7 @@ function Espelhos({
                       className={`badge ${f.assinado_em ? 'badge-success' : f.vigente ? 'badge-warn' : 'badge-neutral'}`}
                     >
                       {f.assinado_em
-                        ? `Aceito em ${dataBR(f.assinado_em)}`
+                        ? `Aceito em ${diaSP(f.assinado_em)}`
                         : !f.vigente
                           ? f.reaberto_em
                             ? 'Reaberto para nova revisão'
