@@ -96,6 +96,8 @@
 /* Avisos */
 .alertas-aviso {
   margin-bottom: 16px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 /* Lista */
@@ -363,7 +365,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .alertas-limiar-rodape .btn {
+  .alertas-limiar-rodape .btn,
+  .alertas-aviso .btn {
     width: 100%;
   }
 }

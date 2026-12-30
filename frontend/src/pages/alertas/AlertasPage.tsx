@@ -68,6 +68,23 @@ const ESTADOS_BARRA = [
   { id: 'espera', rotulo: 'Queda ou atenção' },
 ] as const;
 
+interface OpcaoTipoAtalho {
+  tipo: TipoAlerta;
+  ver: string;
+  mostrando: string;
+}
+
+const TIPOS_QUEDA: readonly OpcaoTipoAtalho[] = [
+  { tipo: 'queda_mes_ano_anterior', ver: 'Ver no mês', mostrando: 'Mostrando no mês' },
+  { tipo: 'queda_acumulado_ano', ver: 'Ver acumulado', mostrando: 'Mostrando acumulado' },
+];
+
+const TIPOS_INDICE: readonly OpcaoTipoAtalho[] = [
+  { tipo: 'renovacao_baixa_auto', ver: 'Ver Auto', mostrando: 'Mostrando Auto' },
+  { tipo: 'renovacao_baixa_re', ver: 'Ver RE', mostrando: 'Mostrando RE' },
+  { tipo: 'sinistralidade_alta', ver: 'Ver sinistralidade', mostrando: 'Mostrando sinistralidade' },
+];
+
 function mensagemDeErro(error: unknown, campo: string): string {
   if (error instanceof ApiError) {
     if (error.status === 409) return 'Este alerta mudou de situação. Atualize a lista e tente de novo.';
@@ -347,6 +364,61 @@ export function AlertasPage() {
     : [];
 
   const decisoes: ItemDecisao[] = [];
+  const tipoAtivo = (alvo: TipoAlerta) => situacao === 'aberto' && tipo === alvo && !urgencia;
+
+  const adicionarGrupo = (
+    id: string,
+    opcoes: readonly OpcaoTipoAtalho[],
+    singular: string,
+    pluralTexto: string,
+    texto: string,
+    rotuloUnico: { ver: string; mostrando: string },
+  ) => {
+    if (!resumo) return;
+    const ativas = opcoes.filter((o) => (resumo.porTipo[o.tipo] ?? 0) > 0);
+    const totalGrupo = ativas.reduce((soma, o) => soma + (resumo.porTipo[o.tipo] ?? 0), 0);
+    if (totalGrupo <= 0) return;
+
+    const acoes =
+      ativas.length === 1
+        ? (() => {
+            const unico = ativas[0]!;
+            const ativo = tipoAtivo(unico.tipo);
+            return (
+              <button
+                type="button"
+                className={ativo ? 'btn btn-primary' : 'btn btn-secondary'}
+                aria-pressed={ativo}
+                onClick={() => aplicarAtalho({ tipo: ativo ? '' : unico.tipo })}
+              >
+                {ativo ? rotuloUnico.mostrando : rotuloUnico.ver}
+              </button>
+            );
+          })()
+        : ativas.map((opcao) => {
+            const qtd = resumo.porTipo[opcao.tipo] ?? 0;
+            const ativo = tipoAtivo(opcao.tipo);
+            return (
+              <button
+                key={opcao.tipo}
+                type="button"
+                className={ativo ? 'btn btn-primary' : 'btn btn-secondary'}
+                aria-pressed={ativo}
+                onClick={() => aplicarAtalho({ tipo: ativo ? '' : opcao.tipo })}
+              >
+                {`${ativo ? opcao.mostrando : opcao.ver} (${formatarInteiro(qtd)})`}
+              </button>
+            );
+          });
+
+    decisoes.push({
+      id,
+      titulo: plural(totalGrupo, singular, pluralTexto),
+      texto,
+      acoes,
+    });
+  };
+
   if (resumo && urgentes > 0) {
     const filtrandoUrgentes = situacao === 'aberto' && urgencia === 'alta' && !tipo;
     decisoes.push({
@@ -357,6 +429,7 @@ export function AlertasPage() {
         <button
           type="button"
           className={filtrandoUrgentes ? 'btn btn-secondary' : 'btn btn-primary'}
+          aria-pressed={filtrandoUrgentes}
           onClick={() => aplicarAtalho({ urgencia: filtrandoUrgentes ? '' : 'alta' })}
         >
           {filtrandoUrgentes ? 'Mostrando urgentes' : 'Filtrar urgentes'}
@@ -366,16 +439,8 @@ export function AlertasPage() {
   }
   if (resumo) {
     const paradas = resumo.porTipo.parada ?? 0;
-    const quedaMes = resumo.porTipo.queda_mes_ano_anterior ?? 0;
-    const quedaAno = resumo.porTipo.queda_acumulado_ano ?? 0;
-    const quedas = quedaMes + quedaAno;
-    const renovacoesOutras =
-      (resumo.porTipo.renovacao_baixa_auto ?? 0) +
-      (resumo.porTipo.renovacao_baixa_re ?? 0) +
-      (resumo.porTipo.sinistralidade_alta ?? 0);
-
     if (paradas > 0) {
-      const filtrandoParadas = situacao === 'aberto' && tipo === 'parada';
+      const filtrandoParadas = tipoAtivo('parada');
       decisoes.push({
         id: 'paradas',
         titulo: plural(paradas, 'corretora parada', 'corretoras paradas'),
@@ -383,7 +448,8 @@ export function AlertasPage() {
         acoes: (
           <button
             type="button"
-            className="btn btn-secondary"
+            className={filtrandoParadas ? 'btn btn-primary' : 'btn btn-secondary'}
+            aria-pressed={filtrandoParadas}
             onClick={() => aplicarAtalho({ tipo: filtrandoParadas ? '' : 'parada' })}
           >
             {filtrandoParadas ? 'Mostrando paradas' : 'Ver paradas'}
@@ -392,46 +458,23 @@ export function AlertasPage() {
       });
     }
 
-    if (quedas > 0) {
-      const tipoQueda: TipoAlerta = quedaMes >= quedaAno ? 'queda_mes_ano_anterior' : 'queda_acumulado_ano';
-      const filtrandoQueda = situacao === 'aberto' && (tipo === 'queda_mes_ano_anterior' || tipo === 'queda_acumulado_ano');
-      decisoes.push({
-        id: 'quedas',
-        titulo: plural(quedas, 'queda de produção', 'quedas de produção'),
-        texto: 'Produção abaixo do mesmo mês do ano anterior ou do acumulado do ano.',
-        acoes: (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => aplicarAtalho({ tipo: filtrandoQueda ? '' : tipoQueda })}
-          >
-            {filtrandoQueda ? 'Mostrando quedas' : 'Ver quedas'}
-          </button>
-        ),
-      });
-    }
+    adicionarGrupo(
+      'quedas',
+      TIPOS_QUEDA,
+      'queda de produção',
+      'quedas de produção',
+      'Produção abaixo do mesmo mês do ano anterior ou do acumulado do ano.',
+      { ver: 'Ver quedas', mostrando: 'Mostrando quedas' },
+    );
 
-    if (renovacoesOutras > 0) {
-      const tipoRenov =
-        (['renovacao_baixa_auto', 'renovacao_baixa_re', 'sinistralidade_alta'] as const).find(
-          (t) => (resumo.porTipo[t] ?? 0) > 0,
-        ) ?? 'renovacao_baixa_auto';
-      const filtrandoRenov = situacao === 'aberto' && tipo === tipoRenov;
-      decisoes.push({
-        id: 'renovacoes',
-        titulo: plural(renovacoesOutras, 'renovação baixa ou sinistralidade', 'renovações baixas ou sinistralidade'),
-        texto: 'Índices de carteira fora do limiar configurado.',
-        acoes: (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => aplicarAtalho({ tipo: filtrandoRenov ? '' : tipoRenov })}
-          >
-            {filtrandoRenov ? 'Mostrando índices' : 'Ver índices'}
-          </button>
-        ),
-      });
-    }
+    adicionarGrupo(
+      'renovacoes',
+      TIPOS_INDICE,
+      'renovação baixa ou sinistralidade',
+      'renovações baixas ou sinistralidade',
+      'Índices de carteira fora do limiar configurado.',
+      { ver: 'Ver índices', mostrando: 'Mostrando índices' },
+    );
   }
 
   const subtituloLista =
@@ -629,7 +672,8 @@ export function AlertasPage() {
             </div>
           ) : null}
 
-          <section className="table-wrap alertas-lista" aria-labelledby="alertas-lista-heading">
+          {erro && itens.length === 0 && !loading ? null : (
+            <section className="table-wrap alertas-lista" aria-labelledby="alertas-lista-heading">
             <div className="alertas-lista-head">
               <div>
                 <h2 id="alertas-lista-heading" className="chart-card-title" tabIndex={-1}>
@@ -810,7 +854,8 @@ export function AlertasPage() {
                 </div>
               </>
             )}
-          </section>
+            </section>
+          )}
 
           {dialogo ? (
             <TratarDialog
