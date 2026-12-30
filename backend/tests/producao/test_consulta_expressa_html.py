@@ -1,5 +1,6 @@
 """Spec 067, parte 1. Todo HTML e todo nome aqui são fictícios."""
 
+import time
 from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
@@ -200,3 +201,9 @@ def test_codigo_com_e_sem_zero_e_a_mesma_corretora() -> None:
 def test_codigo_fora_vazio_nao_tira_ninguem() -> None:
     lido = ler(pagina(bloco(linha(), codigo="000")), corretoras_fora=["", " "])
     assert lido.resumo.producao == Decimal("1000.00")
+
+
+def test_espaco_solto_nao_deixa_a_leitura_lenta() -> None:
+    inicio = time.perf_counter()
+    ler(pagina(bloco(linha())).replace("</body>", " " * 100_000 + "</body>"))
+    assert time.perf_counter() - inicio < 5

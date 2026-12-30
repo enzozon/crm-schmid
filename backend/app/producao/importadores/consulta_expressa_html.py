@@ -204,7 +204,8 @@ def _extrair(html: str) -> list[LinhaConsulta]:
     pagina.close()
     if pagina.abertas or pagina.ignorando or not pagina.fim:
         raise ErroImportacao("Página incompleta.")
-    if VALOR.search("".join(pagina.soltos)):
+    # sem juntar os espaços, a busca fica quadrática na página real (1 s vira 30 s)
+    if VALOR.search(" ".join("".join(pagina.soltos).split())):
         raise ErroImportacao("Valor fora de uma tabela de dados.")
     linhas: list[LinhaConsulta] = []
     corretor: tuple[str, str] | None = None
