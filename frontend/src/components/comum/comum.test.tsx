@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { BarraValor, calcularFatias } from './BarraValor';
 import { Decisoes } from './Decisoes';
@@ -105,6 +105,21 @@ describe('peças comuns com dados que não são de seguradora', () => {
     );
     expect(container.querySelectorAll('.peca-rosca-caixa svg path')).toHaveLength(6);
     expect(container.querySelector('.peca-barra-caixa')).toHaveAttribute('data-muitos', 'true');
+  });
+
+  it('com fatias da mesma situação, a ordem da rosca é a da lista e há folga entre elas', () => {
+    const valores = [500, 40, 300, 5, 200, 100];
+    const { container } = render(
+      <BarraValor titulo="Iguais" coluna="Item" estados={[{ id: 'ok', rotulo: 'Bate' }]}
+        itens={valores.map((v, i) => ({ id: `s${i}`, nome: `S${i}`, estado: 'ok', valor: v, texto: String(v) }))} />,
+    );
+    const fatias = calcularFatias(valores);
+    fatias.slice(1).forEach((f, i) => expect(f.inicio - fatias[i]!.fim).toBeCloseTo(3.2));
+    expect(fatias.at(-1)!.fim + 3.2).toBeCloseTo(360);
+    // Passar o ponteiro na terceira fatia deixa acesa só a terceira linha.
+    fireEvent.pointerEnter(container.querySelectorAll('.peca-rosca-caixa svg path')[2]!);
+    const acesas = [...container.querySelectorAll('.peca-rosca-item')].map((li) => !li.hasAttribute('data-apagada'));
+    expect(acesas).toEqual([false, false, true, false, false, false]);
   });
 
   it('a lista anuncia o título e mostra o vazio só sem itens', () => {
