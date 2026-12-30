@@ -469,4 +469,118 @@ for caso in 'com_data|"2026-12-27"|{"manutencao_ate":"2026-12-27"}' 'sem_data|nu
   [[ ! -e "$dir/notificar.log" && ! -e "$dir/gh.log" ]] || falhar "manutencao_$nome: aviso ou issue"
 done
 
+# 13. Consulta Expressa (spec 067): coletor e gravador falsos
+preparar_consulta() { # nome situacao [linhas do bradesco.env]
+  local nome=$1 situacao=$2
+  shift 2
+  preparar_cenario "$nome" "" 0
+  local dir=$TMP_BASE/$nome
+  mkdir -p "$dir/home/.config/crm"
+  printf '%s\n' "$@" > "$dir/home/.config/crm/bradesco.env"
+  # coletor falso: grava as páginas no --destino e devolve dois meses
+  cat > "$dir/bin/mise-falso" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "\$CENARIO/mise.log"
+while ((\$#)); do [[ \$1 != --destino ]] || destino=\$2; shift; done
+stat -c %a "\$destino" > "\$CENARIO/modo_pasta"
+for p in a b c; do echo FICTICIO > "\$destino/\$p.html"; done
+jq -nc --arg d "\$destino" '{situacao: "$situacao", motivo: "captcha", meses: [
+  {mes: "2026-12", paginas: [{caminho: (\$d + "/a.html"), de: "2026-12-01", ate: "2026-12-15"},
+    {caminho: (\$d + "/b.html"), de: "2026-12-16", ate: "2026-12-28"}]},
+  {mes: "2026-11", paginas: [{caminho: (\$d + "/c.html"), de: "2026-11-01", ate: "2026-11-30"}]}]}'
+EOF
+  cat > "$dir/raiz/current/backend/.venv/bin/python" <<'EOF'
+#!/usr/bin/env bash
+shift 2
+printf '%s\n' "$*" >> "$CENARIO/cli.log"
+[[ "$1" == bradesco-consulta-gravar && -r "$2" ]] || exit 2
+[[ ! -e "$CENARIO/demora" ]] || { touch "$CENARIO/gravando"; sleep 2; }
+if [[ "$4" == 2026-12-01 && -e "$CENARIO/recusa" ]]; then
+  printf '{"resultado": "recusada", "motivo": "%s"}\n' "$(cat "$CENARIO/recusa")"
+  exit 1
+fi
+echo '{"resultado": "gravada", "producao": "10.00"}'
+EOF
+}
+sem_paginas() {
+  [[ -z "$(find "$1/raiz/bradesco" -name '*.html' -o -name 'consulta.*')" ]] \
+    || falhar "$1: páginas ficaram em disco"
+}
+consultar() { # nome [args]
+  local dir=$TMP_BASE/$1
+  shift
+  set +e
+  env -i PATH="$dir/bin:/usr/local/bin:/usr/bin:/bin" HOME="$dir/home" CENARIO="$dir" \
+    CRM_RAIZ="$dir/raiz" CRM_BANCO=crm_teste CRM_ENV_MIGRACAO="$dir/migracao.env" \
+    CRM_ENV_ROBO="$dir/robo.env" CRM_TENANT="$TENANT" MISE="$dir/bin/mise-falso" \
+    bash "$dir/app/bradesco.sh" consulta "$@" > "$dir/stdout.log" 2> "$dir/stderr.log"
+  rc=$?
+  set -e
+}
+LIGADA=(CRM_BRADESCO_CONSULTA=1 'CRM_BRADESCO_CONSULTA_FORA="007, 8"')
+
+preparar_consulta desligada ok CRM_BRADESCO_CONSULTA_FORA=7
+consultar desligada
+dir=$TMP_BASE/desligada
+[[ "$rc" -eq 0 && ! -s "$dir/stdout.log" && ! -s "$dir/stderr.log" ]] || falhar "desligada: não saiu em silêncio"
+[[ ! -e "$dir/mise.log" && ! -e "$dir/cli.log" ]] || falhar "desligada: abriu o portal"
+consultar desligada --ensaio
+[[ "$rc" -eq 0 ]] || falhar "ensaio desligado: rc=$rc $(cat "$dir/stderr.log")"
+[[ "$(grep -c -- '--dry-run' "$dir/cli.log")" == 2 ]] || falhar "ensaio: sem --dry-run"
+
+n=0
+for lista in '' ',' 'abc'; do
+  n=$((n + 1))
+  preparar_consulta "sem_lista$n" ok CRM_BRADESCO_CONSULTA=1 "CRM_BRADESCO_CONSULTA_FORA=$lista"
+  for arg in '' --ensaio; do
+    consultar "sem_lista$n" ${arg:+"$arg"}
+    [[ "$rc" -ne 0 && ! -e "$TMP_BASE/sem_lista$n/mise.log" ]] || falhar "sem lista ($lista $arg): abriu o portal"
+  done
+done
+
+preparar_consulta consulta_ok ok "${LIGADA[@]}"
+consultar consulta_ok
+dir=$TMP_BASE/consulta_ok
+[[ "$rc" -eq 0 ]] || falhar "consulta_ok: rc=$rc $(cat "$dir/stderr.log")"
+grep -qE -- '--fontes consulta --destino .* --so-conferir$' "$dir/mise.log" || falhar "consulta_ok: coletor"
+grep -qE '/a\.html --de 2026-12-01 --ate 2026-12-15 --mais .*/b\.html 2026-12-16 2026-12-28 --tenant [0-9a-f-]+ --fora 007 --fora 8$' \
+  "$dir/cli.log" || falhar "consulta_ok: gravador: $(cat "$dir/cli.log")"
+[[ "$(wc -l < "$dir/cli.log")" == 2 ]] || falhar "consulta_ok: batimento ou rodada: $(cat "$dir/cli.log")"
+[[ "$(cat "$dir/modo_pasta")" == 700 ]] || falhar "consulta_ok: pasta sem 0700"
+sem_paginas "$dir"
+
+preparar_consulta consulta_recusa ok "${LIGADA[@]}"
+echo vazia_nao_substitui > "$TMP_BASE/consulta_recusa/recusa"
+consultar consulta_recusa
+dir=$TMP_BASE/consulta_recusa
+[[ "$rc" -eq 1 ]] || falhar "consulta_recusa: rc=$rc"
+grep -q '^bradesco.sh: 2026-11: .*gravada' "$dir/stdout.log" || falhar "consulta_recusa: o outro mês parou"
+sem_paginas "$dir"
+echo parcial_nao_substitui > "$dir/recusa"
+consultar consulta_recusa
+[[ "$rc" -eq 0 ]] || falhar "parcial já gravada não é falha: rc=$rc"
+
+preparar_consulta consulta_caiu precisa_login "${LIGADA[@]}"
+consultar consulta_caiu
+dir=$TMP_BASE/consulta_caiu
+[[ "$rc" -eq 1 ]] || falhar "consulta_caiu: rc=$rc"
+grep -q 'parou: precisa_login (captcha)' "$dir/stdout.log" || falhar "consulta_caiu: motivo"
+[[ "$(grep -c '^bradesco-consulta-gravar' "$dir/cli.log")" == 2 ]] || falhar "consulta_caiu: meses lidos não gravados"
+[[ ! -e "$dir/raiz/bradesco/sessao_caiu" && ! -e "$dir/raiz/bradesco/precisa_login" ]] \
+  || falhar "consulta_caiu: mexeu nas marcas da coleta"
+sem_paginas "$dir"
+
+preparar_consulta consulta_sigterm ok "${LIGADA[@]}"
+dir=$TMP_BASE/consulta_sigterm
+touch "$dir/demora"
+consultar consulta_sigterm &
+pai=$!
+for _ in $(seq 1 100); do [[ -e "$dir/gravando" ]] && break; sleep 0.1; done
+[[ -n "$(find "$dir/raiz/bradesco" -name '*.html')" ]] || falhar "sigterm: sem página para apagar"
+pkill -TERM -f "^bash $dir/app/bradesco.sh"
+wait "$pai"
+sem_paginas "$dir"
+[[ "$(wc -l < "$dir/cli.log")" == 1 ]] || falhar "sigterm: seguiu gravando"
+
 echo "OK: todos os testes de bradesco.sh passaram."

@@ -1,6 +1,6 @@
 # Spec 067 — Produção do Bradesco pela Consulta Expressa Assessoria
 
-- **Status:** rascunho (partes 1 e 2 implementadas)
+- **Status:** rascunho (partes 1 a 3 implementadas; a coleta nasce desligada)
 - **Issue:** #660
 - **Tamanho (/maestro):** crítica (dinheiro, dados pessoais, migração, integração externa)
 - **Autor / data:** claude2 (t150c) — 2026-12-29
@@ -25,12 +25,19 @@ Guardar a produção emitida do Bradesco por corretora a partir da Consulta Expr
 As duas com `tenant_id`, `ENABLE` e `FORCE` RLS, teste de isolamento. Permissões iguais às da produção da Suhai (migração 0123): o `crm_app` só tem `SELECT`, com política de leitura só para o gestor do próprio tenant; quem grava e marca `substituida_em` é o gravador, como `crm_owner`; `crm_robo` e os outros papéis não têm acesso. O gravador nunca apaga. `mes` é o da Data de Emissão. Sem coluna de segurado. Migração reversível; a descida recusa com dados.
 
 ## Coleta (parte 3)
-- Mensal, **desligada ao nascer**; o gestor liga depois do ensaio.
+- Mensal (dia 2, `crm-bradesco-consulta.timer`), **desligada ao nascer**: sem `CRM_BRADESCO_CONSULTA=1` em `~/.config/crm/bradesco.env`, o script sai em silêncio e não abre o portal; só o ensaio roda. O gestor liga depois do ensaio.
+- `CRM_BRADESCO_CONSULTA_FORA` (códigos separados por vírgula) é obrigatória, também no ensaio: sem a lista, recusa.
+- Comandos: `bradesco.sh consulta --ensaio` (lê e confere, não grava) e `bradesco.sh consulta`.
+- Só leitura, na sessão já aberta, sem nenhuma tentativa de login, e só pelo menu (o endereço direto dá "Acesso Proibido"): corretor TODOS, Seguros Emitidos. Sessão caída, manutenção, captcha ou tela estranha: para. Os meses já lidos inteiros são gravados.
+- Lê do mês corrente (até ontem) para trás, em metades (1 a 15, 16 ao fim), os meses cujo dia 1º cabe nos 180 dias, e o mês parcial da ponta (a partir de 179 dias atrás). Confere que o período devolvido é o pedido.
+- Um mês é gravado de uma vez, numa transação, com todas as páginas: contíguas, sem buraco nem sobreposição; emissão dentro do período da própria página; linha repetida entre páginas recusa. Frota e resumo são do mês junto. Mês recusado não impede os outros.
 - Relê os meses cujo dia 1º ainda está dentro dos 180 dias, inclusive o corrente. A primeira coleta pega tudo o que a janela alcança.
+- As páginas ficam em pasta 0700, arquivos 0600, e são apagadas sempre (sucesso, erro, SIGTERM). A saída leva só mês, motivo, contagens e totais.
+- Não entra no batimento nem no histórico do Bradesco: falha aqui não muda o resultado de Mapa e Prêmio Aceito. Falha fora do ensaio avisa e deixa a unit em "failed".
 - Mês que já não cabe inteiro na janela **nunca é substituído**: vale a última leitura. `parcial` = `lida_de` depois do dia 1º, por causa da janela. Leitura parcial só entra se o mês ainda não tiver nenhuma; nunca substitui outra.
 - Releitura substitui o mês e mantém o anterior no histórico. Releitura que termina antes da vigente (`lida_ate` menor) é recusada: página antiga não apaga o fim do mês. Releitura sem nenhuma linha sobre mês que tem linhas também é recusada: portal com defeito pode responder vazio. Página recusada não grava nada. Data de Emissão fora do período pedido: recusa.
 - A janela conta de hoje (São Paulo): o mês cabe se o dia 1º for de até 180 dias atrás.
-- Gravação manual (parte 2): `bradesco-consulta-gravar <pagina.html> --tenant <id> --de <data> --ate <data> [--fora <código>]... [--dry-run]`. Os códigos fora vêm em `--fora` a cada gravação.
+- Gravação manual (parte 2): `bradesco-consulta-gravar <pagina.html> --tenant <id> --de <data> --ate <data> [--fora <código>]... [--dry-run]`. Os códigos fora vêm em `--fora` a cada gravação. Outra página do mesmo mês: `--mais <pagina.html> <de> <ate>` (repetível).
 - A página salva tem dado pessoal: ler e apagar; nunca vai para o repositório nem para log.
 
 ## Comparação (parte 4)

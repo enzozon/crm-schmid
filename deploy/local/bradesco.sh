@@ -7,6 +7,8 @@
 #   bradesco.sh agora    — comando manual (atalho crm-bradesco-atualizar)
 #   bradesco.sh manter   — crm-bradesco-sessao.timer (10 min, 24h): keep-alive da sessão do
 #                          portal, sem baixar nada; sessão caída dispara o relogin (spec 022)
+#   bradesco.sh consulta [--ensaio] — crm-bradesco-consulta.timer (mensal; spec 067): Consulta
+#                          Expressa. DESLIGADA sem CRM_BRADESCO_CONSULTA=1; o ensaio não grava
 # Todos os modos dividem a trava: o segundo espera até 15 min e, sem ela, sai como "adiada".
 set -euo pipefail
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
@@ -28,7 +30,25 @@ FALHAS=$(realpath -m "${CRM_ROBO_FALHAS:-$HOME/.local/state/crm/robo-falhas}")
 readonly FALHAS
 
 modo=${1:-agora}
-[[ "$modo" =~ ^(agenda|pedidos|agora|manter)$ ]] || falha "uso: bradesco.sh agenda|pedidos|agora|manter"
+[[ "$modo" =~ ^(agenda|pedidos|agora|manter|consulta)$ ]] \
+  || falha "uso: bradesco.sh agenda|pedidos|agora|manter|consulta [--ensaio]"
+
+ensaio=()
+fora=()
+if [[ "$modo" == consulta ]]; then
+  case ${2:-} in
+    "") [[ "${CRM_BRADESCO_CONSULTA:-}" == 1 ]] || exit 0 ;; # desligada: o timer passa em silêncio
+    --ensaio) ensaio=(--dry-run) ;;
+    *) falha "uso: bradesco.sh consulta [--ensaio]" ;;
+  esac
+  # sem a lista a corretora que não conta passaria a contar: recusa em vez de esquecer
+  lista=${CRM_BRADESCO_CONSULTA_FORA:-}
+  lista=${lista// /}
+  [[ "$lista" =~ ^[0-9]+(,[0-9]+)*$ ]] \
+    || falha "defina CRM_BRADESCO_CONSULTA_FORA (códigos separados por vírgula) em ~/.config/crm/bradesco.env"
+  IFS=, read -ra codigos <<< "$lista"
+  for c in "${codigos[@]}"; do fora+=(--fora "$c"); done
+fi
 
 avisar() {
   if command -v notificar > /dev/null; then notificar "$1" "$2" < /dev/null; else info "$1: $2"; fi
@@ -137,7 +157,8 @@ batimento_bradesco() {
   cli robo-bater bradesco "$resultado" "${etapa[@]}" || info "batimento do Bradesco indisponível"
   ((!rodou)) || rodada_bradesco "$resultado"
 }
-trap 'batimento_bradesco "$?"' EXIT
+# a consulta não entra no batimento nem no histórico: não muda o resultado de mapa e pa
+[[ "$modo" == consulta ]] || trap 'batimento_bradesco "$?"' EXIT
 
 # um coletor por vez (regra 9); o segundo espera a trava em vez de virar erro (spec 022)
 exec 9> "$ESTADO/trava"
@@ -202,6 +223,47 @@ achar_tenant() {
   tenant=${CRM_TENANT:-$("$PGBIN/psql" -X -d "$BANCO" -qAt -c "SELECT id FROM inquilinos")}
   [[ "$tenant" =~ ^[0-9a-f-]{36}$ ]] || falha "defina CRM_TENANT em ~/.config/crm/bradesco.env (há mais de um inquilino)"
 }
+
+if [[ "$modo" == consulta ]]; then
+  achar_tenant
+  rm -rf "$ESTADO"/consulta.* # sobra de execução morta sem chance de limpar (já temos a trava)
+  paginas=$(mktemp -d "$ESTADO/consulta.XXXXXX") # 0700; as páginas têm dado pessoal
+  trap 'rm -rf "$paginas"' EXIT
+  trap 'exit 143' TERM INT
+  saida=$(coletor --fontes consulta --destino "$paginas" --so-conferir)
+  situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
+    <<< "$saida" 2> /dev/null) || situacao=erro
+  recusados=0
+  lidos=0
+  while IFS= read -r mes; do
+    mapfile -t p < <(jq -r --arg m "$mes" \
+      '.meses[] | select(.mes == $m) | .paginas[] | .caminho, .de, .ate' <<< "$saida")
+    argumentos=("${p[0]}" --de "${p[1]}" --ate "${p[2]}")
+    for ((i = 3; i < ${#p[@]}; i += 3)); do argumentos+=(--mais "${p[@]:i:3}"); done
+    lidos=$((lidos + 1))
+    if linha=$(cli bradesco-consulta-gravar "${argumentos[@]}" --tenant "$tenant" \
+      "${fora[@]}" "${ensaio[@]}" < /dev/null); then
+      info "$mes: $linha"
+    else
+      info "$mes: ${linha:-sem resposta do gravador}"
+      # o mês da ponta já gravado recusa toda vez: é o esperado, não é falha
+      [[ "$(jq -r '.motivo // ""' <<< "$linha" 2> /dev/null)" == parcial_nao_substitui ]] \
+        || recusados=$((recusados + 1))
+    fi
+  done < <(jq -r '.meses[]?.mes' <<< "$saida" 2> /dev/null)
+  parou=""
+  case $situacao in
+    ok) ((lidos)) || parou=sem_meses ;;
+    precisa_login) parou="precisa_login ($(motivo_login "$saida"))" ;;
+    manutencao) parou=manutencao ;;
+    *) parou=$(codigo_coletor "$(jq -r '.erro // ""' <<< "$saida" 2> /dev/null)") ;;
+  esac
+  info "Consulta Expressa: $lidos mês(es) lido(s), $recusados recusado(s)${parou:+, parou: $parou}"
+  if [[ -z "$parou" ]] && ((!recusados)); then exit 0; fi
+  ((${#ensaio[@]})) || avisar "Bradesco: Consulta Expressa incompleta" \
+    "${parou:-$recusados mês(es) recusado(s)}; veja o journal do crm-bradesco-consulta"
+  exit 1
+fi
 
 marca_login=$ESTADO/precisa_login
 # manutenção do portal: não conta tentativa de login e o próximo precisa_login é queda nova

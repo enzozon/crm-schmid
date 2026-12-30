@@ -1289,7 +1289,9 @@ HOJE = date(2026, 12, 29)
 
 
 def test_periodos_em_metades_ate_ontem_com_a_ponta() -> None:
-    meses = [[(f"{a:%d/%m}", f"{b:%d/%m}") for a, b in m] for m in bc.periodos_consulta(HOJE)]
+    meses = [
+        [(f"{a:%d/%m}", f"{b:%d/%m}") for a, b in m] for m in bc.periodos_consulta(HOJE)
+    ]
     assert meses[0] == [("01/12", "15/12"), ("16/12", "28/12")]
     assert meses[1] == [("01/11", "15/11"), ("16/11", "30/11")]
     assert meses[-2] == [("01/08", "15/08"), ("16/08", "31/08")]
@@ -1297,8 +1299,12 @@ def test_periodos_em_metades_ate_ontem_com_a_ponta() -> None:
     assert len(meses) == 6
     # no dia 1º o corrente não tem ontem; ponta depois do dia 15 é uma página só
     assert bc.periodos_consulta(date(2026, 12, 1))[0][-1][1] == date(2026, 11, 30)
-    assert bc.periodos_consulta(date(2027, 1, 20))[-1] == [(date(2026, 7, 25), date(2026, 7, 31))]
-    assert bc.periodos_consulta(date(2026, 12, 10))[0] == [(date(2026, 12, 1), date(2026, 12, 9))]
+    assert bc.periodos_consulta(date(2027, 1, 20))[-1] == [
+        (date(2026, 7, 25), date(2026, 7, 31))
+    ]
+    assert bc.periodos_consulta(date(2026, 12, 10))[0] == [
+        (date(2026, 12, 1), date(2026, 12, 9))
+    ]
 
 
 class Portal:
@@ -1357,7 +1363,10 @@ class Portal:
         if "innerText" in js:
             return "Corretora: fictícia"
         if "options" in js:
-            return [["", "Selecione"], ["1", "TODOS" if arg == "codigoCorretor" else "Fictício"]]
+            return [
+                ["", "Selecione"],
+                ["1", "TODOS" if arg == "codigoCorretor" else "Fictício"],
+            ]
         if "pesquisar()" in js:
             self.pesquisas.append(arg)
             self.caiu = len(self.pesquisas) == self.cai_na

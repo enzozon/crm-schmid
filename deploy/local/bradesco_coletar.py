@@ -803,7 +803,10 @@ def periodos_consulta(hoje: date) -> list[list[tuple[date, date]]]:
         if ultimo < ponta:
             return meses
         de, ate = mes if mes >= limite else ponta, min(ultimo, ontem)
-        metades = [(de, min(ate, mes.replace(day=15))), (max(de, mes.replace(day=16)), ate)]
+        metades = [
+            (de, min(ate, mes.replace(day=15))),
+            (max(de, mes.replace(day=16)), ate),
+        ]
         meses.append([(a, b) for a, b in metades if a <= b])
         mes = (mes - timedelta(days=1)).replace(day=1)
 
@@ -866,7 +869,8 @@ async def _formulario(pg: Page) -> Frame:
 async def _opcoes(f: Frame, campo: str) -> list[list[str]]:
     return list(
         await f.evaluate(
-            "i=>[...document.getElementById(i).options].map(o=>[o.value,o.text.trim()])", campo
+            "i=>[...document.getElementById(i).options].map(o=>[o.value,o.text.trim()])",
+            campo,
         )
     )
 
@@ -903,7 +907,8 @@ async def _pesquisar(pg: Page, todos: str, de: date, ate: date) -> str:
     await f.select_option("#codigoCorretor", todos)
     await f.select_option("#tipoConsulta", label="Seguros Emitidos")
     await f.evaluate(
-        "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}", pedido
+        "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}",
+        pedido,
     )
     for _ in range(120):
         await pg.wait_for_timeout(500)
@@ -917,7 +922,9 @@ async def _pesquisar(pg: Page, todos: str, de: date, ate: date) -> str:
     await _tela_ruim(pg)
     html = await f.content()
     if (
-        not await f.evaluate("([a,b])=>iniPeriodo.value==a&&fimPeriodo.value==b", pedido)
+        not await f.evaluate(
+            "([a,b])=>iniPeriodo.value==a&&fimPeriodo.value==b", pedido
+        )
         or "Seguros" not in html
     ):
         raise RuntimeError("resposta estranha da Consulta Expressa")
@@ -942,7 +949,9 @@ async def consulta(pg: Page, destino: Path, lidos: Meses, hoje: date) -> None:
             for de, ate in metades:
                 caminho = destino / f"{de}_{ate}.html"
                 _salvar(caminho, await _pesquisar(aba, todos, de, ate))
-                paginas.append({"caminho": str(caminho), "de": str(de), "ate": str(ate)})
+                paginas.append(
+                    {"caminho": str(caminho), "de": str(de), "ate": str(ate)}
+                )
                 await aba.wait_for_timeout(1500)
             lidos.append({"mes": f"{metades[0][0]:%Y-%m}", "paginas": paginas})
     except Exception as erro:
@@ -1094,7 +1103,9 @@ def main() -> int:
     parser.add_argument("--fontes", default="mapa,pa")
     parser.add_argument("--manter", action="store_true", help="keep-alive da sessão")
     parser.add_argument("--so-conferir", action="store_true", help="não tenta login")
-    parser.add_argument("--destino", type=Path, help="pasta das páginas da fonte consulta")
+    parser.add_argument(
+        "--destino", type=Path, help="pasta das páginas da fonte consulta"
+    )
     args = parser.parse_args()
     so_consulta = "consulta" in args.fontes.split(",")
     if so_consulta and (args.fontes != "consulta" or args.destino is None):
@@ -1131,7 +1142,9 @@ def main() -> int:
             resultado["pagina"] = str(PAGINA)
     resultado["tentativas"] = tentativas
     if so_consulta:
-        resultado["meses"] = meses  # os completos valem mesmo se a leitura parou no meio
+        resultado["meses"] = (
+            meses  # os completos valem mesmo se a leitura parou no meio
+        )
     print(json.dumps(resultado, ensure_ascii=False))
     return 0 if resultado["situacao"] == "ok" else 1
 
