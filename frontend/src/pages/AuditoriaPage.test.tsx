@@ -508,6 +508,22 @@ describe('AuditoriaPage (/auditoria)', () => {
     expect(screen.queryByText('a***@e***.test')).not.toBeInTheDocument();
   });
 
+  it('volta para o login quando a sessão expira em Fichas da Pottencial', async () => {
+    window.history.replaceState(null, '', '/auditoria?visao=pottencial');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(input.toString());
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (url.pathname.endsWith('/usuarios')) return jsonResponse(USUARIOS);
+      if (url.pathname.endsWith('/auditoria/pottencial')) return new Response(null, { status: 401 });
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/entrar');
+  });
+
   it('exibe estados vazio, erro com nova tentativa, 422 e 403 em Fichas da Pottencial', async () => {
     window.history.replaceState(null, '', '/auditoria?visao=pottencial');
     let modo: 'erro500' | 'erro422' | 'vazio' | 'ok' | 'erro403' = 'erro500';
