@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, erros_de_negocio, exige_papel
 from app.corretores.schemas import mascarar_documento
 from app.producao import schemas as s
+from app.producao import segunda_fonte_bradesco
 from app.producao.consultas import (
     SEM_VINCULO,
     contexto,
@@ -240,6 +241,8 @@ def gravar_previa(
             aviso := aviso_ramos(db, tenant_id, lote.parcelas)
         ):
             avisos.append(aviso)
+        if lote.fonte == "mapa_pdf":
+            avisos += segunda_fonte_bradesco.comparar_pdf(db, tenant_id, lote, sha)
         resumo = {
             **contagens.model_dump(),
             "conteudo_sha256": impressao_conteudo(lote),
@@ -440,6 +443,7 @@ def publicar(db: Session, id: UUID, dados: s.ConfirmarImportacaoRequest) -> None
                 "vinculos": json.dumps([v.model_dump(mode="json") for v in dados.vinculos]),
             },
         )
+    segunda_fonte_bradesco.recomparar(db, id)
 
 
 @router.delete("/importacoes/{id}", status_code=204, responses={404: {}, 409: {}})
