@@ -176,6 +176,9 @@ export function SaudeRotinas({ dados, erro }: LeituraRotinas) {
           Carregando…
         </p>
       ) : null}
+      {dados?.length === 0 && !erro ? (
+        <p className="surface-card robo-vazio">Nenhuma rotina de saúde disponível.</p>
+      ) : null}
       {rotinas.length > 0 && grupos[0]?.itens.length === 0 ? (
         <p className="robo-sub">Nenhuma rotina precisa de atenção.</p>
       ) : null}
