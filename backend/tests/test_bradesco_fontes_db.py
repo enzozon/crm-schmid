@@ -425,6 +425,27 @@ def test_funcao_exige_gestor_e_parcelas_sem_select(
             conn.execute(text(FUNCAO))
         assert sqlstate(erro) == "42501"
 
+    administrativo = criar_usuario(owner_engine, tenant, "adm@exemplo.test", "administrativo")
+    corretor = criar_usuario(
+        owner_engine,
+        tenant,
+        "corretor@exemplo.test",
+        "corretor",
+        corretor_id=corretor_ficticio(owner_engine, tenant),
+    )
+    for usuario in (administrativo, corretor):
+        token = criar_sessao(owner_engine, tenant, usuario)
+        with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
+            contexto(conn, tenant, token)
+            conn.execute(text(FUNCAO))
+        assert sqlstate(erro) == "42501"
+    with owner_engine.connect() as conn:
+        for papel in ("crm_auth", "crm_publico", "crm_robo"):
+            assert not conn.scalar(
+                text("SELECT has_function_privilege(:p, :f, 'EXECUTE')"),
+                dict(p=papel, f="public.bradesco_fontes_premio(date)"),
+            ), papel
+
     token = criar_sessao(owner_engine, tenant, gestor)
     with pytest.raises(DBAPIError) as erro, app_engine.begin() as conn:
         contexto(conn, tenant, token)
