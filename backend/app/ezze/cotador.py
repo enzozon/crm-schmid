@@ -253,6 +253,7 @@ def _gravar(
         + [v["corretor_id"] for v in portal.values()],
     )
     nos_dois = depois.cotadas.keys() & portal.keys()
+    fixadas_nos_dois = depois.do_cotador.keys() & nos_dois
     contagens = {
         **{
             c: vistas[c]
@@ -271,7 +272,10 @@ def _gravar(
         "corretora_do_cotador_nao_encontradas": len(depois.do_cotador.keys() - nos_dois),
         "corretora_do_cotador_sem_vinculo": sum(
             depois.cotadas[n].corretor_id not in ativas
-            for n in depois.do_cotador.keys() & nos_dois
+            for n in fixadas_nos_dois
+        ),
+        "corretora_fixada_sem_vinculo_no_portal": sum(
+            portal[n]["corretor_id"] not in ativas for n in fixadas_nos_dois
         ),
     }  # fmt: skip
     mudou = novas or fora_novas or do_cotador_novas

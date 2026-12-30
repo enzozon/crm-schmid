@@ -593,6 +593,7 @@ def test_corretora_fixada_no_cotador_vale_nas_duas_pontas(
     contagens = saida["contagens"]
     assert contagens["corretora_do_cotador"] == 4
     assert contagens["corretora_do_cotador_nao_encontradas"] == 2  # só no Cotador e inexistente
+    assert contagens["corretora_fixada_sem_vinculo_no_portal"] == 0
     assert contagens["corretora_do_cotador_sem_vinculo"] == 1
     assert saida["totais"]["diferencas_os_dois"] == {
         "valor": {"apolices": 1, "cotador_menos_portal_centavos": -2000},
@@ -612,6 +613,11 @@ def test_corretora_fixada_no_cotador_vale_nas_duas_pontas(
     outro_motivo = ("--corretora-do-cotador", f"{AP1}=outro")
     assert cotar(*propostas, opcoes=outro_motivo)[1]["resultado"] == "gravada"
     assert totais(owner_engine) == [2, 3, 0, 5]
+
+    portal("2026-12-03", ap(AP1, ("2026-11-10", 10738)))  # perdeu o vínculo só no Portal
+    _, ensaio = cotar(*propostas, opcoes=("--dry-run",))
+    assert ensaio["contagens"]["corretora_fixada_sem_vinculo_no_portal"] == 1
+    assert ensaio["totais"]["diferencas_os_dois"]["corretora"]["apolices"] == 0
 
 
 def test_corretora_fixada_mal_escrita_recusa(cotar: Cotar, owner_engine: Engine) -> None:
