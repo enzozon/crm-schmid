@@ -303,7 +303,7 @@ def _estado_rodada(
     incompleta = linha.coletou and linha.falha == PERDIDO
     faltam_dias = bool(_dias_a_pedir_conn(conn, tenant, ref or ultimo_dia(), so_dias=True))
     if linha.tentou and linha.tentativas_dia >= TENTATIVAS_DIA:
-        if linha.coletou and not incompleta and not faltam_dias:
+        if linha.coletou and not incompleta:
             return "ja_coletada_hoje", False
         return (PERDIDO if incompleta else "tentativas_esgotadas"), False
     if linha.coletou and not incompleta:
