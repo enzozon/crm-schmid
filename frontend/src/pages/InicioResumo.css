@@ -1,0 +1,238 @@
+/* Complementos da proposta #148 para o Início (gestor e administrativo). */
+
+.inicio-meta-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.inicio-selo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.inicio-selo[data-tom='ok'] {
+  color: var(--peca-ok);
+  border-color: color-mix(in srgb, var(--peca-ok) 35%, transparent);
+  background: color-mix(in srgb, var(--peca-ok) 10%, transparent);
+}
+
+.inicio-selo[data-tom='ruim'] {
+  color: var(--peca-ruim);
+  border-color: color-mix(in srgb, var(--peca-ruim) 35%, transparent);
+  background: color-mix(in srgb, var(--peca-ruim) 10%, transparent);
+}
+
+.inicio-ritmo-detalhe {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.inicio-atencao {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--peca-ruim) 28%, transparent);
+  background: color-mix(in srgb, var(--peca-ruim) 7%, transparent);
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.inicio-atencao p {
+  margin: 0;
+}
+
+.inicio-atencao a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 2px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inicio-links-linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+}
+
+.inicio-lista li[data-tom='fora'] i {
+  border: 2px dashed var(--peca-suave);
+  background: none;
+  box-sizing: border-box;
+}
+
+.inicio-lista li[data-tom='fora'] b {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.inicio-paineis {
+  display: grid;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.inicio-painel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 18px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  background: var(--bg-surface);
+}
+
+.inicio-painel-topo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.inicio-painel h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.inicio-painel-resumo {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.inicio-indicadores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.inicio-indicador {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle, var(--bg-canvas));
+  min-width: 0;
+}
+
+.inicio-indicador dt {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: 0 0 4px;
+}
+
+.inicio-indicador dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.inicio-indicador small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.inicio-painel-lista {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.inicio-painel-lista li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 13.5px;
+}
+
+.inicio-painel-lista i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--peca-espera);
+}
+
+.inicio-painel-lista li[data-tom='ok'] i {
+  background: var(--peca-ok);
+}
+
+.inicio-painel-lista li[data-tom='ruim'] i {
+  background: var(--peca-ruim);
+}
+
+.inicio-painel-lista li[data-tom='fora'] i {
+  border: 2px dashed var(--peca-suave);
+  background: none;
+  box-sizing: border-box;
+}
+
+.inicio-painel-lista strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.inicio-painel-lista span {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.inicio-painel-acoes {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+}
+
+.inicio-painel-acoes a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+@media (max-width: 899px) {
+  .inicio .inicio-atencao a {
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 900px) {
+  .inicio-paineis {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .inicio-painel {
+    padding: 22px 24px;
+  }
+}

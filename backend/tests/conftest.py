@@ -189,6 +189,14 @@ def susep_ficticia(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def leitor_de_codigo_desligado(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """O arquivo real do leitor (spec 063), se existir na máquina, nunca liga nos testes."""
+    from app.cadastros import codigo_email
+
+    monkeypatch.setattr(codigo_email, "CONFIGURACAO", tmp_path / "sem-leitor-de-codigo")
+
+
+@pytest.fixture(autouse=True)
 def crm_raiz_temporaria(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """CRM_RAIZ tem padrão no HOME (~/.local/state/crm, a pasta real de produção): uploads,
     prints e falhas do robô vão para tmp_path em todo teste (nenhum teste grava no HOME)."""

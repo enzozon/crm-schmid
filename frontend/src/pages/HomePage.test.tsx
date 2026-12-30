@@ -443,3 +443,143 @@ describe('HomePage (/) — produção do mês e resiliência', () => {
     expect(screen.queryByRole('region', { name: 'Avisos' })).not.toBeInTheDocument();
   });
 });
+
+describe('HomePage (/) — painéis operacionais', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const rotina = (id: string, nome: string, situacao = 'em_dia') => ({
+    id, nome, situacao, ultima_boa: new Date().toISOString(), ultima_tentativa: null,
+  });
+  const fonte = (s: string, situacao = 'ok') => ({
+    id: `leitura_${s}`, grupo: 'leitura', seguradora: s, situacao, ultima_em: new Date().toISOString(),
+  });
+  const cartao = (robo: string, previa: number) => ({
+    robo, etapas: { falta_dado: 0, pronto: 0, previa, esperando: 0 },
+  });
+  const saudavel: Record<string, unknown> = {
+    '/health': { status: 'ok' },
+    '/cadastros/dashboard': {
+      parados: { dias_limite: 30, total: 0, itens: [] },
+      corretoras_sem_producao: { dias_limite: 30, total: 0 },
+    },
+    '/base-corretores/revisao': { total: 0, abas: {} },
+    '/robos/rotinas': [rotina('coleta_youse', 'Coleta de produção · Youse')],
+    '/robos/visao': { cartoes: [], fontes: [fonte('suhai')] },
+  };
+
+  /** Rota fora do mapa responde 404; valor `FALHA` responde 500. */
+  const FALHA = Symbol('falha');
+  function abrir(papel: string, rotas: Record<string, unknown> = {}) {
+    window.history.replaceState(null, '', '/');
+    const todas = { ...saudavel, ...rotas };
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input), 'http://localhost');
+      if (pathname.endsWith('/auth/me')) {
+        return json({ id: 'u-1', nome: 'Pessoa Fictícia', email: 'p@exemplo.test', papel });
+      }
+      const achada = Object.keys(todas).find((r) => pathname.endsWith(r));
+      if (!achada) return new Response(null, { status: 404 });
+      return todas[achada] === FALHA ? json({ detail: 'erro' }, 500) : json(todas[achada]);
+    });
+    render(<App />);
+    return spy;
+  }
+  const painel = (nome: string) => screen.findByRole('region', { name: nome });
+  const chamou = (spy: ReturnType<typeof abrir>, rota: string) =>
+    spy.mock.calls.some(([u]) => String(u).includes(rota));
+
+  it('com todas as fontes lidas e sem pendência diz que está em dia', async () => {
+    abrir('gestor');
+    expect(await within(await painel('Cadastros e base')).findByText('Tudo em dia')).toBeInTheDocument();
+    expect(await within(await painel('Coletas e robôs')).findByText('Rotinas em dia')).toBeInTheDocument();
+  });
+
+  it('comercial não chama as rotas dos painéis', async () => {
+    const spy = abrir('comercial');
+    await screen.findByText(/Não consegui ler a sua produção/);
+    for (const rota of ['/cadastros/dashboard', '/base-corretores/revisao', '/robos/']) {
+      expect(chamou(spy, rota)).toBe(false);
+    }
+  });
+
+  it('administrativo não chama a revisão nem vê aprovar prévias', async () => {
+    const spy = abrir('administrativo', {
+      '/robos/visao': { cartoes: [cartao('mapfre', 2)], fontes: [fonte('suhai')] },
+    });
+    expect(await within(await painel('Cadastros e base')).findByText('Tudo em dia')).toBeInTheDocument();
+    expect(chamou(spy, '/base-corretores/revisao')).toBe(false);
+    expect(screen.queryByRole('link', { name: 'Aprovar prévias' })).not.toBeInTheDocument();
+  });
+
+  it('falha parcial não vira zero nem "em dia"', async () => {
+    abrir('gestor', { '/base-corretores/revisao': FALHA, '/robos/rotinas': FALHA });
+    const cadastros = await painel('Cadastros e base');
+    expect(await within(cadastros).findByText('Não consegui ler tudo')).toBeInTheDocument();
+    expect(within(cadastros).getByText('Não consegui ler')).toBeInTheDocument();
+    const robos = await painel('Coletas e robôs');
+    expect(await within(robos).findByText('Não consegui ler tudo')).toBeInTheDocument();
+    expect(screen.queryByText(/Tudo em dia|Rotinas em dia/)).not.toBeInTheDocument();
+  });
+
+  it('manutenção e sem leitura aparecem; Justos restrita tem estado próprio; diz quantas faltam', async () => {
+    abrir('gestor', {
+      '/robos/rotinas': [
+        rotina('coleta_bradesco', 'Coleta de produção · Bradesco', 'manutencao'),
+        rotina('coleta_youse', 'Coleta de produção · Youse'),
+        rotina('leitura_ezze', 'Leitura de corretoras · Ezze', 'sem_registro'),
+      ],
+      '/robos/visao': {
+        cartoes: [],
+        fontes: [
+          { id: 'coleta_justos', grupo: 'coleta', seguradora: 'justos', situacao: 'restrito' },
+          ...['suhai', 'zurich', 'mapfre', 'ezze'].map((s) => fonte(s)),
+        ],
+      },
+    });
+    const robos = within(await painel('Coletas e robôs'));
+    expect(await robos.findByText('1 em manutenção · 1 sem leitura')).toBeInTheDocument();
+    expect(robos.getByText('sem acesso')).toBeInTheDocument();
+    expect(robos.getByText('Mais 2 fontes não aparecem aqui.')).toBeInTheDocument();
+  });
+
+  it('mostra a coleta de produção da Youse junto das leituras', async () => {
+    abrir('gestor');
+    const robos = within(await painel('Coletas e robôs'));
+    expect(await robos.findByText('Coleta de produção · Youse')).toBeInTheDocument();
+  });
+
+  it('conta prévias sem Youse e Zurich, aponta para a etapa e rotula os parados', async () => {
+    abrir('gestor', {
+      '/robos/visao': {
+        cartoes: [cartao('mapfre', 2), cartao('youse', 5), cartao('zurich', 7)],
+        fontes: [fonte('suhai')],
+      },
+    });
+    expect(await screen.findByText('2 prévias para aprovar')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Aprovar prévias' })).toHaveAttribute(
+      'href',
+      '/robos/pedidos?etapa=previa',
+    );
+    expect(screen.getByText('Parados (30 dias ou mais)')).toBeInTheDocument();
+  });
+
+  it('corretora com dois alertas conta uma vez e cada período é dito', async () => {
+    const alerta = { corretor_id: 'c-1', chave_origem: 'x', nome: 'Corretora Fictícia 1' };
+    abrir('gestor', {
+      '/producao/conferencia': conferenciaFicticia([
+        seguradoraFicticia('bradesco', 'Bradesco', 'bate', '100.00'),
+      ]),
+      '/producao/visao-geral': {
+        referencia: '2025-11-24',
+        competencia_pa: '2025-10-01',
+        ritmo_meta: null,
+        alertas: [
+          { ...alerta, tipo: 'producao_negativa' },
+          { ...alerta, tipo: 'queda_premio_aceito' },
+        ],
+      },
+    });
+    expect(await screen.findByText('1 corretora pede atenção')).toBeInTheDocument();
+    expect(screen.getByText(/produção negativa até 24\/11 · queda de prêmio em outubro/)).toBeInTheDocument();
+  });
+});
