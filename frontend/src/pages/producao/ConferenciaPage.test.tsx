@@ -522,6 +522,10 @@ describe('Segunda fonte (spec 066)', () => {
     const folha = await screen.findByRole('dialog', { name: 'Detalhe da seguradora' });
     expect(await within(folha).findByText('Dia 10/11/2026')).toBeInTheDocument();
     expect(within(folha).getByText('Dia 11/11/2026')).toBeInTheDocument();
+    const listaDiferencas = within(folha).getByRole('list', { name: 'Diferenças da segunda fonte' });
+    expect(listaDiferencas).toHaveAttribute('tabindex', '0');
+    listaDiferencas.focus();
+    expect(listaDiferencas).toHaveFocus();
     expect(folha).toHaveTextContent('O total bate, mas há diferença em 2 itens');
     expect(folha).toHaveTextContent('R$ 500,00');
     expect(folha).toHaveTextContent('R$ 510,00');

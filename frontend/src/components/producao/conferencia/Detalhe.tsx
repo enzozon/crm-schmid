@@ -134,7 +134,7 @@ function BlocoSegundaFonte({ visto, d, carregando }: {
       ) : null}
       {carregando ? <p className="conf-suave" role="status">Lendo os detalhes…</p> : null}
       {diferencas.length > 0 ? (
-        <ul className="conf-diferencas-lista" aria-label="Diferenças da segunda fonte">
+        <ul className="conf-diferencas-lista" aria-label="Diferenças da segunda fonte" tabIndex={0}>
           {diferencas.map((item, idx) => (
             <ItemDiferenca
               key={`${item.tipo}-${item.dia ?? item.corretora ?? 'mes'}-${item.medida}-${item.motivo}-${idx}`}
