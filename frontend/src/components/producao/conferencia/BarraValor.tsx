@@ -20,7 +20,7 @@ function detalheDaSeguradora(s: Seguradora): string | undefined {
   if (s.dados_ate) return `Dados até ${diaMes(s.dados_ate)}`;
   if (s.estado === 'fora') return notaDaLinha(s);
   const nota = notaDaLinha(s);
-  return nota ? `${nota} · sem data` : 'Sem data';
+  return nota ? `${nota.replace(/\.$/, '')} · sem data` : 'Sem data';
 }
 
 export function BarraValor({
