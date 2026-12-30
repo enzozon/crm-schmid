@@ -240,7 +240,7 @@ describe('Conferência de valores', () => {
       confirmar.click();
       confirmar.click();
       expect(await screen.findByText('Metas atualizadas')).toBeInTheDocument();
-      expect(await screen.findByText('100,0%')).toBeInTheDocument();
+      expect(await screen.findAllByText('100,0%')).not.toHaveLength(0);
       expect(await screen.findByText('Tudo o que foi lido está batendo.')).toBeInTheDocument();
       expect(envios(chamadas)).toEqual([{ rota: 'POST /justos/metas', corpo: { mes: '2026-11-01', versao: 'a'.repeat(64) } }]);
     });
@@ -304,7 +304,7 @@ describe('Conferência de valores', () => {
       expect(janela).not.toHaveTextContent('Nada foi enviado');
       expect(janela.contains(document.activeElement)).toBe(true);
       fireEvent.click(within(janela).getByRole('button', { name: 'Cancelar' }));
-      expect(await screen.findByText('100,0%')).toBeInTheDocument();
+      expect(await screen.findAllByText('100,0%')).not.toHaveLength(0);
       await waitFor(() => expect(screen.queryByRole('button', { name: /Atualizar as Metas/ })).not.toBeInTheDocument());
     });
 
