@@ -1,0 +1,302 @@
+/* Comparação das fontes do Bradesco (spec 067, parte 4) */
+.cf {
+  --cf-card: var(--bg-surface);
+  --cf-linha: var(--border-hairline);
+  --cf-suave: var(--text-muted);
+  max-width: 1160px;
+  margin: 0 auto;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.cf h1,
+.cf h2,
+.cf h3,
+.cf p {
+  margin: 0;
+}
+
+.cf-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.cf-topo h1 {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.cf-mes {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.cf-mes select {
+  appearance: none;
+  field-sizing: content;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 40px 0 16px;
+  border: 1px solid var(--cf-linha);
+  border-radius: 12px;
+  background: var(--cf-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cf-mes select:hover {
+  border-color: var(--border-subtle);
+}
+
+.cf-mes select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.cf-mes option {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.cf-mes svg {
+  position: absolute;
+  right: 14px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  color: var(--cf-suave);
+}
+
+.cf-grid {
+  display: grid;
+  gap: 20px;
+}
+
+.cf-fontes {
+  display: grid;
+  gap: 12px;
+}
+
+.cf-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--cf-linha);
+  border-radius: 16px;
+  background: var(--cf-card);
+}
+
+.cf-card h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cf-card h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.cf-mede {
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--cf-suave);
+}
+
+.cf-valor {
+  margin: 12px 0 4px;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-valor.vazio {
+  font-size: 22px;
+  color: var(--cf-suave);
+}
+
+.cf-quando {
+  font-size: 13px;
+  color: var(--cf-suave);
+}
+
+.cf-card ul {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 10px 0 0 18px;
+  border-top: 1px solid var(--cf-linha);
+  font-size: 14px;
+}
+
+.cf-lado {
+  max-width: 640px;
+}
+
+.cf-fora {
+  display: grid;
+  margin: 8px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-fora div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--cf-linha);
+}
+
+.cf-fora dt {
+  min-width: 0;
+}
+
+.cf-fora dt small {
+  display: block;
+  font-size: 13px;
+  color: var(--cf-suave);
+}
+
+.cf-fora dd {
+  margin: 0;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.cf-fora .total {
+  border-top-width: 2px;
+  font-weight: 700;
+}
+
+.cf-fora .total dd {
+  font-weight: 700;
+}
+
+.cf-frotas-nota {
+  margin-top: 8px;
+}
+
+.cf-tabela-wrap {
+  overflow-x: auto;
+}
+
+.cf-tabela {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cf-tabela th,
+.cf-tabela td {
+  padding: 10px 0 10px 12px;
+  border-top: 1px solid var(--cf-linha);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.cf-tabela th:first-child,
+.cf-tabela td:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cf-tabela thead th {
+  border-top: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cf-suave);
+}
+
+.cf-tabela td.cf-dif {
+  font-weight: 700;
+}
+
+.cf-tabela td.cf-nada,
+.cf .cf-nada {
+  color: var(--cf-suave);
+  font-weight: 500;
+}
+
+.cf-vazio-tabela {
+  margin-top: 10px;
+}
+
+@media (max-width: 759px) {
+  .cf .btn {
+    min-height: 44px;
+  }
+
+  .cf-tabela-wrap {
+    overflow-x: visible;
+  }
+
+  .cf-tabela thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cf-tabela,
+  .cf-tabela tbody,
+  .cf-tabela tr,
+  .cf-tabela td {
+    display: block;
+  }
+
+  .cf-tabela tr {
+    padding: 12px 0;
+    border-top: 1px solid var(--cf-linha);
+  }
+
+  .cf-tabela td,
+  .cf-tabela td:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .cf-tabela td:first-child {
+    display: block;
+    margin-bottom: 4px;
+    text-align: left;
+    font-weight: 700;
+  }
+
+  .cf-tabela td[data-r]::before {
+    content: attr(data-r);
+    color: var(--cf-suave);
+    font-weight: 500;
+    text-align: left;
+  }
+}
+
+@media (min-width: 900px) {
+  .cf-topo h1 {
+    font-size: 20px;
+  }
+
+  .cf-fontes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
