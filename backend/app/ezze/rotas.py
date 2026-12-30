@@ -19,6 +19,7 @@ from app.ezze.juncao import (
     Cotador,
     Grupo,
     Origem,
+    corretoras_ativas,
     grupo,
     ler_cotador,
     origem,
@@ -60,7 +61,10 @@ Foto = dict[tuple[date, str], Endossos]  # (mês, número da apólice)
 
 
 class Atual(NamedTuple):
-    """A apólice hoje, juntando os dois portais. Corretora: a do Portal; sem ela, a do Cotador."""
+    """A apólice hoje, juntando os dois portais.
+
+    Corretora: a do Portal; sem ela, a do Cotador. Fixada no Cotador, só a dele.
+    """
 
     portal: Any | None  # linha de _ATUAIS
     cotada: Cotada | None
@@ -94,26 +98,18 @@ def _carregar(db: Session, tenant: UUID) -> tuple[Cotador, dict[str, Atual]]:
     cotador = ler_cotador(db, tenant)
     estado = cotador.ate(AGORA)
     portal = {r.numero: r for r in db.execute(text(_ATUAIS), {"t": tenant})}
-    nomes: dict[UUID, str] = {
-        r.id: r.nome
-        for r in db.execute(
-            text(
-                "SELECT id, nome FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
-                " AND id = ANY(CAST(:ids AS uuid[]))"
-            ),
-            {"t": tenant, "ids": [c.corretor_id for c in estado.cotadas.values() if c.corretor_id]},
-        )
-    }
+    nomes = corretoras_ativas(db, tenant, (c.corretor_id for c in estado.cotadas.values()))
     apolices = {}
     for numero in portal.keys() | estado.cotadas.keys():
         p, c = portal.get(numero), estado.cotadas.get(numero)
         ligado: tuple[UUID, str] | None = None
         fonte: s.FonteEzze | None = None
-        if p and p.ligado_id:
-            ligado, fonte = (p.ligado_id, p.ligado_nome), "portal"
+        do_portal = None if c and numero in estado.do_cotador else p  # quem diz a corretora
+        if do_portal and do_portal.ligado_id:
+            ligado, fonte = (do_portal.ligado_id, do_portal.ligado_nome), "portal"
         elif c and c.corretor_id in nomes:
             ligado, fonte = (c.corretor_id, nomes[c.corretor_id]), "cotador"
-        elif p and p.corretor_codigo:
+        elif do_portal and do_portal.corretor_codigo:
             fonte = "portal"
         elif c:
             fonte = "cotador"

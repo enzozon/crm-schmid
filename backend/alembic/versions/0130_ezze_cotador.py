@@ -8,6 +8,7 @@ Create Date: 2026-12-29
 - ezze_cotador_apolices: cada mudança é uma versão nova; vale a da leitura mais recente. O nome da
   corretora e o número da proposta não são guardados.
 - ezze_fora: apólice excluída da produção, com o motivo; também versionada.
+- ezze_corretora_cotador: apólice em que vale a corretora do Cotador, com o motivo; versionada.
 - O crm_app só lê, e só o gestor do próprio tenant. Grava o comando, que roda como crm_owner.
 - A descida recusa se houver leitura (CRM_PERMITIR_DOWNGRADE_COM_DADOS=1 confirma).
 """
@@ -23,7 +24,7 @@ down_revision = "0128"
 branch_labels = None
 depends_on = None
 
-TABELAS = ("ezze_cotador_leituras", "ezze_cotador_apolices", "ezze_fora")
+TABELAS = ("ezze_cotador_leituras", "ezze_cotador_apolices", "ezze_fora", "ezze_corretora_cotador")
 
 DDL = """
 CREATE TABLE ezze_cotador_leituras (
@@ -63,6 +64,15 @@ CREATE TABLE ezze_fora (
     FOREIGN KEY (tenant_id, leitura_id) REFERENCES ezze_cotador_leituras (tenant_id, id)
 );
 CREATE INDEX ezze_fora_leitura ON ezze_fora (tenant_id, leitura_id);
+CREATE TABLE ezze_corretora_cotador (
+    tenant_id uuid NOT NULL,
+    numero text NOT NULL CHECK (numero ~ '^[0-9]{1,40}$'),
+    leitura_id uuid NOT NULL,
+    motivo text NOT NULL CHECK (btrim(motivo) <> '' AND length(motivo) <= 200),
+    PRIMARY KEY (tenant_id, numero, leitura_id),
+    FOREIGN KEY (tenant_id, leitura_id) REFERENCES ezze_cotador_leituras (tenant_id, id)
+);
+CREATE INDEX ezze_corretora_cotador_leitura ON ezze_corretora_cotador (tenant_id, leitura_id);
 """
 
 

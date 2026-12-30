@@ -35,7 +35,15 @@ from app.ezze.gravar import (
     _sem_repetir,
     _travar,
 )
-from app.ezze.juncao import Cotada, Estado, grupo, ler_cotador, origem, situacao
+from app.ezze.juncao import (
+    Cotada,
+    Estado,
+    corretoras_ativas,
+    grupo,
+    ler_cotador,
+    origem,
+    situacao,
+)
 from app.ezze.valor import classificar_ramo, liquido_endosso
 
 NUMERO = re.compile(r"[0-9]{1,40}")
@@ -69,8 +77,8 @@ def _abrir(dados: bytes) -> list[Proposta]:
     return propostas
 
 
-def ler_fora(itens: Iterable[str]) -> dict[str, str]:
-    """`NUM=motivo` de cada --fora."""
+def ler_motivos(itens: Iterable[str], falha: str) -> dict[str, str]:
+    """`NUM=motivo` de cada --fora ou --corretora-do-cotador."""
     fora: dict[str, str] = {}
     for item in itens:
         numero, _, motivo = (parte.strip() for parte in item.partition("="))
@@ -81,7 +89,7 @@ def ler_fora(itens: Iterable[str]) -> dict[str, str]:
             or "\0" in motivo
             or numero in fora
         ):
-            raise Falha("fora_invalida")
+            raise Falha(falha)
         fora[numero] = motivo
     return fora
 
@@ -141,7 +149,7 @@ def _cotadas(
 
 
 def totais(portal: Mapping[str, Versao], estado: Estado) -> dict[str, Any]:
-    """Apólices e líquido por origem (só o que soma) e, à parte, por grupo."""
+    """Apólices e líquido por origem (só o que soma), à parte, por grupo."""
     por_origem = {o: [0, 0] for o in ("cotador", "portal", "os_dois")}
     a_parte = {
         g: [0, 0] for g in ("fora", "cancelada", "situacao_a_conferir", "boleto_a_conferir")
@@ -184,7 +192,12 @@ def totais(portal: Mapping[str, Versao], estado: Estado) -> dict[str, Any]:
 
 
 def _gravar(
-    conn: Connection, tenant: UUID, dados: bytes, fora: dict[str, str], dry_run: bool
+    conn: Connection,
+    tenant: UUID,
+    dados: bytes,
+    fora: dict[str, str],
+    do_cotador: dict[str, str],
+    dry_run: bool,
 ) -> dict[str, Any]:
     if dry_run:
         conn.execute(text("SET TRANSACTION READ ONLY"))
@@ -195,7 +208,16 @@ def _gravar(
     portal = _atuais(conn, tenant)
     novas = {n: c for n, c in lidas.items() if antes.cotadas.get(n) != c}
     fora_novas = {n: m for n, m in fora.items() if antes.fora.get(n) != m}
-    depois = Estado({**antes.cotadas, **lidas}, {**antes.fora, **fora})
+    do_cotador_novas = {n: m for n, m in do_cotador.items() if antes.do_cotador.get(n) != m}
+    depois = Estado(
+        {**antes.cotadas, **lidas}, {**antes.fora, **fora}, {**antes.do_cotador, **do_cotador}
+    )
+    ativas = corretoras_ativas(
+        conn,
+        tenant,
+        [c.corretor_id for c in depois.cotadas.values()],
+    )
+    nos_dois = depois.cotadas.keys() & portal.keys()
     contagens = {
         **{
             c: vistas[c]
@@ -210,8 +232,15 @@ def _gravar(
         "apolices": len(depois.cotadas),
         "fora": len(depois.fora),
         "fora_nao_encontradas": len(depois.fora.keys() - depois.cotadas.keys() - portal.keys()),
+        "corretora_do_cotador": len(depois.do_cotador),
+        "corretora_do_cotador_nao_encontradas": len(depois.do_cotador.keys() - nos_dois),
+        "corretora_do_cotador_sem_vinculo": sum(
+            depois.cotadas[n].corretor_id not in ativas
+            for n in depois.do_cotador.keys() & nos_dois
+        ),
     }  # fmt: skip
-    resultado = "ensaio" if dry_run else "gravada" if novas or fora_novas else "repetida"
+    mudou = novas or fora_novas or do_cotador_novas
+    resultado = "ensaio" if dry_run else "gravada" if mudou else "repetida"
     if resultado == "gravada":
         leitura = conn.execute(
             text(
@@ -230,11 +259,24 @@ def _gravar(
             conn, "ezze_fora", chaves, ("motivo",),
             [{**base, "numero": n, "motivo": m} for n, m in fora_novas.items()],
         )  # fmt: skip
-    return {"resultado": resultado, "contagens": contagens, "totais": totais(portal, depois)}
+        _inserir(
+            conn, "ezze_corretora_cotador", chaves, ("motivo",),
+            [{**base, "numero": n, "motivo": m} for n, m in do_cotador_novas.items()],
+        )  # fmt: skip
+    return {
+        "resultado": resultado,
+        "contagens": contagens,
+        "totais": totais(portal, depois),
+    }
 
 
 def ezze_cotador_gravar_cli(
-    url: str | None, arquivo: Path, tenant: str, fora: list[str], dry_run: bool
+    url: str | None,
+    arquivo: Path,
+    tenant: str,
+    fora: list[str],
+    do_cotador: list[str],
+    dry_run: bool,
 ) -> int:
     """Sai 0 gravada, repetida ou ensaio; 1 recusada; 2 sem configuração."""
     if not url:
@@ -243,7 +285,14 @@ def ezze_cotador_gravar_cli(
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
         with engine.begin() as conn:
-            saida = _gravar(conn, _tenant(conn, tenant), _ler(arquivo), ler_fora(fora), dry_run)
+            saida = _gravar(
+                conn,
+                _tenant(conn, tenant),
+                _ler(arquivo),
+                ler_motivos(fora, "fora_invalida"),
+                ler_motivos(do_cotador, "corretora_do_cotador_invalida"),
+                dry_run,
+            )
     except FalhaVistoria as erro:
         print(str(erro), file=sys.stderr)
         return 2

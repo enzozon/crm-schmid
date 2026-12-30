@@ -9,7 +9,8 @@ uv run python -m app.cli suhai-gravar <pacote.json> --tenant <id> [--dry-run]
 uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run]
     (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
 uv run python -m app.cli ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]...
-    [--dry-run]  (spec 060; Cotador Auto da Ezze; mostra o total por origem)
+    [--corretora-do-cotador NUM=motivo]... [--dry-run]
+    (spec 060; Cotador Auto da Ezze; mostra o total por origem)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
@@ -1833,6 +1834,13 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NUM=motivo",
         help="apólice que não entra na produção; pode repetir",
     )
+    cotador.add_argument(
+        "--corretora-do-cotador",
+        action="append",
+        default=[],
+        metavar="NUM=motivo",
+        help="apólice em que vale a corretora do Cotador, não a do Portal; pode repetir",
+    )
     cotador.add_argument("--dry-run", action="store_true", help="mostra os totais, sem gravar")
     coleta_youse = comandos.add_parser(
         "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
@@ -2203,6 +2211,7 @@ def main(argv: list[str] | None = None) -> int:
             args.arquivo,
             args.tenant,
             args.fora,
+            args.corretora_do_cotador,
             args.dry_run,
         )
     if args.comando == "youse-coleta":

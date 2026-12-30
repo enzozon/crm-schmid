@@ -28,7 +28,12 @@ from tests.test_cadastro_db import _alembic
 from tests.test_carteira_db import contexto, inserir_corretor
 from tests.test_ezze_producao_api import ap, inserir_coleta
 
-TABELAS = ("ezze_cotador_leituras", "ezze_cotador_apolices", "ezze_fora")
+TABELAS = (
+    "ezze_cotador_leituras",
+    "ezze_cotador_apolices",
+    "ezze_fora",
+    "ezze_corretora_cotador",
+)
 
 
 def linhas(engine: Engine, sql: str, **params: Any) -> list[Any]:
@@ -51,6 +56,8 @@ def semear(engine: Engine, tenant: uuid.UUID) -> None:
             " VALUES (:t, '1', :l, '2026-12-01', 'Emitida', 1, 'C1')",
             "INSERT INTO ezze_fora (tenant_id, numero, leitura_id, motivo)"
             " VALUES (:t, '1', :l, 'motivo fictício')",
+            "INSERT INTO ezze_corretora_cotador (tenant_id, numero, leitura_id, motivo)"
+            " VALUES (:t, '1', :l, 'motivo fictício')",
         ):
             conn.execute(text(sql), p)
 
@@ -71,9 +78,9 @@ def test_so_o_gestor_do_tenant_le(
             contexto(conn, de, sessao)
             return [conn.scalar(text(f"SELECT count(*) FROM {t}")) or 0 for t in TABELAS]
 
-    assert ve(tenant, "gestor") == [1, 1, 1]
+    assert ve(tenant, "gestor") == [1, 1, 1, 1]
     for de, papel in ((tenant, "comercial"), (tenant, "administrativo"), (outro, "gestor")):
-        assert ve(de, papel) == [0, 0, 0], papel
+        assert ve(de, papel) == [0, 0, 0, 0], papel
     with app_engine.begin() as conn:  # sem sessão
         assert conn.scalar(text("SELECT count(*) FROM ezze_cotador_apolices")) == 0
 
@@ -123,7 +130,7 @@ def test_migracao_sobe_desce_e_recusa_com_dados(
         semear(owner_engine, tenant)
         recusa = _alembic("downgrade", "0128")
         assert recusa.returncode != 0 and "0130 recusado" in recusa.stderr
-        assert totais(owner_engine) == [1, 1, 1]
+        assert totais(owner_engine) == [1, 1, 1, 1]
         monkeypatch.setenv("CRM_PERMITIR_DOWNGRADE_COM_DADOS", "1")
         assert _alembic("downgrade", "0128").returncode == 0
         assert not any(existem())
@@ -227,7 +234,7 @@ def test_ensaio_mostra_o_total_por_origem_e_nao_grava(
         "portal": soma(1, 10000),
         "os_dois": soma(1, 10000),
     }
-    assert totais(owner_engine) == [0, 0, 0]
+    assert totais(owner_engine) == [0, 0, 0, 0]
 
 
 def test_regravar_igual_nao_duplica_e_mudanca_e_versao_nova(
@@ -235,13 +242,13 @@ def test_regravar_igual_nao_duplica_e_mudanca_e_versao_nova(
 ) -> None:
     fora = ("--fora", f"{AP2}={MOTIVO}")
     assert cotar(prop(), prop(AP2), opcoes=fora)[1]["resultado"] == "gravada"
-    assert totais(owner_engine) == [1, 2, 1]
+    assert totais(owner_engine) == [1, 2, 1, 0]
     codigo, saida = cotar(prop(), prop(AP2), opcoes=fora)
     assert (codigo, saida["resultado"]) == (0, "repetida")
-    assert totais(owner_engine) == [1, 2, 1]
+    assert totais(owner_engine) == [1, 2, 1, 0]
     _, saida = cotar(prop(valor="80.00"), prop(AP2))
     assert (saida["contagens"]["novas"], saida["contagens"]["alteradas"]) == (0, 1)
-    assert totais(owner_engine) == [2, 3, 1]  # a versão antiga fica
+    assert totais(owner_engine) == [2, 3, 1, 0]  # a versão antiga fica
     # voltar ao valor antigo também é mudança; a apólice que não veio no arquivo continua
     _, saida = cotar(prop())
     assert (saida["resultado"], saida["contagens"]["apolices"]) == ("gravada", 2)
@@ -274,7 +281,7 @@ def test_fora_sai_do_total_com_motivo_e_continua_valendo(
 def test_fora_mal_escrita_recusa(cotar: Cotar, owner_engine: Engine, fora: tuple[str, ...]) -> None:
     opcoes = tuple(o for f in fora for o in ("--fora", f))
     recusada(cotar(prop(), opcoes=opcoes), "fora_invalida")
-    assert totais(owner_engine) == [0, 0, 0]
+    assert totais(owner_engine) == [0, 0, 0, 0]
 
 
 def test_cancelada_situacao_nova_endosso_e_sem_apolice_nao_somam(
@@ -297,7 +304,7 @@ def test_cancelada_situacao_nova_endosso_e_sem_apolice_nao_somam(
     assert a_parte["cancelada"]["apolices"] == a_parte["situacao_a_conferir"]["apolices"] == 1
     contagens = saida["contagens"]
     assert (contagens["com_endosso"], contagens["sem_apolice"]) == (1, 1)
-    assert totais(owner_engine) == [1, 3, 0]
+    assert totais(owner_engine) == [1, 3, 0, 0]
 
 
 def test_mesmo_numero_em_duas_propostas(cotar: Cotar, owner_engine: Engine) -> None:
@@ -306,7 +313,7 @@ def test_mesmo_numero_em_duas_propostas(cotar: Cotar, owner_engine: Engine) -> N
     assert saida["contagens"]["repetidas"] == 1
     assert saida["totais"]["por_origem"]["cotador"] == soma(1, 10000)
     recusada(cotar(prop(AP2), prop(AP2, "3.00")), "apolice_repetida")
-    assert totais(owner_engine) == [1, 1, 0]
+    assert totais(owner_engine) == [1, 1, 0, 0]
 
 
 def test_liga_pelo_nome_normalizado_e_conta_as_sem_vinculo(
@@ -364,7 +371,7 @@ def test_recusa_sem_gravar_nada(
     cotar: Cotar, owner_engine: Engine, conteudo: Any, motivo: str
 ) -> None:
     recusada(cotar(conteudo) if isinstance(conteudo, bytes) else cotar(prop(AP2), conteudo), motivo)
-    assert totais(owner_engine) == [0, 0, 0]
+    assert totais(owner_engine) == [0, 0, 0, 0]
 
 
 def test_erro_no_meio_desfaz_tudo(cotar: Cotar, owner_engine: Engine) -> None:
@@ -375,7 +382,7 @@ def test_erro_no_meio_desfaz_tudo(cotar: Cotar, owner_engine: Engine) -> None:
     finally:
         with owner_engine.begin() as conn:
             conn.execute(text("ALTER TABLE ezze_fora DROP CONSTRAINT teste"))
-    assert totais(owner_engine) == [0, 0, 0]
+    assert totais(owner_engine) == [0, 0, 0, 0]
 
 
 def test_espera_a_trava_do_tenant(cotar: Cotar, tenant: uuid.UUID, owner_engine: Engine) -> None:
@@ -407,7 +414,7 @@ def test_comando_sem_banco_tenant_ou_arquivo(
     assert "tenant_inexistente" in capsys.readouterr().err
     assert cli.main(["ezze-cotador-gravar", str(falta), "--tenant", str(tenant)]) == 1
     assert json.loads(capsys.readouterr().out)["motivo"] == "pacote_ilegivel"
-    assert cotador.ezze_cotador_gravar_cli(None, falta, str(tenant), [], False) == 2
+    assert cotador.ezze_cotador_gravar_cli(None, falta, str(tenant), [], [], False) == 2
 
 
 # --- consulta ---
@@ -561,3 +568,45 @@ def test_outro_tenant_nao_ve_o_cotador(cotar: Cotar, owner_engine: Engine, ler: 
     outro = criar_inquilino(owner_engine, "Outra assessoria")
     cotar(prop(), dono=outro)
     assert ler()["meses"] == [] and ler("/apolices?mes=2026-11")["total"] == 0
+
+
+def test_corretora_fixada_no_cotador_vale_nas_duas_pontas(
+    cotar: Cotar, portal: Any, ler: Any, corretor: Any, owner_engine: Engine
+) -> None:
+    do_portal, do_cotador = corretor("Do Portal Inventada"), corretor(CORRETORA)
+    portal(
+        "2026-12-02",
+        ap(AP1, ("2026-11-10", 10738), corretor_id=do_portal),
+        ap(AP2, ("2026-10-10", 10738), corretor_id=do_portal),
+    )
+    propostas = (prop(AP1, "80.00"), prop(AP2, nome="Desconhecida Inventada"), prop(AP3))
+    opcoes = tuple(
+        o for n in (AP1, AP2, AP3, "9") for o in ("--corretora-do-cotador", f"{n}={MOTIVO}")
+    )
+    _, ensaio = cotar(*propostas, opcoes=(*opcoes, "--dry-run"))
+    assert totais(owner_engine) == [0, 0, 0, 0]
+    _, saida = cotar(*propostas, opcoes=opcoes)
+    assert saida["contagens"] == ensaio["contagens"] and saida["totais"] == ensaio["totais"]
+    contagens = saida["contagens"]
+    assert contagens["corretora_do_cotador"] == 4
+    assert contagens["corretora_do_cotador_nao_encontradas"] == 2  # só no Cotador e inexistente
+    assert contagens["corretora_do_cotador_sem_vinculo"] == 1
+    mes = mes_de(ler())
+    [linha] = mes["corretoras"]
+    assert (linha["corretor_id"], linha["atual"]["apolices"]) == (str(do_cotador), 2)
+    [sem] = mes["sem_corretora"]  # sem vínculo no Cotador não volta para a do Portal
+    assert (sem["fonte"], sem["atual"]["apolices"]) == ("cotador", 1)
+
+    # regravar sem o parâmetro mantém a regra; motivo novo é versão nova e a antiga fica
+    assert cotar(*propostas)[1]["resultado"] == "repetida"
+    assert cotar(*propostas, opcoes=opcoes)[1]["resultado"] == "repetida"
+    assert totais(owner_engine) == [1, 3, 0, 4]
+    outro_motivo = ("--corretora-do-cotador", f"{AP1}=outro")
+    assert cotar(*propostas, opcoes=outro_motivo)[1]["resultado"] == "gravada"
+    assert totais(owner_engine) == [2, 3, 0, 5]
+
+
+def test_corretora_fixada_mal_escrita_recusa(cotar: Cotar, owner_engine: Engine) -> None:
+    opcoes = ("--corretora-do-cotador", AP1)
+    recusada(cotar(prop(), opcoes=opcoes), "corretora_do_cotador_invalida")
+    assert totais(owner_engine) == [0, 0, 0, 0]

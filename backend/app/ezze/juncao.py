@@ -3,7 +3,7 @@
 Usada pela consulta e pelo ensaio do comando, para os dois contarem igual.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from typing import Any, Literal, NamedTuple
 from uuid import UUID
@@ -49,6 +49,7 @@ class Estado(NamedTuple):
 
     cotadas: dict[str, Cotada]
     fora: dict[str, str]  # número → motivo
+    do_cotador: dict[str, str]  # número → motivo: nela vale a corretora do Cotador
 
 
 class Cotador(NamedTuple):
@@ -56,11 +57,13 @@ class Cotador(NamedTuple):
 
     cotadas: list[tuple[datetime, str, Cotada]]
     fora: list[tuple[datetime, str, str]]
+    do_cotador: list[tuple[datetime, str, str]]
 
     def ate(self, corte: datetime) -> Estado:
         return Estado(
             {n: c for em, n, c in self.cotadas if em <= corte},
             {n: motivo for em, n, motivo in self.fora if em <= corte},
+            {n: motivo for em, n, motivo in self.do_cotador if em <= corte},
         )
 
     @property
@@ -85,7 +88,24 @@ def ler_cotador(db: Connection | Session, tenant: UUID) -> Cotador:
             for r in versoes("ezze_cotador_apolices")
         ],
         [(r.gravada_em, r.numero, r.motivo) for r in versoes("ezze_fora")],
+        [(r.gravada_em, r.numero, r.motivo) for r in versoes("ezze_corretora_cotador")],
     )
+
+
+def corretoras_ativas(
+    db: Connection | Session, tenant: UUID, ids: Iterable[UUID | None]
+) -> dict[UUID, str]:
+    """Id → nome. A anonimizada fica de fora: conta como sem vínculo."""
+    return {
+        r.id: r.nome
+        for r in db.execute(
+            text(
+                "SELECT id, nome FROM corretores WHERE tenant_id = :t AND anonimizado_em IS NULL"
+                " AND id = ANY(CAST(:ids AS uuid[]))"
+            ),
+            {"t": tenant, "ids": [i for i in ids if i]},
+        )
+    }
 
 
 def situacao(texto: str) -> Grupo:
