@@ -38,6 +38,7 @@ from app.ezze.gravar import (
 from app.ezze.juncao import (
     Cotada,
     Estado,
+    boleto_longo,
     corretoras_ativas,
     grupo,
     ler_cotador,
@@ -156,14 +157,19 @@ def _diferencas(
     Mês do Portal: o do primeiro endosso. Corretora: só quando os dois lados têm vínculo.
     """
     valor, mes, corretora = [0, 0], [0, 0], [0, 0]
+    nao_comparaveis = 0
     for numero in portal.keys() & estado.cotadas.keys():
         versao, cotada = portal[numero], estado.cotadas[numero]
         endossos = versao["endossos"].values()
         classe = classificar_ramo(versao["ramo"])
-        liquido = sum(liquido_endosso(e["valor_total_centavos"], classe) for e in endossos)
-        if liquido != cotada.valor_centavos:
-            valor[0] += 1
-            valor[1] += cotada.valor_centavos - liquido
+        parcelas = max((len(e["parcelas"]) for e in endossos), default=0)
+        if classe in ("transporte", "a_parte") or boleto_longo(versao["forma_pagamento"], parcelas):
+            nao_comparaveis += 1
+        else:
+            liquido = sum(liquido_endosso(e["valor_total_centavos"], classe) for e in endossos)
+            if liquido != cotada.valor_centavos:
+                valor[0] += 1
+                valor[1] += cotada.valor_centavos - liquido
         primeira = min((e["emissao"] for e in endossos), default=None)
         if primeira and primeira.replace(day=1) != cotada.emissao.replace(day=1):
             mes[0] += 1
@@ -174,6 +180,7 @@ def _diferencas(
             corretora[1] += cotada.valor_centavos
     return {
         "valor": {"apolices": valor[0], "cotador_menos_portal_centavos": valor[1]},
+        "nao_comparaveis": {"apolices": nao_comparaveis},
         "mes": {"apolices": mes[0], "liquido_centavos": mes[1]},
         "corretora": {"apolices": corretora[0], "liquido_centavos": corretora[1]},
     }

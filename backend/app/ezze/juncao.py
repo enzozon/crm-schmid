@@ -121,6 +121,10 @@ def origem(no_portal: bool, no_cotador: bool) -> Origem:
     return "portal"
 
 
+def boleto_longo(forma_pagamento: str, parcelas: int) -> bool:
+    return parcelas > MAX_PARCELAS and BOLETO in _normalizar(forma_pagamento)
+
+
 def grupo(numero: str, portal: Mapping[str, Any] | None, estado: Estado) -> Grupo:
     """Onde a apólice conta. `portal` traz ramo, forma_pagamento e parcelas (do maior endosso)."""
     if numero in estado.fora:
@@ -131,6 +135,6 @@ def grupo(numero: str, portal: Mapping[str, Any] | None, estado: Estado) -> Grup
     classe = classificar_ramo(portal["ramo"])
     if classe in ("transporte", "a_parte"):
         return classe
-    if portal["parcelas"] > MAX_PARCELAS and BOLETO in _normalizar(portal["forma_pagamento"]):
+    if boleto_longo(portal["forma_pagamento"], portal["parcelas"]):
         return "boleto_a_conferir"
     return "producao"

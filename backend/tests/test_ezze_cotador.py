@@ -608,6 +608,7 @@ def test_corretora_fixada_no_cotador_vale_nas_duas_pontas(
     assert contagens["corretora_do_cotador_sem_vinculo"] == 1
     assert saida["totais"]["diferencas_os_dois"] == {
         "valor": {"apolices": 1, "cotador_menos_portal_centavos": -2000},
+        "nao_comparaveis": {"apolices": 0},
         "mes": {"apolices": 1, "liquido_centavos": 10000},
         "corretora": {"apolices": 1, "liquido_centavos": 8000},
     }
@@ -676,3 +677,18 @@ def test_boleto_usa_parcelas_e_forma_do_corte(
         "fechado": n(0, 0, 0, 0),
         "ajuste": n(1, 1, 6000, 5588),
     }
+
+
+def test_ensaio_separa_liquidos_nao_comparaveis(cotar: Cotar, portal: Any) -> None:
+    portal(
+        "2026-12-02",
+        ap(AP1, ("2026-11-10", 10738), ramo="Vida"),
+        boleto(AP2, *(1000,) * 6),
+        ap(AP3, ("2026-11-10", 0)),
+    )
+    _, ensaio = cotar(prop(AP1), prop(AP2, "50.00"), prop(AP3, "1.00"), opcoes=("--dry-run",))
+    totais = ensaio["totais"]
+    assert totais["por_origem"]["os_dois"] == soma(3, 15100)
+    diferencas = totais["diferencas_os_dois"]
+    assert diferencas["valor"] == {"apolices": 1, "cotador_menos_portal_centavos": 100}
+    assert diferencas["nao_comparaveis"] == {"apolices": 2}
