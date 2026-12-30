@@ -444,8 +444,9 @@ def _aplicar_segunda(
         item.portal = _valor(total.valor_fonte, total.medida) if total else None
         if item.portal is not None and item.crm is not None:
             crm = _valor(total.valor_crm, total.medida) if total else None
-            if crm is not None:
-                if item.portal == crm:
+            if total is not None and crm is not None:
+                # Em reais inteiros (regra 6), o total confere mesmo com centavos diferentes.
+                if total.situacao == "confere" or item.portal == crm:
                     item.motivo = "itens_se_compensam"
                 else:
                     item.falta = item.portal - crm

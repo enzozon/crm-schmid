@@ -41,6 +41,7 @@ def gravar_youse(
         ("explicada", "bate", None),
         ("total", "nao_bate", "diferente"),
         ("compensa", "nao_bate", "itens_se_compensam"),
+        ("compensa_em_reais", "nao_bate", "itens_se_compensam"),
         ("sem_item", "falta_conferir", "periodo_incompleto"),
         ("antiga", "falta_conferir", "conferencia_antiga"),
         ("outro_corte", "falta_conferir", "corte_diferente"),
@@ -72,17 +73,20 @@ def test_estado_nas_duas_rotas(
         if caso == "total":
             total.valor_fonte = 90100
             total.situacao, total.motivo = "sem_explicacao", "diferente"
-        if caso in ("compensa", "sem_item", "explicada"):
+        if caso == "compensa_em_reais":
+            total.valor_crm, total.precisao_reais = 90040, True
+        if caso in ("compensa", "compensa_em_reais", "sem_item", "explicada"):
             detalhe = total.model_copy(update={"item_tipo": "dia"})
             resultados: dict[str, tuple[Situacao, str]] = {
                 "compensa": ("sem_explicacao", "diferente"),
+                "compensa_em_reais": ("sem_explicacao", "diferente"),
                 "sem_item": ("sem_prova", "periodo_incompleto"),
                 "explicada": ("explicada", "linhas_fora_do_indicador"),
             }
             detalhe.situacao, detalhe.motivo = resultados[caso]
             detalhe.valor_fonte = 90100
             itens.append(detalhe)
-            if caso == "compensa":
+            if caso.startswith("compensa"):
                 itens.append(
                     detalhe.model_copy(
                         update={
@@ -109,7 +113,7 @@ def test_estado_nas_duas_rotas(
     assert Decimal(detalhe["crm"]) == 900
     if caso == "total":
         assert Decimal(detalhe["falta"]) == 1
-    if caso == "compensa":
+    if caso.startswith("compensa"):
         assert detalhe["falta"] is None
         assert len(detalhe["diferencas"]) == 2
     marca = editor.post(
