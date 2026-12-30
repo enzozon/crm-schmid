@@ -288,7 +288,8 @@ from app.cadastros import drive_legados, vistoria
 drive_legados._CDP = {chrome!r}
 vistoria._PORTAL = {portal.url!r}
 pathlib.Path.home = classmethod(lambda _: pathlib.Path({str(tmp_path)!r}))
-sys.argv = ["youse_coletor", "--meses", {PRINCIPAIS!r}]
+if len(sys.argv) <= 1:
+    sys.argv = ["youse_coletor", "--meses", {PRINCIPAIS!r}]
 runpy.run_module("app.producao.youse_coletor", run_name="__main__")
 """
     return [sys.executable, "-c", codigo]

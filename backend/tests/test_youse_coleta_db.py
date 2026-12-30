@@ -73,6 +73,10 @@ if r.get("zip"):
     pasta = raiz / "pacotes"
     pasta.mkdir(exist_ok=True)
     (pasta / f"youse-{{n}}.zip").write_bytes(bytes.fromhex(r["zip"]))
+if r.get("dias_json"):
+    pasta = raiz / "pacotes"
+    pasta.mkdir(exist_ok=True)
+    (pasta / f"dias-{{n}}.json").write_text(json.dumps(r["dias_json"]))
 print(r["saida"] if isinstance(r["saida"], str) else json.dumps(r["saida"]))
 print({segredo!r}, file=sys.stderr)
 """
@@ -456,8 +460,35 @@ def test_terceira_tentativa_do_dia_e_pulada(
     assert estado(owner_engine, time_a.tenant).tentativas_dia == 1
 
 
+def _dias_nov_completos() -> dict[str, dict[str, str]]:
+    zero = {
+        "vendas_novas": "0.00",
+        "premio_emitido": "0.00",
+        "premio_liquido": "0.00",
+        "vendas_realizadas": "0",
+        "renovacoes": "0",
+        "cancelamento_valor": "0.00",
+        "cancelamentos_qtd": "0",
+    }
+    dias = {NOV.replace(day=d).isoformat(): dict(zero) for d in range(1, 31)}
+    dias["2026-11-01"] |= {
+        "vendas_novas": "100.00",
+        "premio_emitido": "1000.00",
+        "premio_liquido": "900.00",
+        "vendas_realizadas": "1",
+    }
+    return dias
+
+
 def test_concluida_pula_a_segunda(rodar: Any, coletor: Coletor) -> None:
-    coletor.responde(pacote(mes(NOV)))
+    dias = _dias_nov_completos()
+    coletor.responde(
+        {
+            "saida": {"codigo": "ok", "dias": sorted(dias)},
+            "zip": pacote(mes(NOV)).hex(),
+            "dias_json": dias,
+        }
+    )
     rodar()
     assert rodar() == (0, {"resultado": "pulada", "motivo": "ja_coletada_hoje"})
     assert len(coletor.chamadas) == 1
@@ -596,7 +627,7 @@ def test_segunda_rodada_traz_o_mes_antigo_perdido(
     assert (codigo, saida["resultado"], saida["perdidos"]) == (0, "importada", {})
     e = estado(owner_engine, time_a.tenant)
     assert (e.falha, e.tentativas_dia) == (None, 2)
-    assert rodar() == (0, {"resultado": "pulada", "motivo": "ja_coletada_hoje"})
+    assert rodar() == (0, {"resultado": "pulada", "motivo": "tentativas_esgotadas"})
 
 
 @pytest.mark.parametrize("segunda", ["sem_julho", "site_fora", "chrome_ocupado", "interrompida"])
@@ -1054,6 +1085,7 @@ def test_com_o_coletor_de_verdade(
     """Portal falso local, sem endereço de banco no processo do coletor."""
     monkeypatch.setenv("CRM_YOUSE_DL", str(tmp_path / "win"))
     monkeypatch.setenv("CRM_YOUSE_DL_WIN", str(tmp_path / "win"))
+    monkeypatch.setattr(gravador, "MESES_NO_PORTAL", 2)
     monkeypatch.setattr(gravador, "COMANDO", _em_outro_processo(chrome, portal, tmp_path))
     monkeypatch.setattr(gravador, "PASTA", tmp_path / ".local/state/crm/youse-coleta")
     codigo, saida = rodar()
@@ -1084,3 +1116,173 @@ def test_migracao_sobe_desce_e_sobe(owner_engine: Engine) -> None:
 def test_padrao_do_coletor_e_o_modulo_da_parte_2() -> None:
     assert gravador.COMANDO[-2:] == ["-m", "app.producao.youse_coletor"]
     assert len(meses_da_rodada(date(2026, 12, 20))) == 2
+
+
+def test_rodada_15h45_roda_so_para_os_dias_quando_faltar_dia(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 11, 30))
+    dias = _dias_nov_completos()
+    parte1 = {k: v for k, v in dias.items() if k >= "2026-11-21"}
+    parte2 = {k: v for k, v in dias.items() if k < "2026-11-21"}
+    coletor.responde(
+        {
+            "saida": {"codigo": "ok", "dias": sorted(parte1)},
+            "zip": pacote(mes(NOV)).hex(),
+            "dias_json": parte1,
+        },
+        {"saida": {"codigo": "ok", "dias": sorted(parte2)}, "dias_json": parte2},
+    )
+    assert rodar()[1]["resultado"] == "importada"
+    codigo, saida = rodar()
+    assert (codigo, saida["resultado"]) == (0, "dias_gravados")
+    assert len(coletor.chamadas) == 2
+    assert "--meses" not in coletor.chamadas[1]["args"]
+    pediu_dias = coletor.chamadas[1]["args"][coletor.chamadas[1]["args"].index("--dias") + 1].split(
+        ","
+    )
+    assert pediu_dias == [NOV.replace(day=d).isoformat() for d in range(20, 0, -1)]
+    # Agora todos os dias estão conferidos: uma 3ª chamada pula como concluída.
+    assert rodar() == (0, {"resultado": "pulada", "motivo": "ja_coletada_hoje"})
+    detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={NOV}").json()
+    assert detalhe["estado"] == "bate"
+
+
+def test_sem_novidade_ainda_grava_dias_e_nao_rele_conferido(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 11, 30))
+    dias = _dias_nov_completos()
+    parte1 = {k: v for k, v in dias.items() if k >= "2026-11-21"}
+    parte2 = {k: v for k, v in dias.items() if k < "2026-11-21"}
+    coletor.responde(
+        {
+            "saida": {"codigo": "ok", "dias": sorted(parte1)},
+            "zip": pacote(mes(NOV), idade=60).hex(),
+            "dias_json": parte1,
+        },
+        {
+            "saida": {"codigo": "ok", "dias": sorted(parte2)},
+            "zip": pacote(mes(NOV), idade=30).hex(),
+            "dias_json": parte2,
+        },
+    )
+    assert rodar()[1]["resultado"] == "importada"
+    outro_dia(owner_engine)
+    codigo, saida = rodar()
+    assert (codigo, saida["resultado"]) == (0, "sem_novidade")
+    assert len(saida["dias"]) == 20
+    pediu_dias = coletor.chamadas[1]["args"][coletor.chamadas[1]["args"].index("--dias") + 1].split(
+        ","
+    )
+    assert all(d < "2026-11-21" for d in pediu_dias)
+    detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={NOV}").json()
+    assert detalhe["estado"] == "bate"
+
+
+def test_mes_fechado_na_janela_pede_dias_com_csv_guardado(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: date(2026, 12, 20))
+    jul = date(2026, 7, 1)
+    zero = {
+        "vendas_novas": "0.00",
+        "premio_emitido": "0.00",
+        "premio_liquido": "0.00",
+        "vendas_realizadas": "0",
+        "renovacoes": "0",
+        "cancelamento_valor": "0.00",
+        "cancelamentos_qtd": "0",
+    }
+    dias_jul = {jul.replace(day=d).isoformat(): dict(zero) for d in range(1, 32)}
+    dias_jul["2026-07-01"] |= {
+        "vendas_novas": "100.00",
+        "premio_emitido": "1000.00",
+        "premio_liquido": "900.00",
+        "vendas_realizadas": "1",
+    }
+    coletor.responde(
+        pacote(mes(jul), idade=60),
+        {
+            "saida": {"codigo": "ok", "dias": sorted(dias_jul)},
+            "zip": pacote(mes(NOV), idade=30).hex(),
+            "dias_json": dias_jul,
+        },
+    )
+    rodar()
+    outro_dia(owner_engine)
+    rodar()
+    meses_2 = coletor.chamadas[1]["args"][coletor.chamadas[1]["args"].index("--meses") + 1]
+    assert "2026-07" not in meses_2  # fechado: não pede o mês de novo
+    dias_2 = coletor.chamadas[1]["args"][coletor.chamadas[1]["args"].index("--dias") + 1]
+    assert "2026-07-15" in dias_2  # mas pede os dias dele
+    detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={jul}").json()
+    assert detalhe["estado"] == "bate"
+
+
+@pytest.mark.navegador
+def test_fluxo_completo_no_portal_simulado_e_reles_dia_alterado(
+    rodar: Any,
+    chrome: str,
+    portal: PortalFalso,
+    time_a: Time,
+    owner_engine: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No portal simulado: divergência num dia aparece só nele, e é relido quando muda."""
+    from bot_youse_renda.rodada import ultimo_dia
+
+    from tests.test_youse_coletor import ANTERIOR, CORRENTE
+
+    monkeypatch.setenv("CRM_YOUSE_DL", str(tmp_path / "win"))
+    monkeypatch.setenv("CRM_YOUSE_DL_WIN", str(tmp_path / "win"))
+    monkeypatch.setattr(gravador, "MESES_NO_PORTAL", 2)
+    monkeypatch.setattr(gravador, "COMANDO", _em_outro_processo(chrome, portal, tmp_path))
+    monkeypatch.setattr(gravador, "PASTA", tmp_path / ".local/state/crm/youse-coleta")
+    alvo = ultimo_dia()
+    # Simula mudança no indicador entre a leitura do mês e a do dia.
+    portal.dias[alvo.isoformat()] = {
+        "vendas_novas": 0,
+        "premio_emitido": 123,
+        "premio_liquido": 0,
+        "apolices_ativas": 0,
+        "vendas_realizadas": 0,
+        "cotacoes_realizadas": 0,
+        "renovacoes": 0,
+        "cancelamento_valor": 0,
+        "cancelamentos_qtd": 0,
+    }
+    codigo, saida = rodar()
+    assert (codigo, saida["resultado"]) == (0, "importada")
+    assert len(saida["dias"]) == 10
+    detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={CORRENTE}").json()
+    assert [d["dia"] for d in detalhe["diferencas"] if d["tipo"] == "dia"] == [alvo.isoformat()]
+
+    # Na rodada seguinte, corrige o portal: os 9 dias já conferidos não são relidos, mas `alvo` é.
+    portal.consultas_dias.clear()
+    portal.dias[alvo.isoformat()]["premio_emitido"] = 0
+    outro_dia(owner_engine)
+    codigo, saida = rodar()
+    assert codigo == 0
+    assert alvo.isoformat() in portal.consultas_dias
+    # Os 9 dias conferidos da 1ª rodada ficam fora da lista.
+    ja_conferidos = {(alvo - timedelta(days=i)).isoformat() for i in range(1, 10)}
+    assert ja_conferidos.isdisjoint(portal.consultas_dias)
+    assert len(portal.consultas_dias) <= 10
+    detalhe2 = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={CORRENTE}").json()
+    assert [d for d in detalhe2["diferencas"] if d["dia"] == alvo.isoformat()] == []
+    assert [s for _, s in situacoes(owner_engine)] == ["ativo", "ativo"]
+    assert ANTERIOR != CORRENTE

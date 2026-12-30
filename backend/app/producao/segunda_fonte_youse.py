@@ -224,22 +224,87 @@ def _para_item(
     )
 
 
-def _dias_guardados(db: Session, tenant: UUID, mes: date) -> dict[date, dict[str, Decimal | int]]:
-    """Recupera os indicadores diários completos já gravados em `conferencia_segunda_fonte`."""
+def _dias_guardados_mes(
+    db: Session, tenant: UUID, mes: date
+) -> tuple[set[str], dict[date, dict[str, Decimal | int]]]:
+    """Bases vistas e indicadores diários completos já gravados para `mes`."""
     rows = db.execute(
         text(
-            "SELECT item, medida, valor_crm FROM conferencia_segunda_fonte"
+            "SELECT item, medida, valor_crm, situacao, base FROM conferencia_segunda_fonte"
             " WHERE tenant_id = :t AND seguradora = 'youse' AND mes = :m AND item_tipo = 'dia'"
         ),
         {"t": tenant, "m": mes},
     ).all()
+    bases = {r.base for r in rows}
     por_dia: dict[date, dict[str, Decimal | int]] = {}
     for row in rows:
         if row.valor_crm is None or row.medida not in MEDIDAS:
             continue
         dia = date.fromisoformat(row.item)
         por_dia.setdefault(dia, {})[row.medida] = _valor_do_banco(row.medida, int(row.valor_crm))
-    return {dia: vals for dia, vals in por_dia.items() if MEDIDAS <= set(vals)}
+    completos = {dia: vals for dia, vals in por_dia.items() if MEDIDAS <= set(vals)}
+    return bases, completos
+
+
+def _dias_guardados(db: Session, tenant: UUID, mes: date) -> dict[date, dict[str, Decimal | int]]:
+    """Recupera os indicadores diários completos já gravados em `conferencia_segunda_fonte`."""
+    return _dias_guardados_mes(db, tenant, mes)[1]
+
+
+def dias_faltantes(db: Session, tenant: UUID, limite_por_mes: Mapping[date, date]) -> list[date]:
+    """Dias que precisam de leitura no portal, ontem primeiro e divergentes por último.
+
+    Dia já conferido (`confere` ou `explicada`) nas 7 medidas e que não mudou nos CSVs da coleta
+    ativa não entra na lista.
+    """
+    faltantes: list[date] = []
+    divergentes: list[date] = []
+    for mes, ate in sorted(limite_por_mes.items(), reverse=True):
+        mes_row = _mes_ativo(db, tenant, mes)
+        if mes_row is None:
+            faltantes.extend(mes.replace(day=d) for d in range(ate.day, 0, -1))
+            continue
+        rows = db.execute(
+            text(
+                "SELECT item, medida, situacao, base FROM conferencia_segunda_fonte"
+                " WHERE tenant_id = :t AND seguradora = 'youse' AND mes = :m"
+                " AND item_tipo = 'dia'"
+            ),
+            {"t": tenant, "m": mes},
+        ).all()
+        base_atual = str(mes_row["coleta_id"])
+        if rows and {r.base for r in rows} == {base_atual}:
+            por_dia: dict[str, list[Any]] = {}
+            for r in rows:
+                por_dia.setdefault(r.item, []).append(r)
+            for d_num in range(ate.day, 0, -1):
+                dia = mes.replace(day=d_num)
+                regs = por_dia.get(dia.isoformat(), [])
+                if not MEDIDAS <= {r.medida for r in regs}:
+                    faltantes.append(dia)
+                elif all(r.situacao in ("confere", "explicada") for r in regs):
+                    continue
+                elif any(r.situacao == "sem_prova" for r in regs):
+                    faltantes.append(dia)
+                else:
+                    divergentes.append(dia)
+            continue
+
+        _, guardados = _dias_guardados_mes(db, tenant, mes)
+        vendas_dia, canc_dia = _carregar_csvs(mes_row)
+        for d_num in range(ate.day, 0, -1):
+            dia = mes.replace(day=d_num)
+            if dia not in guardados:
+                faltantes.append(dia)
+                continue
+            medidas = _conferir_dia(guardados[dia], dia, vendas_dia, canc_dia)
+            if all(m.situacao in ("confere", "parcial") for m in medidas):
+                continue
+            if any(m.situacao == "sem_prova" for m in medidas):
+                faltantes.append(dia)
+            else:
+                divergentes.append(dia)
+    return faltantes + divergentes
 
 
 def gravar_dias(
