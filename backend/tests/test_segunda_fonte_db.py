@@ -346,3 +346,19 @@ def test_troca_recusa_leitura_invalida_e_preserva_anterior(
         assert db.execute(consulta).one() == ("primeira", CORTE, lida_em, "sem_explicacao")
         gravar_youse(db, time_a, "nova_base", [ajustado], lida_em=lida_em)
         assert db.execute(consulta).one() == ("nova_base", CORTE, lida_em, "confere")
+
+
+@pytest.mark.parametrize("dia", ["01/11/2026", "2026-11-1", "2026-11-31", "2026-12-01", "texto"])
+def test_item_dia_invalido_falha_no_check(owner_engine: Engine, time_a: Time, dia: str) -> None:
+    item = ItemSegundaFonte(
+        item_tipo="dia",
+        item=dia,
+        medida="valor",
+        situacao="confere",
+        valor_crm=0,
+        valor_fonte=0,
+    )
+    with Session(owner_engine) as db, db.begin():
+        with pytest.raises(DBAPIError) as erro, db.begin_nested():
+            gravar_youse(db, time_a, "base", [item])
+        assert getattr(erro.value.orig, "sqlstate", None) == "23514"

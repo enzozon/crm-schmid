@@ -32,6 +32,14 @@ CREATE TABLE public.conferencia_segunda_fonte (
     base text NOT NULL CHECK (base <> ''),
     lida_em timestamptz NOT NULL,
     PRIMARY KEY (tenant_id, seguradora, mes, fonte, item_tipo, item, medida),
+    CONSTRAINT segunda_fonte_dia_no_mes CHECK (
+        CASE
+            WHEN item_tipo <> 'dia' THEN true
+            WHEN item ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(item, 'date')
+                THEN date_trunc('month', item::date) = mes
+            ELSE false
+        END
+    ),
     CHECK (item_tipo <> 'apolice' OR item ~ '^[a-f0-9]{64}$'),
     CHECK (dia IS NULL OR (item_tipo = 'apolice' AND date_trunc('month', dia) = mes)),
     CHECK ((situacao = 'confere') = (motivo IS NULL)),
