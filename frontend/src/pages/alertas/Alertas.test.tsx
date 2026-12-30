@@ -43,24 +43,26 @@ const LIMIARES = [
 interface Opcoes {
   papel: Papel;
   lista?: unknown[];
+  resumo?: { por_tipo: Record<string, number>; urgencia_alta: number };
+  limiares?: typeof LIMIARES;
   patch?: (body: Record<string, unknown>) => Response;
   put?: (url: string, body: Record<string, unknown>) => Response;
 }
 
-function mockApi({ papel, lista, patch, put }: Opcoes) {
+function mockApi({ papel, lista, resumo, limiares, patch, put }: Opcoes) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     const method = init?.method ?? 'GET';
     if (url.endsWith('/auth/me')) {
       return json({ id: 'u-1', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel });
     }
-    if (url.endsWith('/alertas/resumo')) return json({ por_tipo: { queda_mes_ano_anterior: 3 }, urgencia_alta: 1 });
+    if (url.endsWith('/alertas/resumo')) return json(resumo ?? { por_tipo: { queda_mes_ano_anterior: 3 }, urgencia_alta: 1 });
     if (url.endsWith('/usuarios/responsaveis')) return json([{ id: 'u-2', nome: 'Comercial Teste' }]);
     if (url.includes('/alertas/limiares/') && method === 'PUT') {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return put ? put(url, body) : json({ ...LIMIARES[1], ...body });
     }
-    if (url.endsWith('/alertas/limiares')) return json(LIMIARES);
+    if (url.endsWith('/alertas/limiares')) return json(limiares ?? LIMIARES);
     if (url.includes('/alertas/') && method === 'PATCH') {
       return patch ? patch(JSON.parse(String(init?.body)) as Record<string, unknown>) : json(alerta(ID_VISTO, 'tratado'));
     }
@@ -185,6 +187,22 @@ describe('Alertas comerciais (spec 018)', () => {
     expect(await screen.findByText('Nenhum alerta na sua carteira')).toBeInTheDocument();
   });
 
+  it('erro ao carregar lista não mostra falso estado vazio', async () => {
+    window.history.replaceState(null, '', '/alertas');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return json({ id: 'u-1', nome: 'Pessoa Teste', email: 'pessoa@exemplo.test', papel: 'comercial' });
+      }
+      if (url.endsWith('/alertas/resumo')) return json({ detail: 'erro' }, 500);
+      if (url.includes('/alertas?')) return json({ detail: 'erro' }, 500);
+      return json({});
+    });
+    render(<App />);
+    expect(await screen.findByText('Não foi possível carregar os alertas.')).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum alerta na sua carteira')).not.toBeInTheDocument();
+  });
+
   it('limiares: gestor edita e salva em fração; tipo sem fonte aparece desligado', async () => {
     const put = vi.fn((_u: string, b: Record<string, unknown>) => json({ ...LIMIARES[1], ...b }));
     abrir({ papel: 'gestor', put }, '/alertas/limiares');
@@ -202,5 +220,75 @@ describe('Alertas comerciais (spec 018)', () => {
     await screen.findByRole('heading', { name: 'Corretora parada' });
     expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Janela (meses sem produção)')).toBeDisabled();
+  });
+
+  it('atalho de quedas separa os 2 tipos quando ambos têm alertas e mantém número e filtro alinhados', async () => {
+    const spy = abrir({
+      papel: 'gestor',
+      resumo: { por_tipo: { queda_mes_ano_anterior: 1, queda_acumulado_ano: 2 }, urgencia_alta: 0 },
+    });
+    expect(await screen.findByRole('heading', { name: '3 quedas de produção' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver no mês (1)' }));
+    await waitFor(() => {
+      const params = new URL(chamadasLista(spy).at(-1)!, 'http://x').searchParams;
+      expect(params.get('tipo')).toBe('queda_mes_ano_anterior');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver acumulado (2)' }));
+    await waitFor(() => {
+      const params = new URL(chamadasLista(spy).at(-1)!, 'http://x').searchParams;
+      expect(params.get('tipo')).toBe('queda_acumulado_ano');
+    });
+  });
+
+  it('atalho tira mês e responsável, para a lista bater com o número do botão', async () => {
+    const spy = abrir({ papel: 'gestor', resumo: { por_tipo: { parada: 2 }, urgencia_alta: 0 } });
+    await screen.findByRole('option', { name: 'Comercial Teste' });
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'parada' } });
+    fireEvent.change(screen.getByLabelText('Competência'), { target: { value: '2027-03' } });
+    fireEvent.change(screen.getByLabelText('Responsável'), { target: { value: 'u-2' } });
+    await waitFor(() => expect(chamadasLista(spy).at(-1)).toContain('responsavel_id=u-2'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver paradas' }));
+    await waitFor(() => {
+      const params = new URL(chamadasLista(spy).at(-1)!, 'http://x').searchParams;
+      expect(params.get('tipo')).toBe('parada');
+      expect(params.get('competencia')).toBeNull();
+      expect(params.get('responsavel_id')).toBeNull();
+    });
+  });
+
+  it('atalho de quedas com um único tipo ativo mantém botão único batendo com o total', async () => {
+    const spy = abrir({
+      papel: 'comercial',
+      resumo: { por_tipo: { queda_acumulado_ano: 2 }, urgencia_alta: 0 },
+    });
+    expect(await screen.findByRole('heading', { name: '2 quedas de produção' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver quedas' }));
+    await waitFor(() => {
+      const params = new URL(chamadasLista(spy).at(-1)!, 'http://x').searchParams;
+      expect(params.get('tipo')).toBe('queda_acumulado_ano');
+    });
+  });
+
+  it('limiares: regra com fonte desligada vai para seção "Regras desligadas" ao salvar', async () => {
+    const put = vi.fn((_u: string, b: Record<string, unknown>) =>
+      json({ ...LIMIARES[0], ...b, atualizado_em: '2027-02-01T00:00:00Z' }),
+    );
+    abrir({ papel: 'gestor', put }, '/alertas/limiares');
+
+    const secaoAtivas = (await screen.findByRole('heading', { name: 'Regras ativas na rotina' })).closest('section')!;
+    const cardParada = within(secaoAtivas).getByRole('heading', { name: 'Corretora parada' }).closest('form')!;
+    expect(screen.queryByRole('heading', { name: 'Regras desligadas' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(cardParada).getByLabelText('Ativo'));
+    fireEvent.click(within(cardParada).getByRole('button', { name: 'Salvar' }));
+
+    const secaoDesligadas = (await screen.findByRole('heading', { name: 'Regras desligadas' })).closest('section')!;
+    expect(within(secaoDesligadas).getByRole('heading', { name: 'Corretora parada' })).toBeInTheDocument();
+    expect(within(secaoDesligadas).getByText('Desligada')).toBeInTheDocument();
+    expect(within(secaoDesligadas).getByText('Salvo. Vale a partir do próximo cálculo.')).toBeInTheDocument();
+    expect(within(secaoAtivas).queryByRole('heading', { name: 'Corretora parada' })).not.toBeInTheDocument();
   });
 });

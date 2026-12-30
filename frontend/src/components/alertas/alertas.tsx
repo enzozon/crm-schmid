@@ -159,8 +159,10 @@ export function descreverAlerta(alerta: Alerta): string {
 
 export const ALERTAS_ATUALIZADOS = 'alertas:atualizados';
 
-/** Contador do menu: abertos da carteira do usuário e urgência alta. Falha em silêncio. */
-export function useResumoAlertas(ativo: boolean): { abertos: number; urgentes: number } | null {
+/** Contador do menu e resumo: abertos da carteira do usuário, urgência alta e quebra por tipo. Falha em silêncio. */
+export function useResumoAlertas(
+  ativo: boolean,
+): { abertos: number; urgentes: number; porTipo: Partial<Record<TipoAlerta, number>> } | null {
   const [resumo, setResumo] = useState<ResumoAlertas | null>(null);
   const [tick, setTick] = useState(0);
   const { location } = useRouter();
@@ -184,7 +186,7 @@ export function useResumoAlertas(ativo: boolean): { abertos: number; urgentes: n
 
   if (!resumo) return null;
   const abertos = Object.values(resumo.por_tipo).reduce((soma, n) => soma + n, 0);
-  return { abertos, urgentes: resumo.urgencia_alta ?? 0 };
+  return { abertos, urgentes: resumo.urgencia_alta ?? 0, porTipo: resumo.por_tipo };
 }
 
 export function AlertasSubnav() {
