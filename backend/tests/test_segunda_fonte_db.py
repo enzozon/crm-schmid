@@ -193,6 +193,7 @@ def test_estado_nas_duas_rotas(
     assert (detalhe["estado"], detalhe["motivo"]) == (estado, motivo)
     assert (youse["estado"], youse["motivo"]) == (estado, motivo)
     assert detalhe["segunda_fonte"] == youse["segunda_fonte"]
+    assert detalhe["segunda_fonte"]["decidiu"] is (estado == "nao_bate")
     assert Decimal(detalhe["crm"]) == 900
     # O portal é sempre a primeira fonte; a segunda vem no total dela, e só quando lido.
     assert Decimal(detalhe["portal"]) == 900
@@ -217,6 +218,45 @@ def test_estado_nas_duas_rotas(
         json={"mes": str(NOV), "seguradora": "youse", "versao": youse["versao"]},
     )
     assert marca.status_code == (409 if estado == "nao_bate" else 200), marca.text
+
+
+def test_portal_divergente_decide_antes_da_segunda_fonte(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    editor = time_a.cliente("editor")
+    resp = editor.post(
+        "/producao/youse/coletas", files={"arquivo": ("youse.zip", pacote(mes(NOV)))}
+    )
+    assert resp.status_code == 200, resp.text
+    with Session(owner_engine) as db, db.begin():
+        # Portal e segunda fonte em R$ 900, CRM em R$ 800.
+        base = db.execute(
+            text(
+                "UPDATE producao_youse_mensal SET premio_liquido = 800 WHERE competencia = :m"
+                " RETURNING coleta_id::text"
+            ),
+            {"m": NOV},
+        ).scalar_one()
+        total = ItemSegundaFonte(
+            item_tipo="mes",
+            item=str(NOV),
+            medida="premio_liquido",
+            valor_crm=80000,
+            valor_fonte=90000,
+            situacao="sem_explicacao",
+            motivo="diferente",
+        )
+        gravar_youse(db, time_a, base, [total])
+    detalhe = editor.get("/producao/conferencia/youse", params={"mes": str(NOV)}).json()
+    assert (detalhe["estado"], detalhe["onde"]) == ("nao_bate", "crm")
+    assert Decimal(detalhe["portal"]) == 900
+    assert Decimal(detalhe["falta"]) == 100
+    lido = detalhe["segunda_fonte"]
+    assert (lido["situacao"], lido["decidiu"], Decimal(lido["total"])) == (
+        "sem_explicacao",
+        False,
+        Decimal(900),
+    )
 
 
 @pytest.mark.parametrize(

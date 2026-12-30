@@ -209,17 +209,8 @@ export function formatarDeltaDiferenca(
   return `${diferenca > 0 ? '+' : '−'} ${formatarMoeda2(Math.abs(diferenca) / 100)}`;
 }
 
-/** A diferença do `onde: crm` veio da comparação com a segunda fonte, e não da primeira: quando a
- * primeira diverge, a API para ali, e o motivo e a falta não são os da segunda. */
-export function daSegundaFonte(s: Seguradora): boolean {
-  const sf = s.segunda_fonte;
-  if (s.onde !== 'crm' || !sf?.nome || sf.situacao !== 'sem_explicacao') return false;
-  if (s.motivo === 'itens_se_compensam') return true;
-  if (s.motivo !== sf.motivo) return false;
-  const total = centavos(sf.total);
-  const falta = centavos(s.falta);
-  return falta ? total !== null && total - centavos(s.crm)! === falta : total === null || total === centavos(s.crm);
-}
+/** A diferença do `onde: crm` veio da segunda fonte, e não da primeira: quem sabe é a API. */
+export const daSegundaFonte = (s: Seguradora): boolean => s.segunda_fonte?.decidiu === true;
 
 /** O motivo do estado da seguradora. "diferente" é dito pelas duas comparações com o CRM. */
 export const motivoDe = (s: Seguradora): string =>
@@ -249,7 +240,8 @@ export function frase(s: Seguradora): string {
   const segunda = daSegundaFonte(s);
   let falta = centavos(s.falta);
   // Comparada em reais inteiros, a diferença é contada como os valores aparecem.
-  const inteiros = segunda && Boolean(s.segunda_fonte?.precisao_reais) && Boolean(falta);
+  const inteiros = segunda && Boolean(s.segunda_fonte?.precisao_reais) && Boolean(falta)
+    && centavos(s.segunda_fonte?.total) !== null; // total sem prova: fica a falta da API
   if (inteiros) {
     falta = 100 * (centavosParaReaisInteiros(centavos(s.segunda_fonte?.total)!) - centavosParaReaisInteiros(centavos(s.crm)!));
   }

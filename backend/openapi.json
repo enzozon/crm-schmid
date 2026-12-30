@@ -37220,6 +37220,11 @@
               }
             ],
             "title": "Total"
+          },
+          "decidiu": {
+            "type": "boolean",
+            "title": "Decidiu",
+            "default": false
           }
         },
         "type": "object",

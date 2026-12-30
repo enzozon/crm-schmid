@@ -60,6 +60,7 @@ class ResumoSegundaFonte(BaseModel):
     sem_explicacao: int = 0
     precisao_reais: bool = False
     total: Decimal | None = None  # o que a segunda fonte diz da medida principal; nulo sem prova
+    decidiu: bool = False  # o nao_bate no CRM veio dela, não da primeira fonte
 
 
 def gravar(

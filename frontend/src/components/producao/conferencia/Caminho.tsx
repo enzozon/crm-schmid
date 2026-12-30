@@ -49,7 +49,7 @@ function estados(s: Seguradora | DetalheConferencia): Record<Ponto['id'], Estado
   const fontes = [portal, segunda];
   const doCrm = s.onde === 'crm' || fontes.includes('difere') ? 'difere'
     : fontes.includes('explicado') ? 'explicado'
-      : fontes.includes('confere') ? 'confere' : null;
+      : fontes.includes('confere') ? 'confere' : 'sem prova';
   return { portal, segunda_fonte: segunda, crm: crm === null ? null : doCrm, metas };
 }
 

@@ -454,6 +454,7 @@ def _aplicar_segunda(
     if item.estado == "fora" or (item.estado == "nao_bate" and item.onde == "crm"):
         return
     if resumo.situacao == "sem_explicacao":
+        resumo.decidiu = True
         item.estado, item.onde = "nao_bate", "crm"
         item.motivo, item.falta = resumo.motivo, None
         if total and fonte is not None and item.crm is not None:

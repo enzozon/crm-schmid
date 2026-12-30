@@ -11275,6 +11275,11 @@ export interface components {
             precisao_reais: boolean;
             /** Total */
             total?: string | null;
+            /**
+             * Decidiu
+             * @default false
+             */
+            decidiu: boolean;
         };
         /** RitmoLinha */
         RitmoLinha: {

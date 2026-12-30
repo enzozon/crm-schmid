@@ -448,7 +448,7 @@ describe('Segunda fonte (spec 066)', () => {
       motivo_metas: 'fora_das_metas',
       segunda_fonte: {
         nome: 'relatorios', situacao: 'confere', motivo: null, lida_em: lidaEm,
-        itens: 217, sem_explicacao: 0, precisao_reais: false,
+        itens: 217, sem_explicacao: 0, precisao_reais: false, decidiu: false,
       },
     });
     abrir({ 'GET ': () => json(lista([youseBate], { percentual: '100.0', valor_total: '1500.00', valor_batendo: '1500.00' })) });
@@ -469,7 +469,7 @@ describe('Segunda fonte (spec 066)', () => {
       portal: '1550.00', crm: '1500.40', metas: '1500.40', onde: 'crm', falta: '49.60', motivo: 'diferente',
       segunda_fonte: {
         nome: 'mapa_pdf', situacao: 'sem_explicacao', motivo: 'diferente', lida_em: '2026-12-01T09:30:00Z',
-        itens: 18, sem_explicacao: 2, precisao_reais: true,
+        itens: 18, sem_explicacao: 2, precisao_reais: true, decidiu: true,
       },
     });
     abrir({
@@ -508,7 +508,7 @@ describe('Segunda fonte (spec 066)', () => {
       onde: 'crm', falta: null, motivo: 'itens_se_compensam',
       segunda_fonte: {
         nome: 'relatorios', situacao: 'sem_explicacao', motivo: 'diferente', lida_em: '2026-12-01T11:00:00Z',
-        itens: 217, sem_explicacao: 2, precisao_reais: false, total: '900.00',
+        itens: 217, sem_explicacao: 2, precisao_reais: false, decidiu: true, total: '900.00',
       },
     });
     abrir({
@@ -553,14 +553,14 @@ describe('Segunda fonte (spec 066)', () => {
       portal: null, motivo: 'corte_diferente',
       segunda_fonte: {
         nome: 'mapa_pdf', situacao: 'sem_prova', motivo: 'corte_diferente', lida_em: '2026-12-01T08:00:00Z',
-        itens: 18, sem_explicacao: 0, precisao_reais: false,
+        itens: 18, sem_explicacao: 0, precisao_reais: false, decidiu: false,
       },
     });
     const ausente = seg('youse', 'Youse', 'falta_conferir', '900.00', {
       metas: null, motivo_metas: 'fora_das_metas', motivo: 'segunda_fonte_ausente',
       segunda_fonte: {
         nome: null, situacao: 'sem_prova', motivo: 'segunda_fonte_ausente', lida_em: null,
-        itens: 0, sem_explicacao: 0, precisao_reais: false,
+        itens: 0, sem_explicacao: 0, precisao_reais: false, decidiu: false,
       },
     });
     abrir({ 'GET ': () => json(lista([outroCorte, ausente], { percentual: '0.0', valor_total: '1400.00', valor_batendo: '0.00' })) });
@@ -581,7 +581,7 @@ describe('Segunda fonte (spec 066)', () => {
       motivo: 'sem_segunda_fonte',
       segunda_fonte: {
         nome: null, situacao: 'sem_prova', motivo: 'sem_segunda_fonte', lida_em: null,
-        itens: 0, sem_explicacao: 0, precisao_reais: false,
+        itens: 0, sem_explicacao: 0, precisao_reais: false, decidiu: false,
       },
     });
     abrir({ 'GET ': () => json(lista([semFonte], { percentual: '0.0', valor_total: '1000.00', valor_batendo: '0.00' })) });
@@ -599,7 +599,7 @@ describe('Segunda fonte (spec 066)', () => {
       metas: null, motivo_metas: 'fora_das_metas',
       segunda_fonte: {
         nome: 'relatorios', situacao: 'explicada', motivo: 'linhas_fora_do_indicador', lida_em: '2026-12-01T10:55:00Z',
-        itens: 217, sem_explicacao: 0, precisao_reais: false, total: '1350.00',
+        itens: 217, sem_explicacao: 0, precisao_reais: false, decidiu: false, total: '1350.00',
       },
     });
     comFetchDetalhe(detalhe(youseExplicada, {
@@ -628,7 +628,7 @@ describe('Segunda fonte (spec 066)', () => {
       metas: null, motivo_metas: 'fora_das_metas', motivo: 'codigo_secreto_novo',
       segunda_fonte: {
         nome: 'fonte_secreta_nova', situacao: 'sem_prova', motivo: 'motivo_oculto_novo',
-        lida_em: '2026-12-01T10:00:00Z', itens: 1, sem_explicacao: 0, precisao_reais: false,
+        lida_em: '2026-12-01T10:00:00Z', itens: 1, sem_explicacao: 0, precisao_reais: false, decidiu: false,
       },
     });
     expect(motivo('codigo_secreto_novo')).toBe(MOTIVO_DESCONHECIDO);
@@ -709,7 +709,7 @@ describe('Segunda fonte (spec 066)', () => {
 
   const fonte = (extra: Partial<Seguradora['segunda_fonte']> = {}): Seguradora['segunda_fonte'] => ({
     nome: 'relatorios', situacao: 'confere', motivo: null, lida_em: '2026-12-01T11:00:00Z',
-    itens: 9, sem_explicacao: 0, precisao_reais: false, total: null, ...extra,
+    itens: 9, sem_explicacao: 0, precisao_reais: false, total: null, decidiu: false, ...extra,
   });
   // O que o caminho diz de cada ponto, antes de o detalhe chegar.
   const caminho = (s: Seguradora) => {
@@ -753,12 +753,30 @@ describe('Segunda fonte (spec 066)', () => {
   it('o mesmo número só aparece em duas fontes quando cada uma o leu', () => {
     const s = seg('youse', 'Youse', 'nao_bate', '110.00', {
       portal: '100.00', crm: '100.00', metas: null, onde: 'crm', falta: '10.00', motivo: 'diferente',
-      segunda_fonte: fonte({ situacao: 'sem_explicacao', motivo: 'diferente', total: '110.00' }),
+      segunda_fonte: fonte({ situacao: 'sem_explicacao', motivo: 'diferente', total: '110.00', decidiu: true }),
     });
     expect(caminho(s).slice(0, 3)).toEqual(['Portal: 100,00confere', 'Segunda fonte: 110,00difere', 'CRM: 100,00difere']);
     expect(motivoDe(s)).toBe('O valor do CRM está diferente do da segunda fonte.');
     expect(frase({ ...s, falta: null, segunda_fonte: { ...s.segunda_fonte!, total: null } }))
       .toBe('o CRM está diferente da segunda fonte');
+  });
+
+  it('portal e segunda fonte no mesmo valor: título e texto apontam o portal, que foi quem decidiu', () => {
+    const s = seg('youse', 'Youse', 'nao_bate', '110.00', {
+      portal: '110.00', crm: '100.00', metas: null, onde: 'crm', falta: '10.00', motivo: 'diferente',
+      segunda_fonte: fonte({ situacao: 'sem_explicacao', motivo: 'diferente', total: '110.00' }),
+    });
+    expect(motivoDe(s)).toBe('O CRM está diferente do portal.');
+    expect(frase({ ...s, falta: null })).toBe('o CRM está diferente do portal');
+  });
+
+  it('CRM só com Metas para comparar fica sem prova, em cor neutra; Metas segue contra o CRM', () => {
+    const s = seg('youse', 'Youse', 'falta_conferir', '100.00', {
+      portal: null, crm: '100.00', metas: '100.00',
+      segunda_fonte: fonte({ nome: null, situacao: 'sem_prova', motivo: 'segunda_fonte_ausente' }),
+    });
+    expect(caminho(s)).toEqual(expect.arrayContaining(['CRM: 100,00sem prova', 'Metas: 100,00confere']));
+    expect(document.querySelectorAll('.conf-pontos dd[data-ruim], .conf-pontos dd[data-explicada]')).toHaveLength(0);
   });
 
   it('a situação de cada item vem da API, mesmo com outra no conjunto', async () => {
@@ -788,7 +806,7 @@ describe('Segunda fonte (spec 066)', () => {
   it('reais inteiros valem só para a segunda fonte, no título, nos valores e na cor', () => {
     const s = seg('bradesco', 'Bradesco', 'nao_bate', '100.00', {
       portal: null, crm: '98.60', metas: '98.00', onde: 'crm', falta: '1.40', motivo: 'diferente',
-      segunda_fonte: fonte({ nome: 'mapa_pdf', situacao: 'sem_explicacao', motivo: 'diferente', precisao_reais: true, total: '100.00' }),
+      segunda_fonte: fonte({ nome: 'mapa_pdf', situacao: 'sem_explicacao', motivo: 'diferente', precisao_reais: true, total: '100.00', decidiu: true }),
     });
     expect(frase(s)).toMatch(/^faltam R\$\s1 no CRM$/);
     expect(caminho(s)).toEqual(expect.arrayContaining(['Segunda fonte: 100difere', 'Metas: 98,00difere']));
