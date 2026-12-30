@@ -52,7 +52,7 @@ As duas com `tenant_id`, `ENABLE` e `FORCE` RLS, teste de isolamento. Permissõe
 Mostrar as três lado a lado, sem somar. A fonte exibida e as Metas **só mudam depois de o Enzo ver os números**.
 
 ## Contrato da API
-**PROPOSTA** — nada implementado; vale depois de o Enzo aprovar a imagem.
+Aprovado pelo Enzo em 30/12/2026, junto com a imagem.
 
 `GET /producao/bradesco/fontes?mes=AAAA-MM-01` — só gestor, só leitura, só o próprio tenant (vem da sessão; não há parâmetro de tenant; RLS vale). Calculado na hora, sem gravar.
 
@@ -78,14 +78,14 @@ Resposta 200. Dinheiro é `Decimal` em texto; o que não existe é `null`, nunca
 - Erros: 401 sem sessão; 403 não gestor; 422 `mes` inválido, fora do dia 1º ou futuro.
 
 ## Telas
-**PROPOSTA** — imagem aprovada antes de programar. Protótipo fora do repositório, só com dados fictícios.
+Imagem aprovada pelo Enzo em 30/12/2026. Protótipo fora do repositório, só com dados fictícios.
 
 **Onde:** aba "Fontes" na Produção · Bradesco (`/producao/bradesco/fontes`), só para gestor. Não vai na Conferência de valores, porque lá a Consulta não vale como prova (spec 066, regra 2); nem dentro da Visão geral, cujos filtros de período e produto não se aplicam. Reaproveita cabeçalho, abas, seletor de mês e cores.
 
 De cima para baixo:
 1. Mês (abre no último encerrado).
 2. Aviso de mês parcial ou sem leitura, quando for o caso.
-3. Três quadros lado a lado (empilhados no celular): valor, o que mede em linguagem simples, data da leitura ou corte. Sem soma entre eles.
+3. Três quadros lado a lado (empilhados no celular): valor, o que mede em linguagem simples, data da leitura ou corte. Sem soma entre eles. O quadro do Mapa avisa que o total dele inclui as corretoras fora.
 4. Texto fixo: Prêmio Aceito usa outra data e não bate mês a mês; nada muda as Metas.
 5. "O que a Consulta deixou de fora": listado, menos frota, endosso e corretoras fora.
 6. Diferença por corretora, maior diferença do Mapa primeiro; no celular, um bloco por corretora. Sem vermelho nem "bate/não bate": é comparação, não conferência.
