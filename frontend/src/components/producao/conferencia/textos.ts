@@ -27,7 +27,10 @@ const QUANTIDADES = new Set([
 export const isMedidaQuantidade = (medida: string) => QUANTIDADES.has(medida);
 
 /** Arredonda centavos para reais inteiros com meio para cima (ROUND_HALF_UP do backend). */
-export const centavosParaReaisInteiros = (c: number) => (c >= 0 ? Math.round(c / 100) : -Math.round(-c / 100));
+export const centavosParaReaisInteiros = (c: number) => {
+  const magnitude = Math.round(Math.abs(c) / 100);
+  return magnitude === 0 ? 0 : Math.sign(c) * magnitude;
+};
 
 /** Centavos inteiros: as contas da tela fecham exatas. */
 export const centavos = (v: Valor) => (v === null || v === undefined ? null : Math.round(Number(v) * 100));

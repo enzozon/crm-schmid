@@ -6,6 +6,7 @@ import { BarraValor } from '../../components/producao/conferencia/BarraValor';
 import { Detalhe } from '../../components/producao/conferencia/Detalhe';
 import {
   MOTIVO_DESCONHECIDO,
+  centavosParaReaisInteiros,
   frase,
   mesesDaLista,
   motivo,
@@ -427,6 +428,11 @@ it('avisa na rosca quando a seguradora não tem data dos dados', () => {
 
 describe('Segunda fonte (spec 066)', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([[-50, -1], [-49, 0], [0, 0], [50, 1]])(
+    'arredonda %i centavos para %i reais sem produzir zero negativo',
+    (centavos, esperado) => expect(centavosParaReaisInteiros(centavos)).toBe(esperado),
+  );
 
   const comFetchDetalhe = (resposta: DetalheConferencia) => {
     vi.stubGlobal('fetch', vi.fn(async () => json(resposta)));
