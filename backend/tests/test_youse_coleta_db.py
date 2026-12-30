@@ -1391,6 +1391,41 @@ def test_erro_ao_gravar_so_os_dias_nao_vira_dias_gravados(
 
 
 @pytest.mark.parametrize("motivo", ["login_necessario", "tela_inesperada"])
+@pytest.mark.parametrize("valor", ["ficticio-invalido", "1E100", "99999999999999999999"])
+def test_dia_invalido_na_coleta_preserva_os_dias_bons(
+    rodar: Any,
+    coletor: Coletor,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    valor: str,
+) -> None:
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: NOV.replace(day=30))
+    bom, ruim = "2026-11-29", "2026-11-28"
+    assert (
+        _duas_rodadas(
+            rodar,
+            coletor,
+            {
+                "saida": {"codigo": "ok", "dias": [bom, ruim]},
+                "dias_json": {bom: _zero_nov(), ruim: _zero_nov() | {"premio_emitido": valor}},
+            },
+        )[1]["resultado"]
+        == "dias_gravados"
+    )
+    with owner_engine.connect() as conn:
+        dias = (
+            conn.execute(
+                text("SELECT DISTINCT item FROM conferencia_segunda_fonte WHERE item_tipo = 'dia'")
+            )
+            .scalars()
+            .all()
+        )
+    assert set(dias) == {bom, "2026-11-30"}
+    assert "indicadores inválidos" in caplog.text
+    assert valor not in caplog.text
+
+
 def test_rodada_so_dos_dias_que_falha_nao_entra_nem_avisa(
     rodar: Any,
     coletor: Coletor,

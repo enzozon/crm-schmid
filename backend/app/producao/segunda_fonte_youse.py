@@ -7,6 +7,7 @@ Só grava resultados de conferência: não publica nem altera a Produção.
 import csv
 import io
 import json
+import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -35,6 +36,7 @@ _INTEIRO = re.compile(r"\d+")
 
 IndicadoresDia = Mapping[str, Decimal | int | str]
 _CSV_ALTERADO = "csv_dia_alterado"
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -79,12 +81,14 @@ def _valor_do_banco(medida: str, valor: int) -> Decimal | int:
 
 def _normalizar_dia(valores: IndicadoresDia) -> dict[str, Decimal | int]:
     """Converte os 7 indicadores diários (texto, int ou Decimal) e ignora os sem segunda fonte."""
+    if not isinstance(valores, Mapping):
+        raise ValueError("valores_invalidos")
     saida: dict[str, Decimal | int] = {}
     for medida in MEDIDAS:
         if medida not in valores:
             raise ValueError(f"medida_ausente:{medida}")
         bruto = valores[medida]
-        if isinstance(bruto, bool):
+        if isinstance(bruto, bool) or not isinstance(bruto, (int, str, Decimal)):
             raise ValueError(f"valor_invalido:{medida}")
         if medida in QUANTIDADES:
             if isinstance(bruto, int):
@@ -103,11 +107,14 @@ def _normalizar_dia(valores: IndicadoresDia) -> dict[str, Decimal | int]:
         else:
             try:
                 dec = bruto if isinstance(bruto, Decimal) else Decimal(str(bruto).strip())
+                if not dec.is_finite() or dec != dec.quantize(_CENTAVO):
+                    raise ValueError(f"valor_invalido:{medida}")
+                saida[medida] = dec.quantize(_CENTAVO)
             except InvalidOperation:
                 raise ValueError(f"valor_invalido:{medida}") from None
-            if not dec.is_finite() or dec != dec.quantize(_CENTAVO):
-                raise ValueError(f"valor_invalido:{medida}")
-            saida[medida] = dec.quantize(_CENTAVO)
+        inteiro = cast(int, _inteiro(medida, Decimal(saida[medida])))
+        if not -(2**63) <= inteiro < 2**63:
+            raise ValueError(f"valor_fora_do_limite:{medida}")
     return saida
 
 
@@ -341,11 +348,19 @@ def gravar_dias(
     meses_sem_dias: Sequence[date] = (),
     lida_em: datetime | None = None,
     ignorar_mes_inativo: bool = False,
+    ignorar_dia_invalido: bool = False,
 ) -> list[date]:
     """Compara os indicadores de cada dia e os totais do mês contra os CSVs guardados e grava."""
     por_mes: dict[date, dict[date, dict[str, Decimal | int]]] = {}
     for dia, valores in dias.items():
-        por_mes.setdefault(dia.replace(day=1), {})[dia] = _normalizar_dia(valores)
+        try:
+            normalizados = _normalizar_dia(valores)
+        except ValueError:
+            if not ignorar_dia_invalido:
+                raise
+            log.warning("dia da Youse descartado: indicadores inválidos")
+            continue
+        por_mes.setdefault(dia.replace(day=1), {})[dia] = normalizados
 
     competencias = sorted(set(por_mes) | {m.replace(day=1) for m in meses_sem_dias})
     gravados: list[date] = []

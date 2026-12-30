@@ -372,3 +372,27 @@ def test_gravar_arquivo_recusa_json_invalido(
     arquivo.write_text(conteudo, encoding="utf-8")
     with Session(owner_engine) as db, pytest.raises(ValueError):
         sfy.gravar_arquivo(arquivo, tenant=time_a.tenant, db=db)
+
+
+def test_arquivo_com_dia_invalido_recusa_todos(
+    time_a: Time, owner_engine: Engine, tmp_path: Path
+) -> None:
+    _postar_mes(time_a, (_venda("900001", "03/11/2026"),))
+    arquivo = tmp_path / "dias.json"
+    arquivo.write_text(
+        json.dumps(
+            {
+                "2026-11-02": _zero_dia(),
+                "2026-11-03": _zero_dia() | {"premio_emitido": "99999999999999999999"},
+            }
+        )
+    )
+    with pytest.raises(ValueError), Session(owner_engine) as db, db.begin():
+        sfy.gravar_arquivo(arquivo, tenant=time_a.tenant, db=db)
+    with owner_engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM conferencia_segunda_fonte WHERE item_tipo = 'dia'")
+            )
+            == 0
+        )

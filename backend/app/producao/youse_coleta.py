@@ -409,6 +409,7 @@ def _gravar_segunda_fonte(
                 dias_lidos,
                 meses_sem_dias=meses_sem_dias,
                 ignorar_mes_inativo=True,
+                ignorar_dia_invalido=True,
             )
         return bool(gravados)
     except Exception as erro:  # noqa: BLE001 — sem dado pessoal ou valor no log
