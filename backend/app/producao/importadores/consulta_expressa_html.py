@@ -198,7 +198,8 @@ def _linha(celulas: list[str], corretor: tuple[str, str], onde: str) -> LinhaCon
     )
 
 
-def _extrair(html: str) -> list[LinhaConsulta]:
+def extrair(html: str) -> list[LinhaConsulta]:
+    """Linhas de uma página, ainda sem classificar."""
     pagina = _Tabelas()
     pagina.feed(html)
     pagina.close()
@@ -250,7 +251,11 @@ def _extrair(html: str) -> list[LinhaConsulta]:
 
 
 def ler(html: str, *, corretoras_fora: Collection[str] = ()) -> Consulta:
-    linhas = _extrair(html)
+    return classificar(extrair(html), corretoras_fora)
+
+
+def classificar(linhas: list[LinhaConsulta], corretoras_fora: Collection[str] = ()) -> Consulta:
+    """Repetição, frota e resumo sobre tudo que foi passado: o mês junto, nunca por metade."""
     identidades = {(linha.apolice_endosso, linha.item) for linha in linhas}
     if len(identidades) != len(linhas):
         raise ErroImportacao("Linha repetida na página.")

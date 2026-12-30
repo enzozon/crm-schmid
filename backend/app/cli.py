@@ -13,7 +13,7 @@ uv run python -m app.cli ezze-cotador-gravar <propostas.json> --tenant <id> [--f
     (spec 060; Cotador Auto da Ezze; mostra o total por origem)
 uv run python -m app.cli youse-coleta --tenant <id> [--dry-run]  (spec 059)
 uv run python -m app.cli bradesco-consulta-gravar <pagina.html> --tenant <id> --de AAAA-MM-DD
-    --ate AAAA-MM-DD [--fora <código>]... [--dry-run]
+    --ate AAAA-MM-DD [--mais <pagina.html> <de> <ate>]... [--fora <código>]... [--dry-run]
     (spec 067; grava um mês da Consulta Expressa; o ensaio mostra só contagens e totais)
 uv run python -m app.cli producao-revincular --tenant <id> [--arquivo <tsv>] [--dry-run]
     (spec 042; só preenche linha sem corretor; tsv: chave_origem, nome, corretor_id, nome do
@@ -1855,6 +1855,14 @@ def main(argv: list[str] | None = None) -> int:
     consulta.add_argument("--ate", type=date.fromisoformat, required=True, help="fim lido")
     consulta.add_argument("--fora", action="append", default=[], help="código que não conta")
     consulta.add_argument("--dry-run", action="store_true", help="confere e soma, sem gravar")
+    consulta.add_argument(
+        "--mais",
+        action="append",
+        nargs=3,
+        default=[],
+        metavar=("ARQUIVO", "DE", "ATE"),
+        help="outra página do mesmo mês (repetível)",
+    )
     coleta_youse = comandos.add_parser(
         "youse-coleta", help="coleta a produção da Youse no Chrome dos robôs (spec 059)"
     )
@@ -2215,6 +2223,7 @@ def main(argv: list[str] | None = None) -> int:
             args.ate,
             args.fora,
             args.dry_run,
+            args.mais,
         )
     if args.comando == "suhai-gravar":
         return suhai_gravar_cli(
