@@ -1,3 +1,4 @@
+import { Decisoes } from '../../components/comum/Decisoes';
 import { Link } from '../../router';
 import {
   ROBOS,
@@ -14,7 +15,6 @@ import { contar, ehEtapasValidas, NOME, orientacaoDoCodigo } from './robosUtils'
 
 interface AvisoTriagem {
   id: string;
-  tom: 'erro' | 'acao' | 'warn';
   seloTom: 'error' | 'warn';
   seloTexto: string;
   titulo: string;
@@ -31,7 +31,6 @@ function avisoRotinas({ dados, erro }: LeituraRotinas): AvisoTriagem | null {
   const comErro = ruins.some((r) => r.situacao === 'com_erro');
   return {
     id: 'rotinas',
-    tom: comErro ? 'erro' : 'warn',
     seloTom: comErro ? 'error' : 'warn',
     seloTexto: comErro ? 'Com erro' : ruins.length > 0 ? 'Atrasada' : 'Sem leitura',
     titulo:
@@ -74,7 +73,6 @@ function montarAvisos(
         : motivo;
     avisos.push({
       id: `estado-${cartao.robo}`,
-      tom: 'erro',
       seloTom: 'error',
       seloTexto: parado ? 'Parado' : 'Falhou',
       titulo: parado ? `${nome} está parado` : `${nome} falhou na última rodada`,
@@ -100,11 +98,10 @@ function montarAvisos(
     const alvo: NomeRobo | 'todos' = comPrevia.length === 1 ? comPrevia[0]!.robo : 'todos';
     avisos.push({
       id: 'previas',
-      tom: 'acao',
       seloTom: 'warn',
       seloTexto: 'Aguardando você',
       titulo: contar(totalPrevias, 'prévia para aprovar', 'prévias para aprovar'),
-      porque: `${resumo} ${totalPrevias === 1 ? 'preencheu' : 'preencheram'} o site da seguradora e ${totalPrevias === 1 ? 'parou' : 'pararam'} na prévia, esperando sua conferência.`,
+      porque: `${resumo}. Confira as prévias antes de aprovar.`,
       acao: {
         tipo: 'etapa',
         robo: alvo,
@@ -121,7 +118,6 @@ function montarAvisos(
     const nome = NOME[cartao.robo];
     avisos.push({
       id: `versao-${cartao.robo}`,
-      tom: 'warn',
       seloTom: 'warn',
       seloTexto: 'Versão antiga',
       titulo: `${nome} precisa reiniciar`,
@@ -140,7 +136,6 @@ function montarAvisos(
     const nome = NOME[cartao.robo];
     avisos.push({
       id: `pausa-${cartao.robo}`,
-      tom: 'warn',
       seloTom: 'warn',
       seloTexto: 'Disparo pausado',
       titulo: `${nome} com disparo pausado`,
@@ -161,7 +156,6 @@ function montarAvisos(
     const alvo: NomeRobo | 'todos' = comFalta.length === 1 ? comFalta[0]!.robo : 'todos';
     avisos.push({
       id: 'faltas',
-      tom: 'warn',
       seloTom: 'warn',
       seloTexto: 'Falta dado',
       titulo: contar(totalFaltas, 'pedido com falta', 'pedidos com falta'),
@@ -182,71 +176,59 @@ export interface PrecisaDeVoceProps {
   cartoes: readonly Cartao[];
   catalogo: Catalogo;
   rotinas: LeituraRotinas;
+  semAtualizacao: boolean;
 }
 
-export function PrecisaDeVoce({ cartoes, catalogo, rotinas }: PrecisaDeVoceProps) {
+function AcaoTriagem({ acao }: { acao: AvisoTriagem['acao'] }) {
+  const className = acao.primario ? 'btn btn-primary' : 'btn btn-secondary';
+  if (acao.tipo === 'ancora') {
+    return <a href={acao.para} className={className}>{acao.rotulo}</a>;
+  }
+  if (acao.tipo === 'link') {
+    return <Link to={acao.para} className={className}>{acao.rotulo}</Link>;
+  }
+  return (
+    <LinkPipeline robo={acao.robo} etapa={acao.etapa} className={className}>
+      {acao.rotulo}
+    </LinkPipeline>
+  );
+}
+
+export function PrecisaDeVoce({ cartoes, catalogo, rotinas, semAtualizacao }: PrecisaDeVoceProps) {
   const avisos = montarAvisos(cartoes, catalogo, rotinas);
 
-  return (
-    <section className="robo-secao" aria-labelledby="sec-precisa">
-      <div className="robo-secao-topo">
-        <h2 id="sec-precisa" className="robo-titulo-secao">
-          Precisa de você agora
-        </h2>
-        <span className="robo-sub">Até 3 prioridades do momento</span>
-      </div>
-
-      {avisos.length === 0 && !rotinas.dados ? (
-        // Sem a resposta das rotinas ainda não dá para dizer "Tudo em dia".
+  if (avisos.length === 0 && (!rotinas.dados || semAtualizacao)) {
+    return (
+      <section className="robo-secao" aria-labelledby="sec-precisa">
+        <h2 id="sec-precisa" className="robo-titulo-secao">Precisa de você agora</h2>
         <p className="surface-card robo-vazio" role="status">
-          Carregando…
+          {semAtualizacao ? 'Prioridades aguardam uma visão atualizada dos robôs.' : 'Carregando…'}
         </p>
-      ) : avisos.length === 0 ? (
-        <div className="surface-card robo-triagem-vazia">
-          <SeloEstado tom="success" forma="ok">
-            Tudo em dia
-          </SeloEstado>
-          <p className="robo-sub">
-            Nenhum robô parado, versão antiga, prévia pendente ou pedido travado agora.
-          </p>
-        </div>
-      ) : (
-        <div className="triage-grid">
-          {avisos.map((aviso) => {
-            const classeBotao = aviso.acao.primario ? 'btn btn-primary' : 'btn btn-secondary';
-            return (
-              <article key={aviso.id} className={`triage-card triage-${aviso.tom}`}>
-                <div className="triage-top">
-                  <h3 className="triage-title">{aviso.titulo}</h3>
-                  <SeloEstado tom={aviso.seloTom}>{aviso.seloTexto}</SeloEstado>
-                </div>
-                <p className="triage-why">
-                  <strong>Por quê:</strong> {aviso.porque}
-                </p>
-                <div className="triage-foot">
-                  {aviso.acao.tipo === 'ancora' ? (
-                    <a href={aviso.acao.para} className={classeBotao}>
-                      {aviso.acao.rotulo}
-                    </a>
-                  ) : aviso.acao.tipo === 'link' ? (
-                    <Link to={aviso.acao.para} className={classeBotao}>
-                      {aviso.acao.rotulo}
-                    </Link>
-                  ) : (
-                    <LinkPipeline
-                      robo={aviso.acao.robo}
-                      etapa={aviso.acao.etapa}
-                      className={classeBotao}
-                    >
-                      {aviso.acao.rotulo}
-                    </LinkPipeline>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-    </section>
+      </section>
+    );
+  }
+
+  const temDados = cartoes.length > 0 || (rotinas.dados?.length ?? 0) > 0;
+  const titulo = temDados ? 'Tudo em dia' : 'Nenhuma prioridade nas leituras';
+
+  return (
+    <Decisoes
+      rotulo="Precisa de você agora"
+      titulo={avisos.length > 0 ? 'Precisa de você agora' : titulo}
+      vazio={temDados
+        ? 'Nenhum aviso de robô ou rotina pede ação agora.'
+        : 'Nenhum robô ou rotina de saúde nas leituras recebidas.'}
+      itens={avisos.map((aviso) => ({
+        id: aviso.id,
+        titulo: aviso.titulo,
+        texto: aviso.porque,
+        acoes: (
+          <>
+            <AcaoTriagem acao={aviso.acao} />
+            <SeloEstado tom={aviso.seloTom}>{aviso.seloTexto}</SeloEstado>
+          </>
+        ),
+      }))}
+    />
   );
 }

@@ -265,76 +265,100 @@
   min-width: 0;
 }
 
-/* 1. Precisa de você agora */
-.robo-triagem-vazia {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.triage-grid {
+/* Painel de Robôs */
+.robos-operacao {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 20px;
+  align-items: start;
 }
 
-.triage-card {
+.robos-painel .robo-cabecalho {
+  align-items: center;
+  gap: 14px 24px;
+}
+
+.robos-painel .robo-cabecalho > div {
+  max-width: 62ch;
+}
+
+.robos-painel .robo-cabecalho .robo-sub {
+  margin-top: 6px;
+}
+
+.robos-painel .visao-robos a[aria-current] {
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 15px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  box-shadow: var(--shadow-sm);
-  min-width: 0;
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 
-.triage-erro {
-  border-color: var(--error-border);
-  background: linear-gradient(180deg, var(--error-bg) 0%, var(--bg-surface) 58%);
+.robos-painel .peca-glifo {
+  animation: none;
 }
 
-.triage-warn {
-  border-color: var(--warn-border);
-  background: linear-gradient(180deg, var(--warn-bg) 0%, var(--bg-surface) 58%);
-}
-
-.triage-acao {
-  border-color: var(--accent-border);
-  background: linear-gradient(180deg, var(--accent-soft) 0%, var(--bg-surface) 58%);
-}
-
-.triage-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.triage-title {
-  font-size: 15px;
-  font-weight: 750;
-  line-height: 1.3;
-}
-
-.triage-why {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.45;
+.robos-painel .peca-decisao-dentro {
   overflow-wrap: anywhere;
 }
 
-.triage-foot {
-  margin-top: auto;
-  padding-top: 6px;
-  display: flex;
-  flex-wrap: wrap;
+.robos-painel .peca-acoes .btn {
+  white-space: normal;
+  text-align: center;
 }
 
-/* 2. Cartões dos robôs de seguradora */
+.robos-painel .robo-titulo-secao {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.robos-painel .robot-card,
+.robos-painel .routine-card {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+.robos-painel .robot-card-erro {
+  border-color: var(--error-border);
+}
+
+.robos-painel .robot-card-pausado {
+  border-color: var(--warn-border);
+}
+
+.robos-painel .robot-actions {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.robos-historicos ul {
+  padding: 0 16px;
+  margin-top: 16px;
+  list-style: none;
+}
+
+.robos-historicos li + li {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.robos-historicos li a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@container (min-width: 921px) {
+  .robos-operacao {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .robos-painel .saude-lista {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .robots-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1946,7 +1970,6 @@ details[open] > summary .robo-icone-seta {
 
 /* Responsividade de 320 a 1440 px sem rolagem lateral */
 @container (max-width: 920px) {
-  .triage-grid,
   .robots-grid,
   .routines-grid,
   .det-grid {
