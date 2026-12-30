@@ -92,6 +92,7 @@ export function calcularFatias(valores: number[]): FatiaRosca[] {
 /** Formata o percentual real sem arredondar fatias positivas pequenas para 0,0%. */
 export function formatarPercentual(pct: number): string {
   if (pct > 0 && pct < 0.01) return '< 0,01%';
+  if (pct < 100 && Math.round(pct * 10) === 1000) return '> 99,9%';
   if (pct > 0 && Math.round(pct * 10) === 0) {
     return `${pct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
   }
