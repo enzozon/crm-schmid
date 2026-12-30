@@ -311,6 +311,54 @@ def test_cancelada_situacao_nova_endosso_e_sem_apolice_nao_somam(
     assert totais(owner_engine) == [1, 3, 0, 0]
 
 
+@pytest.mark.parametrize(
+    ("endosso", "entra"),
+    [
+        (False, True),
+        (None, True),
+        ("", True),
+        (0, True),
+        ("0", True),
+        ("00", True),
+        (True, False),
+        (12, False),
+        ("12", False),
+    ],
+)
+def test_endosso_aceita_booleano_texto_e_numero(cotar: Cotar, endosso: Any, entra: bool) -> None:
+    codigo, saida = cotar(prop(endosso=endosso))
+    assert codigo == 0, saida
+    assert saida["resultado"] == ("gravada" if entra else "repetida")
+    assert saida["contagens"]["apolices"] == int(entra)
+    assert saida["contagens"]["com_endosso"] == int(not entra)
+
+
+def test_formato_exato_do_robo_com_endosso_booleano(cotar: Cotar) -> None:
+    emitida = {
+        "apolice": AP1,
+        "codigo": "C77",
+        "nome": CORRETORA,
+        "emissao": "2026-11-10",
+        "situacao": "Emitida",
+        "valor": "100.00",
+        "endosso": False,
+    }
+    endosso = {
+        "apolice": AP2,
+        "codigo": "C77",
+        "nome": CORRETORA,
+        "emissao": "2026-11-10",
+        "situacao": "Emitida",
+        "valor": "25.00",
+        "endosso": True,
+    }
+    codigo, saida = cotar(emitida, endosso)
+    assert (codigo, saida["resultado"]) == (0, "gravada")
+    assert (saida["contagens"]["propostas"], saida["contagens"]["apolices"]) == (2, 1)
+    assert saida["contagens"]["com_endosso"] == 1
+    assert saida["totais"]["por_origem"]["cotador"] == soma(1, 10000)
+
+
 def test_mesmo_numero_em_duas_propostas(cotar: Cotar, owner_engine: Engine) -> None:
     cancelada = prop(AP1, "70.00", situacao="Cancelada", emissao="2026-12-01")
     _, saida = cotar(cancelada, prop(AP1))
@@ -367,6 +415,9 @@ def test_corretor_de_outro_tenant_nao_liga(
         (prop(valor="1.005"), "valor_ilegivel"),
         (prop(emissao="10/11/2026"), "pacote_invalido"),
         (prop(apolice="AB-1"), "apolice_invalida"),
+        (prop(apolice=True), "pacote_invalido"),
+        (prop(codigo=False), "pacote_invalido"),
+        (prop(endosso=1.0), "pacote_invalido"),
         (prop(valor=None), "campo_vazio"),
         (prop(situacao=" "), "campo_vazio"),
     ],

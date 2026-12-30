@@ -61,7 +61,7 @@ class Proposta(_Modelo):
     emissao: date | None
     situacao: Texto | None
     valor: Valor | None
-    endosso: Codigo | int | None
+    endosso: Codigo | int | bool | None
 
 
 _PROPOSTAS = TypeAdapter(dict[str, Proposta])
@@ -119,7 +119,11 @@ def _cotadas(
     por_apolice: dict[str, list[tuple[Cotada, int]]] = defaultdict(list)
     for p in propostas:
         numero = str(p.apolice if p.apolice is not None else "")
-        if str(p.endosso if p.endosso is not None else "").strip("0"):
+        if (
+            p.endosso
+            if isinstance(p.endosso, bool)
+            else str(p.endosso if p.endosso is not None else "").strip("0")
+        ):
             vistas["com_endosso"] += 1
             continue
         if not numero:
