@@ -161,7 +161,7 @@ Sem rota nova. Campos acrescentados às rotas da spec 062:
 | `GET /producao/conferencia` | `segunda_fonte` em cada seguradora | `nome` (nulo se não tem), `situacao`, `motivo`, `lida_em`, `itens`, `sem_explicacao`, `precisao_reais`, `total` (valor da segunda fonte na medida principal do mês; nulo sem prova) |
 | `GET /producao/conferencia/{seguradora}` | `diferencas[]` | tipo, dia ou corretora, medida, CRM, segunda fonte, diferença, motivo, `situacao` (a do item) |
 
-- Apólice da Justos sai agrupada por dia e motivo, só com a contagem. O código HMAC não vai para a resposta.
+- Apólice da Justos sai agrupada por dia, medida, motivo e situação, só com a contagem. O código HMAC não vai para a resposta.
 - `POST /producao/fechamento/marcas` passa a responder 409 com diferença sem explicação.
 
 ## Telas
