@@ -13,13 +13,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from math import comb
 from typing import Any, Literal, NamedTuple
+from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 from sqlalchemy import text
 
 from app.auth.deps import DbDep
-from app.producao.youse import GestorDep
+from app.producao.youse import GestorDep, _fim_do_mes
 
 router = APIRouter(prefix="/youse")
 
@@ -45,6 +46,7 @@ MotivoConferencia = Literal[
     "relatorio_ilegivel",
     "relatorio_de_outro_periodo",
     "indicador_fora_dos_relatorios",
+    "sem_segunda_fonte",
 ]
 
 # Medida de dinheiro e a coluna do relatório que ela soma.
@@ -77,8 +79,9 @@ class MesConferido(BaseModel):
     competencia: date
     periodo_fim: date
     fechado: bool
-    coletado_em: datetime
+    coletado_em: datetime | None
     medidas: list[MedidaConferida]
+    _coleta_id: UUID | None = PrivateAttr(default=None)
 
 
 class SemProva(Exception):
@@ -269,4 +272,44 @@ def conferencia(db: DbDep, usuario: GestorDep) -> list[MesConferido]:
         ),
         {"t": usuario.tenant_id},
     ).mappings()
-    return [MesConferido.model_validate({**m, "medidas": conferir_mes(dict(m))}) for m in meses]
+    saida = []
+    for m in meses:
+        conferido = MesConferido.model_validate({**m, "medidas": conferir_mes(dict(m))})
+        conferido._coleta_id = m["coleta_id"]
+        saida.append(conferido)
+    arquivos = db.execute(
+        text(
+            "SELECT competencia, vendas_parcela, vendas_total, vendas_liquido, vendas_qtd,"
+            " renovacoes, cancelamento_total, cancelamentos_qtd"
+            " FROM producao_youse_arquivo WHERE tenant_id = :t"
+        ),
+        {"t": usuario.tenant_id},
+    )
+    medidas_arquivo: dict[MedidaYouse, str] = {
+        "vendas_novas": "vendas_parcela",
+        "premio_emitido": "vendas_total",
+        "premio_liquido": "vendas_liquido",
+        "vendas_realizadas": "vendas_qtd",
+        "renovacoes": "renovacoes",
+        "cancelamento_valor": "cancelamento_total",
+        "cancelamentos_qtd": "cancelamentos_qtd",
+    }
+    for arquivo in arquivos.mappings():
+        saida.append(
+            MesConferido(
+                competencia=arquivo["competencia"],
+                periodo_fim=_fim_do_mes(arquivo["competencia"]),
+                fechado=True,
+                coletado_em=None,
+                medidas=[
+                    MedidaConferida(
+                        medida=medida,
+                        situacao="sem_prova",
+                        motivo="sem_segunda_fonte",
+                        publicado=arquivo[coluna],
+                    )
+                    for medida, coluna in medidas_arquivo.items()
+                ],
+            )
+        )
+    return sorted(saida, key=lambda m: m.competencia)

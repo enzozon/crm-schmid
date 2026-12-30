@@ -1,0 +1,203 @@
+# ruff: noqa: F811
+"""Persistência, visibilidade e estado da segunda fonte (spec 066)."""
+
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
+
+from app.producao.segunda_fonte import ItemSegundaFonte, Situacao, gravar
+from tests.conftest import criar_sessao
+from tests.test_carteira_db import contexto
+from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
+from tests.youse_ficticio import NOV, mes, pacote
+
+CORTE = NOV.replace(day=30)
+
+
+def gravar_youse(
+    db: Session, time: Time, base: str, itens: list[ItemSegundaFonte], corte: date = CORTE
+) -> None:
+    gravar(
+        db,
+        tenant=time.tenant,
+        seguradora="youse",
+        fonte="relatorios",
+        mes=NOV,
+        corte=corte,
+        base=base,
+        lida_em=datetime.now(UTC),
+        itens=itens,
+    )
+
+
+@pytest.mark.parametrize(
+    ("caso", "estado", "motivo"),
+    [
+        ("igual", "bate", None),
+        ("explicada", "bate", None),
+        ("total", "nao_bate", "diferente"),
+        ("compensa", "nao_bate", "itens_se_compensam"),
+        ("sem_item", "falta_conferir", "periodo_incompleto"),
+        ("antiga", "falta_conferir", "conferencia_antiga"),
+        ("outro_corte", "falta_conferir", "corte_diferente"),
+        ("ausente", "falta_conferir", "segunda_fonte_ausente"),
+    ],
+)
+def test_estado_nas_duas_rotas(
+    time_a: Time, owner_engine: Engine, caso: str, estado: str, motivo: str | None
+) -> None:
+    editor = time_a.cliente("editor")
+    resp = editor.post(
+        "/producao/youse/coletas", files={"arquivo": ("youse.zip", pacote(mes(NOV)))}
+    )
+    assert resp.status_code == 200, resp.text
+    with Session(owner_engine) as db, db.begin():
+        base = db.execute(
+            text("SELECT coleta_id::text FROM producao_youse_mensal WHERE competencia=:m"),
+            {"m": NOV},
+        ).scalar_one()
+        total = ItemSegundaFonte(
+            item_tipo="mes",
+            item=str(NOV),
+            medida="premio_liquido",
+            valor_crm=90000,
+            valor_fonte=90000,
+            situacao="confere",
+        )
+        itens = [total]
+        if caso == "total":
+            total.valor_fonte = 90100
+            total.situacao, total.motivo = "sem_explicacao", "diferente"
+        if caso in ("compensa", "sem_item", "explicada"):
+            detalhe = total.model_copy(update={"item_tipo": "dia"})
+            resultados: dict[str, tuple[Situacao, str]] = {
+                "compensa": ("sem_explicacao", "diferente"),
+                "sem_item": ("sem_prova", "periodo_incompleto"),
+                "explicada": ("explicada", "linhas_fora_do_indicador"),
+            }
+            detalhe.situacao, detalhe.motivo = resultados[caso]
+            detalhe.valor_fonte = 90100
+            itens.append(detalhe)
+            if caso == "compensa":
+                itens.append(
+                    detalhe.model_copy(
+                        update={
+                            "item": str(NOV + timedelta(days=1)),
+                            "valor_fonte": 89900,
+                        }
+                    )
+                )
+        if caso != "ausente":
+            gravar_youse(
+                db,
+                time_a,
+                "anterior" if caso == "antiga" else base,
+                itens,
+                CORTE - timedelta(1) if caso == "outro_corte" else CORTE,
+            )
+    params = {"mes": str(NOV)}
+    detalhe = editor.get("/producao/conferencia/youse", params=params).json()
+    fechamento = editor.get("/producao/fechamento", params=params).json()
+    youse = next(s for s in fechamento["seguradoras"] if s["seguradora"] == "youse")
+    assert (detalhe["estado"], detalhe["motivo"]) == (estado, motivo)
+    assert (youse["estado"], youse["motivo"]) == (estado, motivo)
+    assert detalhe["segunda_fonte"] == youse["segunda_fonte"]
+    assert Decimal(detalhe["crm"]) == 900
+    if caso == "total":
+        assert Decimal(detalhe["falta"]) == 1
+    if caso == "compensa":
+        assert detalhe["falta"] is None
+        assert len(detalhe["diferencas"]) == 2
+    marca = editor.post(
+        "/producao/fechamento/marcas",
+        json={"mes": str(NOV), "seguradora": "youse", "versao": youse["versao"]},
+    )
+    assert marca.status_code == (409 if estado == "nao_bate" else 200), marca.text
+
+
+def test_rls_e_troca_atomica(
+    owner_engine: Engine,
+    app_engine: Engine,
+    time_a: Time,
+    time_b: Time,
+) -> None:
+    item = ItemSegundaFonte(item_tipo="mes", item=str(NOV), medida="valor", situacao="confere")
+    with Session(owner_engine) as db, db.begin():
+        gravar_youse(db, time_a, "primeira", [item])
+    with Session(owner_engine) as db:
+        gravar_youse(db, time_a, "segunda", [item.model_copy(update={"medida": "quantidade"})])
+        db.rollback()
+    with Session(owner_engine) as db:
+        assert db.execute(text("SELECT base, medida FROM conferencia_segunda_fonte")).one() == (
+            "primeira",
+            "valor",
+        )
+
+    for time, papel, esperado in (
+        (time_a, "gestor", 1),
+        (time_a, "davi", 0),
+        (time_b, "gestor", 0),
+    ):
+        token = criar_sessao(owner_engine, time.tenant, time.ids[papel])
+        with app_engine.begin() as conn:
+            contexto(conn, time.tenant, token)
+            assert (
+                conn.execute(text("SELECT count(*) FROM conferencia_segunda_fonte")).scalar_one()
+                == esperado
+            )
+
+
+def test_administrativo_so_grava_bradesco_do_proprio_tenant(
+    owner_engine: Engine,
+    app_engine: Engine,
+    time_a: Time,
+    time_b: Time,
+) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
+            {"u": time_a.ids["davi"]},
+        )
+    token = criar_sessao(owner_engine, time_a.tenant, time_a.ids["davi"])
+
+    def trocar(tenant: UUID, seguradora: str) -> None:
+        with Session(app_engine) as db, db.begin():
+            contexto(db.connection(), time_a.tenant, token)
+            gravar(
+                db,
+                tenant=tenant,
+                seguradora=seguradora,
+                fonte="mapa_pdf",
+                mes=NOV,
+                corte=CORTE,
+                base="pdf_ficticio",
+                lida_em=datetime.now(UTC),
+                itens=[
+                    ItemSegundaFonte(
+                        item_tipo="mes",
+                        item=str(NOV),
+                        medida="valor",
+                        situacao="confere",
+                    )
+                ],
+            )
+            assert (
+                db.execute(text("SELECT count(*) FROM conferencia_segunda_fonte")).scalar_one() == 0
+            )
+
+    trocar(time_a.tenant, "bradesco")
+    with pytest.raises(DBAPIError, match="Sem acesso"):
+        trocar(time_b.tenant, "bradesco")
+    with pytest.raises(DBAPIError, match="Sem acesso"):
+        trocar(time_a.tenant, "youse")
+    with owner_engine.connect() as conn:
+        assert (
+            conn.execute(text("SELECT tenant_id FROM conferencia_segunda_fonte")).scalar_one()
+            == time_a.tenant
+        )

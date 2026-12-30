@@ -115,3 +115,45 @@ def ler(
     if sem_prova and resumo.situacao != "sem_explicacao":
         resumo.situacao, resumo.motivo = "sem_prova", sem_prova
     return resumo, itens
+
+
+class Diferenca(BaseModel):
+    tipo: TipoItem
+    dia: date | None = None
+    corretora: str | None = None
+    medida: str
+    crm: int | None = None
+    segunda_fonte: int | None = None
+    diferenca: int | None = None
+    motivo: str
+    quantidade: int | None = None
+
+
+def detalhar_itens(itens: list[ItemSegundaFonte]) -> list[Diferenca]:
+    saida: list[Diferenca] = []
+    apolices: dict[tuple[date | None, str, str], int] = {}
+    for item in itens:
+        if item.motivo is None:
+            continue
+        if item.item_tipo == "apolice":
+            chave = (item.dia, item.medida, item.motivo)
+            apolices[chave] = apolices.get(chave, 0) + 1
+            continue
+        crm, fonte = item.valor_crm, item.valor_fonte
+        saida.append(
+            Diferenca(
+                tipo=item.item_tipo,
+                dia=date.fromisoformat(item.item) if item.item_tipo == "dia" else None,
+                corretora=item.item if item.item_tipo == "corretora" else None,
+                medida=item.medida,
+                crm=crm,
+                segunda_fonte=fonte,
+                diferenca=fonte - crm if fonte is not None and crm is not None else None,
+                motivo=item.motivo,
+            )
+        )
+    saida.extend(
+        Diferenca(tipo="apolice", dia=dia, medida=medida, motivo=motivo, quantidade=quantidade)
+        for (dia, medida, motivo), quantidade in apolices.items()
+    )
+    return saida
