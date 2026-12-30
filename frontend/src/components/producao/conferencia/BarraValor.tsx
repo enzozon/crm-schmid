@@ -15,10 +15,12 @@ function detalheDaSeguradora(s: Seguradora): string | undefined {
   if (s.estado === 'nao_bate') {
     const diff = frase(s);
     const maiuscula = diff.charAt(0).toUpperCase() + diff.slice(1);
-    return s.dados_ate ? `${maiuscula} · dados até ${diaMes(s.dados_ate)}` : maiuscula;
+    return s.dados_ate ? `${maiuscula} · dados até ${diaMes(s.dados_ate)}` : `${maiuscula} · sem data`;
   }
   if (s.dados_ate) return `Dados até ${diaMes(s.dados_ate)}`;
-  return notaDaLinha(s);
+  if (s.estado === 'fora') return notaDaLinha(s);
+  const nota = notaDaLinha(s);
+  return nota ? `${nota} · sem data` : 'Sem data';
 }
 
 export function BarraValor({

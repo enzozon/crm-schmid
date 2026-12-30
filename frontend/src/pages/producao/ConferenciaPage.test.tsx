@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { calcularFatias } from '../../components/comum/BarraValor';
+import { BarraValor } from '../../components/producao/conferencia/BarraValor';
 import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type PreviaMetas, type Seguradora } from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
@@ -404,4 +405,9 @@ describe('Conferência de valores', () => {
       expect(screen.getAllByRole('button', { name: /Ler o portal de novo/ })).toHaveLength(1);
     });
   });
+});
+
+it('avisa na rosca quando a seguradora não tem data dos dados', () => {
+  render(<BarraValor seguradoras={[seg('youse', 'Youse', 'bate', '10.00')]} />);
+  expect(screen.getAllByText(/sem data/i).length).toBeGreaterThan(0);
 });
