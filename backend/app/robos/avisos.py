@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import proxima_visita
+from app.cadastros import pottencial
 from app.justos.lembrete import pendentes
 from app.producao import segunda_fonte
 from app.producao.importacoes import ramos_sem_classificacao_da_coleta
@@ -458,6 +459,28 @@ def _avisar_conferencia(engine: Engine, cliente: httpx.Client | None) -> int:
     return enviados
 
 
+def _avisar_fichas_pottencial(engine: Engine, cliente: httpx.Client | None) -> int:
+    """#650: um aviso por usuário a cada 24 h; o id dele vai só na chave, nunca no texto."""
+    enviados = 0
+    try:
+        with Session(engine) as db:
+            achados = pottencial.muitas_fichas(db)
+        for tenant, usuario, total in achados:
+            enviados += avisar(
+                engine,
+                tenant,
+                "cadastro",
+                "fichas_pottencial",
+                str(total),
+                cliente,
+                chave=str(usuario),
+                desde=datetime.now(FUSO) - timedelta(hours=24),
+            )
+    except Exception as erro:  # noqa: BLE001 — não segura os outros avisos
+        log.warning("aviso Telegram: fichas da Pottencial falhou (%s)", type(erro).__name__)
+    return enviados
+
+
 def _avisar_ramos(engine: Engine, cliente: httpx.Client | None, agora: datetime) -> int:
     try:
         with Session(engine) as db:
@@ -503,6 +526,12 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
         return f"{texto_manutencao(codigo or None)}\n{LINK}"
     if motivo == "mes_sem_final":  # chave = mês; código = último corte
         return texto_mes_sem_final(chave, codigo)
+    if motivo == "fichas_pottencial":  # código = quantidade de pedidos
+        return (
+            f"Cadastro: um usuário abriu a ficha da Pottencial de {codigo} pedidos diferentes "
+            f"em {pottencial.JANELA_MINUTOS} minutos.\nQuem abriu e quando está registrado no "
+            "banco; a tela Auditoria ainda não mostra."
+        )
     if motivo == "ramo_sem_classificacao":
         return (
             f"Robô Bradesco: {codigo}\n"
@@ -598,6 +627,8 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
     """Avisa as falhas recentes de todos os robôs; devolve quantos avisos saíram. Nunca levanta."""
     if configuracao() is None:
         return 0
+    # primeiro e com try próprio: falha nas etapas abaixo não cala este aviso
+    enviados = _avisar_fichas_pottencial(engine, cliente)
     try:
         with Session(engine) as db:
             agora = db.execute(text("SELECT now()")).scalar_one().astimezone(FUSO)
@@ -607,7 +638,6 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
             atualizacoes = db.execute(ATUALIZACOES).all()
             filtros = db.execute(FILTROS_BI, {"desde": hoje}).scalars().all()
         vistos: set[tuple[uuid.UUID, str, str, str]] = set()
-        enviados = 0
         for tenant, robo, motivo, codigo, chave in linhas:
             evento = (tenant, robo, motivo, chave)
             if evento in vistos:
@@ -678,7 +708,7 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
         return enviados + _lembrar_justos(engine, cliente, agora)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
         log.warning("aviso Telegram: verificação falhou (%s)", type(erro).__name__)
-        return 0
+        return enviados
 
 
 def testar() -> int:
