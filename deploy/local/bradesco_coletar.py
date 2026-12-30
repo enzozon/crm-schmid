@@ -874,13 +874,14 @@ async def _frame_consulta(pg: Page) -> Frame | None:
 
 
 async def _aba_consulta(pg: Page, abertas: list[Page]) -> Page:
-    """A aba que o clique abriu e que tem o formulário; se não abriu nenhuma, a própria."""
+    """A aba com o formulário: primeiro as que o clique abriu, depois a própria."""
     for _ in range(30):
-        for aba in list(abertas) or [pg]:
+        for aba in [*abertas, pg]:
             if await _frame_consulta(aba):
                 return aba
         await pg.wait_for_timeout(500)
-    await _tela_ruim(abertas[0] if abertas else pg)
+    for aba in [*abertas, pg]:
+        await _tela_ruim(aba)
     raise RuntimeError("formulário da Consulta Expressa não carregou")
 
 
@@ -942,12 +943,17 @@ async def _pesquisar(pg: Page, todos: str, de: date, ate: date) -> str:
         envio = unquote_plus(f"{q.url} {q.post_data or ''}")
         return all(dia in envio for dia in pedido)
 
-    async with pg.expect_response(minha, timeout=60000) as resposta:
-        await f.evaluate(
-            "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}",
-            pedido,
-        )
+    try:
+        async with pg.expect_response(minha, timeout=60000) as resposta:
+            await f.evaluate(
+                "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}",
+                pedido,
+            )
+    except PlaywrightTimeout:
+        await _tela_ruim(pg)  # sessão caída ou manutenção não respondem à pesquisa
+        raise
     if (await resposta.value).status >= 400:
+        await _tela_ruim(pg)
         raise RuntimeError("portal respondeu HTTP de erro na Consulta Expressa")
     for _ in range(120):
         await pg.wait_for_timeout(500)

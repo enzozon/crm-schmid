@@ -592,7 +592,9 @@ for ruim in \
   '{"situacao":"ok","meses":['"$bom"']} {}' \
   '{"situacao":"ok","meses":['"$bom"',{"mes":"2026-11","paginas":[]}]}' \
   '{"situacao":"ok","meses":['"$bom"',{"mes":"2026-11","paginas":[{"caminho":"/x","de":"2026-11-01"}]}]}' \
-  '{"situacao":"ok","meses":['"$bom"','"$bom"']}'; do
+  '{"situacao":"ok","meses":['"$bom"','"$bom"']}' \
+  '{"situacao":"ok","meses":['"${bom/2026-12/fulano@exemplo.invalid}"']}' \
+  '{"situacao":"ok","meses":['"${bom/2026-12-15/fulano@exemplo.invalid}"']}'; do
   n=$((n + 1))
   preparar_consulta "forma$n" ok "${LIGADA[@]}"
   dir=$TMP_BASE/forma$n
@@ -600,6 +602,7 @@ for ruim in \
   consultar "forma$n"
   [[ "$rc" -eq 1 && ! -e "$dir/cli.log" ]] || falhar "forma$n: gravou ou rc=$rc"
   grep -q 'parou: formato_invalido' "$dir/stdout.log" || falhar "forma$n: motivo"
+  ! grep -q fulano "$dir/stdout.log" "$dir/stderr.log" "$dir/notificar.log" || falhar "forma$n: vazou"
   grep -q 'Consulta Expressa incompleta' "$dir/notificar.log" || falhar "forma$n: sem aviso"
 done
 

@@ -1525,6 +1525,42 @@ def test_sem_a_resposta_da_propria_pesquisa_para(
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("status", [None, 500], ids=["sem_resposta", "http_500"])
+def test_sessao_que_cai_durante_a_pesquisa_diz_precisa_login(
+    status: int | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    portal = Portal(cai_na=4)
+    evaluate = portal.evaluate
+
+    async def cai(js: str, arg: Any = None) -> Any:
+        valor = await evaluate(js, arg)
+        if portal.caiu and "pesquisar()" in js:
+            if status is None:
+                portal.respostas = []
+            else:
+                portal.respostas[0].status = status
+        return valor
+
+    monkeypatch.setattr(portal, "evaluate", cai)
+    lidos: list[Any] = []
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.consulta(portal, tmp_path, lidos, HOJE))
+    assert [m["mes"] for m in lidos] == ["2026-12"]
+
+
+def test_popup_sem_formulario_nao_esconde_a_propria_aba(tmp_path: Path) -> None:
+    propaganda = AbaAberta("https://portal.invalid/propaganda")
+
+    class Clica(Portal):
+        async def click(self, *_a: Any, **_k: Any) -> None:
+            if not propaganda.fechada:
+                self.ouvintes["popup"](propaganda)
+
+    portal = Clica()
+    rodar(bc.consulta(portal, tmp_path, [], HOJE))
+    assert portal.pesquisas and not propaganda.pesquisas and propaganda.fechada
+
+
 def test_alerta_e_aceito_e_a_leitura_segue(tmp_path: Path) -> None:
     portal = Portal()
     portal.dialogo = "alert"

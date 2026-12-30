@@ -233,11 +233,12 @@ if [[ "$modo" == consulta ]]; then
   # stderr descartado: o texto do Playwright pode trazer a tela; o erro vem como código no JSON
   saida=$(coletor --fontes consulta --destino "$paginas" --so-conferir 2> /dev/null)
   # o jq entrega o prefixo antes de rejeitar o resto: confere tudo antes de gravar qualquer mês
-  jq -es 'def linha: type == "string" and length > 0 and (contains("\n") | not);
+  jq -es 'def casa($re): type == "string" and (contains("\n") | not) and test($re);
+    def dia: casa("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
     length == 1 and (.[0] | type == "object" and (.meses | type == "array"
-      and all(.[]; type == "object" and (.mes | linha)
+      and all(.[]; type == "object" and (.mes | casa("^[0-9]{4}-[0-9]{2}$"))
         and (.paginas | type == "array" and length > 0
-          and all(.[]; type == "object" and ([.caminho, .de, .ate] | all(linha))))))
+          and all(.[]; type == "object" and (.caminho | casa("^/")) and (.de | dia) and (.ate | dia)))))
       and ([.meses[].mes] | length == (unique | length)))' <<< "$saida" > /dev/null 2>&1 \
     || saida='{"situacao":"erro","erro":"formato_invalido","meses":[]}'
   situacao=$(jq -r 'if type == "object" then .situacao // "erro" else "erro" end' \
