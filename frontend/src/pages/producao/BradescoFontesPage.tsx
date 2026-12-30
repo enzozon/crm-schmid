@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../../api/client';
 import {
   getFontesBradesco,
-  type CorretoraFontesBradesco,
   type FontesBradesco,
   type MesFontesBradesco,
   type MotivoSemDiferencaBradesco,
@@ -122,28 +121,6 @@ function foraDaJanela180Dias(mesIso: string): boolean {
   const hojeUtc = Date.UTC(agora.getFullYear(), agora.getMonth(), agora.getDate());
   const mesUtc = Date.UTC(Number(partes.ano), partes.mesNumero - 1, 1);
   return Math.floor((hojeUtc - mesUtc) / 86_400_000) > 180;
-}
-
-function ordenarCorretoras(
-  corretoras: CorretoraFontesBradesco[],
-  mapaComparavel: boolean,
-): CorretoraFontesBradesco[] {
-  return corretoras
-    .map((item, idx) => ({ item, idx }))
-    .sort((a, b) => {
-      if (a.item.fora !== b.item.fora) return a.item.fora ? 1 : -1;
-      if (mapaComparavel) {
-        const da = parseCentavos(a.item.dif_mapa);
-        const db = parseCentavos(b.item.dif_mapa);
-        if ((da === null) !== (db === null)) return da === null ? 1 : -1;
-        if (da !== null && db !== null) {
-          const diff = Math.abs(db) - Math.abs(da);
-          if (diff !== 0) return diff;
-        }
-      }
-      return a.idx - b.idx;
-    })
-    .map(({ item }) => item);
 }
 
 interface CartaoFonteProps {
@@ -306,11 +283,6 @@ export function BradescoFontesPage() {
 
   const mapaComparavel = dados?.sem_diferenca_mapa === null;
   const premioComparavel = dados?.sem_diferenca_premio_aceito === null;
-
-  const corretorasOrdenadas = useMemo(() => {
-    if (!dados) return [];
-    return ordenarCorretoras(dados.corretoras, mapaComparavel);
-  }, [dados, mapaComparavel]);
 
   const handleTrocarMes = (novoMes: string) => {
     if (!novoMes || novoMes === mesUrl) return;
@@ -561,7 +533,7 @@ export function BradescoFontesPage() {
             <section className="cf-card" aria-labelledby="cf-corretoras-heading">
               <h3 id="cf-corretoras-heading">Diferença por corretora</h3>
               <p className="cf-mede">{subtituloDiferencas}</p>
-              {corretorasOrdenadas.length > 0 ? (
+              {dados.corretoras.length > 0 ? (
                 <div className="cf-tabela-wrap">
                   <table className="cf-tabela">
                     <thead>
@@ -575,7 +547,7 @@ export function BradescoFontesPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {corretorasOrdenadas.map((c, idx) => (
+                      {dados.corretoras.map((c, idx) => (
                         <tr key={`${c.nome}-${idx}`}>
                           <td>{c.nome}</td>
                           <td data-r="Consulta">

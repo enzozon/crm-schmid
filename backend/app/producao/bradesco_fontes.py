@@ -192,6 +192,16 @@ def _comparar(
     )
 
 
+def _ordenar(corretoras: list[s.CorretoraFontesBradesco], sem_leitura: bool) -> None:
+    # |Mapa − Consulta|, fonte ausente conta zero; sem leitura, o valor do Mapa. Fora no fim.
+    def chave(r: s.CorretoraFontesBradesco) -> tuple[bool, Decimal, str]:
+        mapa = r.mapa or Decimal(0)
+        peso = mapa if sem_leitura else abs(mapa - (r.consulta or Decimal(0)))
+        return r.fora, -peso, r.nome.casefold()
+
+    corretoras.sort(key=chave)
+
+
 def fontes(db: Session, mes: date) -> s.FontesBradesco:
     leituras = {r["mes"]: r for r in q.linhas(db, LEITURAS)}
     refs = q.referencias(db, seguradora="bradesco")
@@ -231,9 +241,7 @@ def fontes(db: Session, mes: date) -> s.FontesBradesco:
         _comparar(g, motivo_mapa is None, motivo_premio is None)
         for g in _casar(da_consulta + do_mapa + do_premio)
     ]
-    corretoras.sort(
-        key=lambda r: (r.dif_mapa is None, -(r.dif_mapa or Decimal(0)), r.nome.casefold())
-    )
+    _ordenar(corretoras, consulta.situacao == "sem_leitura")
     return s.FontesBradesco(
         mes=mes,
         meses=[

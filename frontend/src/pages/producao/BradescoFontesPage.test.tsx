@@ -58,6 +58,24 @@ const NOVEMBRO_INTEIRO: FontesBradesco = {
   sem_diferenca_premio_aceito: null,
   corretoras: [
     {
+      nome: 'Farol Verde Teste',
+      fora: false,
+      consulta: '9840.00',
+      mapa: null,
+      premio_aceito: '0.00',
+      dif_mapa: null,
+      dif_premio_aceito: '-9840.00',
+    },
+    {
+      nome: 'Lua Nova Exemplo',
+      fora: false,
+      consulta: '15320.75',
+      mapa: '12980.75',
+      premio_aceito: '16450.30',
+      dif_mapa: '-2340.00',
+      dif_premio_aceito: '1129.55',
+    },
+    {
       nome: 'Pedra Azul de Mentira',
       fora: false,
       consulta: '22875.90',
@@ -74,24 +92,6 @@ const NOVEMBRO_INTEIRO: FontesBradesco = {
       premio_aceito: '33820.60',
       dif_mapa: '0.00',
       dif_premio_aceito: '2320.60',
-    },
-    {
-      nome: 'Lua Nova Exemplo',
-      fora: false,
-      consulta: '15320.75',
-      mapa: '12980.75',
-      premio_aceito: '16450.30',
-      dif_mapa: '-2340.00',
-      dif_premio_aceito: '1129.55',
-    },
-    {
-      nome: 'Farol Verde Teste',
-      fora: false,
-      consulta: '9840.00',
-      mapa: null,
-      premio_aceito: '0.00',
-      dif_mapa: null,
-      dif_premio_aceito: '-9840.00',
     },
     {
       nome: 'Rio Claro Modelo',
@@ -260,16 +260,16 @@ describe('BradescoFontesPage (/producao/bradesco/fontes)', () => {
       /2 frotas vieram sem a linha de total; os itens delas foram contados um a um\./,
     );
 
-    // Tabela ordenada por maior diferença absoluta do Mapa primeiro; corretora fora por último sem diferença
+    // A tela mantém a ordem que a API mandou
     const tabelaSection = screen.getByRole('region', { name: 'Diferença por corretora' });
     expect(within(tabelaSection).queryByText(/\bbate\b|\bnão bate\b/i)).not.toBeInTheDocument();
     expect(document.querySelector('.cf .alert-error, .cf .badge-error')).toBeNull();
     const linhas = within(tabelaSection).getAllByRole('row').slice(1);
     expect(linhas).toHaveLength(5);
-    expect(linhas[0]).toHaveTextContent(/Lua Nova Exemplo.*− R\$\s2\.340,00/);
-    expect(linhas[1]).toHaveTextContent(/Pedra Azul de Mentira.*\+ R\$\s1\.434,55/);
-    expect(linhas[2]).toHaveTextContent(/Aurora Fictícia Seguros.*R\$\s0,00/);
-    expect(linhas[3]).toHaveTextContent(/Farol Verde Teste.*não aparece.*só em uma fonte.*R\$\s0,00/);
+    expect(linhas[0]).toHaveTextContent(/Farol Verde Teste.*não aparece.*só em uma fonte.*R\$\s0,00/);
+    expect(linhas[1]).toHaveTextContent(/Lua Nova Exemplo.*− R\$\s2\.340,00/);
+    expect(linhas[2]).toHaveTextContent(/Pedra Azul de Mentira.*\+ R\$\s1\.434,55/);
+    expect(linhas[3]).toHaveTextContent(/Aurora Fictícia Seguros.*R\$\s0,00/);
     expect(linhas[4]).toHaveTextContent(
       /Rio Claro Modelo.*fora da conta.*8\.420,00.*fora da Consulta.*6\.100,00.*fora da Consulta/,
     );

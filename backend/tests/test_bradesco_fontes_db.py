@@ -12,6 +12,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.auth.deps import nome_cookie
 from app.producao import bradesco_consulta, bradesco_fontes
+from app.producao import schemas as s
 from tests.conftest import criar_inquilino, criar_sessao, criar_usuario
 from tests.producao.test_consulta_expressa_html import SEGURADO, bloco, pagina
 from tests.test_bradesco_consulta_gravar import nov
@@ -147,6 +148,38 @@ def consulta(
         bradesco_consulta.gravar(conn, tenant, pagina(*nomes), de, ate, ["0333"])
 
 
+@pytest.mark.parametrize(
+    ("sem_leitura", "esperado"),
+    [
+        (False, ["so_consulta", "negativa", "so_mapa", "positiva", "fora"]),
+        (True, ["so_mapa", "positiva", "negativa", "so_consulta", "fora"]),
+    ],
+)
+def test_ordem_das_corretoras(sem_leitura: bool, esperado: list[str]) -> None:
+    def linha(
+        nome: str, consulta: str | None, mapa: str | None, fora: bool = False
+    ) -> s.CorretoraFontesBradesco:
+        return s.CorretoraFontesBradesco(
+            nome=nome,
+            fora=fora,
+            consulta=None if sem_leitura or consulta is None else Decimal(consulta),
+            mapa=None if mapa is None else Decimal(mapa),
+            premio_aceito=None,
+            dif_mapa=None,
+            dif_premio_aceito=None,
+        )
+
+    linhas = [
+        linha("fora", "0.00", "999.00", fora=True),
+        linha("positiva", "10.00", "30.00"),
+        linha("so_mapa", None, "40.00"),
+        linha("negativa", "60.00", "10.00"),
+        linha("so_consulta", "90.00", None),
+    ]
+    bradesco_fontes._ordenar(linhas, sem_leitura)
+    assert [r.nome for r in linhas] == esperado
+
+
 def test_rota_comparavel(
     cliente: TestClient, owner_engine: Engine, tenant: UUID, gestor: UUID
 ) -> None:
@@ -220,6 +253,16 @@ def test_rota_comparavel(
     assert dados["premio_aceito"] == {"competencia": str(MES), "total": "87.00"}
     assert dados["sem_diferenca_mapa"] is None
     assert dados["sem_diferenca_premio_aceito"] is None
+    nomes = [c["nome"] for c in dados["corretoras"]]
+    assert nomes == [
+        "Corretora Teste",
+        "Chave Duplicada",
+        "Pelo Nome",
+        "Chave Duplicada",
+        "Cháve Duplicada",
+        "Só no Prêmio",
+        "De Fora",
+    ]
     por_nome = {c["nome"]: c for c in dados["corretoras"]}
     assert por_nome["Corretora Teste"] == {
         "nome": "Corretora Teste",
