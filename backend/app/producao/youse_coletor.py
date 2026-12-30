@@ -541,7 +541,11 @@ def coletar(
             if not pedidos and not dias_lidos:
                 return Resultado("nenhum_dia", dias=[], dias_perdidos=dias_perdidos)
             if dias_lidos:
-                _gravar_dias_json(PASTA, carimbo, dias_lidos)
+                try:
+                    _gravar_dias_json(PASTA, carimbo, dias_lidos)
+                except OSError:  # regra 12: o pacote dos meses já está gravado
+                    dias_perdidos.update(dict.fromkeys(dias_lidos, "falha_arquivo"))
+                    dias_lidos = {}
     nao_conferem = {
         _nome(m.competencia): falhas
         for m in prontos

@@ -256,15 +256,17 @@ def _coletar(
     dias_lidos: dict[date, dict[str, str]] = {}
     novos_dias = set(PASTA.glob("dias-*.json")) - antes_dias
     if resposta.get("dias"):
-        if len(novos_dias) != 1:
-            raise FalhaGravador("pacote_ausente")
         try:
+            if len(novos_dias) != 1:
+                raise ValueError
             bruto = json.loads(novos_dias.pop().read_text())
             if not isinstance(bruto, dict):
                 raise ValueError
             dias_lidos = {date.fromisoformat(k): v for k, v in bruto.items()}
         except (OSError, ValueError):
-            raise FalhaGravador("pacote_ausente") from None
+            if not meses:
+                raise FalhaGravador("pacote_ausente") from None
+            log.warning("dias da Youse ilegíveis: os meses seguem")
 
     perdidos = resposta.get("perdidos")
     meses_perdidos = {
