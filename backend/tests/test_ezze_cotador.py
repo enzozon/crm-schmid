@@ -635,3 +635,23 @@ def test_corretora_fixada_mal_escrita_recusa(cotar: Cotar, owner_engine: Engine)
     opcoes = ("--corretora-do-cotador", AP1)
     recusada(cotar(prop(), opcoes=opcoes), "corretora_do_cotador_invalida")
     assert totais(owner_engine) == [0, 0, 0, 0]
+
+
+def test_cotador_tardio_move_boleto_do_grupo_para_producao(
+    cotar: Cotar, portal: Any, ler: Any, owner_engine: Engine
+) -> None:
+    portal("2026-12-02", boleto(AP1, *(1000,) * 6))
+    _, ensaio = cotar(prop(AP1, "50.00"), opcoes=("--dry-run",))
+    cotar(prop(AP1, "50.00"))
+    gravada_em(owner_engine, "2026-12-15T12:00:00-03:00")
+    mes = mes_de(ler())
+    assert ensaio["totais"]["por_origem"]["os_dois"] == soma(1, 5000)
+    for linha in (mes, *mes["sem_corretora"]):
+        assert linha["fechado"] == n(0, 0, 0, 0)
+        assert linha["atual"] == linha["ajuste"] == n(1, 1, 6000, 5000)
+    assert len(mes["sem_corretora"]) == 1
+    assert mes["boleto_a_conferir"] == {
+        "atual": n(0, 0, 0, 0),
+        "fechado": n(1, 1, 6000, 5588),
+        "ajuste": n(-1, -1, -6000, -5588),
+    }

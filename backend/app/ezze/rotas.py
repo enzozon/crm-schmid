@@ -1,6 +1,6 @@
 """Leitura da produção da Ezze (spec 060, parte 6): só o gestor."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, NamedTuple
@@ -14,7 +14,6 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.ezze import schemas as s
 from app.ezze.gravar import _VIGENTE
 from app.ezze.juncao import (
-    NAO_SOMAM,
     Cotada,
     Cotador,
     Grupo,
@@ -199,8 +198,12 @@ def _fotos(
     return fotos
 
 
-def _que_somam(foto: Foto) -> Foto:
-    return {chave: e for chave, e in foto.items() if e.grupo not in NAO_SOMAM}
+def _grupos_do_mes(mes: date, foto: Foto) -> dict[Grupo, dict[str, Endossos]]:
+    grupos: dict[Grupo, dict[str, Endossos]] = defaultdict(dict)
+    for (emissao, numero), endossos in foto.items():
+        if emissao == mes:
+            grupos[endossos.grupo][numero] = endossos
+    return grupos
 
 
 def _soma(foto: Sequence[Endossos | None]) -> s.NumeroEzze:
@@ -214,12 +217,12 @@ def _soma(foto: Sequence[Endossos | None]) -> s.NumeroEzze:
 
 
 def _numeros(
-    mes: date, numeros: Sequence[str], atuais: Foto, fechados: Foto | None
+    numeros: Sequence[str], atuais: dict[str, Endossos], fechados: dict[str, Endossos] | None
 ) -> dict[str, Any]:
-    atual = _soma([atuais.get((mes, n)) for n in numeros])
+    atual = _soma([atuais.get(n) for n in numeros])
     if fechados is None:
         return {"atual": atual, "fechado": None, "ajuste": None}
-    fechado = _soma([fechados.get((mes, n)) for n in numeros])
+    fechado = _soma([fechados.get(n) for n in numeros])
     ajuste = s.NumeroEzze(
         endossos=atual.endossos - fechado.endossos,
         apolices=atual.apolices - fechado.apolices,
@@ -240,22 +243,21 @@ def _montar_mes(
     mes: date,
     atuais: Foto,
     fechados: Foto,
-    sem_somar: Counter[Grupo],
     apolices: dict[str, Atual],
     aberto: bool,
     dados_em: datetime | None,
     fechado_em: datetime | None,
 ) -> s.MesEzze:
-    foto = None if fechado_em is None else fechados
-    # a corretora e a classificação são as da versão atual, também para o fechado
-    do_mes = sorted({n for m, n in (*atuais, *(foto or {})) if m == mes})
-    grupos: dict[Grupo, list[str]] = defaultdict(list)
-    for numero in do_mes:
-        onde = apolices[numero].grupo
-        if onde in NAO_SOMAM and foto:  # saiu depois do fechamento: o número fechado não muda
-            onde = foto[mes, numero].grupo
-        grupos[onde].append(numero)
-    producao = grupos["producao"]
+    atual = _grupos_do_mes(mes, atuais)
+    fechado = _grupos_do_mes(mes, fechados)
+
+    def numeros_do_grupo(onde: Grupo) -> list[str]:
+        return sorted(atual[onde].keys() | fechado[onde].keys())
+
+    def numeros_da_linha(numeros: Sequence[str], onde: Grupo = "producao") -> dict[str, Any]:
+        return _numeros(numeros, atual[onde], fechado[onde] if fechado_em is not None else None)
+
+    producao = numeros_do_grupo("producao")
     corretoras: dict[tuple[str, UUID], list[str]] = defaultdict(list)
     sem_corretora: dict[tuple[str, s.FonteEzze], list[str]] = defaultdict(list)
     lider = []
@@ -270,10 +272,10 @@ def _montar_mes(
         else:
             lider.append(numero)
 
-    def linha(numeros: list[str]) -> s.LinhaEzze | None:
-        return s.LinhaEzze(**_numeros(mes, numeros, atuais, foto)) if numeros else None
+    def linha(numeros: list[str], onde: Grupo = "producao") -> s.LinhaEzze | None:
+        return s.LinhaEzze(**numeros_da_linha(numeros, onde)) if numeros else None
 
-    no_mes = [n for n in producao if (mes, n) in atuais]
+    no_mes = atual["producao"]
     do_portal = [p for n in no_mes if (p := apolices[n].portal)]
     return s.MesEzze(
         mes=mes,
@@ -282,28 +284,24 @@ def _montar_mes(
         fechado_em=fechado_em,
         fechado_depois_do_prazo=fechado_em is not None and _dia(fechado_em) > _prazo(mes),
         corretoras=[
-            s.LinhaCorretoraEzze(
-                corretor_id=ident, nome=nome, **_numeros(mes, numeros, atuais, foto)
-            )
+            s.LinhaCorretoraEzze(corretor_id=ident, nome=nome, **numeros_da_linha(numeros))
             for (nome, ident), numeros in sorted(corretoras.items())
         ],
         sem_corretora=[
-            s.LinhaSemCorretoraEzze(
-                **_codigo(codigo, fonte), **_numeros(mes, numeros, atuais, foto)
-            )
+            s.LinhaSemCorretoraEzze(**_codigo(codigo, fonte), **numeros_da_linha(numeros))
             for (codigo, fonte), numeros in sorted(sem_corretora.items())
         ],
         lider_a_conferir=linha(lider),
-        transporte=linha(grupos["transporte"]),
-        a_parte=linha(grupos["a_parte"]),
-        boleto_a_conferir=linha(grupos["boleto_a_conferir"]),
-        endossos_divergentes=sum(atuais[mes, n].divergentes for n in no_mes),
+        transporte=linha(numeros_do_grupo("transporte"), "transporte"),
+        a_parte=linha(numeros_do_grupo("a_parte"), "a_parte"),
+        boleto_a_conferir=linha(numeros_do_grupo("boleto_a_conferir"), "boleto_a_conferir"),
+        endossos_divergentes=sum(e.divergentes for e in no_mes.values()),
         apolices_a_conferir=sum(bool(p.a_conferir) for p in do_portal),
         apolices_fora_da_lista=sum(not p.na_lista for p in do_portal),
-        apolices_fora=sem_somar["fora"],
-        canceladas_cotador=sem_somar["cancelada"],
-        situacao_cotador_a_conferir=sem_somar["situacao_a_conferir"],
-        **_numeros(mes, producao, atuais, foto),
+        apolices_fora=len(atual["fora"]),
+        canceladas_cotador=len(atual["cancelada"]),
+        situacao_cotador_a_conferir=len(atual["situacao_a_conferir"]),
+        **numeros_da_linha(producao),
     )
 
 
@@ -341,8 +339,7 @@ def consultar(
                 fechamentos[mes] = no_prazo[-1] if no_prazo else completas[0]
     cotador, apolices = _carregar(db, tenant)
     foto_atual = _fotos(db, tenant, dict.fromkeys(meses, AGORA), apolices, cotador)
-    atuais = _que_somam(foto_atual)
-    fechados = _que_somam(_fotos(db, tenant, fechamentos, apolices, cotador))
+    fechados = _fotos(db, tenant, fechamentos, apolices, cotador)
     com_endosso = {mes for mes, _ in foto_atual}
     return s.ProducaoEzze(
         ano=ano,
@@ -354,9 +351,8 @@ def consultar(
         meses=[
             _montar_mes(
                 mes,
-                atuais,
+                foto_atual,
                 fechados,
-                Counter(e.grupo for (m, _), e in foto_atual.items() if m == mes),
                 apolices,
                 hoje <= _prazo(mes),
                 cobrem[mes][-1].coletada_em if cobrem[mes] else None,
