@@ -395,7 +395,9 @@ SELECT s.codigo, s.nome FROM seguradoras s
                   AND a.data >= :m AND a.data < :fim)
     OR EXISTS (SELECT 1 FROM importacoes_producao i
                 WHERE i.tenant_id = :t AND i.seguradora = s.codigo AND i.situacao = 'ativo')
-    OR s.codigo = 'ezze' AND EXISTS (SELECT 1 FROM ezze_apolices e WHERE e.tenant_id = :t))
+    OR s.codigo = 'ezze' AND (
+        EXISTS (SELECT 1 FROM ezze_apolices e WHERE e.tenant_id = :t)
+        OR EXISTS (SELECT 1 FROM ezze_cotador_apolices e WHERE e.tenant_id = :t)))
  ORDER BY s.ordem NULLS LAST, s.codigo
 """
 

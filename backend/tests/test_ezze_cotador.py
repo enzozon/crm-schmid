@@ -14,6 +14,7 @@ from threading import Thread
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
@@ -565,6 +566,16 @@ def test_mes_fechado_nao_muda_com_o_cotador_nem_com_a_exclusao(
     mes = mes_de(ler())
     assert mes["fechado"] == mes["atual"] == n(2, 2, 10738, 8500)
     assert mes["apolices_fora"] == 1
+
+
+def test_so_cotador_aparece_sem_valor_na_conferencia(
+    cotar: Cotar, gestor_logado: TestClient
+) -> None:
+    cotar(prop())
+    r = gestor_logado.get("/producao/conferencia", params={"mes": NOV})
+    assert r.status_code == 200
+    [ezze] = [s for s in r.json()["seguradoras"] if s["seguradora"] == "ezze"]
+    assert (ezze["estado"], ezze["valor"]) == ("fora", None)
 
 
 def test_outro_tenant_nao_ve_o_cotador(cotar: Cotar, owner_engine: Engine, ler: Any) -> None:
