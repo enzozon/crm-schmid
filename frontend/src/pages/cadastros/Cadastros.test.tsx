@@ -2406,4 +2406,23 @@ describe('Cadastros — ajustes da tela aprovada (#127)', () => {
     expect(await screen.findByText('Não foi possível carregar os pedidos.')).toBeInTheDocument();
     expect(screen.queryByText('Nenhum pedido encontrado')).not.toBeInTheDocument();
   });
+
+  it('indicadores do período começam recolhidos e comercial não vê decisões nem indicadores', async () => {
+    const spy = mockApi({ papel: 'comercial', jaCadastrados: [{ par_id: PAR_ANALISE, pedido_id: PEDIDO_ID, protocolo: 'CAD-1', razao_social: 'Corretora Fictícia', cnpj: '11444777000161', seguradora: 'excelsior', status: 'pronto_para_envio', origem_sinal: 'robo', detectado_em: '2026-12-21T12:00:00Z' }] });
+    window.history.replaceState(null, '', '/cadastros');
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('table', { name: 'Matriz por corretora e seguradora' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pares já cadastrados para decisão' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Indicadores do dashboard de cadastro' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Comercial')).not.toBeInTheDocument();
+    expect(spy.mock.calls.some(([u]) => String(u).includes('/cadastros/dashboard'))).toBe(false);
+    unmount();
+    vi.restoreAllMocks();
+    mockApi({ papel: 'gestor' });
+    render(<App />);
+    const resumo = await screen.findByText(/Indicadores do período/);
+    expect(resumo.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(resumo);
+    expect(resumo.closest('details')).toHaveAttribute('open');
+  });
 });
