@@ -1,0 +1,433 @@
+/* Tela de Auditoria (/auditoria): resumo da página, filtros rápidos, tabela responsiva sem rolagem lateral e Sanfona de regras. */
+.audit-pagina {
+  width: min(100%, 1160px);
+  margin-inline: auto;
+}
+
+.audit-pagina .audit-tabs {
+  margin-bottom: 16px;
+}
+
+.audit-filtros-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.audit-filtros-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.audit-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.audit-presets-rotulo {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+
+.audit-preset-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out);
+}
+
+.audit-preset-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.audit-preset-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
+.audit-filtros-grade {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(145px, 175px)) repeat(2, minmax(190px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.audit-filtros-grade.sem-evento {
+  grid-template-columns: repeat(2, minmax(145px, 185px)) minmax(220px, 1fr);
+}
+
+.audit-filtro-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* Quadro resumo no topo (peça Numero + proporção visual da página) */
+.audit-resumo {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: minmax(190px, auto) minmax(0, 1fr);
+  gap: 18px 28px;
+  align-items: center;
+}
+
+.audit-resumo-principal {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.audit-resumo-rotulo {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.audit-resumo-numero .peca-numero {
+  font-size: clamp(34px, 3.6vw, 46px);
+  line-height: 1.05;
+}
+
+.audit-resumo-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-resumo-detalhe {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.audit-metricas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+.audit-metrica {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.audit-metrica dt {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.audit-metrica dd {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.audit-metrica dd.alerta {
+  color: var(--error-text);
+}
+
+.audit-metrica dd.atencao {
+  color: var(--warn-text);
+}
+
+.audit-metrica dd.suave {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.audit-ponto-cor {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.audit-ponto-cor.ruim {
+  background: var(--peca-ruim);
+}
+
+.audit-ponto-cor.espera {
+  background: var(--peca-espera);
+}
+
+.audit-ponto-cor.ok {
+  background: var(--peca-ok);
+}
+
+.audit-barra-prop {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-surface-subtle);
+}
+
+.audit-barra-seg {
+  height: 100%;
+  min-width: 6px;
+  border-radius: 999px;
+}
+
+.audit-barra-seg.ruim {
+  background: var(--peca-ruim);
+}
+
+.audit-barra-seg.espera {
+  background: var(--peca-espera);
+}
+
+.audit-barra-seg.ok {
+  background: var(--peca-ok);
+}
+
+/* Tabela e cartões móveis */
+.audit-tabela-caixa {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.audit-pagina .empty-state.surface-card {
+  border-radius: 20px;
+  border-color: var(--border-hairline);
+  margin-bottom: 16px;
+}
+
+.audit-ator-cel,
+.audit-alvo-cel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.audit-sub {
+  font-family: var(--fonte-principal);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.audit-pedido-link {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-underline-offset: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.audit-pedido-link:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+:root[data-theme='light'] .audit-pedido-link:hover {
+  color: var(--text-primary);
+}
+
+.audit-pagina .audit-pagination {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.audit-regras {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audit-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 960px) {
+  .audit-filtros-grade,
+  .audit-filtros-grade.sem-evento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-resumo {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+
+@media (max-width: 720px) {
+  .audit-pagina .audit-tabs .tab-btn {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .audit-filtros-card,
+  .audit-resumo {
+    padding: 14px 16px;
+  }
+
+  .audit-preset-btn,
+  .audit-pagina .btn,
+  .audit-pagina .input,
+  .audit-pagina .select {
+    min-height: 44px;
+  }
+
+  .audit-filtros-topo .btn {
+    width: 100%;
+  }
+
+  .audit-filtros-grade,
+  .audit-filtros-grade.sem-evento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .audit-filtros-grade .audit-filtro-select {
+    grid-column: 1 / -1;
+  }
+
+  .audit-metricas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  .audit-metrica:last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Empilha linhas da tabela em cartões legíveis, sem rolagem lateral */
+  .audit-tabela-caixa .table-scroll {
+    overflow-x: visible;
+  }
+
+  .audit-tabela-caixa .data-table,
+  .audit-tabela-caixa .audit-pottencial-table,
+  .audit-tabela-caixa thead,
+  .audit-tabela-caixa tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .audit-tabela-caixa thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .audit-tabela-caixa tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 14px 16px;
+  }
+
+  .audit-tabela-caixa tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .audit-tabela-caixa tbody td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    font-family: var(--fonte-principal);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .audit-tabela-caixa tbody td.audit-cel-topo {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 4px;
+  }
+
+  .audit-tabela-caixa tbody td.audit-cel-topo::before {
+    content: none;
+  }
+
+  .audit-tabela-caixa tbody td.audit-cel-larga {
+    grid-column: 1 / -1;
+  }
+
+  .audit-pagina .audit-pagination {
+    padding: 14px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .audit-pagina .audit-pagination .pagination-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .audit-pagina .audit-pagination .pagination-actions span {
+    text-align: center;
+  }
+}

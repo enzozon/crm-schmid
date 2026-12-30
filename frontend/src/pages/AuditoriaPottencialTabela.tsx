@@ -34,13 +34,14 @@ export function AuditoriaPottencialTabela({ itens }: AuditoriaPottencialTabelaPr
                   <span className="audit-muted">Usuário removido</span>
                 )}
               </td>
-              <td data-rotulo="Corretora">
+              <td className="audit-cel-larga" data-rotulo="Corretora">
                 {item.razao_social && item.pedido_id ? (
                   <Link
                     to={`/cadastros/pedidos/${encodeURIComponent(item.pedido_id)}`}
-                    className="corretor-link"
+                    className="audit-pedido-link"
                   >
-                    {item.razao_social}
+                    <span>{item.razao_social}</span>
+                    <span aria-hidden="true">↗</span>
                   </Link>
                 ) : item.razao_social ? (
                   item.razao_social
