@@ -661,18 +661,24 @@ def test_so_dias_sem_meses(
 def test_cards_instaveis_no_dia_recusado_sem_perder_meses(
     rodar: Any, portal: PortalFalso, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(relatorios, "ASSENTAR_MS", 150)
+    monkeypatch.setattr(relatorios, "ASSENTAR_MS", 50)
     ontem = ultimo_dia()
     d2 = ontem - timedelta(days=1)
     # Altera o valor entre a 1ª e a 2ª leitura sempre que filtra `ontem`.
     portal.script = f"""addEventListener('load', () => {{
+      const el = $('#premio_emitido');
+      let valor = el.textContent, leituras = 0;
+      Object.defineProperty(el, 'textContent', {{
+        configurable: true,
+        get() {{
+          if ($('[name="date.from"]').value === '{ontem.isoformat()}' && ++leituras > 10)
+            return 'R$ 9.999,00';
+          return valor;
+        }},
+        set(v) {{ valor = v; }},
+      }});
       const orig = $('#filtrar').onclick;
-      $('#filtrar').onclick = async () => {{
-        await orig();
-        if ($('[name="date.from"]').value === '{ontem.isoformat()}') {{
-          setTimeout(() => {{ $('#premio_emitido').textContent = 'R$ 9.999,00'; }}, 220);
-        }}
-      }};
+      $('#filtrar').onclick = async () => {{ leituras = 0; await orig(); }};
     }});"""
     saida = rodar(PRINCIPAIS, "--dias", f"{ontem.isoformat()},{d2.isoformat()}")
     assert saida["codigo"] == "ok"
