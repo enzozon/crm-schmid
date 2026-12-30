@@ -58,7 +58,8 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     api.rodadas.excelsior = [rodada({ id: 'r-ok', resultado: 'ok' })];
 
     api.montar('gestor');
-    expect(await screen.findByRole('status', { name: 'Carregando robôs' })).toBeInTheDocument();
+    // findBy já falha se não achar; conferir de novo depois do await corre com a chegada dos dados
+    await screen.findByRole('status', { name: 'Carregando robôs' });
 
     const exc = await encontrarCartao('Excelsior');
     expect(within(exc).getByText('Versão bb65b70, de 15/12')).toBeInTheDocument();
