@@ -1,5 +1,6 @@
 import { erroSegundoFator } from '../auth/SegundoFator';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { MotionConfig } from 'motion/react';
 import {
   ApiError,
   apiFetch,
@@ -28,16 +29,23 @@ import {
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
-import { IconAlert, IconCheck, IconCopy, IconPlus } from '../components/Icons';
+import { Decisoes, type ItemDecisao } from '../components/comum/Decisoes';
+import { Numero } from '../components/comum/Numero';
+import { Sanfona } from '../components/comum/Sanfona';
+import { IconAlert, IconCheck, IconCopy, IconPlus, IconSearch } from '../components/Icons';
 import { ModalDialog } from '../components/ModalDialog';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link, useRouter } from '../router';
+import './UsersPage.css';
 
 type ConfirmAction =
   | { kind: 'reemitir'; user: UsuarioItem }
   | { kind: 'resetar-2fa'; user: UsuarioItem }
   | { kind: 'redefinir'; user: UsuarioItem }
   | { kind: 'toggle-ativo'; user: UsuarioItem };
+
+type FiltroTipo = 'todos' | 'interno' | 'corretor';
+type FiltroEstado = 'todos' | EstadoUsuario;
 
 interface CreatedLinkState {
   recipientName: string;
@@ -96,6 +104,21 @@ const ESTADO_BADGE_CLASS: Record<EstadoUsuario, string> = {
   inativo: 'badge badge-neutral',
 };
 
+function UsersSkeleton() {
+  return (
+    <div
+      className="users-skeleton"
+      role="status"
+      aria-live="polite"
+      aria-label="Carregando usuários…"
+    >
+      <span className="sr-only">Carregando usuários…</span>
+      <div className="skeleton-block" style={{ height: '168px', borderRadius: '20px' }} />
+      <div className="skeleton-block" style={{ height: '320px', borderRadius: '20px' }} />
+    </div>
+  );
+}
+
 export function UsersPage() {
   const { user: currentUser, clearSession } = useAuth();
   const { navigate } = useRouter();
@@ -109,6 +132,12 @@ export function UsersPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
+  const [sanfonaAberta, setSanfonaAberta] = useState<string | null>(null);
+
+  // Filtros locais sobre a lista carregada
+  const [busca, setBusca] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todos');
+  const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>('todos');
 
   // Diálogo de convidar usuário interno
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -211,6 +240,7 @@ export function UsersPage() {
       })
       .catch((error: unknown) => {
         if (!active) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         if (error instanceof ApiError) {
           if (error.status === 401) {
             handleUnauthorized();
@@ -641,6 +671,20 @@ export function UsersPage() {
     }
   };
 
+  const usuariosFiltrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return users.filter((u) => {
+      if (filtroTipo === 'interno' && !isPapelInterno(u.papel)) return false;
+      if (filtroTipo === 'corretor' && isPapelInterno(u.papel)) return false;
+      if (filtroEstado !== 'todos' && getEstadoUsuario(u) !== filtroEstado) return false;
+      if (termo) {
+        const alvo = `${u.nome} ${u.email} ${u.corretor_nome ?? ''}`.toLowerCase();
+        if (!alvo.includes(termo)) return false;
+      }
+      return true;
+    });
+  }, [users, busca, filtroTipo, filtroEstado]);
+
   if (forbidden) {
     return (
       <AppShell sectionTitle="Acesso restrito">
@@ -665,15 +709,64 @@ export function UsersPage() {
   let totalPendentes = 0;
   let totalInativos = 0;
   let totalCorretoresAtivos = 0;
+  const usuariosPendentes: UsuarioItem[] = [];
+
   for (const u of users) {
     const estado = getEstadoUsuario(u);
     if (estado === 'ativo') totalAtivos += 1;
     else if (estado === 'pendente') totalPendentes += 1;
     else totalInativos += 1;
+
     if (u.papel === 'corretor' && u.ativo) {
       totalCorretoresAtivos += 1;
     }
+    if (estado === 'pendente' && !isContaHistorica(u)) {
+      usuariosPendentes.push(u);
+    }
   }
+
+  const itensDecisao: ItemDecisao[] = usuariosPendentes.map((u) => ({
+    id: `pendente-${u.id}`,
+    titulo: `Convite pendente · ${u.nome}`,
+    texto: `${u.email} ainda não ativou o acesso. Você pode reemitir um novo link (válido por 72 h).`,
+    acoes: (
+      <button
+        type="button"
+        className="btn btn-primary"
+        aria-label={`Reemitir convite para ${u.nome}`}
+        onClick={() => openConfirmDialog({ kind: 'reemitir', user: u })}
+      >
+        Reemitir para {u.nome}
+      </button>
+    ),
+  }));
+
+  if (totalCorretoresAtivos >= PORTAL_LIMITE_PILOTO_CORRETORES) {
+    itensDecisao.push({
+      id: 'limite-piloto',
+      titulo: `Limite do piloto atingido (${totalCorretoresAtivos} de ${PORTAL_LIMITE_PILOTO_CORRETORES})`,
+      texto:
+        'Para convidar um novo corretor antes da ativação do 2FA, desative primeiro um acesso existente do portal.',
+      acoes: (
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setFiltroTipo('corretor')}
+        >
+          Ver corretores
+        </button>
+      ),
+    });
+  }
+
+  const tituloDecisoes =
+    itensDecisao.length === 0
+      ? 'Tudo em dia'
+      : itensDecisao.length === 1
+        ? '1 ponto para acompanhar'
+        : `${itensDecisao.length} pontos para acompanhar`;
+
+  const temFiltroAtivo = busca.trim() !== '' || filtroTipo !== 'todos' || filtroEstado !== 'todos';
 
   const confirmMeta = confirmAction
     ? confirmAction.kind === 'resetar-2fa'
@@ -713,680 +806,913 @@ export function UsersPage() {
     : null;
 
   return (
-    <AppShell sectionTitle="Usuários">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Usuários</h1>
-          <p className="page-desc">
-            Gerencie convites, papéis da equipe interna e acessos externos do Portal do Corretor.
-          </p>
-        </div>
+    <AppShell sectionTitle="Usuários" wide>
+      <MotionConfig reducedMotion="user">
+        <div className="users-pagina">
+          <div className="page-header">
+            <div>
+              <h1 className="page-title">Usuários</h1>
+              <p className="page-desc">
+                Gerencie convites, papéis da equipe interna e acessos externos do Portal do
+                Corretor.
+              </p>
+            </div>
 
-        <div className="row-actions">
-          <button type="button" className="btn btn-secondary" onClick={openBrokerInviteDialog}>
-            {IconPlus}
-            <span>Convidar corretor</span>
-          </button>
-          <button type="button" className="btn btn-primary" onClick={openInviteDialog}>
-            {IconPlus}
-            <span>Convidar usuário</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="sr-only" role="status" aria-live="polite">
-        {statusMessage}
-      </div>
-
-      {pageError ? (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
-          {IconAlert}
-          <span>{pageError}</span>
-        </div>
-      ) : null}
-
-      <div className="summary-strip" aria-label="Resumo de usuários">
-        <div className="summary-card">
-          <span className="summary-label">Total</span>
-          <span className="summary-value tabular">{users.length}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-label">Ativos</span>
-          <span className="summary-value tabular">{totalAtivos}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-label">Pendentes</span>
-          <span className="summary-value tabular">{totalPendentes}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-label">Inativos</span>
-          <span className="summary-value tabular">{totalInativos}</span>
-        </div>
-      </div>
-
-      <div className="table-wrap">
-        {loading ? (
-          <div className="empty-state" role="status" aria-live="polite">
-            <p className="empty-desc">Carregando usuários…</p>
+            <div className="row-actions">
+              <button type="button" className="btn btn-secondary" onClick={openBrokerInviteDialog}>
+                {IconPlus}
+                <span>Convidar corretor</span>
+              </button>
+              <button type="button" className="btn btn-primary" onClick={openInviteDialog}>
+                {IconPlus}
+                <span>Convidar usuário</span>
+              </button>
+            </div>
           </div>
-        ) : users.length === 0 ? (
-          <div className="empty-state">
-            <h2 className="empty-title">Nenhum usuário encontrado</h2>
-            <p className="empty-desc">
-              Convide integrantes da equipe para liberar o acesso ao CRM.
-            </p>
+
+          <div className="sr-only" role="status" aria-live="polite">
+            {statusMessage}
           </div>
-        ) : (
-          <div className="table-scroll">
-            <table role="table" className="data-table tabela-bloco-movel">
-              <caption className="sr-only">
-                Usuários internos da Schmid Corretora
-              </caption>
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th role="columnheader" scope="col">Nome</th>
-                  <th role="columnheader" scope="col">E-mail</th>
-                  <th role="columnheader" scope="col">Papel</th>
-                  <th role="columnheader" scope="col">Corretor vinculado</th>
-                  <th role="columnheader" scope="col">Estado</th>
-                  <th role="columnheader" scope="col">Ações</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {users.map((usuario) => {
-                  const estado = getEstadoUsuario(usuario);
-                  const isSelf = usuario.id === currentUser?.id;
-                  const isCorretorExterno = !isPapelInterno(usuario.papel);
-                  const historica = isContaHistorica(usuario);
 
-                  return (
-                    <tr role="row" key={usuario.id}>
-                      <td role="cell" data-rotulo="Nome">
-                        <div className="user-row-name">
-                          <span className="user-avatar" aria-hidden="true">
-                            {getIniciais(usuario.nome)}
-                          </span>
-                          <span className="user-row-title">
-                            {usuario.nome}
-                            {isSelf ? (
-                              <span className="user-self-tag">(você)</span>
-                            ) : null}
-                          </span>
-                        </div>
-                      </td>
-                      <td role="cell" className="mono" data-rotulo="E-mail">{usuario.email}</td>
-                      <td role="cell" data-rotulo="Papel">
-                        {isCorretorExterno || historica ? (
-                          <span className="badge badge-neutral">{PAPEL_LABEL[usuario.papel]}</span>
-                        ) : (
-                          <select
-                            aria-label={`Papel de ${usuario.nome}`}
-                            className="select select-compact"
-                            value={usuario.papel}
-                            disabled={savingRoleId === usuario.id}
-                            onChange={(event) =>
-                              handleRoleChange(usuario, event.target.value as PapelInterno)
-                            }
-                          >
-                            {PAPEIS_INTERNOS.map((papel) => (
-                              <option key={papel} value={papel}>
-                                {PAPEL_LABEL[papel]}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </td>
-                      <td role="cell" data-rotulo="Corretor vinculado">{usuario.corretor_nome ? usuario.corretor_nome : '—'}</td>
-                      <td role="cell" data-rotulo="Estado">
-                        <div className="row-actions">
-                          <span className={ESTADO_BADGE_CLASS[estado]}>
-                            <span className="badge-dot" aria-hidden="true" />
-                            <span>{ESTADO_LABEL[estado]}</span>
-                          </span>
-                          {historica ? (
-                            <span className="badge badge-neutral">Histórica (legado)</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td role="cell" className="bloco-acoes">
-                        {historica ? (
-                          <span aria-label="Sem ações para conta histórica">—</span>
-                        ) : (
-                          <div className="row-actions">
-                            {estado === 'pendente' ? (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() =>
-                                  openConfirmDialog({ kind: 'reemitir', user: usuario })
-                                }
-                              >
-                                Reemitir convite
-                              </button>
-                            ) : null}
-
-                            {estado === 'ativo' && currentUser?.mfa_ativo && usuario.id !== currentUser.id && (
-                              <button type="button" className="btn btn-secondary btn-sm"
-                                onClick={() => openConfirmDialog({ kind: 'resetar-2fa', user: usuario })}>
-                                Redefinir 2FA
-                              </button>
-                            )}
-
-                            {estado === 'ativo' ? (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() =>
-                                  openConfirmDialog({ kind: 'redefinir', user: usuario })
-                                }
-                              >
-                                Redefinir acesso
-                              </button>
-                            ) : null}
-
-                            <button
-                              type="button"
-                              className={
-                                usuario.ativo
-                                  ? 'btn btn-danger-outline btn-sm'
-                                  : 'btn btn-secondary btn-sm'
-                              }
-                              onClick={() =>
-                                openConfirmDialog({ kind: 'toggle-ativo', user: usuario })
-                              }
-                            >
-                              {usuario.ativo ? 'Desativar' : 'Reativar'}
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Diálogo: Convidar usuário */}
-      <ModalDialog
-        open={inviteOpen}
-        title={createdLink ? createdLink.title : 'Convidar usuário'}
-        description={
-          createdLink
-            ? `Compartilhe o link abaixo com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
-            : 'Informe nome, e-mail e papel para gerar um link de ativação válido por 72 horas.'
-        }
-        onClose={closeInviteDialog}
-        footer={
-          createdLink ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={closeInviteDialog}
-            >
-              Concluir
-            </button>
-          ) : (
-            <>
+          {pageError ? (
+            <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
+              {IconAlert}
+              <span style={{ flex: 1 }}>{pageError}</span>
               <button
                 type="button"
-                className="btn btn-secondary"
-                onClick={closeInviteDialog}
-                disabled={inviteSubmitting}
+                className="btn btn-secondary btn-sm"
+                onClick={() => void reloadUsers()}
               >
-                Cancelar
+                Tentar novamente
               </button>
-              <button
-                type="submit"
-                form="form-convidar-usuario"
-                className="btn btn-primary"
-                disabled={inviteSubmitting}
-                aria-busy={inviteSubmitting}
-              >
-                {inviteSubmitting ? 'Gerando convite…' : 'Gerar convite'}
-              </button>
-            </>
-          )
-        }
-      >
-        {createdLink ? (
-          <>
-            <div className="alert alert-success" role="status">
-              {IconCheck}
-              <span>
-                Link gerado com sucesso. Por segurança, ele não é enviado por e-mail e só
-                é exibido agora.
-              </span>
             </div>
-            <div className="field">
-              <label htmlFor={linkInputId} className="field-label">
-                Link do convite
-              </label>
-              <div className="invite-link-box">
-                <input
-                  ref={linkInputRef}
-                  id={linkInputId}
-                  type="text"
-                  className="input"
-                  value={createdLink.link}
-                  readOnly
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => handleCopyLink(createdLink.link)}
-                >
-                  {copied ? IconCheck : IconCopy}
-                  <span>{copied ? 'Copiado' : 'Copiar'}</span>
-                </button>
+          ) : null}
+
+          {loading ? (
+            <UsersSkeleton />
+          ) : users.length === 0 ? (
+            <div className="users-tabela-caixa">
+              <div className="empty-state">
+                <h2 className="empty-title">Nenhum usuário encontrado</h2>
+                <p className="empty-desc">
+                  Convide integrantes da equipe para liberar o acesso ao CRM.
+                </p>
+                <div className="row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={openBrokerInviteDialog}
+                  >
+                    {IconPlus}
+                    <span>Convidar corretor</span>
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={openInviteDialog}>
+                    {IconPlus}
+                    <span>Convidar usuário</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </>
-        ) : (
-          <form
-            id="form-convidar-usuario"
-            className="form-stack"
-            onSubmit={handleCreateInvite}
-            noValidate
-          >
-            {inviteError ? (
-              <div className="alert alert-error" role="alert">
-                {IconAlert}
-                <span>{inviteError}</span>
-              </div>
-            ) : null}
-
-            <div className="field">
-              <label htmlFor={inviteNomeId} className="field-label">
-                Nome completo
-              </label>
-              <input
-                ref={inviteNomeRef}
-                id={inviteNomeId}
-                name="nome"
-                type="text"
-                className="input"
-                autoComplete="name"
-                value={inviteNome}
-                onChange={(event) => {
-                  setInviteNome(event.target.value);
-                  if (inviteNomeError) setInviteNomeError(null);
-                }}
-                aria-invalid={inviteNomeError ? 'true' : undefined}
-                aria-describedby={inviteNomeError ? inviteNomeErrorId : undefined}
-                disabled={inviteSubmitting}
-                required
-              />
-              {inviteNomeError ? (
-                <p id={inviteNomeErrorId} className="field-error">
-                  {IconAlert}
-                  <span>{inviteNomeError}</span>
-                </p>
-              ) : null}
-            </div>
-
-            <div className="field">
-              <label htmlFor={inviteEmailId} className="field-label">
-                E-mail
-              </label>
-              <input
-                ref={inviteEmailRef}
-                id={inviteEmailId}
-                name="email"
-                type="email"
-                className="input"
-                autoComplete="email"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={inviteEmail}
-                onChange={(event) => {
-                  setInviteEmail(event.target.value);
-                  if (inviteEmailError) setInviteEmailError(null);
-                }}
-                aria-invalid={inviteEmailError ? 'true' : undefined}
-                aria-describedby={inviteEmailError ? inviteEmailErrorId : undefined}
-                disabled={inviteSubmitting}
-                required
-              />
-              {inviteEmailError ? (
-                <p id={inviteEmailErrorId} className="field-error">
-                  {IconAlert}
-                  <span>{inviteEmailError}</span>
-                </p>
-              ) : null}
-            </div>
-
-            <div className="field">
-              <label htmlFor={invitePapelId} className="field-label">
-                Papel
-              </label>
-              <select
-                id={invitePapelId}
-                name="papel"
-                className="select"
-                value={invitePapel}
-                onChange={(event) => setInvitePapel(event.target.value as PapelInterno)}
-                disabled={inviteSubmitting}
-              >
-                {PAPEIS_INTERNOS.map((papel) => (
-                  <option key={papel} value={papel}>
-                    {PAPEL_LABEL[papel]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </form>
-        )}
-      </ModalDialog>
-
-      {/* Diálogo: Convidar corretor externo */}
-      <ModalDialog
-        open={brokerInviteOpen}
-        title={createdLink ? createdLink.title : 'Convidar corretor para o portal'}
-        description={
-          createdLink
-            ? `Compartilhe o link abaixo com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
-            : `Selecione um corretor da carteira para liberar acesso somente à própria produção. Piloto: ${totalCorretoresAtivos} de ${PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos.`
-        }
-        onClose={closeBrokerInviteDialog}
-        footer={
-          createdLink ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={closeBrokerInviteDialog}
-            >
-              Concluir
-            </button>
           ) : (
             <>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={closeBrokerInviteDialog}
-                disabled={brokerSubmitting}
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                form="form-convidar-corretor"
-                className="btn btn-primary"
-                disabled={brokerSubmitting || corretoresLoading}
-                aria-busy={brokerSubmitting}
-              >
-                {brokerSubmitting ? 'Gerando convite…' : 'Gerar convite de corretor'}
-              </button>
-            </>
-          )
-        }
-      >
-        {createdLink ? (
-          <>
-            <div className="alert alert-success" role="status">
-              {IconCheck}
-              <span>
-                Link gerado com sucesso. Por segurança, ele não é enviado por e-mail e só
-                é exibido agora.
-              </span>
-            </div>
-            <div className="field">
-              <label htmlFor={linkInputId} className="field-label">
-                Link do convite
-              </label>
-              <div className="invite-link-box">
-                <input
-                  ref={linkInputRef}
-                  id={linkInputId}
-                  type="text"
-                  className="input"
-                  value={createdLink.link}
-                  readOnly
-                  onFocus={(event) => event.currentTarget.select()}
+              <div className="users-topo">
+                <section className="users-quadro" aria-label="Resumo de usuários">
+                  <div className="users-quadro-topo">
+                    <div className="users-numero-bloco">
+                      <span className="users-numero-rotulo">Usuários ativos</span>
+                      <div className="users-numero-valor">
+                        <Numero texto={String(totalAtivos)} />
+                      </div>
+                      <p className="users-numero-meta">
+                        de {users.length} {users.length === 1 ? 'cadastrado' : 'cadastrados'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="users-barra-prop" aria-hidden="true">
+                    {totalAtivos > 0 ? (
+                      <span className="users-barra-seg ok" style={{ flex: totalAtivos }} />
+                    ) : null}
+                    {totalPendentes > 0 ? (
+                      <span className="users-barra-seg espera" style={{ flex: totalPendentes }} />
+                    ) : null}
+                    {totalInativos > 0 ? (
+                      <span className="users-barra-seg ruim" style={{ flex: totalInativos }} />
+                    ) : null}
+                  </div>
+
+                  <dl className="users-fatos">
+                    <div className="users-fato">
+                      <dt>
+                        <span className="users-ponto-cor espera" aria-hidden="true" />
+                        Pendentes
+                      </dt>
+                      <dd>{totalPendentes}</dd>
+                    </div>
+                    <div className="users-fato">
+                      <dt>
+                        <span className="users-ponto-cor ruim" aria-hidden="true" />
+                        Inativos
+                      </dt>
+                      <dd>{totalInativos}</dd>
+                    </div>
+                    <div className="users-fato">
+                      <dt>Portal (piloto)</dt>
+                      <dd
+                        className={
+                          totalCorretoresAtivos >= PORTAL_LIMITE_PILOTO_CORRETORES
+                            ? 'alerta'
+                            : undefined
+                        }
+                      >
+                        {totalCorretoresAtivos} / {PORTAL_LIMITE_PILOTO_CORRETORES}
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+
+                <Decisoes
+                  rotulo="Pendências de acesso"
+                  titulo={tituloDecisoes}
+                  vazio="Nenhum convite pendente de ativação."
+                  itens={itensDecisao}
                 />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => handleCopyLink(createdLink.link)}
-                >
-                  {copied ? IconCheck : IconCopy}
-                  <span>{copied ? 'Copiado' : 'Copiar'}</span>
-                </button>
               </div>
-            </div>
-          </>
-        ) : (
-          <form
-            id="form-convidar-corretor"
-            className="form-stack"
-            onSubmit={handleCreateBrokerInvite}
-            noValidate
-          >
-            {totalCorretoresAtivos >= PORTAL_LIMITE_PILOTO_CORRETORES ? (
-              <div className="alert alert-warn" role="status">
-                {IconAlert}
-                <span>
-                  Limite do piloto atingido ({totalCorretoresAtivos} de{' '}
-                  {PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos). Para convidar novos
-                  corretores antes do 2FA, desative um acesso existente.
+
+              <section className="users-filtros" aria-label="Filtrar usuários">
+                <div className="users-busca">
+                  <span className="users-busca-icone" aria-hidden="true">
+                    {IconSearch}
+                  </span>
+                  <input
+                    type="search"
+                    className="input"
+                    aria-label="Buscar usuário"
+                    placeholder="Buscar por nome, e-mail ou corretor…"
+                    value={busca}
+                    onChange={(event) => setBusca(event.target.value)}
+                  />
+                </div>
+
+                <div className="users-chips" role="group" aria-label="Tipo de acesso">
+                  {(
+                    [
+                      ['todos', 'Todos'],
+                      ['interno', 'Equipe interna'],
+                      ['corretor', 'Portal do corretor'],
+                    ] as const
+                  ).map(([id, rotulo]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="users-chip"
+                      aria-pressed={filtroTipo === id}
+                      onClick={() => setFiltroTipo(id)}
+                    >
+                      {rotulo}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  aria-label="Filtrar por estado"
+                  className="select users-filtro-select"
+                  value={filtroEstado}
+                  onChange={(event) => setFiltroEstado(event.target.value as FiltroEstado)}
+                >
+                  <option value="todos">Todos os estados</option>
+                  <option value="ativo">Ativos</option>
+                  <option value="pendente">Pendentes</option>
+                  <option value="inativo">Inativos</option>
+                </select>
+
+                <span className="users-contagem">
+                  {usuariosFiltrados.length} de {users.length}
                 </span>
+
+                {temFiltroAtivo ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setBusca('');
+                      setFiltroTipo('todos');
+                      setFiltroEstado('todos');
+                    }}
+                  >
+                    Limpar filtros
+                  </button>
+                ) : null}
+              </section>
+
+              <div className="users-tabela-caixa">
+                {usuariosFiltrados.length === 0 ? (
+                  <div className="empty-state">
+                    <h2 className="empty-title">Nenhum usuário encontrado nos filtros</h2>
+                    <p className="empty-desc">
+                      Limpe os filtros para voltar a ver todos os {users.length} usuários cadastrados.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setBusca('');
+                        setFiltroTipo('todos');
+                        setFiltroEstado('todos');
+                      }}
+                    >
+                      Limpar filtros
+                    </button>
+                  </div>
+                ) : (
+                  <div className="table-scroll">
+                    <table role="table" className="data-table tabela-bloco-movel">
+                      <caption className="sr-only">
+                        Usuários internos da Schmid Corretora
+                      </caption>
+                      <thead role="rowgroup">
+                        <tr role="row">
+                          <th role="columnheader" scope="col">
+                            Nome
+                          </th>
+                          <th role="columnheader" scope="col">
+                            E-mail
+                          </th>
+                          <th role="columnheader" scope="col">
+                            Papel
+                          </th>
+                          <th role="columnheader" scope="col">
+                            Corretor vinculado
+                          </th>
+                          <th role="columnheader" scope="col">
+                            Estado
+                          </th>
+                          <th role="columnheader" scope="col">
+                            Ações
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody role="rowgroup">
+                        {usuariosFiltrados.map((usuario) => {
+                          const estado = getEstadoUsuario(usuario);
+                          const isSelf = usuario.id === currentUser?.id;
+                          const isCorretorExterno = !isPapelInterno(usuario.papel);
+                          const historica = isContaHistorica(usuario);
+
+                          return (
+                            <tr role="row" key={usuario.id}>
+                              <td role="cell" className="users-cel-nome" data-rotulo="Nome">
+                                <div className="user-row-name">
+                                  <span className="user-avatar" aria-hidden="true">
+                                    {getIniciais(usuario.nome)}
+                                  </span>
+                                  <span className="user-row-title">
+                                    {usuario.nome}
+                                    {isSelf ? (
+                                      <span className="user-self-tag">(você)</span>
+                                    ) : null}
+                                  </span>
+                                </div>
+                              </td>
+                              <td role="cell" className="mono users-email-cel" data-rotulo="E-mail">
+                                {usuario.email}
+                              </td>
+                              <td role="cell" data-rotulo="Papel">
+                                {isCorretorExterno || historica ? (
+                                  <span className="badge badge-neutral">
+                                    {PAPEL_LABEL[usuario.papel]}
+                                  </span>
+                                ) : (
+                                  <select
+                                    aria-label={`Papel de ${usuario.nome}`}
+                                    className="select select-compact"
+                                    value={usuario.papel}
+                                    disabled={savingRoleId === usuario.id}
+                                    onChange={(event) =>
+                                      handleRoleChange(usuario, event.target.value as PapelInterno)
+                                    }
+                                  >
+                                    {PAPEIS_INTERNOS.map((papel) => (
+                                      <option key={papel} value={papel}>
+                                        {PAPEL_LABEL[papel]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </td>
+                              <td
+                                role="cell"
+                                className="users-cel-larga"
+                                data-rotulo="Corretor vinculado"
+                              >
+                                {usuario.corretor_nome ? usuario.corretor_nome : '—'}
+                              </td>
+                              <td role="cell" className="users-cel-estado" data-rotulo="Estado">
+                                <div className="users-estado-cel">
+                                  <span className={ESTADO_BADGE_CLASS[estado]}>
+                                    <span className="badge-dot" aria-hidden="true" />
+                                    <span>{ESTADO_LABEL[estado]}</span>
+                                  </span>
+                                  {historica ? (
+                                    <span className="badge badge-neutral">Histórica (legado)</span>
+                                  ) : null}
+                                </div>
+                              </td>
+                              <td role="cell" className="bloco-acoes users-acoes-cel">
+                                {historica ? (
+                                  <span aria-label="Sem ações para conta histórica">—</span>
+                                ) : (
+                                  <div className="row-actions">
+                                    {estado === 'pendente' ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() =>
+                                          openConfirmDialog({ kind: 'reemitir', user: usuario })
+                                        }
+                                      >
+                                        Reemitir convite
+                                      </button>
+                                    ) : null}
+
+                                    {estado === 'ativo' &&
+                                    currentUser?.mfa_ativo &&
+                                    usuario.id !== currentUser.id ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() =>
+                                          openConfirmDialog({ kind: 'resetar-2fa', user: usuario })
+                                        }
+                                      >
+                                        Redefinir 2FA
+                                      </button>
+                                    ) : null}
+
+                                    {estado === 'ativo' ? (
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() =>
+                                          openConfirmDialog({ kind: 'redefinir', user: usuario })
+                                        }
+                                      >
+                                        Redefinir acesso
+                                      </button>
+                                    ) : null}
+
+                                    <button
+                                      type="button"
+                                      className={
+                                        usuario.ativo
+                                          ? 'btn btn-danger-outline btn-sm'
+                                          : 'btn btn-secondary btn-sm'
+                                      }
+                                      onClick={() =>
+                                        openConfirmDialog({ kind: 'toggle-ativo', user: usuario })
+                                      }
+                                    >
+                                      {usuario.ativo ? 'Desativar' : 'Reativar'}
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-            ) : null}
-
-            {brokerInviteError ? (
-              <div className="alert alert-error" role="alert">
-                {IconAlert}
-                <span>{brokerInviteError}</span>
-              </div>
-            ) : null}
-
-            {corretoresLoadError ? (
-              <div className="alert alert-error" role="alert">
-                {IconAlert}
-                <span>{corretoresLoadError}</span>
-              </div>
-            ) : null}
-
-            <div className="field">
-              <label htmlFor={brokerCorretorIdInput} className="field-label">
-                Corretor da carteira
-              </label>
-              <select
-                ref={brokerCorretorRef}
-                id={brokerCorretorIdInput}
-                name="corretor_id"
-                className="select"
-                value={brokerCorretorId}
-                onChange={(event) => {
-                  const id = event.target.value;
-                  setBrokerCorretorId(id);
-                  if (brokerCorretorError) setBrokerCorretorError(null);
-                  const escolhido = corretoresOpcoes.find((c) => c.id === id);
-                  if (escolhido && !brokerNome.trim()) {
-                    setBrokerNome(escolhido.nome);
-                  }
-                }}
-                aria-invalid={brokerCorretorError ? 'true' : undefined}
-                aria-describedby={brokerCorretorError ? brokerCorretorErrorId : undefined}
-                disabled={brokerSubmitting || corretoresLoading}
-                required
-              >
-                <option value="">
-                  {corretoresLoading ? 'Carregando corretores…' : 'Selecione um corretor'}
-                </option>
-                {corretoresOpcoes.map((corretor) => (
-                  <option key={corretor.id} value={corretor.id}>
-                    {corretor.nome} ({ETAPA_LABEL[corretor.etapa]})
-                  </option>
-                ))}
-              </select>
-              {brokerCorretorError ? (
-                <p id={brokerCorretorErrorId} className="field-error">
-                  {IconAlert}
-                  <span>{brokerCorretorError}</span>
-                </p>
-              ) : null}
-            </div>
-
-            <div className="field">
-              <label htmlFor={brokerNomeId} className="field-label">
-                Nome completo
-              </label>
-              <input
-                ref={brokerNomeRef}
-                id={brokerNomeId}
-                name="broker_nome"
-                type="text"
-                className="input"
-                autoComplete="name"
-                value={brokerNome}
-                onChange={(event) => {
-                  setBrokerNome(event.target.value);
-                  if (brokerNomeError) setBrokerNomeError(null);
-                }}
-                aria-invalid={brokerNomeError ? 'true' : undefined}
-                aria-describedby={brokerNomeError ? brokerNomeErrorId : undefined}
-                disabled={brokerSubmitting}
-                required
-              />
-              {brokerNomeError ? (
-                <p id={brokerNomeErrorId} className="field-error">
-                  {IconAlert}
-                  <span>{brokerNomeError}</span>
-                </p>
-              ) : null}
-            </div>
-
-            <div className="field">
-              <label htmlFor={brokerEmailId} className="field-label">
-                E-mail
-              </label>
-              <input
-                ref={brokerEmailRef}
-                id={brokerEmailId}
-                name="broker_email"
-                type="email"
-                className="input"
-                autoComplete="email"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={brokerEmail}
-                onChange={(event) => {
-                  setBrokerEmail(event.target.value);
-                  if (brokerEmailError) setBrokerEmailError(null);
-                }}
-                aria-invalid={brokerEmailError ? 'true' : undefined}
-                aria-describedby={brokerEmailError ? brokerEmailErrorId : undefined}
-                disabled={brokerSubmitting}
-                required
-              />
-              {brokerEmailError ? (
-                <p id={brokerEmailErrorId} className="field-error">
-                  {IconAlert}
-                  <span>{brokerEmailError}</span>
-                </p>
-              ) : null}
-            </div>
-          </form>
-        )}
-      </ModalDialog>
-
-      {/* Diálogo: Confirmar Reemitir / Redefinir / (Des)ativar */}
-      <ModalDialog
-        open={confirmAction !== null}
-        title={createdLink ? createdLink.title : (confirmMeta?.title ?? '')}
-        description={
-          createdLink
-            ? `Compartilhe o novo link com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
-            : confirmMeta?.description
-        }
-        onClose={closeConfirmDialog}
-        footer={
-          createdLink ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={closeConfirmDialog}
-            >
-              Fechar
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={closeConfirmDialog}
-                disabled={confirmSubmitting}
-              >
-                Cancelar
-              </button>
-              <button
-                type={confirmAction?.kind === 'resetar-2fa' ? 'submit' : 'button'}
-                form={confirmAction?.kind === 'resetar-2fa' ? 'form-resetar-2fa' : undefined}
-                className={confirmMeta?.danger ? 'btn btn-danger' : 'btn btn-primary'}
-                onClick={confirmAction?.kind === 'resetar-2fa' ? undefined : handleConfirmSubmit}
-                disabled={confirmSubmitting}
-                aria-busy={confirmSubmitting}
-              >
-                {confirmMeta?.confirmLabel}
-              </button>
             </>
-          )
-        }
-      >
-        {createdLink ? (
-          <>
-            <div className="alert alert-success" role="status">
-              {IconCheck}
-              <span>Novo link gerado. Copie e envie ao usuário.</span>
-            </div>
-            <div className="field">
-              <label htmlFor={linkInputId} className="field-label">
-                Link do convite
-              </label>
-              <div className="invite-link-box">
-                <input
-                  ref={linkInputRef}
-                  id={linkInputId}
-                  type="text"
-                  className="input"
-                  value={createdLink.link}
-                  readOnly
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => handleCopyLink(createdLink.link)}
-                >
-                  {copied ? IconCheck : IconCopy}
-                  <span>{copied ? 'Copiado' : 'Copiar'}</span>
+          )}
+
+          <Sanfona
+            aberto={sanfonaAberta}
+            onAbrir={setSanfonaAberta}
+            itens={[
+              {
+                id: 'regras-usuarios',
+                estado: 'fora',
+                titulo: 'Papéis, convites e segurança de acesso',
+                conteudo: (
+                  <ul className="users-regras">
+                    <li>
+                      <strong>Gestor:</strong> acesso completo, incluindo Painel, Auditoria e gestão
+                      de Usuários. O CRM impede alterar ou desativar o último gestor ativo.
+                    </li>
+                    <li>
+                      <strong>Administrativo</strong> e <strong>Comercial:</strong> acesso às áreas
+                      operacionais internas conforme o papel; não acessam Auditoria nem Usuários.
+                    </li>
+                    <li>
+                      <strong>Corretor:</strong> acesso externo restrito ao Portal do Corretor,
+                      vinculado a uma única corretora. Limite de {PORTAL_LIMITE_PILOTO_CORRETORES}{' '}
+                      ativos no piloto antes do 2FA.
+                    </li>
+                    <li>
+                      Links de convite e redefinição valem por 72 horas e são exibidos uma única vez
+                      para envio manual pelo gestor.
+                    </li>
+                  </ul>
+                ),
+              },
+            ]}
+          />
+
+          {/* Diálogo: Convidar usuário */}
+          <ModalDialog
+            open={inviteOpen}
+            title={createdLink ? createdLink.title : 'Convidar usuário'}
+            description={
+              createdLink
+                ? `Compartilhe o link abaixo com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
+                : 'Informe nome, e-mail e papel para gerar um link de ativação válido por 72 horas.'
+            }
+            onClose={closeInviteDialog}
+            footer={
+              createdLink ? (
+                <button type="button" className="btn btn-primary" onClick={closeInviteDialog}>
+                  Concluir
                 </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={closeInviteDialog}
+                    disabled={inviteSubmitting}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    form="form-convidar-usuario"
+                    className="btn btn-primary"
+                    disabled={inviteSubmitting}
+                    aria-busy={inviteSubmitting}
+                  >
+                    {inviteSubmitting ? 'Gerando convite…' : 'Gerar convite'}
+                  </button>
+                </>
+              )
+            }
+          >
+            {createdLink ? (
+              <>
+                <div className="alert alert-success" role="status">
+                  {IconCheck}
+                  <span>
+                    Link gerado com sucesso. Por segurança, ele não é enviado por e-mail e só é
+                    exibido agora.
+                  </span>
+                </div>
+                <div className="field">
+                  <label htmlFor={linkInputId} className="field-label">
+                    Link do convite
+                  </label>
+                  <div className="invite-link-box">
+                    <input
+                      ref={linkInputRef}
+                      id={linkInputId}
+                      type="text"
+                      className="input"
+                      value={createdLink.link}
+                      readOnly
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleCopyLink(createdLink.link)}
+                    >
+                      {copied ? IconCheck : IconCopy}
+                      <span>{copied ? 'Copiado' : 'Copiar'}</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <form
+                id="form-convidar-usuario"
+                className="form-stack"
+                onSubmit={handleCreateInvite}
+                noValidate
+              >
+                {inviteError ? (
+                  <div className="alert alert-error" role="alert">
+                    {IconAlert}
+                    <span>{inviteError}</span>
+                  </div>
+                ) : null}
+
+                <div className="field">
+                  <label htmlFor={inviteNomeId} className="field-label">
+                    Nome completo
+                  </label>
+                  <input
+                    ref={inviteNomeRef}
+                    id={inviteNomeId}
+                    name="nome"
+                    type="text"
+                    className="input"
+                    autoComplete="name"
+                    value={inviteNome}
+                    onChange={(event) => {
+                      setInviteNome(event.target.value);
+                      if (inviteNomeError) setInviteNomeError(null);
+                    }}
+                    aria-invalid={inviteNomeError ? 'true' : undefined}
+                    aria-describedby={inviteNomeError ? inviteNomeErrorId : undefined}
+                    disabled={inviteSubmitting}
+                    required
+                  />
+                  {inviteNomeError ? (
+                    <p id={inviteNomeErrorId} className="field-error">
+                      {IconAlert}
+                      <span>{inviteNomeError}</span>
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor={inviteEmailId} className="field-label">
+                    E-mail
+                  </label>
+                  <input
+                    ref={inviteEmailRef}
+                    id={inviteEmailId}
+                    name="email"
+                    type="email"
+                    className="input"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={inviteEmail}
+                    onChange={(event) => {
+                      setInviteEmail(event.target.value);
+                      if (inviteEmailError) setInviteEmailError(null);
+                    }}
+                    aria-invalid={inviteEmailError ? 'true' : undefined}
+                    aria-describedby={inviteEmailError ? inviteEmailErrorId : undefined}
+                    disabled={inviteSubmitting}
+                    required
+                  />
+                  {inviteEmailError ? (
+                    <p id={inviteEmailErrorId} className="field-error">
+                      {IconAlert}
+                      <span>{inviteEmailError}</span>
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor={invitePapelId} className="field-label">
+                    Papel
+                  </label>
+                  <select
+                    id={invitePapelId}
+                    name="papel"
+                    className="select"
+                    value={invitePapel}
+                    onChange={(event) => setInvitePapel(event.target.value as PapelInterno)}
+                    disabled={inviteSubmitting}
+                  >
+                    {PAPEIS_INTERNOS.map((papel) => (
+                      <option key={papel} value={papel}>
+                        {PAPEL_LABEL[papel]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </form>
+            )}
+          </ModalDialog>
+
+          {/* Diálogo: Convidar corretor externo */}
+          <ModalDialog
+            open={brokerInviteOpen}
+            title={createdLink ? createdLink.title : 'Convidar corretor para o portal'}
+            description={
+              createdLink
+                ? `Compartilhe o link abaixo com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
+                : `Selecione um corretor da carteira para liberar acesso somente à própria produção. Piloto: ${totalCorretoresAtivos} de ${PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos.`
+            }
+            onClose={closeBrokerInviteDialog}
+            footer={
+              createdLink ? (
+                <button type="button" className="btn btn-primary" onClick={closeBrokerInviteDialog}>
+                  Concluir
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={closeBrokerInviteDialog}
+                    disabled={brokerSubmitting}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    form="form-convidar-corretor"
+                    className="btn btn-primary"
+                    disabled={brokerSubmitting || corretoresLoading}
+                    aria-busy={brokerSubmitting}
+                  >
+                    {brokerSubmitting ? 'Gerando convite…' : 'Gerar convite de corretor'}
+                  </button>
+                </>
+              )
+            }
+          >
+            {createdLink ? (
+              <>
+                <div className="alert alert-success" role="status">
+                  {IconCheck}
+                  <span>
+                    Link gerado com sucesso. Por segurança, ele não é enviado por e-mail e só é
+                    exibido agora.
+                  </span>
+                </div>
+                <div className="field">
+                  <label htmlFor={linkInputId} className="field-label">
+                    Link do convite
+                  </label>
+                  <div className="invite-link-box">
+                    <input
+                      ref={linkInputRef}
+                      id={linkInputId}
+                      type="text"
+                      className="input"
+                      value={createdLink.link}
+                      readOnly
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleCopyLink(createdLink.link)}
+                    >
+                      {copied ? IconCheck : IconCopy}
+                      <span>{copied ? 'Copiado' : 'Copiar'}</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <form
+                id="form-convidar-corretor"
+                className="form-stack"
+                onSubmit={handleCreateBrokerInvite}
+                noValidate
+              >
+                {totalCorretoresAtivos >= PORTAL_LIMITE_PILOTO_CORRETORES ? (
+                  <div className="alert alert-warn" role="status">
+                    {IconAlert}
+                    <span>
+                      Limite do piloto atingido ({totalCorretoresAtivos} de{' '}
+                      {PORTAL_LIMITE_PILOTO_CORRETORES} corretores ativos). Para convidar novos
+                      corretores antes do 2FA, desative um acesso existente.
+                    </span>
+                  </div>
+                ) : null}
+
+                {brokerInviteError ? (
+                  <div className="alert alert-error" role="alert">
+                    {IconAlert}
+                    <span>{brokerInviteError}</span>
+                  </div>
+                ) : null}
+
+                {corretoresLoadError ? (
+                  <div className="alert alert-error" role="alert">
+                    {IconAlert}
+                    <span>{corretoresLoadError}</span>
+                  </div>
+                ) : null}
+
+                <div className="field">
+                  <label htmlFor={brokerCorretorIdInput} className="field-label">
+                    Corretor da carteira
+                  </label>
+                  <select
+                    ref={brokerCorretorRef}
+                    id={brokerCorretorIdInput}
+                    name="corretor_id"
+                    className="select"
+                    value={brokerCorretorId}
+                    onChange={(event) => {
+                      const id = event.target.value;
+                      setBrokerCorretorId(id);
+                      if (brokerCorretorError) setBrokerCorretorError(null);
+                      const escolhido = corretoresOpcoes.find((c) => c.id === id);
+                      if (escolhido && !brokerNome.trim()) {
+                        setBrokerNome(escolhido.nome);
+                      }
+                    }}
+                    aria-invalid={brokerCorretorError ? 'true' : undefined}
+                    aria-describedby={brokerCorretorError ? brokerCorretorErrorId : undefined}
+                    disabled={brokerSubmitting || corretoresLoading}
+                    required
+                  >
+                    <option value="">
+                      {corretoresLoading ? 'Carregando corretores…' : 'Selecione um corretor'}
+                    </option>
+                    {corretoresOpcoes.map((corretor) => (
+                      <option key={corretor.id} value={corretor.id}>
+                        {corretor.nome} ({ETAPA_LABEL[corretor.etapa]})
+                      </option>
+                    ))}
+                  </select>
+                  {brokerCorretorError ? (
+                    <p id={brokerCorretorErrorId} className="field-error">
+                      {IconAlert}
+                      <span>{brokerCorretorError}</span>
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor={brokerNomeId} className="field-label">
+                    Nome completo
+                  </label>
+                  <input
+                    ref={brokerNomeRef}
+                    id={brokerNomeId}
+                    name="broker_nome"
+                    type="text"
+                    className="input"
+                    autoComplete="name"
+                    value={brokerNome}
+                    onChange={(event) => {
+                      setBrokerNome(event.target.value);
+                      if (brokerNomeError) setBrokerNomeError(null);
+                    }}
+                    aria-invalid={brokerNomeError ? 'true' : undefined}
+                    aria-describedby={brokerNomeError ? brokerNomeErrorId : undefined}
+                    disabled={brokerSubmitting}
+                    required
+                  />
+                  {brokerNomeError ? (
+                    <p id={brokerNomeErrorId} className="field-error">
+                      {IconAlert}
+                      <span>{brokerNomeError}</span>
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor={brokerEmailId} className="field-label">
+                    E-mail
+                  </label>
+                  <input
+                    ref={brokerEmailRef}
+                    id={brokerEmailId}
+                    name="broker_email"
+                    type="email"
+                    className="input"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={brokerEmail}
+                    onChange={(event) => {
+                      setBrokerEmail(event.target.value);
+                      if (brokerEmailError) setBrokerEmailError(null);
+                    }}
+                    aria-invalid={brokerEmailError ? 'true' : undefined}
+                    aria-describedby={brokerEmailError ? brokerEmailErrorId : undefined}
+                    disabled={brokerSubmitting}
+                    required
+                  />
+                  {brokerEmailError ? (
+                    <p id={brokerEmailErrorId} className="field-error">
+                      {IconAlert}
+                      <span>{brokerEmailError}</span>
+                    </p>
+                  ) : null}
+                </div>
+              </form>
+            )}
+          </ModalDialog>
+
+          {/* Diálogo: Confirmar Reemitir / Redefinir / (Des)ativar */}
+          <ModalDialog
+            open={confirmAction !== null}
+            title={createdLink ? createdLink.title : (confirmMeta?.title ?? '')}
+            description={
+              createdLink
+                ? `Compartilhe o novo link com ${createdLink.recipientName}. Ele expira em ${formatExpiration(createdLink.expiraEm)}.`
+                : confirmMeta?.description
+            }
+            onClose={closeConfirmDialog}
+            footer={
+              createdLink ? (
+                <button type="button" className="btn btn-primary" onClick={closeConfirmDialog}>
+                  Fechar
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={closeConfirmDialog}
+                    disabled={confirmSubmitting}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type={confirmAction?.kind === 'resetar-2fa' ? 'submit' : 'button'}
+                    form={confirmAction?.kind === 'resetar-2fa' ? 'form-resetar-2fa' : undefined}
+                    className={confirmMeta?.danger ? 'btn btn-danger' : 'btn btn-primary'}
+                    onClick={
+                      confirmAction?.kind === 'resetar-2fa' ? undefined : handleConfirmSubmit
+                    }
+                    disabled={confirmSubmitting}
+                    aria-busy={confirmSubmitting}
+                  >
+                    {confirmMeta?.confirmLabel}
+                  </button>
+                </>
+              )
+            }
+          >
+            {createdLink ? (
+              <>
+                <div className="alert alert-success" role="status">
+                  {IconCheck}
+                  <span>Novo link gerado. Copie e envie ao usuário.</span>
+                </div>
+                <div className="field">
+                  <label htmlFor={linkInputId} className="field-label">
+                    Link do convite
+                  </label>
+                  <div className="invite-link-box">
+                    <input
+                      ref={linkInputRef}
+                      id={linkInputId}
+                      type="text"
+                      className="input"
+                      value={createdLink.link}
+                      readOnly
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleCopyLink(createdLink.link)}
+                    >
+                      {copied ? IconCheck : IconCopy}
+                      <span>{copied ? 'Copiado' : 'Copiar'}</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : confirmAction?.kind === 'resetar-2fa' ? (
+              <form id="form-resetar-2fa" className="form-stack" onSubmit={resetar2fa}>
+                {confirmError && (
+                  <div className="alert alert-error" role="alert">
+                    {IconAlert}
+                    <span>{confirmError}</span>
+                  </div>
+                )}
+                <label className="users-reset-check">
+                  <input type="checkbox" required />
+                  <span>Confirmei a identidade por canal conhecido</span>
+                </label>
+                <label className="field">
+                  <span className="field-label">Sua senha</span>
+                  <input
+                    className="input"
+                    name="senha"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Seu código do autenticador</span>
+                  <input
+                    className="input"
+                    name="codigo"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    required
+                  />
+                </label>
+              </form>
+            ) : confirmError ? (
+              <div className="alert alert-error" role="alert">
+                {IconAlert}
+                <span>{confirmError}</span>
               </div>
-            </div>
-          </>
-        ) : confirmAction?.kind === 'resetar-2fa' ? (
-          <form id="form-resetar-2fa" className="form-stack" onSubmit={resetar2fa}>
-            {confirmError && <p role="alert">{confirmError}</p>}
-            <label><input type="checkbox" required /> Confirmei a identidade por canal conhecido</label>
-            <label className="field">Sua senha
-              <input className="input" name="senha" type="password" autoComplete="current-password" required />
-            </label>
-            <label className="field">Seu código do autenticador
-              <input className="input" name="codigo" autoComplete="one-time-code" inputMode="numeric"
-                pattern="[0-9]{6}" required />
-            </label>
-          </form>
-        ) : confirmError ? (
-          <div className="alert alert-error" role="alert">
-            {IconAlert}
-            <span>{confirmError}</span>
-          </div>
-        ) : null}
-      </ModalDialog>
+            ) : null}
+          </ModalDialog>
+        </div>
+      </MotionConfig>
     </AppShell>
   );
 }
