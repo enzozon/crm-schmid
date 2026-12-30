@@ -96,9 +96,10 @@ Parte das apólices de 2026 só existe no Cotador Auto, e o gravador só aceita 
 Como a junção conta:
 - A apólice que está no Cotador entra inteira, uma vez, no mês da emissão do Cotador e na produção, qualquer que seja o ramo no Portal. Os endossos do Portal deixam de somar no líquido; o "Valor no portal (com IOF)" deles vai para o mesmo mês, e é zero na apólice que só está no Cotador.
 - Corretora: a do Portal (ligada pelo código); sem ela, a do Cotador. O código do Cotador **não é** o do Portal: a ligação é pelo nome normalizado, igual ao do cadastro, à razão social ou ao apelido já aprovado da Ezze. Nenhum ou mais de um corretor: fica sem vínculo, com o código, e é contada.
+- Corretora fixada (`--corretora-do-cotador NUM=motivo`): na apólice que está nos dois vale a do Cotador, mesmo sem vínculo (nunca volta para a do Portal); guardada como o `--fora`, vale nas gravações seguintes, e número que não está nos dois é contado como não encontrado. O ensaio conta também, nas apólices dos dois portais, valor, mês (o do primeiro endosso) e corretora (só com vínculo dos dois lados) diferentes, sem número nem nome.
 - Mês fechado (regra 17): vale o que o CRM sabia na coleta que fechou o mês. Cotador ou exclusão gravados depois aparecem como ajuste.
 
-**Comando:** `ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]... [--dry-run]`. O arquivo é `{numero_proposta: {apolice, codigo, nome, emissao, situacao, valor, endosso}}`, com `emissao` em `AAAA-MM-DD` e `valor` em texto decimal. Uma transação, com a mesma trava por tenant do `ezze-gravar`. Só entra versão nova do que mudou: o mesmo arquivo de novo não grava nada. Linha com endosso (diferente de vazio e de zero) ou sem apólice não entra e é contada. Mesmo número em duas propostas: vale a emitida; duas emitidas recusam o arquivo. A saída, também no ensaio, traz contagens e o total por origem, sem nome nem número de apólice.
+**Comando:** `ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]... [--corretora-do-cotador NUM=motivo]... [--dry-run]`. O arquivo é `{numero_proposta: {apolice, codigo, nome, emissao, situacao, valor, endosso}}`, com `emissao` em `AAAA-MM-DD` e `valor` em texto decimal. Uma transação, com a mesma trava por tenant do `ezze-gravar`. Só entra versão nova do que mudou: o mesmo arquivo de novo não grava nada. Linha com endosso (diferente de vazio e de zero) ou sem apólice não entra e é contada. Mesmo número em duas propostas: vale a emitida; duas emitidas recusam o arquivo. A saída, também no ensaio, traz contagens e o total por origem, sem nome nem número de apólice.
 
 **Modelo** (migração 0130; RLS forçada, `crm_app` só lê e só o gestor do tenant, nada é apagado; a descida recusa com dados, salvo `CRM_PERMITIR_DOWNGRADE_COM_DADOS=1`):
 
@@ -107,6 +108,7 @@ Como a junção conta:
 | `ezze_cotador_leituras` | id, gravada_em, contagens | uma por gravação que mudou algo |
 | `ezze_cotador_apolices` | numero, leitura_id, emissao, situacao, valor_centavos, corretor_codigo, corretor_id | vale a versão da leitura mais recente; nome e número da proposta não são guardados |
 | `ezze_fora` | numero, leitura_id, motivo | vale a mais recente |
+| `ezze_corretora_cotador` | numero, leitura_id, motivo | vale a mais recente |
 
 **Rotas afetadas:** `GET /producao/ezze` e `GET /producao/ezze/apolices` passam a usar a junção. O mês ganha a linha `boleto_a_conferir` e as contagens `apolices_fora`, `canceladas_cotador` e `situacao_cotador_a_conferir`; a apólice ganha `origem`, `grupo`, `cotador` e `fora_motivo`, e os campos que só o Portal tem ficam nulos na que só está no Cotador.
 
