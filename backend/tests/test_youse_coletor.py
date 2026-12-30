@@ -720,16 +720,6 @@ def test_dia_invalido_nem_abre_o_navegador(
     assert portal.pedidos == []
 
 
-def test_ordem_dos_dias_pedidos_e_respeitada(
-    rodar: Any, portal: PortalFalso, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Quem pede põe os divergentes no fim: eles não tomam a vez dos nunca lidos."""
-    monkeypatch.setattr(coletor, "MAX_DIAS", 1)
-    nunca_lido = ultimo_dia() - timedelta(days=5)
-    saida = rodar(PRINCIPAIS, "--dias", f"{nunca_lido},{ultimo_dia()}")
-    assert saida["dias"] == [nunca_lido.isoformat()]
-
-
 def test_so_dias_fora_da_janela_nao_e_falha(
     capsys: pytest.CaptureFixture[str], portal: PortalFalso
 ) -> None:

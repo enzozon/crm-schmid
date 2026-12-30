@@ -341,7 +341,7 @@ def _nome(mes: date) -> str:
 
 
 def _dias_explicitos(texto: str, ref: date) -> list[date]:
-    """`2026-12-02,2026-12-01` → únicos, na ordem pedida: quem pede já põe a prioridade."""
+    """`2026-12-01,2026-12-02` → únicos, ontem primeiro."""
     partes = [p.strip() for p in texto.split(",")]
     if not texto.strip() or any(not p for p in partes):
         raise ValueError("dia_invalido")
@@ -351,7 +351,7 @@ def _dias_explicitos(texto: str, ref: date) -> list[date]:
         if dia > ref:
             raise ValueError("dia_futuro")
         dias.append(dia)
-    return list(dict.fromkeys(dias))
+    return sorted(set(dias), reverse=True)
 
 
 def _coletar_dia(
