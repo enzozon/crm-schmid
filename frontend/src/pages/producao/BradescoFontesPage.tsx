@@ -119,7 +119,8 @@ function foraDaJanela180Dias(mesIso: string): boolean {
   if (!partes) return false;
   const agora = new Date();
   const hojeUtc = Date.UTC(agora.getFullYear(), agora.getMonth(), agora.getDate());
-  const mesUtc = Date.UTC(Number(partes.ano), partes.mesNumero - 1, 1);
+  // último dia do mês: enquanto ele couber na janela, ainda há leitura parcial
+  const mesUtc = Date.UTC(Number(partes.ano), partes.mesNumero, 0);
   return Math.floor((hojeUtc - mesUtc) / 86_400_000) > 180;
 }
 

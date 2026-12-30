@@ -328,6 +328,17 @@ describe('BradescoFontesPage (/producao/bradesco/fontes)', () => {
     expect(linha).toHaveTextContent(/Aurora Fictícia Seguros.*sem leitura.*27\.720,00.*sem Consulta.*29\.762,13.*sem Consulta/);
   });
 
+  it('sem leitura com o fim do mês ainda na janela: não diz que o mês se perdeu', async () => {
+    window.history.replaceState(null, '', '/producao/bradesco/fontes?mes=2026-07-01');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      return jsonResponse({ ...MARCO_SEM_LEITURA, mes: '2026-07-01' });
+    });
+    render(<App />);
+    expect(await screen.findByText(/Julho ainda não tem Consulta Expressa\./)).toBeInTheDocument();
+  });
+
   it('sem Mapa: mostra "Sem arquivo" no quadro e nas diferenças do Mapa', async () => {
     window.history.replaceState(null, '', '/producao/bradesco/fontes?mes=2026-11-01');
     const semMapa: FontesBradesco = {
