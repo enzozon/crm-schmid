@@ -6,7 +6,7 @@ uv run python -m app.cli importar-youse <pacote.zip> --tenant <id>  (spec 055)
 uv run python -m app.cli youse-arquivo-gravar <totais.json> --tenant <id> [--dry-run]  (spec 055)
 uv run python -m app.cli suhai-gravar <pacote.json> --tenant <id> [--dry-run]
     (spec 061; grava o pacote do leitor da Suhai; o ensaio confere e mostra só contagens)
-uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run]
+uv run python -m app.cli ezze-gravar <pacote.json|--rodada> --tenant <id> [--dry-run] [--historico]
     (spec 060; grava o pacote do leitor da Ezze; o ensaio confere e mostra só contagens)
 uv run python -m app.cli ezze-cotador-gravar <propostas.json> --tenant <id> [--fora NUM=motivo]...
     [--corretora-do-cotador NUM=motivo]... [--dry-run]
@@ -1826,6 +1826,7 @@ def main(argv: list[str] | None = None) -> int:
     ezze.add_argument("--tenant", required=True)
     ezze.add_argument("--conhecidas", type=Path, default=CONHECIDAS, help="arquivo para o leitor")
     ezze.add_argument("--dry-run", action="store_true", help="confere e conta, sem gravar")
+    ezze.add_argument("--historico", action="store_true", help="carga antiga: período livre")
     cotador = comandos.add_parser(
         "ezze-cotador-gravar", help="grava as apólices do Cotador Auto da Ezze (spec 060)"
     )
@@ -2236,6 +2237,7 @@ def main(argv: list[str] | None = None) -> int:
             args.tenant,
             args.conhecidas,
             args.dry_run,
+            args.historico,
         )
     if args.comando == "ezze-cotador-gravar":
         return ezze_cotador_gravar_cli(
