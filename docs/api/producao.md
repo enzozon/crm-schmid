@@ -1,5 +1,5 @@
 # Produção
-> resumo: Importação, coleta e indicadores da produção Bradesco.
+> resumo: Importação, coleta, comparação de fontes e indicadores da produção Bradesco.
 
 ### POST /producao/importacoes
 
@@ -502,6 +502,65 @@ HTTP/1.1 200
 Content-Type: application/json
 
 null
+```
+
+### GET /producao/bradesco/fontes
+
+Compara a produção mensal do Bradesco entre a Consulta Expressa, o Mapa e o Prêmio Aceito, com totais por fonte e diferenças por corretora.
+
+**Acesso.** Apenas `gestor`, no tenant da sessão.
+
+**Parâmetros e corpo.**
+- Consulta `mes` (texto no formato `AAAA-MM-01`, opcional). Aceita o mês atual e meses anteriores. Quando omitido, usa o mês anterior no fuso de São Paulo.
+- A rota dispensa corpo.
+
+**Resposta.**
+- `200` · `application/json` de [`FontesBradesco`](#fontesbradesco), inclusive para um mês sem dados em nenhuma fonte.
+
+**Erros.**
+- `401` · Sessão ausente, expirada ou prova de identidade recusada.
+- `403` · A sessão não tem o papel `gestor`.
+- `422` · `mes` está fora do formato, identifica uma data inválida ou é futuro.
+
+**Efeitos.** Operação de consulta. Calcula a comparação a cada requisição.
+
+A Consulta usa a leitura vigente do mês. `meses` reúne os meses com pelo menos uma fonte, do mais recente ao mais antigo. O Mapa usa o corte mais recente do mês entre Mapa PDF e BI XLSX. Os valores monetários são decimais serializados como texto no JSON.
+
+A diferença é o valor da fonte menos o valor da Consulta. As comparações exigem uma leitura inteira da Consulta até o fim do mês e um corte da fonte na mesma data. Para o Prêmio Aceito, a competência disponível equivale a um corte no fim do mês. Os motivos gerais, por ordem de avaliação, são `sem_consulta` quando não houve leitura, `sem_fonte` quando falta o corte ou a competência e `periodo_diferente` quando a leitura é parcial ou as datas não cobrem o mesmo mês até o fim. Se o período for comparável, o motivo geral é `null`. A diferença por corretora é `null` quando a comparação não é possível, quando a corretora está fora ou quando falta o valor de um dos lados.
+
+A API ordena `corretoras` por `|Mapa − Consulta|` do maior ao menor, usando zero para valores ausentes apenas para calcular a ordem. Em mês sem leitura da Consulta, usa o valor do Mapa em ordem decrescente. As corretoras com `fora: true` ficam no fim. Empates em cada grupo são ordenados pelo nome sem distinção entre maiúsculas e minúsculas.
+
+**Exemplo fictício de requisição.**
+
+```http
+GET /api/producao/bradesco/fontes?mes=2025-01-01 HTTP/1.1
+Host: crm.tschmid.com.br
+Cookie: __Host-crm_sessao=<sessão fictícia>
+```
+
+**Exemplo fictício de resposta.**
+
+```http
+HTTP/1.1 200
+Content-Type: application/json
+
+{
+  "mes": "2025-01-01",
+  "meses": [{"mes": "2025-01-01", "consulta": "sem_leitura"}],
+  "consulta": {
+    "situacao": "sem_leitura", "lida_em": null, "lida_de": null, "lida_ate": null,
+    "total": null, "soma_crua": null, "frota": null, "endosso": null,
+    "corretoras_fora": null, "frotas_sem_item_0": null
+  },
+  "mapa": {"origem": "mapa_pdf", "corte": "2025-01-31", "total": "125.00"},
+  "premio_aceito": {"competencia": null, "total": null},
+  "sem_diferenca_mapa": "sem_consulta",
+  "sem_diferenca_premio_aceito": "sem_consulta",
+  "corretoras": [{
+    "nome": "Corretora Exemplo", "fora": false, "consulta": null, "mapa": "125.00",
+    "premio_aceito": null, "dif_mapa": null, "dif_premio_aceito": null
+  }]
+}
 ```
 
 ### GET /producao/referencias
@@ -1026,6 +1085,56 @@ Em respostas, “obrigatório” indica um campo definido como sempre presente n
 - `ano` (número ou nulo; obrigatório).
 - `fonte` (texto (`mapa_pdf` ou `bi_xlsx` ou `premio_aceito_xls` ou `api_bradesco`) ou nulo; obrigatório).
 
+#### FontesBradesco
+
+- `mes` (texto (date); obrigatório).
+- `meses` (lista de [`MesFontesBradesco`](#mesfontesbradesco); obrigatório).
+- `consulta` ([`ConsultaFonteBradesco`](#consultafontebradesco); obrigatório).
+- `mapa` ([`MapaFonteBradesco`](#mapafontebradesco); obrigatório).
+- `premio_aceito` ([`PremioAceitoFonteBradesco`](#premioaceitofontebradesco); obrigatório).
+- `sem_diferenca_mapa` (texto (`sem_consulta` ou `sem_fonte` ou `periodo_diferente`) ou nulo; obrigatório).
+- `sem_diferenca_premio_aceito` (texto (`sem_consulta` ou `sem_fonte` ou `periodo_diferente`) ou nulo; obrigatório).
+- `corretoras` (lista de [`CorretoraFontesBradesco`](#corretorafontesbradesco); obrigatório).
+
+#### MesFontesBradesco
+
+- `mes` (texto (date); obrigatório).
+- `consulta` (texto (`inteiro` ou `parcial` ou `sem_leitura`); obrigatório).
+
+#### ConsultaFonteBradesco
+
+- `situacao` (texto (`inteiro` ou `parcial` ou `sem_leitura`); obrigatório).
+- `lida_em` (texto (date-time) ou nulo; obrigatório).
+- `lida_de` (texto (date) ou nulo; obrigatório).
+- `lida_ate` (texto (date) ou nulo; obrigatório).
+- `total` (texto (decimal) ou nulo; obrigatório).
+- `soma_crua` (texto (decimal) ou nulo; obrigatório).
+- `frota` (texto (decimal) ou nulo; obrigatório).
+- `endosso` (texto (decimal) ou nulo; obrigatório).
+- `corretoras_fora` (texto (decimal) ou nulo; obrigatório).
+- `frotas_sem_item_0` (inteiro ou nulo; obrigatório).
+
+#### MapaFonteBradesco
+
+- `origem` (texto (`mapa_pdf` ou `bi_xlsx`) ou nulo; obrigatório).
+- `corte` (texto (date) ou nulo; obrigatório).
+- `total` (texto (decimal) ou nulo; obrigatório).
+
+#### PremioAceitoFonteBradesco
+
+- `competencia` (texto (date) ou nulo; obrigatório).
+- `total` (texto (decimal) ou nulo; obrigatório).
+
+#### CorretoraFontesBradesco
+
+- `nome` (texto; obrigatório).
+- `fora` (booleano; obrigatório).
+- `consulta` (texto (decimal) ou nulo; obrigatório).
+- `mapa` (texto (decimal) ou nulo; obrigatório).
+- `premio_aceito` (texto (decimal) ou nulo; obrigatório).
+- `dif_mapa` (texto (decimal) ou nulo; obrigatório).
+- `dif_premio_aceito` (texto (decimal) ou nulo; obrigatório).
+
 #### ImportacaoItem
 
 - `id` (texto (uuid); obrigatório).
@@ -1355,3 +1464,4 @@ Specs do módulo.
 
 - [007 · Producao bradesco](../specs/007-producao-bradesco.md)
 - [016 · Coleta bradesco](../specs/016-coleta-bradesco.md)
+- [067 · Bradesco Consulta Expressa](../specs/067-bradesco-consulta-expressa.md)
