@@ -341,7 +341,15 @@ def test_leitura_do_pdf_para_recomparar_nao_abre_o_resultado(
             {"u": time_a.ids["davi"]},
         )
     # só o que o PDF disse: nada do resultado (valor do CRM, situação, motivo)
-    so_pdf = ["item_tipo", "item", "medida", "valor_fonte", "ambigua_no_pdf", "lida_em"]
+    so_pdf = [
+        "item_tipo",
+        "item",
+        "medida",
+        "valor_fonte",
+        "ambigua_no_pdf",
+        "fonte_tem_centavos",
+        "lida_em",
+    ]
     assert ler_pdf("davi", time_a.tenant) == so_pdf
     assert ler_pdf("gestor", time_a.tenant) == so_pdf
     with pytest.raises(DBAPIError, match="Sem acesso"):

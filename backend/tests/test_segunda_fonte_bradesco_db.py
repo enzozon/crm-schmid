@@ -316,3 +316,78 @@ def test_bi_publicado_pelo_administrativo_compara_de_novo(
     publicar(time_a, bi(), "davi")
 
     assert {li.situacao for li in gravadas(owner_engine, time_a)} == {"confere"}
+
+
+def test_centavos_so_no_nome_repetido_nao_mascara_diferenca_de_dez_centavos(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    repetidas_com_centavos: Dados = [
+        (OUTRO_LONGO + "Um", [("10.40", 0), ("0.00", 0), ("0.00", 0)]),
+        (OUTRO_LONGO + "Dois", [("20.60", 0), ("0.00", 0), ("0.00", 0)]),
+    ]
+    dados_pdf: Dados = [*BASE, *repetidas_com_centavos]
+    dados_bi: Dados = [*trocar(BASE, 0, 0, "100.10", 2), *repetidas_com_centavos]
+
+    def conferir_diferenca() -> None:
+        linhas = gravadas(owner_engine, time_a)
+        por_chave = {(li.item_tipo, li.item, li.medida): li for li in linhas}
+        prefixo = LONGO[:32].strip().upper()
+        for chave in (
+            ("mes", MES, "producao"),
+            ("corretora", f"{prefixo} · auto", "producao"),
+            ("corretora", f"{prefixo} · total", "producao"),
+        ):
+            li = por_chave[chave]
+            assert (li.situacao, li.motivo, li.precisao_reais) == (
+                "sem_explicacao",
+                "diferente",
+                False,
+            )
+            assert li.valor_crm - li.valor_fonte == 10
+        assert tela(time_a)["estado"] == "nao_bate"
+
+    publicar(time_a, bi(dados_bi))
+    carregar(time_a, "mapa.pdf", pdf(dados_pdf))
+    conferir_diferenca()
+
+    for marca in (" ", "  "):
+        publicar(time_a, bi(dados_bi, marca=marca))
+        conferir_diferenca()
+
+
+def test_lado_marca_centavos_em_bloco_sobrescrito() -> None:
+    from decimal import Decimal
+
+    lado = segunda_fonte_bradesco._lado(
+        [(Decimal("10.00"), 1)],
+        [
+            (1, "Corretora Sobrescrita", "auto", Decimal("10.40"), 1),
+            (1, "Corretora Sobrescrita", "auto", Decimal("20.00"), 1),
+        ],
+    )
+    assert not lado.so_reais()
+
+
+@pytest.mark.parametrize(
+    ("dados_pdf", "dados_bi"),
+    [
+        (BASE, trocar(BASE, 0, 0, "100.10", 2)),
+        (trocar(BASE, 0, 0, "100.10", 2), BASE),
+    ],
+)
+def test_reais_inteiros_de_um_lado_so_continuam_arredondando(
+    time_a: Time, owner_engine: Engine, dados_pdf: Dados, dados_bi: Dados
+) -> None:
+    publicar(time_a, bi(dados_bi))
+    carregar(time_a, "mapa.pdf", pdf(dados_pdf))
+
+    for marca in ("", " "):
+        if marca:
+            publicar(time_a, bi(dados_bi, marca=marca))
+        linhas = gravadas(owner_engine, time_a)
+        assert {li.situacao for li in linhas} == {"confere"}
+        assert any(li.precisao_reais for li in linhas)
+        atual = tela(time_a)
+        assert atual["segunda_fonte"]["situacao"] == "confere"
+        assert atual["segunda_fonte"]["precisao_reais"] is True
+        assert atual["diferencas"] == []

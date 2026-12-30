@@ -30,6 +30,7 @@ CREATE TABLE public.conferencia_segunda_fonte (
     precisao_reais boolean NOT NULL DEFAULT false,
     -- nome repetido no PDF (e não só no BI): a recomparação precisa saber o lado
     ambigua_no_pdf boolean NOT NULL DEFAULT false,
+    fonte_tem_centavos boolean NOT NULL DEFAULT false,
     corte date NOT NULL,
     base text NOT NULL CHECK (base <> ''),
     lida_em timestamptz NOT NULL,
@@ -119,16 +120,17 @@ BEGIN
       WHERE (tenant_id, seguradora, mes) = (p_tenant, p_seguradora, p_mes);
     INSERT INTO public.conferencia_segunda_fonte (
         tenant_id, seguradora, fonte, mes, item_tipo, item, dia, medida, valor_crm, valor_fonte,
-        situacao, motivo, precisao_reais, ambigua_no_pdf, corte, base, lida_em
+        situacao, motivo, precisao_reais, ambigua_no_pdf, fonte_tem_centavos, corte, base, lida_em
     )
     SELECT p_tenant, p_seguradora, p_fonte, p_mes, i.item_tipo, i.item, i.dia, i.medida,
            i.valor_crm,
            i.valor_fonte, i.situacao, i.motivo, coalesce(i.precisao_reais, false),
-           coalesce(i.ambigua_no_pdf, false),
+           coalesce(i.ambigua_no_pdf, false), coalesce(i.fonte_tem_centavos, false),
            p_corte, p_base, p_lida_em
       FROM jsonb_to_recordset(p_itens) AS i(
         item_tipo text, item text, dia date, medida text, valor_crm bigint, valor_fonte bigint,
-        situacao text, motivo text, precisao_reais boolean, ambigua_no_pdf boolean
+        situacao text, motivo text, precisao_reais boolean, ambigua_no_pdf boolean,
+        fonte_tem_centavos boolean
     );
 END
 $$;
@@ -144,7 +146,7 @@ GRANT EXECUTE ON FUNCTION public.trocar_conferencia_segunda_fonte(
 CREATE FUNCTION public.ler_pdf_segunda_fonte_bradesco(p_tenant uuid, p_mes date, p_corte date)
 RETURNS TABLE (
     item_tipo text, item text, medida text, valor_fonte bigint, ambigua_no_pdf boolean,
-    lida_em timestamptz
+    fonte_tem_centavos boolean, lida_em timestamptz
 ) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF session_user <> 'crm_owner' AND (
@@ -154,7 +156,8 @@ BEGIN
         RAISE EXCEPTION 'Sem acesso para ler a segunda fonte' USING ERRCODE = '42501';
     END IF;
     RETURN QUERY
-    SELECT c.item_tipo, c.item, c.medida, c.valor_fonte, c.ambigua_no_pdf, c.lida_em
+    SELECT c.item_tipo, c.item, c.medida, c.valor_fonte, c.ambigua_no_pdf,
+           c.fonte_tem_centavos, c.lida_em
       FROM public.conferencia_segunda_fonte c
       WHERE (c.tenant_id, c.seguradora, c.fonte, c.mes, c.corte)
           = (p_tenant, 'bradesco', 'mapa_pdf', p_mes, p_corte);
