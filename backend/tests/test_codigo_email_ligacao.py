@@ -112,7 +112,7 @@ async def entrar_youse():
             await listas.entrar_youse(pagina, BASE, lambda: None)
         finally:
             anotar(sobra=await pagina.evaluate(SOBRA))
-def coletar(_meses, pode):
+def coletar(_meses, pode, _dias=None):
     import asyncio
     from pathlib import Path
     if not pode:
