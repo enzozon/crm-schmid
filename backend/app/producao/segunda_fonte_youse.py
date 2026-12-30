@@ -337,9 +337,10 @@ def gravar_dias(
             continue
         corte: date = mes_row["periodo_fim"]
         novos = por_mes.get(mes, {})
-        for dia in novos:
-            if dia > corte:
+        for dia in [d for d in novos if d > corte]:
+            if not ignorar_mes_inativo:
                 raise ValueError(f"dia_fora_do_corte:{dia.isoformat()}")
+            del novos[dia]  # na coleta: prévia mais nova trouxe dia além do ativo
 
         combinados = {**_dias_guardados(db, tenant, mes), **novos}
         vendas_dia, canc_dia = _carregar_csvs(mes_row)
