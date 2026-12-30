@@ -123,7 +123,8 @@ describe('Pipeline /robos/pedidos', () => {
 
   it('coluna sem pedido diz que está vazia; carregando aparece antes', async () => {
     api.montar('gestor', '/robos/pedidos?robo=suhai');
-    expect(await screen.findByRole('status', { name: 'Carregando pedidos' })).toBeInTheDocument();
+    // findBy já falha se não achar; conferir de novo depois do await corre com a chegada dos dados
+    await screen.findByRole('status', { name: 'Carregando pedidos' });
     await screen.findByText('Corretora 4');
     const falta = await coluna(/Falta dado ou documento/);
     expect(within(falta).getByText('Nenhum pedido nesta etapa agora.')).toBeInTheDocument();
