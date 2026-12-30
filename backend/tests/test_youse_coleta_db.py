@@ -1508,5 +1508,9 @@ def test_pedido_de_dias_respeita_o_mes_ativo_e_seu_corte(
     pedido = gravador._dias_a_pedir(
         owner_engine, time_a.tenant, ref, so_dias=False, meses_pedidos=["2026-11"]
     )
-    esperados = [NOV.replace(day=d).isoformat() for d in range(corte.day, 0, -1)]
-    assert pedido == ([] if so_previa else esperados)
+    ate_o_corte = [NOV.replace(day=d).isoformat() for d in range(corte.day, 0, -1)]
+    # o mês pedido vai até ontem: sem isso a rodada das 15h45 entraria de novo no portal
+    assert pedido == ([] if so_previa else [ref.isoformat(), *ate_o_corte])
+    assert gravador._dias_a_pedir(owner_engine, time_a.tenant, ref, so_dias=True) == (
+        [] if so_previa else ate_o_corte
+    )

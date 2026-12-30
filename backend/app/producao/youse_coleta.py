@@ -157,9 +157,11 @@ def _dias_a_pedir_conn(
     if not so_dias:
         for mes_str in meses_pedidos:
             comp = date.fromisoformat(f"{mes_str}-01")
-            if comp in do_arquivo or comp in cortes or not primeiro_mes <= comp <= ref:
+            if comp in do_arquivo or not primeiro_mes <= comp <= ref:
                 continue
-            # O primeiro pacote ainda pode publicar o mês nesta rodada.
+            if comp in cortes and cortes[comp] is None:
+                continue  # só prévia: os dias seriam descartados
+            # O pacote desta rodada ainda pode publicar o mês ou levar o corte até ontem.
             limite_por_mes[comp] = min(
                 comp.replace(day=calendar.monthrange(comp.year, comp.month)[1]), ref
             )
