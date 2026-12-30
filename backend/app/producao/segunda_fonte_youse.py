@@ -321,9 +321,10 @@ def dias_faltantes(
     incluir_divergentes: bool = True,
     desde: date | None = None,
 ) -> list[date]:
-    """Dias alterados ou sem leitura, seguidos dos divergentes."""
+    """Dias alterados, nunca lidos, lidos sem prova e, por fim, os divergentes."""
     alterados: list[date] = []
     faltantes: list[date] = []
+    sem_prova: list[date] = []  # já lidos: não passam na frente dos nunca lidos
     divergentes: list[date] = []
     for mes, ate in sorted(limite_por_mes.items(), reverse=True):
         if desde is not None and ate < desde:
@@ -337,11 +338,13 @@ def dias_faltantes(
             dados = guardados.get(dia)
             if dia in mudaram:
                 alterados.append(dia)
-            elif dados is None or "sem_prova" in dados.situacoes:
+            elif dados is None:
                 faltantes.append(dia)
+            elif "sem_prova" in dados.situacoes:
+                sem_prova.append(dia)
             elif incluir_divergentes and "sem_explicacao" in dados.situacoes:
                 divergentes.append(dia)
-    return alterados + faltantes + divergentes
+    return alterados + faltantes + sem_prova + divergentes
 
 
 def gravar_dias(

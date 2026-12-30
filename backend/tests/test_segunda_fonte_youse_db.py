@@ -20,6 +20,7 @@ from bot_youse_renda.contrato_crm import MesYouse
 from bot_youse_renda.csvs import CABECALHO_CANCELAMENTOS, CABECALHO_VENDAS
 
 from app.producao import segunda_fonte_youse as sfy
+from app.producao import youse_conferencia as yc
 from tests.test_metas_c1 import Time, time_a  # noqa: F401
 from tests.youse_ficticio import NOV, _br, _csv
 
@@ -396,3 +397,20 @@ def test_arquivo_com_dia_invalido_recusa_todos(
             )
             == 0
         )
+
+
+def test_dia_lido_sem_prova_nao_tira_a_vez_dos_nunca_lidos(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _postar_mes(time_a, (_venda("900001", "03/11/2026"),))
+    original = sfy._carregar_csvs
+    monkeypatch.setattr(
+        sfy, "_carregar_csvs", lambda m: (original(m)[0], yc.SemProva("relatorio_ilegivel"))
+    )
+    lidos: set[date] = set()
+    for _ in range(3):
+        with Session(owner_engine) as db, db.begin():
+            escolha = sfy.dias_faltantes(db, time_a.tenant, {NOV: FIM_NOV})[:10]
+            sfy.gravar_dias(db, time_a.tenant, {d: _zero_dia() for d in escolha})
+        lidos.update(escolha)
+    assert len(lidos) == 30
