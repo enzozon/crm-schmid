@@ -137,7 +137,7 @@ def _sem_repetir(pares: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pares)
 
 
-def _abrir(dados: bytes) -> Pacote:
+def _abrir(dados: bytes, historico: bool) -> Pacote:
     """Formato e datas do pacote; o do leitor que falhou sai com o código da falha."""
     try:
         bruto = json.loads(dados, object_pairs_hook=_sem_repetir)
@@ -156,7 +156,12 @@ def _abrir(dados: bytes) -> Pacote:
         raise Falha("pacote_invalido") from None
     if (
         pacote.coletada_em > datetime.now(UTC) + FOLGA_RELOGIO
-        or pacote.periodo_ini != mes_anterior  # regra 4
+        # regra 4; a carga histórica aceita qualquer início, só não depois do fim
+        or (
+            pacote.periodo_ini > pacote.periodo_fim
+            if historico
+            else pacote.periodo_ini != mes_anterior
+        )
         or pacote.periodo_fim > dia_da_coleta
         or any(n != a.NumeroApolice for n, a in pacote.apolices.items())
         or any(n != a.NumeroApolice for n, a in pacote.listadas.items())
@@ -454,11 +459,11 @@ def _contar(
 
 
 def _gravar(
-    conn: Connection, tenant: UUID, dados: bytes, dry_run: bool, automatica: bool
+    conn: Connection, tenant: UUID, dados: bytes, dry_run: bool, automatica: bool, historico: bool
 ) -> dict[str, Any]:
     if dry_run:
         conn.execute(text("SET TRANSACTION READ ONLY"))
-    pacote = _abrir(dados)
+    pacote = _abrir(dados, historico)
     sha = hashlib.sha256(dados).hexdigest()
     _travar(conn, tenant)
     if conn.scalar(
@@ -655,13 +660,21 @@ def _ler(arquivo: Path) -> bytes:
 
 
 def ezze_gravar_cli(
-    url: str | None, arquivo: Path | None, tenant: str, conhecidas: Path, dry_run: bool
+    url: str | None,
+    arquivo: Path | None,
+    tenant: str,
+    conhecidas: Path,
+    dry_run: bool,
+    historico: bool = False,
 ) -> int:
     """Sem arquivo é a rodada agendada: o pacote dela, com estado e aviso.
 
     Sai 0 gravada, repetida ou ensaio; 1 recusada ou em falha; 2 sem configuração."""
     if not url:
         print("Defina MIGRATION_DATABASE_URL (papel crm_owner).", file=sys.stderr)
+        return 2
+    if historico and arquivo is None:
+        print("--historico não vale na rodada agendada (--rodada).", file=sys.stderr)
         return 2
     engine = create_engine(sqlalchemy_url(url), hide_parameters=True)
     try:
@@ -678,7 +691,7 @@ def ezze_gravar_cli(
         try:
             dados = _ler(arquivo or _pacote_da_rodada(consumir=not dry_run))
             with engine.begin() as conn:
-                saida = _gravar(conn, tenant_id, dados, dry_run, automatica=rodada)
+                saida = _gravar(conn, tenant_id, dados, dry_run, rodada, historico)
         except Exception as erro:
             if isinstance(erro, Falha):
                 motivo = erro.codigo

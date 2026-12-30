@@ -575,6 +575,20 @@ sozinho depois do leitor e usa o `crm-robo.env` (`MIGRATION_DATABASE_URL`, Teleg
 
 Roda em dias úteis às 12:30. Horário perdido com o notebook desligado não é recuperado.
 
+Carga histórica (leituras antigas, com período maior que o da rodada): um pacote por vez, **do mais
+antigo ao mais novo pela data da coleta**, antes de haver no CRM coleta mais nova que eles. Ensaie
+com `--dry-run` e depois repita sem ele:
+
+```bash
+cd ~/.local/state/crm/current/backend
+set -a; . ~/.config/secrets/crm-robo.env; set +a
+APP_ENV=production .venv/bin/python -m app.cli ezze-gravar --historico --dry-run \
+  --tenant "$CRM_TENANT" <pacote.json>
+```
+
+Depois dela, a rodada diária confere de novo toda vigente carregada de leitura com mais de 7 dias;
+se passar do teto de chamadas, sai "incompleta" e o resto fica para os dias seguintes.
+
 ## Conferência semanal na Receita
 
 Toda segunda às 10h, `crm-receita-semanal` consulta de novo os CNPJs das corretoras PJ. Corretora

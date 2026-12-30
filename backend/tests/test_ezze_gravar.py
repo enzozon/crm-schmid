@@ -655,6 +655,78 @@ def test_portal_vazio(gravar: Any, owner_engine: Engine) -> None:
     assert totais(owner_engine) == antes
 
 
+# --- carga histórica ---
+
+
+def test_historico_aceita_periodo_longo(gravar: Any, owner_engine: Engine) -> None:
+    antigo = pacote(ap(emissao="2026-08-15"), periodo_ini="2026-08-01")
+    recusada(gravar(antigo), "pacote_invalido")
+    assert gravar(antigo, "--historico")[1]["resultado"] == "gravada"
+    assert totais(owner_engine)[:2] == [1, 1]
+
+
+@pytest.mark.parametrize("campo", ["periodo_ini", "periodo_fim"])
+def test_historico_recusa_periodo_incoerente(gravar: Any, owner_engine: Engine, campo: str) -> None:
+    # início depois do fim, ou fim depois do dia da coleta (2026-12-10)
+    recusada(gravar(pacote(ap()) | {campo: "2026-12-11"}, "--historico"), "pacote_invalido")
+    assert totais(owner_engine) == [0, 0, 0, 0]
+
+
+def test_historico_nao_vale_na_rodada(
+    tenant: uuid.UUID,
+    owner_engine: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(gravador, "PASTA", tmp_path)
+    (tmp_path / gravador.MARCA).touch()
+    assert cli.main(["ezze-gravar", "--rodada", "--historico", "--tenant", str(tenant)]) == 2
+    assert "--historico" in capsys.readouterr().err
+    assert (tmp_path / gravador.MARCA).exists()
+    assert totais(owner_engine) == [0, 0, 0, 0]
+
+
+def test_historico_ensaio_nao_grava(gravar: Any, owner_engine: Engine, arquivo: Path) -> None:
+    antigo = pacote(ap(emissao="2026-08-15"), periodo_ini="2026-08-01")
+    assert gravar(antigo, "--historico", "--dry-run")[1]["resultado"] == "ensaio"
+    assert totais(owner_engine) == [0, 0, 0, 0]
+    assert not arquivo.exists()
+
+
+def test_historico_e_depois_a_rodada_diaria(
+    gravar: Any, rodada: Any, owner_engine: Engine, arquivo: Path, enviados: list[str]
+) -> None:
+    recente = ap(A, emissao="2026-11-10")
+    antigas = [
+        ap(B, emissao="2026-06-10"),
+        ap(C, emissao="2026-09-10"),
+        ap("10000000000000004", emissao="2026-02-10"),
+    ]
+    periodos = [
+        ("2026-11-01", "2026-12-01"),
+        ("2026-06-01", "2026-06-30"),
+        ("2026-07-01", "2026-10-31"),
+        ("2026-01-01", "2026-05-31"),
+    ]
+    for antes, (apolice, (ini, fim)) in enumerate(zip([recente, *antigas], periodos, strict=True)):
+        lido = pacote(apolice, dia=depois(antes - 9), periodo_ini=ini, periodo_fim=fim)
+        _, saida = gravar(lido, "--historico")
+        assert (saida["contagens"]["novas"], saida["contagens"]["sairam_da_lista"]) == (1, 0)
+    conhecidas = ler_conhecidas(arquivo)
+    assert conhecidas.apolices.keys() == set(conhecidas.refazer) == {A, B, C, antigas[-1]["numero"]}
+    nova = ap("10000000000000005")
+    # o teto cortou antes de procurar as antigas: ninguém some
+    _, saida = rodada(pacote(recente, nova, incompleta=True, dia=DIA))
+    assert (saida["contagens"]["sairam_da_lista"], saida["contagens"]["fora_da_lista"]) == (0, 0)
+    # na seguinte, a procura acha as três iguais: nenhuma versão repetida
+    _, saida = rodada(pacote(recente, nova, achadas=tuple(antigas), dia=depois(1)))
+    contagens = saida["contagens"]
+    assert (contagens["novas"], contagens["alteradas"], contagens["fora_da_lista"]) == (0, 0, 0)
+    assert (contagens["apolices"], totais(owner_engine)[1]) == (5, 5)
+    assert enviados == []
+
+
 # --- corretora ---
 
 
