@@ -1,0 +1,584 @@
+/* Tela de Ponto (#128): ação principal no topo, pendências em Decisoes e tabelas responsivas. */
+.ponto-pagina {
+  width: min(100%, 1160px);
+  margin-inline: auto;
+}
+
+.ponto-seletor {
+  min-width: 260px;
+}
+
+.ponto-topo {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+
+@media (min-width: 1020px) {
+  .ponto-topo {
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  }
+}
+
+.ponto-quadro {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ponto-quadro-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ponto-quadro-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ponto-quadro-titulo h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ponto-pessoa-cab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ponto-pessoa-cab .user-avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+
+.ponto-pessoa-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ponto-acao-principal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ponto-btn-bater {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14.5px;
+}
+
+.ponto-encerrada {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* Linha de batidas do dia */
+.ponto-batidas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.35fr);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--bg-surface-subtle);
+  overflow: hidden;
+}
+
+.ponto-batida {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ponto-batida + .ponto-batida {
+  border-left: 1px solid var(--border-hairline);
+}
+
+.ponto-batida.proxima {
+  background: var(--accent-soft);
+}
+
+.ponto-batida-rotulo {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ponto-batida-rotulo::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.ponto-batida.feita .ponto-batida-rotulo::before {
+  background: var(--peca-ok);
+  border-color: var(--peca-ok);
+}
+
+.ponto-batida.proxima .ponto-batida-rotulo {
+  color: var(--text-primary);
+}
+
+.ponto-batida.proxima .ponto-batida-rotulo::before {
+  background: var(--schmid-dourado);
+  border-color: var(--schmid-dourado);
+}
+
+.ponto-batida-valor {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ponto-batida-status {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.ponto-batida-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Rodapé com saldo protagonista (peça Numero) */
+.ponto-saldo-rodape {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ponto-saldo-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ponto-saldo-rotulo {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ponto-saldo-numero .peca-numero {
+  font-size: clamp(32px, 3.8vw, 44px);
+  line-height: 1.05;
+}
+
+.ponto-saldo-numero.neg {
+  color: var(--error-text);
+}
+
+.ponto-saldo-numero.pos {
+  color: var(--success-text);
+}
+
+.ponto-saldo-contexto {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Indicadores rápidos do gestor */
+.ponto-fatos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ponto-fato dt {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ponto-fato dd {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* Lista rápida da equipe para o editor */
+.ponto-equipe {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ponto-equipe-titulo {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ponto-equipe-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ponto-equipe-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition:
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out);
+}
+
+.ponto-equipe-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-subtle);
+}
+
+.ponto-equipe-btn[aria-pressed='true'] {
+  background: var(--bg-active);
+  border-color: var(--accent-border);
+}
+
+.ponto-equipe-nome {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ponto-equipe-selos {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Seções secundárias */
+.ponto-secoes {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ponto-secao {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ponto-secao-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ponto-secao-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.ponto-secao-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ponto-justificativa {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: normal;
+  max-width: 34ch;
+}
+
+.ponto-espelho-controles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.ponto-espelho-controles .field {
+  min-width: 170px;
+  flex: 0 1 200px;
+}
+
+.ponto-tabela {
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  overflow-x: auto;
+}
+
+.ponto-tabela .data-table {
+  min-width: 620px;
+}
+
+.ponto-vazio {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-surface-subtle);
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.ponto-neg {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.ponto-pos {
+  color: var(--success-text);
+  font-weight: 600;
+}
+
+.ponto-resolvidos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ponto-resolvido {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ponto-resolvido:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.ponto-resolvido-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ponto-regras {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .ponto-seletor {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ponto-quadro,
+  .ponto-secao {
+    padding: 16px;
+  }
+
+  .ponto-btn-bater,
+  .ponto-quadro-topo > .btn {
+    width: 100%;
+  }
+
+  .ponto-equipe-btn {
+    min-height: 44px;
+  }
+
+  .ponto-batidas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ponto-batida + .ponto-batida {
+    border-left: 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .ponto-batida:nth-child(2) {
+    border-top: 0;
+  }
+
+  .ponto-batida:nth-child(even) {
+    border-left: 1px solid var(--border-hairline);
+  }
+
+  .ponto-batida:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .ponto-fatos {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ponto-espelho-controles .field {
+    flex: 1 1 100%;
+  }
+
+  /* Alvos de toque >= 44 px no celular */
+  .ponto-pagina :is(.btn, .input, .select) {
+    min-height: 44px;
+  }
+
+  .ponto-pagina .peca-acoes .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .ponto-espelho-controles .btn {
+    flex: 1 1 auto;
+  }
+
+  /* Tabelas empilhadas sem rolagem lateral no celular */
+  .ponto-tabela {
+    overflow-x: visible;
+  }
+
+  .ponto-tabela .data-table,
+  .ponto-tabela thead,
+  .ponto-tabela tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ponto-tabela thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ponto-tabela tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 14px;
+  }
+
+  .ponto-tabela tbody td,
+  .ponto-tabela tbody td.num-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .ponto-tabela tbody td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .ponto-tabela tbody td.ponto-cel-topo {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: 700;
+  }
+
+  .ponto-tabela tbody td.ponto-cel-larga {
+    grid-column: 1 / -1;
+  }
+
+  .ponto-tabela tbody td.ponto-cel-acoes {
+    grid-column: 1 / -1;
+    padding-top: 4px;
+  }
+
+  .ponto-tabela tbody td.ponto-cel-acoes .btn {
+    width: 100%;
+  }
+
+  .ponto-tabela tbody td:empty {
+    display: none;
+  }
+}
