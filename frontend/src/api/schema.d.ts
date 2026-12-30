@@ -6605,6 +6605,7 @@ export interface components {
             dados_de?: string | null;
             /** Dados Ate */
             dados_ate?: string | null;
+            segunda_fonte?: components["schemas"]["ResumoSegundaFonte"];
             /**
              * Nao Enviado Metas
              * @default false
@@ -6612,6 +6613,8 @@ export interface components {
             nao_enviado_metas: boolean;
             /** Acao */
             acao?: ("atualizar_metas" | "ler_portal") | null;
+            /** Diferencas */
+            diferencas: components["schemas"]["Diferenca"][];
             /** Corretoras */
             corretoras: components["schemas"]["CorretoraConferencia"][] | null;
             /** Corretoras Batem */
@@ -6728,6 +6731,30 @@ export interface components {
             confianca: number;
             /** @description Campo ou botão que o robô provavelmente procurava. Uma pessoa confere */
             elemento_provavel?: components["schemas"]["ElementoProvavel"] | null;
+        };
+        /** Diferenca */
+        Diferenca: {
+            /**
+             * Tipo
+             * @enum {string}
+             */
+            tipo: "mes" | "dia" | "corretora" | "apolice";
+            /** Dia */
+            dia?: string | null;
+            /** Corretora */
+            corretora?: string | null;
+            /** Medida */
+            medida: string;
+            /** Crm */
+            crm?: number | null;
+            /** Segunda Fonte */
+            segunda_fonte?: number | null;
+            /** Diferenca */
+            diferenca?: number | null;
+            /** Motivo */
+            motivo: string;
+            /** Quantidade */
+            quantidade?: number | null;
         };
         /** Disparo */
         Disparo: {
@@ -8943,7 +8970,7 @@ export interface components {
              */
             situacao: "confere" | "diverge" | "parcial" | "sem_prova";
             /** Motivo */
-            motivo?: ("diferente" | "linhas_fora_do_indicador" | "linhas_fora_sem_explicacao" | "relatorio_ausente" | "relatorio_excluido" | "relatorio_alterado" | "relatorio_ilegivel" | "relatorio_de_outro_periodo" | "indicador_fora_dos_relatorios") | null;
+            motivo?: ("diferente" | "linhas_fora_do_indicador" | "linhas_fora_sem_explicacao" | "relatorio_ausente" | "relatorio_excluido" | "relatorio_alterado" | "relatorio_ilegivel" | "relatorio_de_outro_periodo" | "indicador_fora_dos_relatorios" | "sem_segunda_fonte") | null;
             /** Publicado */
             publicado: string;
             /** Refeito */
@@ -9083,13 +9110,15 @@ export interface components {
             periodo_fim: string;
             /** Fechado */
             fechado: boolean;
-            /**
-             * Coletado Em
-             * Format: date-time
-             */
-            coletado_em: string;
+            /** Coletado Em */
+            coletado_em: string | null;
             /** Medidas */
             medidas: components["schemas"]["MedidaConferida"][];
+            /**
+             * Previa Nao Confere
+             * @default false
+             */
+            previa_nao_confere: boolean;
         };
         /** MesCorretoraJustos */
         MesCorretoraJustos: {
@@ -11207,6 +11236,39 @@ export interface components {
                 [key: string]: components["schemas"]["Canario"];
             };
         };
+        /** ResumoSegundaFonte */
+        ResumoSegundaFonte: {
+            /** Nome */
+            nome?: string | null;
+            /**
+             * Situacao
+             * @default sem_prova
+             * @enum {string}
+             */
+            situacao: "confere" | "explicada" | "sem_explicacao" | "sem_prova";
+            /**
+             * Motivo
+             * @default segunda_fonte_ausente
+             */
+            motivo: string | null;
+            /** Lida Em */
+            lida_em?: string | null;
+            /**
+             * Itens
+             * @default 0
+             */
+            itens: number;
+            /**
+             * Sem Explicacao
+             * @default 0
+             */
+            sem_explicacao: number;
+            /**
+             * Precisao Reais
+             * @default false
+             */
+            precisao_reais: boolean;
+        };
         /** RitmoLinha */
         RitmoLinha: {
             /**
@@ -11453,6 +11515,7 @@ export interface components {
             dados_de?: string | null;
             /** Dados Ate */
             dados_ate?: string | null;
+            segunda_fonte?: components["schemas"]["ResumoSegundaFonte"];
             /**
              * Nao Enviado Metas
              * @default false
@@ -11470,8 +11533,16 @@ export interface components {
             seguradora: "justos" | "bradesco" | "youse";
             /** Dados Ate */
             dados_ate?: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "bate" | "nao_bate" | "falta_conferir" | "fora";
+            /** Motivo */
+            motivo?: string | null;
             /** Medidas */
             medidas: components["schemas"]["MedidaFechamento"][];
+            segunda_fonte: components["schemas"]["ResumoSegundaFonte"];
             marca?: components["schemas"]["MarcaFechamento"] | null;
             /** Versao */
             versao: string;

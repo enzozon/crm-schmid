@@ -7,14 +7,14 @@ O que não se sabe sai nulo, com motivo.
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -27,16 +27,25 @@ from app.producao.coletas import GestorDep, pedir_coleta
 from app.producao.consultas import SEM_VINCULO
 from app.producao.fechamento import (
     ACUMULADO_BRADESCO,
+    POSICAO_JUSTOS,
+    QUANTIDADES,
     InternoDep,
     Mes,
     _bradesco,
     _editor,
     _justos,
+    _ler_segunda,
     _Linha,
     _valor,
     _youse,
 )
 from app.producao.schemas import ColetaBradesco
+from app.producao.segunda_fonte import (
+    Diferenca,
+    ItemSegundaFonte,
+    ResumoSegundaFonte,
+    detalhar_itens,
+)
 from app.robos.avisos import manutencao_bradesco
 
 router = APIRouter(prefix="/conferencia")
@@ -62,6 +71,8 @@ class SeguradoraConferencia(BaseModel):
     motivo: str | None = None
     dados_de: datetime | None = None
     dados_ate: date | None = None  # último dia que a leitura do mês cobre
+    segunda_fonte: ResumoSegundaFonte = Field(default_factory=ResumoSegundaFonte)
+    _itens_segunda_fonte: list[ItemSegundaFonte] = PrivateAttr(default_factory=list)
     nao_enviado_metas: bool = False
     acao: Literal["atualizar_metas", "ler_portal"] | None = None
 
@@ -85,6 +96,7 @@ class CorretoraConferencia(BaseModel):
 
 
 class DetalheConferencia(SeguradoraConferencia):
+    diferencas: list[Diferenca]
     corretoras: list[CorretoraConferencia] | None
     corretoras_batem: int | None = None
     motivo_sem_corretoras: str | None = None
@@ -124,25 +136,11 @@ class _Leitura:
     dados_ate: date | None
     completo: bool
     vai_para_metas: bool = True
+    base: str | None = None
 
 
 def _proximo_mes(mes: date) -> date:
     return (mes + timedelta(days=32)).replace(day=1)
-
-
-# A posição vigente do mês, que é o que o CRM mostra: a do titular publicado, ou a mais nova.
-POSICAO_JUSTOS = """
-SELECT i.id, i.fim, CAST(i.gerado_em AT TIME ZONE 'America/Sao_Paulo' AS date) AS lida, m.mes
-  FROM justos_renda_importacoes i
- CROSS JOIN LATERAL jsonb_array_elements(i.payload->'months') AS m(mes)
- WHERE i.tenant_id = :t AND i.ativa AND CAST(m.mes->>'month' AS date) = :m
- ORDER BY i.usuario_id = (
-          SELECT o.usuario_id FROM justos_renda_competencias c
-            JOIN justos_renda_importacoes o ON (o.tenant_id, o.id) = (c.tenant_id, c.importacao_id)
-           WHERE c.tenant_id = :t AND c.competencia = :m) DESC NULLS LAST,
-          i.gerado_em DESC, i.id
- LIMIT 1
-"""
 
 
 def _medidas_justos(m: dict[str, Any]) -> dict[str, int]:
@@ -156,8 +154,16 @@ def _medidas_justos(m: dict[str, Any]) -> dict[str, int]:
     }
 
 
-def _ler_justos(db: Session, tenant: UUID, mes: date, editor: bool) -> _Leitura:
-    linhas = [li for li in _justos(db, tenant, mes, editor) if li.medida != "comissao"]
+def _ler_justos(
+    db: Session,
+    tenant: UUID,
+    mes: date,
+    editor: bool,
+    linhas: list[_Linha] | None = None,
+) -> _Leitura:
+    if linhas is None:
+        linhas = _justos(db, tenant, mes, editor)
+    linhas = [replace(li) for li in linhas if li.medida != "comissao"]
     posicao = db.execute(text(POSICAO_JUSTOS), {"t": tenant, "m": mes}).first()
     valores = _medidas_justos(posicao.mes) if posicao else {}
     for li in linhas:
@@ -181,12 +187,12 @@ def _ler_justos(db: Session, tenant: UUID, mes: date, editor: bool) -> _Leitura:
         ate,
         # A leitura feita no próprio último dia ainda não viu o dia inteiro.
         posicao is None or min(posicao.lida, posicao.fim + timedelta(1)) >= _proximo_mes(mes),
+        base=str(posicao.id) if posicao else None,
     )
 
 
-def _ler_bradesco(db: Session, usuario: UsuarioAtual, mes: date, editor: bool) -> _Leitura:
-    todas, ate = _bradesco(db, usuario, mes, editor)
-    linhas = [li for li in todas if (li.medida, li.periodo) == ("producao", "mes")]
+def _leitura_bradesco(todas: list[_Linha], ate: date | None, mes: date) -> _Leitura:
+    linhas = [replace(li) for li in todas if (li.medida, li.periodo) == ("producao", "mes")]
     segmentos = [li for li in linhas if li.produto in bradesco_conferencia.SEGMENTOS]
     total = next((li for li in linhas if li.produto == "total"), None)
     if total is None:
@@ -197,18 +203,25 @@ def _ler_bradesco(db: Session, usuario: UsuarioAtual, mes: date, editor: bool) -
     total.sem_metas = next((li.sem_metas for li in segmentos if li.sem_metas), None)
     # Terminou sem corte no último dia útil: o acumulado que existe não é o do mês inteiro.
     seguinte = proxima_visita(ate, 1)
-    return _Leitura(linhas, total, ate, seguinte is None or seguinte >= _proximo_mes(mes))
-
-
-def _ler_youse(db: Session, usuario: UsuarioAtual, mes: date) -> _Leitura:
-    linhas, ate = _youse(db, usuario, mes)
     return _Leitura(
         linhas,
-        # Líquido, sem o IOF, como nas outras seguradoras; sem arquivo vem só a linha do aviso.
-        next((li for li in linhas if li.medida == "premio_liquido"), linhas[0]),
+        total,
+        ate,
+        seguinte is None or seguinte >= _proximo_mes(mes),
+        base=str(total.posicao) if total.posicao else None,
+    )
+
+
+def _leitura_youse(linhas: list[_Linha], ate: date | None, mes: date) -> _Leitura:
+    # Líquido, sem o IOF, como nas outras seguradoras; sem arquivo vem só a linha do aviso.
+    total = next((li for li in linhas if li.medida == "premio_liquido"), linhas[0])
+    return _Leitura(
+        linhas,
+        total,
         ate,
         ate is None or ate + timedelta(1) >= _proximo_mes(mes),
         vai_para_metas=False,
+        base=str(total.posicao) if total.posicao else None,
     )
 
 
@@ -267,6 +280,7 @@ def _resumir(codigo: str, nome: str, mes: date, lido: _Leitura) -> SeguradoraCon
 FALTA_PROVA = {
     "sem_dado": "O CRM não tem valor deste mês.",
     "mes_incompleto": "A leitura não cobre o mês inteiro.",
+    "periodo_incompleto": "A segunda fonte não cobre todo o período.",
     "sem_conferencia": "O mês ainda não foi conferido com o portal.",
     "conferencia_antiga": "Houve coleta depois da última conferência.",
     "so_o_crm_prova": "Só o CRM tem parte do valor; o arquivo não a confirma.",
@@ -414,23 +428,80 @@ def _titular(db: Session, usuario: UsuarioAtual) -> bool:
     )
 
 
+def _aplicar_segunda(
+    item: SeguradoraConferencia,
+    lido: _Leitura,
+    resumo: ResumoSegundaFonte,
+    itens: list[ItemSegundaFonte],
+) -> None:
+    atuais = {
+        li.medida: int(li.crm if li.medida in QUANTIDADES else li.crm.scaleb(2))
+        for li in lido.linhas
+        if li.crm is not None and li.produto in (None, "total")
+    }
+    totais = [i for i in itens if i.item_tipo == "mes"]
+    if any(i.medida in atuais and i.valor_crm != atuais[i.medida] for i in totais):
+        resumo.situacao, resumo.motivo = "sem_prova", "conferencia_antiga"
+        resumo.sem_explicacao, resumo.precisao_reais = 0, False
+        itens = []
+    item.segunda_fonte = resumo
+    item._itens_segunda_fonte = itens
+    if item.estado == "fora" or (item.estado == "nao_bate" and item.onde == "crm"):
+        return
+    if resumo.situacao == "sem_explicacao":
+        item.estado, item.onde = "nao_bate", "crm"
+        item.motivo, item.falta = resumo.motivo, None
+        total = next(
+            (i for i in totais if i.medida == lido.cabeca.medida),
+            None,
+        )
+        item.portal = _valor(total.valor_fonte, total.medida) if total else None
+        if item.portal is not None and item.crm is not None:
+            crm = _valor(total.valor_crm, total.medida) if total else None
+            if total is not None and crm is not None:
+                # Em reais inteiros (regra 6), o total confere mesmo com centavos diferentes.
+                if total.situacao == "confere" or item.portal == crm:
+                    item.motivo = "itens_se_compensam"
+                else:
+                    item.falta = item.portal - crm
+                    item.valor = item.portal
+    elif resumo.situacao == "sem_prova" and item.estado != "nao_bate":
+        if item.estado == "bate" or resumo.motivo in (
+            "corte_diferente",
+            "conferencia_antiga",
+            "periodo_incompleto",
+        ):
+            item.estado, item.motivo = "falta_conferir", resumo.motivo
+
+
 def _montar(
     db: Session, usuario: UsuarioAtual, mes: date, so: str | None = None
 ) -> list[SeguradoraConferencia]:
     """As seguradoras que a pessoa pode ver, ou só a pedida."""
     editor, gestor = _editor(db), usuario.papel == "gestor"
     saida = []
+
+    def aplicar(item: SeguradoraConferencia, lido: _Leitura) -> None:
+        resumo, itens = _ler_segunda(
+            db, usuario.tenant_id, item.seguradora, mes, lido.linhas, lido.dados_ate, lido.base
+        )
+        _aplicar_segunda(item, lido, resumo, itens)
+
     if so in (None, "justos") and (editor or _titular(db, usuario)):
-        item = _resumir("justos", "Justos", mes, _ler_justos(db, usuario.tenant_id, mes, editor))
+        lido = _ler_justos(db, usuario.tenant_id, mes, editor)
+        item = _resumir("justos", "Justos", mes, lido)
         if editor and (item.nao_enviado_metas or item.onde == "metas"):
             try:
                 _previa(contexto(db), mes)
                 item.acao = "atualizar_metas"
             except HTTPException:
                 pass  # a publicação recusaria: sem botão
+        aplicar(item, lido)
         saida.append(item)
     if so in (None, "bradesco") and gestor:
-        item = _resumir("bradesco", "Bradesco", mes, _ler_bradesco(db, usuario, mes, editor))
+        lido = _leitura_bradesco(*_bradesco(db, usuario, mes, editor), mes)
+        item = _resumir("bradesco", "Bradesco", mes, lido)
+        aplicar(item, lido)
         # A coleta lê a posição de hoje: só ajuda o mês corrente.
         ajuda = item.onde == "crm" or item.motivo == "sem_dado"
         if (
@@ -442,7 +513,10 @@ def _montar(
             item.acao = "ler_portal"
         saida.append(item)
     if so in (None, "youse") and gestor:
-        saida.append(_resumir("youse", "Youse", mes, _ler_youse(db, usuario, mes)))
+        lido = _leitura_youse(*_youse(db, usuario, mes), mes)
+        item = _resumir("youse", "Youse", mes, lido)
+        aplicar(item, lido)
+        saida.append(item)
     if so not in CONFERIDAS and (editor or gestor):
         p = {"t": usuario.tenant_id, "m": mes, "fim": _proximo_mes(mes)}
         saida += [
@@ -569,6 +643,7 @@ def detalhar(seguradora: str, db: DbDep, usuario: InternoDep, mes: Mes) -> Detal
     corretoras, batem, motivo = _corretoras(db, usuario.tenant_id, mes, item)
     return DetalheConferencia(
         **dict(item),
+        diferencas=detalhar_itens(item._itens_segunda_fonte),
         corretoras=corretoras,
         corretoras_batem=batem,
         motivo_sem_corretoras=motivo,

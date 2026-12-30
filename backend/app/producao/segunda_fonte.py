@@ -1,0 +1,207 @@
+"""Grava e resume a leitura independente de um mês."""
+
+import json
+from calendar import monthrange
+from collections.abc import Sequence
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+Situacao = Literal["confere", "explicada", "sem_explicacao", "sem_prova"]
+TipoItem = Literal["mes", "dia", "corretora", "apolice"]
+
+COBERTURA = {
+    "bradesco": ("corretora", {"producao", "itens"}),
+    "justos": ("apolice", {"liquida", "emissoes"}),
+    "youse": (
+        "dia",
+        {
+            "vendas_realizadas",
+            "premio_emitido",
+            "premio_liquido",
+            "vendas_novas",
+            "renovacoes",
+            "cancelamentos_qtd",
+            "cancelamento_valor",
+        },
+    ),
+}
+
+
+class ItemSegundaFonte(BaseModel):
+    item_tipo: TipoItem
+    item: str
+    medida: str
+    dia: date | None = None
+    valor_crm: int | None = None
+    valor_fonte: int | None = None
+    situacao: Situacao
+    motivo: str | None = None
+    precisao_reais: bool = False
+    ambigua_no_pdf: bool = False
+    fonte_tem_centavos: bool = False
+
+
+class ResumoSegundaFonte(BaseModel):
+    nome: str | None = None
+    situacao: Situacao = "sem_prova"
+    motivo: str | None = "segunda_fonte_ausente"
+    lida_em: datetime | None = None
+    itens: int = 0
+    sem_explicacao: int = 0
+    precisao_reais: bool = False
+
+
+def gravar(
+    db: Session,
+    *,
+    tenant: UUID,
+    seguradora: str,
+    fonte: str,
+    mes: date,
+    corte: date,
+    base: str,
+    lida_em: datetime,
+    itens: Sequence[ItemSegundaFonte],
+) -> None:
+    """Substitui a leitura na transação do chamador."""
+    # Savepoint: a recusa do banco não pode abortar a coleta que chamou.
+    with db.begin_nested():
+        db.execute(
+            text(
+                "SELECT trocar_conferencia_segunda_fonte("
+                ":tenant, :seguradora, :fonte, :mes, :corte, :base, :lida_em,"
+                " CAST(:itens AS jsonb))"
+            ),
+            {
+                "tenant": tenant,
+                "seguradora": seguradora,
+                "fonte": fonte,
+                "mes": mes,
+                "corte": corte,
+                "base": base,
+                "lida_em": lida_em,
+                "itens": json.dumps([i.model_dump(mode="json") for i in itens]),
+            },
+        )
+
+
+def _cobre_periodo(
+    seguradora: str, mes: date, corte: date | None, itens: list[ItemSegundaFonte]
+) -> bool:
+    nivel, medidas = COBERTURA[seguradora]
+    totais = {i.medida for i in itens if i.item_tipo == "mes"}
+    if not medidas <= totais:
+        return False
+    if nivel != "dia":
+        return any(i.item_tipo == nivel for i in itens)
+    if corte is None or corte < mes:
+        return False
+    por_dia: dict[str, set[str]] = {}
+    for item in itens:
+        if item.item_tipo == "dia":
+            por_dia.setdefault(item.item, set()).add(item.medida)
+    ultimo = min(corte, mes.replace(day=monthrange(mes.year, mes.month)[1]))
+    return all(
+        medidas <= por_dia.get(mes.replace(day=dia).isoformat(), set())
+        for dia in range(1, ultimo.day + 1)
+    )
+
+
+def ler(
+    db: Session,
+    tenant: UUID,
+    seguradora: str,
+    mes: date,
+    *,
+    base: str | None,
+    corte: date | None,
+    sem_prova: str | None = None,
+) -> tuple[ResumoSegundaFonte, list[ItemSegundaFonte]]:
+    rows = (
+        db.execute(
+            text(
+                "SELECT * FROM conferencia_segunda_fonte"
+                " WHERE tenant_id = :t AND seguradora = :s AND mes = :m"
+                " ORDER BY item_tipo, item, medida, fonte"
+            ),
+            {"t": tenant, "s": seguradora, "m": mes},
+        )
+        .mappings()
+        .all()
+    )
+    if not rows:
+        return ResumoSegundaFonte(motivo=sem_prova or "segunda_fonte_ausente"), []
+    resumo = ResumoSegundaFonte(nome=rows[0]["fonte"], lida_em=rows[0]["lida_em"], itens=len(rows))
+    if any(row["corte"] != corte for row in rows):
+        resumo.motivo = "corte_diferente"
+        return resumo, []
+    if any(row["base"] != base for row in rows):
+        resumo.motivo = "conferencia_antiga"
+        return resumo, []
+
+    itens = [ItemSegundaFonte.model_validate(row) for row in rows]
+    resumo.precisao_reais = any(i.precisao_reais for i in itens)
+    resumo.sem_explicacao = sum(i.situacao == "sem_explicacao" for i in itens)
+    for situacao in ("sem_explicacao", "sem_prova"):
+        item = next((i for i in itens if i.situacao == situacao), None)
+        if item:
+            resumo.situacao, resumo.motivo = item.situacao, item.motivo
+            break
+    else:
+        explicada = next((i for i in itens if i.situacao == "explicada"), None)
+        resumo.situacao = "confere" if not explicada else "explicada"
+        resumo.motivo = explicada.motivo if explicada else None
+
+    if resumo.situacao != "sem_explicacao":
+        if not _cobre_periodo(seguradora, mes, corte, itens):
+            resumo.situacao, resumo.motivo = "sem_prova", "periodo_incompleto"
+        elif sem_prova:
+            resumo.situacao, resumo.motivo = "sem_prova", sem_prova
+    return resumo, itens
+
+
+class Diferenca(BaseModel):
+    tipo: TipoItem
+    dia: date | None = None
+    corretora: str | None = None
+    medida: str
+    crm: int | None = None
+    segunda_fonte: int | None = None
+    diferenca: int | None = None
+    motivo: str
+    quantidade: int | None = None
+
+
+def detalhar_itens(itens: list[ItemSegundaFonte]) -> list[Diferenca]:
+    saida: list[Diferenca] = []
+    apolices: dict[tuple[date | None, str, str], int] = {}
+    for item in itens:
+        if item.motivo is None:
+            continue
+        if item.item_tipo == "apolice":
+            chave = (item.dia, item.medida, item.motivo)
+            apolices[chave] = apolices.get(chave, 0) + 1
+            continue
+        crm, fonte = item.valor_crm, item.valor_fonte
+        saida.append(
+            Diferenca(
+                tipo=item.item_tipo,
+                dia=date.fromisoformat(item.item) if item.item_tipo == "dia" else None,
+                corretora=item.item if item.item_tipo == "corretora" else None,
+                medida=item.medida,
+                crm=crm,
+                segunda_fonte=fonte,
+                diferenca=fonte - crm if fonte is not None and crm is not None else None,
+                motivo=item.motivo,
+            )
+        )
+    saida.extend(
+        Diferenca(tipo="apolice", dia=dia, medida=medida, motivo=motivo, quantidade=quantidade)
+        for (dia, medida, motivo), quantidade in apolices.items()
+    )
+    return saida

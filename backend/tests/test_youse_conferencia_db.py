@@ -348,3 +348,47 @@ def test_api_isolamento_entre_tenants(time_a: Time, time_b: Time) -> None:
     importar(time_a.cliente("gestor"), pacote(mes(NOV)))
     assert consultar(time_b.cliente("gestor")) == []
     assert len(consultar(time_a.cliente("gestor"))) == 1
+
+
+def test_previa_mais_nova_sinaliza_o_ativo_sem_mudar_seu_valor(time_a: Time) -> None:
+    gestor = time_a.cliente("editor")
+
+    def importar(idade: int, *, confere: bool) -> None:
+        resposta = gestor.post(
+            "/producao/youse/coletas",
+            files={"arquivo": ("youse.zip", pacote(mes(NOV, confere=confere), idade=idade))},
+        )
+        assert resposta.status_code == 200, resposta.text
+
+    def ler() -> tuple[dict[str, Any], dict[str, Any]]:
+        params = {"mes": str(NOV)}
+        return tuple(
+            next(
+                s
+                for s in gestor.get(rota, params=params).json()["seguradoras"]
+                if s["seguradora"] == "youse"
+            )
+            for rota in ("/producao/conferencia", "/producao/fechamento")
+        )
+
+    importar(60, confere=True)
+    importar(90, confere=False)
+    antes, fechamento = ler()
+    assert antes["estado"] != "nao_bate"
+    marca = gestor.post(
+        "/producao/fechamento/marcas",
+        json={"mes": str(NOV), "seguradora": "youse", "versao": fechamento["versao"]},
+    )
+    assert marca.status_code == 200, marca.text
+
+    importar(30, confere=False)
+    depois, fechamento = ler()
+    assert (depois["estado"], depois["motivo"]) == ("nao_bate", "previa_nao_confere")
+    assert depois["crm"] == antes["crm"]
+    assert fechamento["segunda_fonte"]["motivo"] == "previa_nao_confere"
+    assert fechamento["marca"]["mudou"] is True
+    marca = gestor.post(
+        "/producao/fechamento/marcas",
+        json={"mes": str(NOV), "seguradora": "youse", "versao": fechamento["versao"]},
+    )
+    assert marca.status_code == 409

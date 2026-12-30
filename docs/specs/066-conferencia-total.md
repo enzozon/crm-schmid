@@ -218,6 +218,9 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
   - Contra os CSV guardados, os 31 dias iguais em vendas novas, prêmio emitido, prêmio líquido e quantidade de vendas; cancelamentos, 30 iguais e 1 dia em que o portal conta menos que o CSV. A soma dos dias deu igual ao indicador do mês em vendas novas, prêmio líquido, quantidade de vendas e nos dois de cancelamento.
 - **Justos:** o que é `amount_paid_cents`? A data de início casa com a da emissão? Alguma consulta ou documento da apólice traz o prêmio contratado?
 - **Bradesco:** de onde sai o PDF, o robô consegue baixá-lo e o portal guarda os meses fechados?
+  - **Respondido em 29/12/2026:** nenhum dos 13 itens de "Relatórios Gerenciais BARE" é um PDF para baixar. O PDF que já temos foi gerado pelo MicroStrategy, não pelo Power BI, então vem mesmo de outro sistema. A origem provável é o item "Piloto MicroStrategy - Painel Assessorias", não confirmada: ele não abriu na sessão do robô.
+  - **Baixar pelo robô:** não tem. **Meses fechados:** não tem; o "Mapa de Produção" do Power BI só mostra o mês corrente, sem filtro de mês. O "Resultado Comercial" traz prêmio ganho e sinistro, que não é produção emitida e não serve de prova.
+  - **Consequência:** a parte 3 segue só com o PDF carregado à mão. Mês sem PDF fica em `falta_conferir`.
 - **Aceite:** respostas escritas aqui, sem valor real. O que não se confirmar vira "não tem".
 - **Arquivos:** esta spec; script descartável fora do repositório.
 
@@ -227,7 +230,7 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
 
 ### Parte 3 — Bradesco: PDF × BI
 - **Aceite:** PDF carregado compara sem publicar e sem mudar a Produção; 1 real ou 1 item alterado em uma corretora aparece nela; duas alterações que se anulam dão `itens_se_compensam`; corte diferente não compara; nova coleta do BI compara de novo.
-- **Arquivos:** `backend/app/producao/segunda_fonte_bradesco.py` (novo), `producao/importacoes.py`, `backend/app/cli.py`, testes. Se a sonda aprovar o download, ele é uma parte à parte, em `deploy/local/bradesco_coletar.py` e `bradesco.sh`.
+- **Arquivos:** `backend/app/producao/segunda_fonte_bradesco.py` (novo), `producao/importacoes.py`, `backend/app/cli.py`, testes. O download automático fica fora: a sonda não achou de onde baixar o PDF.
 
 ### Parte 4 — Justos: extrato × lista
 - **Aceite:** apólice só no extrato e apólice só na lista aparecem, de qualquer tipo e situação; lista não lida dá `falta_conferir`; falha na comparação não derruba a coleta nem muda publicação ou fechamento; prêmio sem segunda fonte nunca sai `bate`; nenhum identificador em claro no banco ou no log.
@@ -258,7 +261,7 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
 - Ezze, Suhai, MAPFRE e Zurich (mesma tabela e regras, em spec própria); corrigir valor, mês fechado ou Metas; tela nova; motivo digitado à mão; login ou horário novo nos portais.
 
 ## Respostas do Enzo (2026-12-29)
-1. **PDF do Bradesco:** sai de "Relatórios Gerenciais BARE" (`painel-do-usuario/assessorias/relatorios-gerenciais-bare`), página que o robô já abre. O relatório geral sai de "Consulta Expressa Assessoria", que continua sem servir de prova (regra 2). A parte 1 confirma se o robô baixa o PDF e se há o de cada mês fechado de 2026.
+1. **PDF do Bradesco:** sai de "Relatórios Gerenciais BARE" (`painel-do-usuario/assessorias/relatorios-gerenciais-bare`), página que o robô já abre. O relatório geral sai de "Consulta Expressa Assessoria", que continua sem servir de prova (regra 2). A parte 1 não achou o PDF nessa página (ver a resposta da sonda); falta ele mostrar onde clica.
 2. **Justos em "falta conferir"** enquanto o prêmio não tiver segunda fonte: sim.
 3. **Relatório mensal por apólice da Justos e da Youse:** ele vai verificar; voltar ao assunto em 04/01/2027.
 4. **Diferença explicada da Youse** conta como conferida, com a explicação à vista: sim.

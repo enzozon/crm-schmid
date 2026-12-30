@@ -5,6 +5,7 @@ Sem navegador e com o papel crm_owner: pega a trava do Chrome dos robôs, chama 
 nome de um gestor. A saída e o estado levam só códigos, meses e situações.
 """
 
+import calendar
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ import re
 import signal
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from time import monotonic
@@ -32,6 +33,7 @@ from app.cadastros.leitura_gravador import avisar_login_unico
 from app.cadastros.listas import FalhaLista
 from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.db import sqlalchemy_url
+from app.producao import segunda_fonte_youse
 from app.producao.revincular import abrir_sessao, fechar_sessao
 from app.producao.youse import MAX_PACOTE, _abrir, importar_pacote
 from app.producao.youse_coletor import PASTA, PRAZO_S
@@ -81,6 +83,15 @@ def _inicio_janela(ref: date) -> date:
     return date(total // 12, total % 12 + 1, 1)
 
 
+def _inicio_janela_dias(ref: date) -> date:
+    """Limite diário estimado pela janela móvel de seis meses (spec 059)."""
+    hoje = ref + timedelta(days=1)
+    total = hoje.year * 12 + hoje.month - 1 - MESES_NO_PORTAL
+    ano, mes_idx = divmod(total, 12)
+    mes = mes_idx + 1
+    return date(ano, mes, min(hoje.day, calendar.monthrange(ano, mes)[1]))
+
+
 def meses_a_pedir(ref: date, fechados: set[date]) -> list[str]:
     """Anterior e corrente sempre; depois os antigos que faltam, do que sai primeiro do portal."""
     principais = [m[0] for m in meses_da_rodada(ref)]
@@ -120,13 +131,80 @@ def _regras_mes(mes: MesYouse, do_arquivo: set[date]) -> list[str]:
     return regras
 
 
+def _dias_a_pedir_conn(
+    conn: Connection,
+    tenant: UUID,
+    ref: date,
+    *,
+    so_dias: bool,
+    meses_pedidos: Sequence[str] = (),
+) -> list[str]:
+    inicio = _inicio_janela_dias(ref)
+    primeiro_mes = inicio.replace(day=1)
+    do_arquivo = _do_arquivo(conn, tenant)
+    meses_guardados = conn.execute(
+        text(
+            "SELECT competencia, max(periodo_fim) FILTER (WHERE situacao = 'ativo') AS corte"
+            " FROM producao_youse_mensal WHERE tenant_id = :t AND situacao IN ('ativo', 'previa')"
+            " AND competencia >= :ini AND competencia <= :fim GROUP BY competencia"
+        ),
+        {"t": tenant, "ini": primeiro_mes, "fim": ref.replace(day=1)},
+    ).all()
+    cortes = {r.competencia: r.corte for r in meses_guardados}
+    limite_por_mes: dict[date, date] = {
+        comp: min(corte, ref)
+        for comp, corte in cortes.items()
+        if corte is not None and comp not in do_arquivo
+    }
+    if not so_dias:
+        for mes_str in meses_pedidos:
+            comp = date.fromisoformat(f"{mes_str}-01")
+            if comp in do_arquivo or not primeiro_mes <= comp <= ref:
+                continue
+            if comp in cortes and cortes[comp] is None:
+                continue  # só prévia: os dias seriam descartados
+            # O pacote desta rodada ainda pode publicar o mês ou levar o corte até ontem.
+            limite_por_mes[comp] = min(
+                comp.replace(day=calendar.monthrange(comp.year, comp.month)[1]), ref
+            )
+    if not limite_por_mes:
+        return []
+    try:
+        with conn.begin_nested(), Session(bind=conn) as db:
+            faltam = segunda_fonte_youse.dias_faltantes(
+                db, tenant, limite_por_mes, incluir_divergentes=not so_dias, desde=inicio
+            )
+            return [d.isoformat() for d in faltam]
+    except Exception as erro:  # noqa: BLE001 — regra 12: os meses seguem; só o tipo no log
+        log.warning("dias da Youse não calculados (%s)", type(erro).__name__)
+        return []
+
+
+def _dias_a_pedir(
+    engine: Engine,
+    tenant: UUID,
+    ref: date,
+    *,
+    so_dias: bool,
+    meses_pedidos: Sequence[str] = (),
+) -> list[str]:
+    with engine.begin() as conn:
+        return _dias_a_pedir_conn(conn, tenant, ref, so_dias=so_dias, meses_pedidos=meses_pedidos)
+
+
 # --- coletor ---
 
 
-def _chamar(meses: list[str], pode_entrar: bool) -> dict[str, Any]:
+def _chamar(meses: list[str], pode_entrar: bool, dias: list[str] | None = None) -> dict[str, Any]:
     ambiente = {k: os.environ[k] for k in AMBIENTE if k in os.environ}
     ambiente["APP_ENV"] = get_settings().app_env
-    comando = [*COMANDO, "--meses", ",".join(meses), *(["--pode-entrar"] if pode_entrar else [])]
+    comando = [*COMANDO]
+    if meses:
+        comando.extend(["--meses", ",".join(meses)])
+    if dias:
+        comando.extend(["--dias", ",".join(dias)])
+    if pode_entrar:
+        comando.append("--pode-entrar")
     limite = monotonic() + PRAZO_COLETOR_S
     with codigo_email.AtendenteCodigo("youse" if pode_entrar else None, limite) as atendente:
         try:
@@ -174,35 +252,69 @@ def _encerrar(processo: subprocess.Popen[bytes]) -> None:
             signal.signal(sinal, tratador)
 
 
-def _coletar(engine: Engine, tenant: UUID, meses: list[str]) -> tuple[bytes, dict[str, str]]:
-    """(pacote, meses antigos perdidos). Quem chama segura a trava do Chrome."""
-    antes = set(PASTA.glob("*.zip"))
-    resposta = _chamar(meses, pode_entrar=False)
-    if resposta.get("codigo") == "login_necessario":
+def _coletar(
+    engine: Engine,
+    tenant: UUID,
+    meses: list[str],
+    dias: list[str] | None = None,
+) -> tuple[bytes | None, dict[str, str], dict[date, dict[str, str]], dict[str, str]]:
+    """(pacote, meses antigos perdidos, dias lidos, dias perdidos). Quem chama segura a trava."""
+    antes_zip = set(PASTA.glob("*.zip"))
+    antes_dias = set(PASTA.glob("dias-*.json"))
+    resposta = _chamar(meses, pode_entrar=False, dias=dias)
+    if resposta.get("codigo") == "login_necessario" and meses:  # só os dias: sem login a mais
         listas._reservar_login(engine, tenant, "youse")
-        resposta = _chamar(meses, pode_entrar=True)
+        resposta = _chamar(meses, pode_entrar=True, dias=dias)
     if resposta.get("codigo") != "ok":
         raise FalhaGravador(_codigo(resposta.get("codigo")))
-    novos = set(PASTA.glob("*.zip")) - antes
-    if len(novos) != 1:
-        raise FalhaGravador("pacote_ausente")
-    try:
-        with novos.pop().open("rb") as arquivo:
-            dados = arquivo.read(MAX_PACOTE + 1)
-    except OSError:
-        raise FalhaGravador("pacote_ausente") from None
+    dados: bytes | None = None
+    if meses:
+        novos = set(PASTA.glob("*.zip")) - antes_zip
+        if len(novos) != 1:
+            raise FalhaGravador("pacote_ausente")
+        try:
+            with novos.pop().open("rb") as arquivo:
+                dados = arquivo.read(MAX_PACOTE + 1)
+        except OSError:
+            raise FalhaGravador("pacote_ausente") from None
+
+    dias_lidos: dict[date, dict[str, str]] = {}
+    novos_dias = set(PASTA.glob("dias-*.json")) - antes_dias
+    if resposta.get("dias"):
+        try:
+            if len(novos_dias) != 1:
+                raise ValueError
+            bruto = json.loads(novos_dias.pop().read_text())
+            if not isinstance(bruto, dict):
+                raise ValueError
+            dias_lidos = {date.fromisoformat(k): v for k, v in bruto.items()}
+        except (OSError, ValueError):
+            if not meses:
+                raise FalhaGravador("pacote_ausente") from None
+            log.warning("dias da Youse ilegíveis: os meses seguem")
+
     perdidos = resposta.get("perdidos")
-    return dados, {
+    meses_perdidos = {
         mes: _codigo(motivo)
         for mes, motivo in (perdidos.items() if isinstance(perdidos, dict) else ())
         if mes in meses
     }
+    dias_resp = resposta.get("dias_perdidos")
+    dias_perdidos = {
+        dia: _codigo(motivo)
+        for dia, motivo in (dias_resp.items() if isinstance(dias_resp, dict) else ())
+        if dias and dia in dias
+    }
+    return dados, meses_perdidos, dias_lidos, dias_perdidos
 
 
 # --- banco ---
 
 
-def _pular(conn: Connection, tenant: UUID) -> str | None:
+def _estado_rodada(
+    conn: Connection, tenant: UUID, ref: date | None = None
+) -> tuple[str | None, bool]:
+    """(motivo para pular, rodada apenas para os dias)."""
     linha = conn.execute(
         text(f"""
         SELECT tentativas_dia, falha,
@@ -212,20 +324,31 @@ def _pular(conn: Connection, tenant: UUID) -> str | None:
         {"t": tenant},
     ).first()
     if not linha:
-        return None
+        return None, False
     incompleta = linha.coletou and linha.falha == PERDIDO
-    if linha.coletou and not incompleta:
-        return "ja_coletada_hoje"
     if linha.tentou and linha.tentativas_dia >= TENTATIVAS_DIA:
-        return PERDIDO if incompleta else "tentativas_esgotadas"
-    return None
+        if linha.coletou and not incompleta:
+            return "ja_coletada_hoje", False
+        return (PERDIDO if incompleta else "tentativas_esgotadas"), False
+    if linha.coletou and not incompleta:
+        if not _dias_a_pedir_conn(conn, tenant, ref or ultimo_dia(), so_dias=True):
+            return "ja_coletada_hoje", False
+        return None, True
+    return None, False
 
 
-def _iniciar(engine: Engine, tenant: UUID) -> str | None:
-    """Motivo para não coletar. A tentativa já conta aqui: queda no meio não repete sem limite."""
+def _pular(conn: Connection, tenant: UUID, ref: date | None = None) -> str | None:
+    return _estado_rodada(conn, tenant, ref)[0]
+
+
+def _iniciar_rodada(
+    engine: Engine, tenant: UUID, ref: date | None = None
+) -> tuple[str | None, bool]:
+    """(motivo para não coletar, só dias). A tentativa já conta aqui: queda não repete sem fim."""
     with engine.begin() as conn:
-        if motivo := _pular(conn, tenant):
-            return motivo
+        motivo, so_dias = _estado_rodada(conn, tenant, ref)
+        if motivo:
+            return motivo, False
         conn.execute(
             text(f"""
             INSERT INTO producao_youse_coleta_estado AS e
@@ -239,7 +362,11 @@ def _iniciar(engine: Engine, tenant: UUID) -> str | None:
                     THEN e.tentativas_dia + 1 ELSE 1 END"""),
             {"t": tenant},
         )
-    return None
+    return None, so_dias
+
+
+def _iniciar(engine: Engine, tenant: UUID) -> str | None:
+    return _iniciar_rodada(engine, tenant)[0]
 
 
 def _registrar_falha(engine: Engine, tenant: UUID, codigo: str) -> None:
@@ -264,7 +391,8 @@ def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
         for r in db.execute(
             text(f"""
             SELECT DISTINCT ON (m.competencia) m.competencia, m.periodo_fim, m.fechado,
-                   m.regras_falhas, c.assessoria, {", ".join(f"m.{c}" for c in CARDS)}
+                   m.regras_falhas, c.assessoria, m.vendas_sha256, m.cancelamentos_sha256,
+                   {", ".join(f"m.{c}" for c in CARDS)}
               FROM producao_youse_mensal m
               JOIN producao_youse_coletas c ON (c.tenant_id, c.id) = (m.tenant_id, m.coleta_id)
              WHERE m.tenant_id = :t AND m.situacao IN ('ativo', 'previa')
@@ -280,13 +408,46 @@ def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
             "fechado": m.fechado,
             "regras_falhas": _regras_mes(m, do_arquivo),
             "assessoria": lote.assessoria,
+            "vendas_sha256": m.csv_vendas_sha256,
+            "cancelamentos_sha256": m.csv_cancelamentos_sha256,
             **m.cards(),
         }
         for m in lote.meses
     )
 
 
-def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse, falha: str | None) -> str:
+def _gravar_segunda_fonte(
+    db: Session,
+    tenant: UUID,
+    dias_lidos: dict[date, dict[str, str]],
+    *,
+    meses_sem_dias: Sequence[date] = (),
+) -> bool:
+    """Falha na segunda fonte nunca derruba a coleta da primeira (spec 066, regra 12)."""
+    try:
+        with db.begin_nested():
+            gravados = segunda_fonte_youse.gravar_dias(
+                db,
+                tenant,
+                dias_lidos,
+                meses_sem_dias=meses_sem_dias,
+                ignorar_mes_inativo=True,
+                ignorar_dia_invalido=True,
+            )
+        return bool(gravados)
+    except Exception as erro:  # noqa: BLE001 — sem dado pessoal ou valor no log
+        log.warning("segunda fonte da Youse falhou (%s)", type(erro).__name__)
+        return False
+
+
+def _gravar(
+    engine: Engine,
+    tenant: UUID,
+    dados: bytes,
+    lote: LoteYouse,
+    falha: str | None,
+    dias_lidos: dict[date, dict[str, str]] | None = None,
+) -> str:
     """Números e estado na mesma transação."""
     with Session(engine) as db, db.begin():
         novidade = not _sem_novidade(db, tenant, lote)
@@ -296,6 +457,9 @@ def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse, falha: 
                 raise FalhaGravador("sem_gestor")
             importar_pacote(db, tenant, dados)
             fechar_sessao(db, sessao)
+        meses_novos = [m.competencia for m in lote.meses] if novidade else ()
+        if dias_lidos or meses_novos:
+            _gravar_segunda_fonte(db, tenant, dias_lidos or {}, meses_sem_dias=meses_novos)
         db.execute(
             text(
                 "UPDATE producao_youse_coleta_estado SET ultima_coleta_em = now(), falha = :f"
@@ -304,6 +468,14 @@ def _gravar(engine: Engine, tenant: UUID, dados: bytes, lote: LoteYouse, falha: 
             {"t": tenant, "f": falha},
         )
     return "importada" if novidade else "sem_novidade"
+
+
+def _gravar_so_dias(engine: Engine, tenant: UUID, dias_lidos: dict[date, dict[str, str]]) -> str:
+    with Session(engine) as db, db.begin():
+        if not dias_lidos:
+            return "sem_novidade"
+        gravou = _gravar_segunda_fonte(db, tenant, dias_lidos)
+    return "dias_gravados" if gravou else "dias_nao_gravados"
 
 
 # --- avisos ---
@@ -360,7 +532,7 @@ def _avisar_perdidos(engine: Engine, tenant: UUID, perdidos: dict[str, str]) -> 
 
 
 def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
-    if saida["resultado"] == "pulada":
+    if saida["resultado"] in ("pulada", "dias_nao_lidos"):  # segunda fonte não avisa
         return
     if saida["resultado"] == "falha":
         motivo = _motivo_aviso(saida["motivo"])
@@ -436,23 +608,40 @@ def _rodada(
     engine: Engine, tenant: UUID, dry_run: bool, perdidos: dict[str, str]
 ) -> dict[str, Any]:
     """`perdidos` é preenchido já na coleta: o aviso sai mesmo se a gravação falhar."""
+    ref = ultimo_dia()
+    so_dias = False
     if not dry_run:
         with engine.begin() as conn:
-            if motivo := _pular(conn, tenant):  # nem espera o Chrome
+            if motivo := _pular(conn, tenant, ref):  # nem espera o Chrome
                 return {"resultado": "pulada", "motivo": motivo}
     # O coletor não pega a trava. A gravação fica dentro dela: uma rodada por vez até o fim
     with listas.trava_chrome(espera=ESPERA_CHROME_S):
-        if not dry_run and (motivo := _iniciar(engine, tenant)):
-            return {"resultado": "pulada", "motivo": motivo}
-        meses = meses_a_pedir(ultimo_dia(), _fechados(engine, tenant))
-        dados, faltaram = _coletar(engine, tenant, meses)
+        if not dry_run:
+            motivo, so_dias = _iniciar_rodada(engine, tenant, ref)
+            if motivo:
+                return {"resultado": "pulada", "motivo": motivo}
+        meses = [] if so_dias else meses_a_pedir(ref, _fechados(engine, tenant))
+        dias = _dias_a_pedir(engine, tenant, ref, so_dias=so_dias, meses_pedidos=meses)
+        try:
+            dados, faltaram, dias_lidos, dias_perdidos = _coletar(engine, tenant, meses, dias)
+        except FalhaGravador as erro:
+            if not so_dias:
+                raise
+            return {"resultado": "dias_nao_lidos", "motivo": _motivo(erro)}
         perdidos.update(faltaram)
-        lote = _abrir(dados).lote  # confere os hashes e refaz a conferência
-        falha = PERDIDO if perdidos else None  # o coletor só deixa passar perda de mês antigo
-        with engine.begin() as conn:
-            do_arquivo = _do_arquivo(conn, tenant)
-        resultado = "ensaio" if dry_run else _gravar(engine, tenant, dados, lote, falha)
-    return {
+        lote: LoteYouse | None = None
+        if dados is not None:
+            lote = _abrir(dados).lote  # confere os hashes e refaz a conferência
+            falha = PERDIDO if perdidos else None  # o coletor só deixa passar perda de mês antigo
+            with engine.begin() as conn:
+                do_arquivo = _do_arquivo(conn, tenant)
+            resultado = (
+                "ensaio" if dry_run else _gravar(engine, tenant, dados, lote, falha, dias_lidos)
+            )
+        else:
+            do_arquivo = set()
+            resultado = "ensaio" if dry_run else _gravar_so_dias(engine, tenant, dias_lidos)
+    saida: dict[str, Any] = {
         "resultado": resultado,
         "meses": [
             {
@@ -461,10 +650,15 @@ def _rodada(
                 "confere": not (motivos := _regras_mes(m, do_arquivo)),
                 "motivos": motivos,
             }
-            for m in lote.meses
+            for m in (lote.meses if lote else ())
         ],
         "perdidos": perdidos,
     }
+    if dias_lidos:
+        saida["dias"] = sorted(d.isoformat() for d in dias_lidos)
+    if dias_perdidos:
+        saida["dias_perdidos"] = dias_perdidos
+    return saida
 
 
 def _motivo(erro: Exception) -> str:

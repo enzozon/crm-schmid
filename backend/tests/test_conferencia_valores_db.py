@@ -7,17 +7,20 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as Esgotado
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
 
 if not os.environ.get("MIGRATION_DATABASE_URL"):
     pytest.skip("PostgreSQL isolado não configurado", allow_module_level=True)
 
 from app.producao.conferencia import percentual
+from app.producao.fechamento import POSICAO_JUSTOS
+from app.producao.segunda_fonte import ItemSegundaFonte, gravar
 from tests.conftest import criar_usuario, logar, novo_cliente
 from tests.test_bradesco_conferencia_db import COMPETENCIA, MARCA, bi
 from tests.test_carteira_db import gerar_cnpj
@@ -136,22 +139,20 @@ def test_sem_valor_o_percentual_e_nulo(time_a: Time, owner_engine: Engine) -> No
     assert len(ler(time_a.cliente("editor"), date(2025, 12, 1))["seguradoras"]) == 3
 
 
-def test_justos_bate_e_a_diferenca_nas_metas_tira_ela_inteira(
-    time_a: Time, owner_engine: Engine
-) -> None:
+def test_justos_sem_prova_e_a_diferenca_nas_metas(time_a: Time, owner_engine: Engine) -> None:
     ident = com_justos(owner_engine, time_a)
     editor = time_a.cliente("editor")
     corpo = ler(editor, FECHADA)
     s = da(corpo, "justos")
-    assert estado(s) == ("bate", None) and s["nao_enviado_metas"] is False
+    assert estado(s) == ("falta_conferir", "sem_segunda_fonte") and s["nao_enviado_metas"] is False
     assert lados(s) == [100, 100, 100, None]
     assert (corpo["percentual"], corpo["valor_total"], corpo["valor_batendo"]) == (
-        "100.0",
+        "0.0",
         "100.00",
-        "100.00",
+        "0",
     )
     assert corpo["conferido_em"] == s["dados_de"] is not None
-    assert detalhe(editor, "justos", FECHADA)["corretoras"] == []
+    assert detalhe(editor, "justos", FECHADA)["corretoras"] is None
 
     # as Metas ficaram com uma posição antiga, 30 reais menor
     sql(
@@ -178,14 +179,14 @@ def test_justos_diferente_do_portal(time_a: Time, owner_engine: Engine) -> None:
     assert lados(s) == [Decimal("125.5"), 100, 100, Decimal("25.5")]
 
 
-def test_justos_nao_publicado_bate(time_a: Time, owner_engine: Engine) -> None:
+def test_justos_nao_publicado_e_sem_segunda_fonte(time_a: Time, owner_engine: Engine) -> None:
     com_justos(owner_engine, time_a)
     sql(owner_engine, "DELETE FROM justos_renda_competencias")
     corpo = ler(time_a.cliente("editor"), FECHADA)
     s = da(corpo, "justos")
-    assert estado(s) == ("bate", None) and s["nao_enviado_metas"] is True
+    assert estado(s) == ("falta_conferir", "sem_segunda_fonte") and s["nao_enviado_metas"] is True
     assert (s["metas"], s["motivo_metas"]) == (None, "sem_valor_nas_metas")
-    assert corpo["percentual"] == "100.0"
+    assert corpo["percentual"] == "0.0"
 
 
 def test_justos_sem_conferencia_da_posicao_atual(time_a: Time, owner_engine: Engine) -> None:
@@ -324,17 +325,17 @@ def test_quem_nao_edita_metas_recebe_o_motivo(
     assert (s["metas"], s["motivo_metas"], s["onde"]) == (None, "sem_acesso_metas", None)
 
 
-def test_youse_bate_sem_metas(time_a: Time) -> None:
+def test_youse_sem_segunda_fonte_diaria_e_sem_metas(time_a: Time) -> None:
     editor = time_a.cliente("editor")
     arquivo = {"arquivo": ("youse.zip", pacote(mes_youse(NOV, 2000)))}
     assert editor.post("/producao/youse/coletas", files=arquivo).status_code == 200
     corpo = ler(editor, NOV)
     s = da(corpo, "youse")
-    assert estado(s) == ("bate", None)
+    assert estado(s) == ("falta_conferir", "segunda_fonte_ausente")
     assert lados(s) == [1800, 1800, None, None]  # líquido, sem o IOF
     assert (s["motivo_metas"], s["nao_enviado_metas"]) == ("fora_das_metas", False)
     assert Decimal(corpo["valor_total"]) == 1800
-    assert corpo["percentual"] == "100.0"
+    assert corpo["percentual"] == "0.0"
 
 
 def test_papeis(time_a: Time, owner_engine: Engine, tenant: uuid.UUID) -> None:
@@ -433,13 +434,39 @@ def auditorias(engine: Engine) -> int:
     return int(sql(engine, "SELECT count(*) AS n FROM auditoria_metas")[0].n)
 
 
+def gravar_diferenca_justos(engine: Engine, time: Time, ident: str, mes: date) -> None:
+    with Session(engine) as db, db.begin():
+        posicao = db.execute(text(POSICAO_JUSTOS), {"t": time.tenant, "m": mes}).one()
+        gravar(
+            db,
+            tenant=time.tenant,
+            seguradora="justos",
+            fonte="lista",
+            mes=mes,
+            corte=min(posicao.fim, posicao.lida),
+            base=ident,
+            lida_em=datetime.now(UTC),
+            itens=[
+                ItemSegundaFonte(
+                    item_tipo="apolice",
+                    item="a" * 64,
+                    dia=mes,
+                    medida="quantidade",
+                    valor_crm=1,
+                    situacao="sem_explicacao",
+                    motivo="diferente",
+                )
+            ],
+        )
+
+
 def test_previa_nao_grava_e_o_envio_usa_a_publicacao(time_a: Time, owner_engine: Engine) -> None:
     ident = justos_aberto(owner_engine, time_a)
     editor = time_a.cliente("editor")
     s = da(ler(editor, ABERTA), "justos")
     assert (*estado(s), s["nao_enviado_metas"], s["acao"]) == (
-        "bate",
-        None,
+        "falta_conferir",
+        "sem_segunda_fonte",
         True,
         "atualizar_metas",
     )
@@ -450,12 +477,18 @@ def test_previa_nao_grava_e_o_envio_usa_a_publicacao(time_a: Time, owner_engine:
     assert (p["antes"], p["depois"]) == (None, "100.00")
     assert {"mes": str(ABERTA), "antes": None, "depois": "100.00", "fecha": False} in p["meses"]
     assert (p["corretoras"], p["motivo_sem_corretoras"]) == (None, "origem_sem_corretora")
+    gravar_diferenca_justos(owner_engine, time_a, ident, ABERTA)
+    d = detalhe(editor, "justos", ABERTA)
+    assert estado(d) == ("nao_bate", "diferente")
+    [diferenca] = d["diferencas"]
+    assert (diferenca["dia"], diferenca["quantidade"]) == (str(ABERTA), 1)
+    assert "a" * 64 not in json.dumps(d)
     assert prever(editor).json() == p
     assert nas_metas(owner_engine) == [] and auditorias(owner_engine) == antes
 
     r = enviar(editor, p["versao"])
     assert r.status_code == 200, r.text
-    assert estado(r.json()) == ("bate", None)
+    assert estado(r.json()) == ("nao_bate", "diferente")
     assert (r.json()["metas"], r.json()["acao"], r.json()["nao_enviado_metas"]) == (
         "100.00",
         None,
@@ -592,6 +625,8 @@ def test_envio_leva_e_fecha_os_outros_meses_provados(time_a: Time, owner_engine:
         "depois": "100.00",
         "fecha": False,
     }
+    gravar_diferenca_justos(owner_engine, time_a, ident, FECHADA)
+    assert prever(editor).json() == p
     assert aberta_desde(owner_engine) == FECHADA  # a prévia não fechou
     assert enviar(editor, p["versao"]).status_code == 200
     assert nas_metas(owner_engine) == [(m, ident) for m in (FECHADA, ANTERIOR, ABERTA)]
@@ -699,7 +734,7 @@ def test_sem_posicao_visivel_a_conferencia_antiga_nao_vale(
     assert r.status_code == 200, r.text
     abrir(owner_engine, time_a, ABERTA)
     conferir_mes(owner_engine, time_a, r.json()["id"], 77700)
-    assert estado(da(ler(editor, ABERTA), "justos")) == ("bate", None)
+    assert estado(da(ler(editor, ABERTA), "justos")) == ("falta_conferir", "sem_segunda_fonte")
     item = da(ler(time_a.cliente("lia"), ABERTA), "justos")
     assert (estado(item), lados(item)) == (("fora", "sem_dado"), [None] * 4)
 

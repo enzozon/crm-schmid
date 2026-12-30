@@ -24,12 +24,23 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from bot_youse_renda.contrato_crm import FUSO, LoteYouse, MesYouse
-from bot_youse_renda.relatorios import SELETORES, Baixar, ErroPortal, janela, ler_assessoria
+from bot_youse_renda import relatorios
+from bot_youse_renda.contrato_crm import CARDS_DINHEIRO, FUSO, LoteYouse, MesYouse
+from bot_youse_renda.relatorios import (
+    SELETORES,
+    Baixar,
+    CardsInstaveis,
+    ErroPortal,
+    filtrar,
+    janela,
+    ler_assessoria,
+    ler_cards,
+)
 from bot_youse_renda.rodada import (
     Mes,
     com_tentativas,
@@ -71,6 +82,7 @@ ABERTURA_MS = 20_000
 DOWNLOAD_MS = 180_000
 PASSO_MS = 500
 PRAZO_S = 25 * 60  # rodada inteira, login incluído
+MAX_DIAS = 10  # máximo de dias por rodada (spec 066, parte 5)
 COGNITO = "cognito-idp.sa-east-1.amazonaws.com"  # a região que o portal usa
 # A rota da aba não vale para popup: nada abre aba nova.
 # `_self` fica na própria aba, sob a guarda: é assim que o portal abre o CSV.
@@ -102,6 +114,17 @@ class Resultado:
     publicaveis: int = 0
     nao_conferem: dict[str, list[str]] = field(default_factory=dict)
     perdidos: dict[str, str] = field(default_factory=dict)  # mês antigo que falhou -> motivo
+    dias: list[str] | None = None
+    dias_perdidos: dict[str, str] | None = None
+
+
+def _saida(resultado: Resultado) -> dict[str, Any]:
+    dados = asdict(resultado)
+    if resultado.dias is None:
+        dados.pop("dias", None)
+    if resultado.dias_perdidos is None:
+        dados.pop("dias_perdidos", None)
+    return dados
 
 
 def _motivo(erro: Exception) -> str:
@@ -318,14 +341,142 @@ def _nome(mes: date) -> str:
     return f"{mes:%Y-%m}"
 
 
-def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
+def _dias_explicitos(texto: str, ref: date) -> list[date]:
+    """Mantém a prioridade do pedido e elimina duplicatas."""
+    partes = [p.strip() for p in texto.split(",")]
+    if not texto.strip() or any(not p for p in partes):
+        raise ValueError("dia_invalido")
+    dias = []
+    for parte in partes:
+        dia = date.fromisoformat(parte)
+        if dia > ref:
+            raise ValueError("dia_futuro")
+        dias.append(dia)
+    return list(dict.fromkeys(dias))
+
+
+def _coletar_dia(
+    page: Page, dia: date, sem_sessao: str, prazo: float, aberta: bool
+) -> tuple[dict[str, Decimal | int], bool]:
+    """Lê os cards de um único dia duas vezes e só aceita valores iguais."""
+    for tentativa in range(1, relatorios.TENTATIVAS + 1):
+        _no_prazo(prazo)
+        try:
+            if not aberta:
+                _abrir_relatorios(page, sem_sessao)
+                aberta = True
+            primeiro, ultimo = janela(page)
+            if not primeiro <= dia <= ultimo:
+                raise FalhaColeta("fora_da_janela")
+            filtrar(page, dia, dia)
+            _no_prazo(prazo)
+            antes = ler_cards(page)
+            page.wait_for_timeout(relatorios.ASSENTAR_MS)
+            depois = ler_cards(page)
+            if depois == antes:
+                return depois, True
+            if tentativa < relatorios.TENTATIVAS:
+                aberta = False
+                page.wait_for_timeout(relatorios.ASSENTAR_MS)
+        except (PlaywrightError, ErroPortal):
+            if _pede_login(page):
+                raise FalhaColeta(sem_sessao) from None
+            if tentativa >= relatorios.TENTATIVAS:
+                raise
+            aberta = False
+            page.wait_for_timeout(relatorios.ASSENTAR_MS)
+    raise CardsInstaveis()
+
+
+def _formatar_cards_dia(cards: dict[str, Decimal | int]) -> dict[str, str]:
+    return {
+        nome: (
+            f"{Decimal(valor).quantize(Decimal('0.01'))}" if nome in CARDS_DINHEIRO else str(valor)
+        )
+        for nome, valor in cards.items()
+    }
+
+
+def _gravar_dias_json(pasta: Path, carimbo: datetime, dias: dict[str, dict[str, str]]) -> Path:
+    pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destino = pasta / f"dias-{carimbo.astimezone(FUSO):%Y%m%d-%H%M%S}.json"
+    parcial = destino.with_suffix(".parcial")
+    parcial.touch(mode=0o600)
+    parcial.write_text(json.dumps(dias, ensure_ascii=False, sort_keys=True))
+    return parcial.replace(destino)
+
+
+def _coletar_dias(
+    page: Page,
+    dias_pedidos: list[date],
+    sem_sessao: str,
+    prazo: float,
+    popups: list[Any],
+    *,
+    aberta: bool,
+    falhar_se_vazio: bool,
+) -> tuple[dict[str, dict[str, str]], dict[str, str], str | None]:
+    lidos: dict[str, dict[str, str]] = {}
+    perdidos: dict[str, str] = {}
+    tentados = 0
+    erro_fatal: str | None = None
+    for dia in dias_pedidos:
+        if tentados >= MAX_DIAS:
+            break
+        if time.monotonic() >= prazo:
+            perdidos[dia.isoformat()] = "prazo_esgotado"
+            if falhar_se_vazio and not lidos:
+                erro_fatal = "prazo_esgotado"
+            break
+        try:
+            cards, aberta = _coletar_dia(page, dia, sem_sessao, prazo, aberta)
+            lidos[dia.isoformat()] = _formatar_cards_dia(cards)
+            tentados += 1
+        except (FalhaColeta, ErroPortal, PlaywrightError, ValidationError) as erro:
+            motivo = _motivo(erro)
+            perdidos[dia.isoformat()] = motivo
+            if motivo == "fora_da_janela":
+                continue
+            if motivo in ("prazo_esgotado", sem_sessao):
+                if falhar_se_vazio and not lidos:
+                    erro_fatal = motivo
+                break
+            tentados += 1
+            aberta = False
+        if popups:
+            lidos.pop(dia.isoformat(), None)  # como nos meses: com popup a leitura não vale
+            perdidos.setdefault(dia.isoformat(), "popup_bloqueado")
+            if falhar_se_vazio and not lidos:
+                erro_fatal = "popup_bloqueado"
+            break
+    return lidos, perdidos, erro_fatal
+
+
+def coletar(
+    texto_meses: str | None = None,
+    pode_entrar: bool = False,
+    texto_dias: str | None = None,
+) -> Resultado:
     ref = ultimo_dia()
-    try:
-        pedidos = sorted(set(meses_explicitos(texto_meses, ref)))
-    except ValueError:
-        raise FalhaColeta("mes_invalido") from None
-    principais = meses_da_rodada(ref)
-    pedidos.sort(key=lambda m: m not in principais)  # os principais primeiro (regra 11)
+    if texto_meses is None and texto_dias is None:
+        raise FalhaColeta("mes_invalido")
+    pedidos: list[Mes] = []
+    if texto_meses is not None:
+        try:
+            pedidos = sorted(set(meses_explicitos(texto_meses, ref)))
+        except ValueError:
+            raise FalhaColeta("mes_invalido") from None
+        principais = meses_da_rodada(ref)
+        pedidos.sort(key=lambda m: m not in principais)  # os principais primeiro (regra 11)
+    else:
+        principais = []
+
+    dias_pedidos: list[date] = []
+    if texto_dias is not None:
+        try:
+            dias_pedidos = _dias_explicitos(texto_dias, ref)
+        except ValueError:
+            raise FalhaColeta("dia_invalido") from None
 
     prazo = time.monotonic() + PRAZO_S
     app_env = get_settings().app_env
@@ -338,13 +489,15 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
     carimbo = datetime.now(FUSO)
     prontos: list[MesYouse] = []
     perdidos: dict[str, str] = {}
+    dias_lidos: dict[str, dict[str, str]] = {}
+    dias_perdidos: dict[str, str] = {}
     popups: list[Any] = []
     with (
         tempfile.TemporaryDirectory(dir=PASTA) as temporaria,
         robo.aba_logada() as page,
         _downloads(page, prazo) as baixar,
     ):
-        relatorios = Path(temporaria)
+        relatorios_dir = Path(temporaria)
         page.set_viewport_size({"width": 1280, "height": 900})
         page.set_default_timeout(TELA_MS)
         page.add_init_script(SEM_POPUP)
@@ -359,7 +512,7 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
         assessoria = ""
         for mes in pedidos:
             try:
-                prontos.append(_coletar_mes(page, mes, relatorios, baixar, sem_sessao, prazo))
+                prontos.append(_coletar_mes(page, mes, relatorios_dir, baixar, sem_sessao, prazo))
                 assessoria = assessoria or ler_assessoria(page)
             except (FalhaColeta, ErroPortal, PlaywrightError, ValidationError) as erro:
                 if mes in principais:
@@ -367,13 +520,35 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
                 perdidos[_nome(mes[0])] = _motivo(erro)
             finally:
                 _sem_popup(popups)  # para a rodada, mesmo em mês antigo
-        if not prontos:
-            return Resultado("nenhum_mes", perdidos=perdidos)
-        if not assessoria:
-            raise ErroPortal("assessoria_ausente")
-        prontos.sort(key=lambda m: m.competencia)
-        lote = LoteYouse(coletado_em=carimbo, assessoria=assessoria, meses=prontos)
-        gravar_pacote(PASTA, lote, relatorios)
+        if pedidos:
+            if not prontos:
+                return Resultado("nenhum_mes", perdidos=perdidos)
+            if not assessoria:
+                raise ErroPortal("assessoria_ausente")
+            prontos.sort(key=lambda m: m.competencia)
+            lote = LoteYouse(coletado_em=carimbo, assessoria=assessoria, meses=prontos)
+            gravar_pacote(PASTA, lote, relatorios_dir)
+        if dias_pedidos:
+            dias_lidos, dias_perdidos, erro_fatal = _coletar_dias(
+                page,
+                dias_pedidos,
+                sem_sessao,
+                prazo,
+                popups,
+                aberta=bool(prontos),
+                falhar_se_vazio=not pedidos,
+            )
+            if erro_fatal is not None:
+                return Resultado(erro_fatal, dias=[], dias_perdidos=dias_perdidos)
+            so_fora = set(dias_perdidos.values()) == {"fora_da_janela"}
+            if not pedidos and not dias_lidos and not so_fora:
+                return Resultado("nenhum_dia", dias=[], dias_perdidos=dias_perdidos)
+            if dias_lidos:
+                try:
+                    _gravar_dias_json(PASTA, carimbo, dias_lidos)
+                except OSError:  # regra 12: o pacote dos meses já está gravado
+                    dias_perdidos.update(dict.fromkeys(dias_lidos, "falha_arquivo"))
+                    dias_lidos = {}
     nao_conferem = {
         _nome(m.competencia): falhas
         for m in prontos
@@ -385,6 +560,8 @@ def coletar(texto_meses: str, pode_entrar: bool = False) -> Resultado:
         publicaveis=sum(m.conferencia == "ok" for m in prontos),
         nao_conferem=nao_conferem,
         perdidos=perdidos,
+        dias=list(dias_lidos) if texto_dias is not None else None,
+        dias_perdidos=dias_perdidos if texto_dias is not None else None,
     )
 
 
@@ -394,21 +571,22 @@ def _interromper(*_: object) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.producao.youse_coletor")
-    parser.add_argument("--meses", required=True, help="AAAA-MM separados por vírgula")
+    parser.add_argument("--meses", help="AAAA-MM separados por vírgula")
+    parser.add_argument("--dias", help="AAAA-MM-DD separados por vírgula")
     parser.add_argument("--pode-entrar", action="store_true", help="permite um envio do login")
     parser.add_argument("--codigo-fd", type=int, help="por onde pedir o código do e-mail")
     args = parser.parse_args(argv)
     anterior = signal.signal(signal.SIGTERM, _interromper)  # para passar pelos `finally`
     try:
         codigo_email.abrir_canal(args.codigo_fd)
-        resultado = coletar(args.meses, args.pode_entrar)
+        resultado = coletar(args.meses, args.pode_entrar, args.dias)
     except SystemExit:
         resultado = Resultado("interrompido")
     except Exception as erro:  # última barreira: nunca sai sem a linha JSON
         resultado = Resultado(_motivo(erro))
     finally:
         signal.signal(signal.SIGTERM, anterior)
-    print(json.dumps(asdict(resultado), ensure_ascii=False))
+    print(json.dumps(_saida(resultado), ensure_ascii=False))
     return 0 if resultado.codigo == "ok" else 1
 
 

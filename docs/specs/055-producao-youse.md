@@ -19,7 +19,7 @@ Mostrar no CRM os números mensais da Youse, sem abrir o portal, e guardar cada 
 8. **Guarda.** O portal só devolve cerca de seis meses. Os relatórios originais ficam guardados por 5 anos a partir da coleta. Antes disso o banco recusa a exclusão, inclusive do dono. Depois, ela é permitida e registrada na própria linha: quando e quem, ou qual papel do banco, sem o conteúdo apagado. Indicadores, catálogo e totais do arquivo não têm prazo, e o banco recusa `DELETE`, `TRUNCATE` (e `UPDATE` em coletas e no arquivo). Nada é excluído sozinho: não há rotina de exclusão nesta entrega. A cópia na máquina do coletor segue os mesmos 5 anos.
 9. **Só gestor.** Os números são da assessoria inteira, sem divisão por corretora. Tela, API e RLS ficam fechadas para comercial e administrativo.
 10. **Ano.** Soma dos meses ativos (portal e arquivo). `apolices_ativas` é estoque: vale o último mês (nulo se o último mês vier do arquivo). `cotacoes_realizadas` soma só os meses que têm o dado (nulo quando nenhum mês do ano tem), e `apolices_ativas` e `cotacoes_realizadas` são nulos nos meses do arquivo (nunca mostrados como 0). `coletado_em` do topo considera só coletas do portal.
-11. **Metas e conferências.** Estes números não entram em Metas nem em comissão. Conferências (`GET /producao/youse/conferencia`, conferência de valores e fechamento mensal) leem apenas `producao_youse_mensal` e não cobram meses vindos do arquivo.
+11. **Metas e conferências.** Estes números não entram em Metas nem em comissão. Conforme a [spec 066](066-conferencia-total.md), os meses vindos do arquivo aparecem na conferência e no fechamento com valor e sem segunda fonte (`falta_conferir`, motivo `sem_segunda_fonte`).
 
 ## Modelo de dados
 | Tabela | Conteúdo | Quem lê | Quem grava |

@@ -488,7 +488,7 @@ def test_julho_em_diante_identico_e_nulos_e_soma_do_ano(
     assert gestor.get(f"/producao/youse/meses/{arq['id']}/vendas.csv").status_code == 404
 
 
-def test_ano_so_com_arquivo_mantem_nulos_e_coletado_em_nulo_e_nao_entra_em_conferencia(
+def test_ano_so_com_arquivo_mantem_nulos_e_coletado_em_nulo_e_aparece_sem_segunda_fonte(
     time_a: Time,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -501,14 +501,24 @@ def test_ano_so_com_arquivo_mantem_nulos_e_coletado_em_nulo_e_nao_entra_em_confe
     assert p["anos"][0]["apolices_ativas"] is None
     assert p["anos"][0]["cotacoes_realizadas"] is None
 
-    # Conferências e fechamento leem só producao_youse_mensal e não passam a cobrar janeiro.
-    assert gestor.get("/producao/youse/conferencia").json() == []
+    [conferencia] = gestor.get("/producao/youse/conferencia").json()
+    assert conferencia["competencia"] == "2026-01-01"
+    assert all(m["motivo"] == "sem_segunda_fonte" for m in conferencia["medidas"])
     fech = gestor.get("/producao/fechamento", params={"mes": "2026-01-01"}).json()
     youse_fech = next(s for s in fech["seguradoras"] if s["seguradora"] == "youse")
-    assert youse_fech["medidas"][0]["motivo"] == "sem_arquivo"
+    liquido = next(m for m in youse_fech["medidas"] if m["medida"] == "premio_liquido")
+    assert (liquido["crm"], liquido["situacao"], liquido["motivo"]) == (
+        "9000.00",
+        "sem_prova",
+        "sem_segunda_fonte",
+    )
     conf = gestor.get("/producao/conferencia", params={"mes": "2026-01-01"}).json()
     youse_conf = next(s for s in conf["seguradoras"] if s["seguradora"] == "youse")
-    assert (youse_conf["estado"], youse_conf["motivo"]) == ("fora", "sem_dado")
+    assert (youse_conf["valor"], youse_conf["estado"], youse_conf["motivo"]) == (
+        "9000.00",
+        "falta_conferir",
+        "sem_segunda_fonte",
+    )
 
 
 # --- RLS, gatilhos e migração ---

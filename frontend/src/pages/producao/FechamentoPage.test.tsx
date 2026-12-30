@@ -11,8 +11,11 @@ const medida = (nome: string, extra: Partial<Medida> = {}): Medida => ({
   medida: nome, periodo: null, produto: null, unidade: 'reais', portal: '100.00', crm: '100.00', metas: '100.00',
   segundo_calculo: '100.00', situacao: 'confere', motivo: null, dados_de: '2026-12-01T10:42:00Z', ...extra,
 });
+const SEGUNDA_FONTE: Seguradora['segunda_fonte'] = {
+  situacao: 'sem_prova', motivo: 'segunda_fonte_ausente', itens: 0, sem_explicacao: 0, precisao_reais: false,
+};
 const justos = (medidas: Medida[], extra: Partial<Seguradora> = {}): Seguradora => ({
-  seguradora: 'justos', dados_ate: null, medidas, marca: null, versao: 'a'.repeat(64), ...extra,
+  seguradora: 'justos', dados_ate: null, estado: 'falta_conferir', segunda_fonte: SEGUNDA_FONTE, medidas, marca: null, versao: 'a'.repeat(64), ...extra,
 });
 const DIVERGE = medida('emitida', { situacao: 'diverge', motivo: 'metas_diferente', metas: '90.00' });
 const SEM_PROVA = medida('comissao', { situacao: 'sem_prova', motivo: 'sem_valor_nas_metas', metas: null });

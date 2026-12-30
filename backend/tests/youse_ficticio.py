@@ -137,6 +137,8 @@ class PortalFalso:
         self.status = 200  # o de /relatorios
         self.pedidos: list[str] = []  # "MÉTODO /caminho[?mes]"
         self.consultas: list[str] = []  # mês de cada filtro aplicado
+        self.consultas_dias: list[str] = []  # dia de cada filtro de um dia só
+        self.dias: dict[str, dict[str, Decimal | int]] = {}
         portal = self
 
         class Rotas(BaseHTTPRequestHandler):
@@ -181,13 +183,15 @@ class PortalFalso:
                         "<script>fetch('/escrita-do-popup', {method: 'POST', body: 'x'})</script>"
                     )
                 elif partes.path == "/v1/portal/reports/sales":
-                    mes = busca["initial_date"][:7]
-                    portal.consultas.append(mes)
+                    ini, fim = busca["initial_date"], busca["end_date"]
+                    eh_dia = ini == fim
+                    chave = ini if eh_dia else ini[:7]
+                    (portal.consultas_dias if eh_dia else portal.consultas).append(chave)
                     time.sleep(portal.demora)
-                    if mes in portal.derruba_sessao:
+                    if chave in portal.derruba_sessao:
                         portal.logado = False
                     if portal.logado:
-                        self._responder(portal.cards(mes), "application/json")
+                        self._responder(portal.cards(chave), "application/json")
                     else:
                         self._responder("{}", "application/json", 401)
                 elif partes.path.endswith("/download"):
@@ -232,13 +236,16 @@ class PortalFalso:
             extra=self.script,
         )
 
-    def cards(self, mes: str) -> str:
-        valores = self.meses[mes][0].cards()
+    def cards(self, chave: str) -> str:
+        if len(chave) == 10:
+            valores = self.dias.get(chave) or dict.fromkeys(CARDS, 0)
+        else:
+            valores = self.meses[chave][0].cards()
         textos = {
             nome: f"R$ {_br(Decimal(valor))}" if nome in CARDS_DINHEIRO else str(valor)
             for nome, valor in valores.items()
         }
-        if mes in self.sem_card:
+        if chave in self.sem_card:
             textos["renovacoes"] = "indisponível"
         return json.dumps(textos)
 

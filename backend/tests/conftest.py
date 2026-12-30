@@ -388,6 +388,7 @@ SENHA = "senha-ficticia-123"
 TABELAS_AUTH = (
     "cadastro_marcas_descartadas, "
     "metlife_acoes, metlife_dados, metlife_auditoria, "
+    "conferencia_segunda_fonte, "
     "conferencia_marcas, conferencia_faltas, conferencias, "
     "ezze_corretora_cotador, ezze_fora, ezze_cotador_apolices, ezze_cotador_leituras, "
     "ezze_parcelas, ezze_endossos, ezze_apolices, ezze_coletas, "

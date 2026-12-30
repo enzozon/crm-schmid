@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.justos.conferencia import MEDIDAS as MEDIDAS_JUSTOS
 from app.justos.rotas import hoje_sp
-from app.producao import bradesco_conferencia, youse_conferencia
+from app.producao import bradesco_conferencia, segunda_fonte, youse_conferencia
+from app.producao.segunda_fonte import ResumoSegundaFonte
 
 router = APIRouter(prefix="/fechamento")
 InternoDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor", "administrativo", "comercial"))]
@@ -72,7 +73,10 @@ class MarcaFechamento(BaseModel):
 class SeguradoraFechamento(BaseModel):
     seguradora: Seguradora
     dados_ate: date | None = None
+    estado: Literal["bate", "nao_bate", "falta_conferir", "fora"]
+    motivo: str | None = None
     medidas: list[MedidaFechamento]
+    segunda_fonte: ResumoSegundaFonte
     marca: MarcaFechamento | None = None
     versao: str  # do que está na tela: volta ao marcar
 
@@ -103,6 +107,7 @@ class _Linha:
     # Por que não há valor das Metas, ou por que ele não pode ser comparado.
     sem_metas: str | None = "fora_das_metas"
     metas_divergem: bool = False
+    previa_nao_confere: bool = False
     antiga: bool = False  # conferência de uma coleta que já não é a atual
     posicao: UUID | None = None  # a leitura da Justos que foi conferida
     dados_de: datetime | None = None
@@ -144,6 +149,21 @@ def _valor(centavos: int | None, medida: str) -> Decimal | None:
     if centavos is None:
         return None
     return Decimal(centavos) if medida in QUANTIDADES else Decimal(centavos).scaleb(-2)
+
+
+# A posição vigente do mês, que é o que o CRM mostra: a do titular publicado, ou a mais nova.
+POSICAO_JUSTOS = """
+SELECT i.id, i.fim, CAST(i.gerado_em AT TIME ZONE 'America/Sao_Paulo' AS date) AS lida, m.mes
+  FROM justos_renda_importacoes i
+ CROSS JOIN LATERAL jsonb_array_elements(i.payload->'months') AS m(mes)
+ WHERE i.tenant_id = :t AND i.ativa AND CAST(m.mes->>'month' AS date) = :m
+ ORDER BY i.usuario_id = (
+          SELECT o.usuario_id FROM justos_renda_competencias c
+            JOIN justos_renda_importacoes o ON (o.tenant_id, o.id) = (c.tenant_id, c.importacao_id)
+           WHERE c.tenant_id = :t AND c.competencia = :m) DESC NULLS LAST,
+          i.gerado_em DESC, i.id
+ LIMIT 1
+"""
 
 
 CONFERENCIAS = """
@@ -320,6 +340,7 @@ def _bradesco(
                 crm=m.publicado,
                 segundo_calculo=m.refeito,
                 dados_de=imp.confirmado_em,
+                posicao=imp.importacao_id,
                 periodo=m.periodo,
                 produto=m.produto,
             )
@@ -353,6 +374,8 @@ def _youse(db: Session, usuario: UsuarioAtual, mes: date) -> tuple[list[_Linha],
             crm=m.publicado,
             segundo_calculo=m.refeito,
             dados_de=do_mes.coletado_em,
+            posicao=do_mes._coleta_id,
+            previa_nao_confere=do_mes.previa_nao_confere,
         )
         for m in do_mes.medidas
     ]
@@ -411,12 +434,54 @@ def _coleta_nova(
     return "depois_da_marca" if depois else "antes_da_marca"
 
 
+def _ler_segunda(
+    db: Session, tenant: UUID, seguradora: str, mes: date,
+    linhas: list[_Linha], ate: date | None, base: str | None,
+) -> tuple[ResumoSegundaFonte, list[segunda_fonte.ItemSegundaFonte]]:  # fmt: skip
+    sem_prova = "sem_segunda_fonte" if seguradora == "justos" else None
+    if seguradora == "youse":
+        if any(li.previa_nao_confere for li in linhas):
+            return ResumoSegundaFonte(situacao="sem_explicacao", motivo="previa_nao_confere"), []
+        if any(li.motivo == "sem_segunda_fonte" for li in linhas):
+            return ResumoSegundaFonte(motivo="sem_segunda_fonte"), []
+    return segunda_fonte.ler(db, tenant, seguradora, mes, base=base, corte=ate, sem_prova=sem_prova)
+
+
 def _montar(
     db: Session, tenant: UUID, seguradora: Seguradora, mes: date,
-    linhas: list[_Linha], dados_ate: date | None,
+    linhas: list[_Linha], dados_ate: date | None, editor: bool,
 ) -> tuple[SeguradoraFechamento, dict[str, str]]:  # fmt: skip
+    from app.producao.conferencia import (
+        _aplicar_segunda,
+        _leitura_bradesco,
+        _leitura_youse,
+        _ler_justos,
+        _resumir,
+    )
+
+    if seguradora == "justos":
+        lido = _ler_justos(db, tenant, mes, editor, linhas)
+    elif seguradora == "bradesco":
+        lido = _leitura_bradesco(linhas, dados_ate, mes)
+    else:
+        lido = _leitura_youse(linhas, dados_ate, mes)
+    estado_mes = _resumir(seguradora, seguradora, mes, lido)
+
     partes = _partes(linhas)
     medidas = [li.final() for li in linhas]
+    resumo, itens = _ler_segunda(db, tenant, seguradora, mes, linhas, lido.dados_ate, lido.base)
+    _aplicar_segunda(estado_mes, lido, resumo, itens)
+    if resumo.situacao == "sem_explicacao":
+        partes["crm"] = _impressao(
+            [
+                (partes["crm"], resumo.motivo),
+                *(
+                    tuple(i.model_dump(mode="json").values())
+                    for i in itens
+                    if i.situacao == "sem_explicacao"
+                ),
+            ]
+        )
     marca = None
     gravadas = db.execute(text(MARCAS), {"t": tenant, "s": seguradora, "m": mes}).all()
     if gravadas:
@@ -431,7 +496,14 @@ def _montar(
     versao = _impressao([*partes.items(), *((m.situacao, m.motivo) for m in medidas)])
     return (
         SeguradoraFechamento(
-            seguradora=seguradora, dados_ate=dados_ate, medidas=medidas, marca=marca, versao=versao
+            seguradora=seguradora,
+            dados_ate=dados_ate,
+            estado=estado_mes.estado,
+            motivo=estado_mes.motivo,
+            medidas=medidas,
+            segunda_fonte=resumo,
+            marca=marca,
+            versao=versao,
         ),
         partes,
     )
@@ -455,7 +527,7 @@ def _ler(
     saida = []
 
     def juntar(seguradora: Seguradora, linhas: list[_Linha], ate: date | None) -> None:
-        saida.append(_montar(db, usuario.tenant_id, seguradora, mes, linhas, ate))
+        saida.append(_montar(db, usuario.tenant_id, seguradora, mes, linhas, ate, editor))
 
     if (editor or titular) and so in (None, "justos"):
         juntar("justos", _justos(db, usuario.tenant_id, mes, editor), None)
@@ -488,7 +560,9 @@ def marcar(dados: NovaMarca, db: DbDep, usuario: InternoDep) -> SeguradoraFecham
     if not lidas:
         raise HTTPException(403, "Sem acesso a esta seguradora")
     [(atual, partes)] = lidas
-    if any(m.situacao == "diverge" for m in atual.medidas):
+    if atual.segunda_fonte.situacao == "sem_explicacao" or any(
+        m.situacao == "diverge" for m in atual.medidas
+    ):
         raise HTTPException(409, "Há medida que diverge: o mês não pode ser marcado como conferido")
     if atual.versao != dados.versao:
         raise HTTPException(409, "Os números mudaram. Confira de novo antes de marcar")

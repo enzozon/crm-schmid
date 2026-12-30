@@ -112,7 +112,7 @@ async def entrar_youse():
             await listas.entrar_youse(pagina, BASE, lambda: None)
         finally:
             anotar(sobra=await pagina.evaluate(SOBRA))
-def coletar(_meses, pode):
+def coletar(_meses, pode, _dias=None):
     import asyncio
     from pathlib import Path
     if not pode:
@@ -576,7 +576,7 @@ def test_coletar_youse_com_o_leitor_ligado(
     monkeypatch.setattr(youse_coleta, "PASTA", tmp_path)
     monkeypatch.setattr(listas, "_reservar_login", lambda _e, _t, seg: reservas.append(seg))
     pacote = youse_coleta._coletar(MagicMock(), uuid.UUID(int=1), ["2026-11"])
-    assert pacote == (b"ficticio", {})
+    assert pacote == (b"ficticio", {}, {}, {})
     assert reservas == ["youse"]
     assert [e["enviou"] for e in ensaio.anotado("enviou")] == ["login", "codigo"]
 

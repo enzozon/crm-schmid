@@ -25,7 +25,7 @@ const lista = (seguradoras: Seguradora[], extra: Partial<Conferencia> = {}): Con
   seguradoras, ...extra,
 });
 const detalhe = (s: Seguradora, extra: Partial<DetalheConferencia> = {}): DetalheConferencia => ({
-  ...s, corretoras: null, corretoras_batem: null, motivo_sem_corretoras: 'origem_sem_corretora', ...extra,
+  ...s, diferencas: [], corretoras: null, corretoras_batem: null, motivo_sem_corretoras: 'origem_sem_corretora', ...extra,
 });
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });

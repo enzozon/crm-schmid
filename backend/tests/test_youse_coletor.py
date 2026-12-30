@@ -288,7 +288,8 @@ from app.cadastros import drive_legados, vistoria
 drive_legados._CDP = {chrome!r}
 vistoria._PORTAL = {portal.url!r}
 pathlib.Path.home = classmethod(lambda _: pathlib.Path({str(tmp_path)!r}))
-sys.argv = ["youse_coletor", "--meses", {PRINCIPAIS!r}]
+if len(sys.argv) <= 1:
+    sys.argv = ["youse_coletor", "--meses", {PRINCIPAIS!r}]
 runpy.run_module("app.producao.youse_coletor", run_name="__main__")
 """
     return [sys.executable, "-c", codigo]
@@ -593,3 +594,166 @@ def test_nao_conferem_ignora_regra_unica_mes_ja_veio_do_arquivo(
     saida = rodar(PRINCIPAIS)
     assert saida["codigo"] == "ok"
     assert saida["nao_conferem"] == {f"{CORRENTE:%Y-%m}": ["renovacoes_x_csv"]}
+
+
+def _arquivos_dias(tmp_path: Path) -> list[Path]:
+    pasta = tmp_path / "privada"
+    return sorted(pasta.glob("dias-*.json")) if pasta.exists() else []
+
+
+def test_dias_lidos_no_fim_da_sessao_na_ordem_do_pedido_max_10(
+    rodar: Any, portal: PortalFalso, tmp_path: Path
+) -> None:
+    portal.logado = False
+    ontem = ultimo_dia()
+    # Um dia antigo prioritário entra antes dos demais, sem gastar uma vaga com duplicatas.
+    pedir = [ontem - timedelta(days=i) for i in (11, 0, 0, *range(1, 11))]
+    portal.dias[ontem.isoformat()] = {
+        "vendas_novas": Decimal("100.00"),
+        "premio_emitido": Decimal("1000.00"),
+        "premio_liquido": Decimal("900.00"),
+        "apolices_ativas": 10,
+        "vendas_realizadas": 1,
+        "cotacoes_realizadas": 5,
+        "renovacoes": 0,
+        "cancelamento_valor": Decimal("0.00"),
+        "cancelamentos_qtd": 0,
+    }
+    saida = rodar(PRINCIPAIS, "--pode-entrar", "--dias", ",".join(d.isoformat() for d in pedir))
+    esperados = [d.isoformat() for d in list(dict.fromkeys(pedir))[:10]]
+    assert saida["codigo"] == "ok"
+    assert saida["dias"] == esperados
+    assert saida["dias_perdidos"] == {}
+    assert portal.consultas_dias == esperados
+    assert portal.envios == 1  # nenhum login a mais para os dias
+    zips = [p for p in pacotes(tmp_path) if p.suffix == ".zip"]
+    assert len(zips) == 1
+    (arq_dias,) = _arquivos_dias(tmp_path)
+    assert stat.S_IMODE(arq_dias.stat().st_mode) == 0o600
+    conteudo = json.loads(arq_dias.read_text())
+    assert sorted(conteudo) == sorted(esperados)
+    assert conteudo[ontem.isoformat()]["premio_emitido"] == "1000.00"
+    assert conteudo[ontem.isoformat()]["vendas_realizadas"] == "1"
+
+
+def test_so_dias_sem_meses(
+    capsys: pytest.CaptureFixture[str], portal: PortalFalso, tmp_path: Path
+) -> None:
+    d1, d2 = ultimo_dia(), ultimo_dia() - timedelta(days=1)
+    codigo = coletor.main(["--dias", f"{d1.isoformat()},{d2.isoformat()}"])
+    saida = json.loads(capsys.readouterr().out)
+    assert codigo == 0
+    assert saida == {
+        "codigo": "ok",
+        "meses": [],
+        "publicaveis": 0,
+        "nao_conferem": {},
+        "perdidos": {},
+        "dias": [d1.isoformat(), d2.isoformat()],
+        "dias_perdidos": {},
+    }
+    assert [p for p in pacotes(tmp_path) if p.suffix == ".zip"] == []
+    assert len(_arquivos_dias(tmp_path)) == 1
+
+
+def test_cards_instaveis_no_dia_recusado_sem_perder_meses(
+    rodar: Any, portal: PortalFalso, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(relatorios, "ASSENTAR_MS", 50)
+    ontem = ultimo_dia()
+    d2 = ontem - timedelta(days=1)
+    # Altera o valor entre a 1ª e a 2ª leitura sempre que filtra `ontem`.
+    portal.script = f"""addEventListener('load', () => {{
+      const el = $('#premio_emitido');
+      let valor = el.textContent, leituras = 0;
+      Object.defineProperty(el, 'textContent', {{
+        configurable: true,
+        get() {{
+          if ($('[name="date.from"]').value === '{ontem.isoformat()}' && ++leituras > 10)
+            return 'R$ 9.999,00';
+          return valor;
+        }},
+        set(v) {{ valor = v; }},
+      }});
+      const orig = $('#filtrar').onclick;
+      $('#filtrar').onclick = async () => {{ leituras = 0; await orig(); }};
+    }});"""
+    saida = rodar(PRINCIPAIS, "--dias", f"{ontem.isoformat()},{d2.isoformat()}")
+    assert saida["codigo"] == "ok"
+    assert saida["dias"] == [d2.isoformat()]
+    assert saida["dias_perdidos"] == {ontem.isoformat(): "cards_instaveis"}
+    assert len([p for p in pacotes(tmp_path) if p.suffix == ".zip"]) == 1
+
+
+@pytest.mark.parametrize("falha", ["sem_card", "derruba_sessao", "prazo"])
+def test_falha_ou_prazo_nos_dias_nao_perde_os_meses(
+    rodar: Any,
+    portal: PortalFalso,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    falha: str,
+) -> None:
+    ontem = ultimo_dia()
+    d2 = ontem - timedelta(days=1)
+    if falha == "prazo":
+        relogio = lambda: 1e9 if d2.isoformat() in portal.consultas_dias else 0.0  # noqa: E731
+        monkeypatch.setattr(coletor, "time", SimpleNamespace(monotonic=relogio))
+    else:
+        getattr(portal, falha).add(d2.isoformat())
+    saida = rodar(PRINCIPAIS, "--pode-entrar", "--dias", f"{ontem.isoformat()},{d2.isoformat()}")
+    assert saida["codigo"] == "ok"
+    assert saida["dias"] == [ontem.isoformat()]
+    assert d2.isoformat() in saida["dias_perdidos"]
+    assert portal.envios == 0  # não tenta login ao cair durante os dias
+    (arquivo,) = [p for p in pacotes(tmp_path) if p.suffix == ".zip"]
+    assert len(ler_pacote(arquivo.read_bytes()).lote.meses) == 2
+
+
+def test_dia_invalido_nem_abre_o_navegador(
+    capsys: pytest.CaptureFixture[str], portal: PortalFalso
+) -> None:
+    futuro = (ultimo_dia() + timedelta(days=1)).isoformat()
+    for valor in ("", "2026-13-01", "texto", futuro):
+        codigo = coletor.main(["--dias", valor])
+        assert codigo == 1
+        assert json.loads(capsys.readouterr().out)["codigo"] == "dia_invalido"
+    assert portal.pedidos == []
+
+
+def test_so_dias_fora_da_janela_nao_e_falha(
+    capsys: pytest.CaptureFixture[str], portal: PortalFalso
+) -> None:
+    velho = (ultimo_dia() - timedelta(days=400)).isoformat()
+    assert coletor.main(["--dias", velho]) == 0
+    saida = json.loads(capsys.readouterr().out)
+    assert (saida["codigo"], saida["dias_perdidos"]) == ("ok", {velho: "fora_da_janela"})
+
+
+def test_erro_ao_gravar_os_dias_nao_perde_os_meses(
+    rodar: Any, portal: PortalFalso, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def sem_disco(*_: Any) -> None:
+        raise OSError("ficticio")
+
+    monkeypatch.setattr(coletor, "_gravar_dias_json", sem_disco)
+    dia = ultimo_dia().isoformat()
+    saida = rodar(PRINCIPAIS, "--dias", dia)
+    assert (saida["codigo"], saida["dias"]) == ("ok", [])
+    assert saida["dias_perdidos"] == {dia: "falha_arquivo"}
+    assert len([p for p in pacotes(tmp_path) if p.suffix == ".zip"]) == 1
+
+
+def test_popup_durante_o_dia_descarta_a_leitura_dele(
+    rodar: Any, portal: PortalFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d1, d2 = ultimo_dia(), ultimo_dia() - timedelta(days=1)
+    portal.script = f"""addEventListener('load', () => {{
+      const orig = $('#filtrar').onclick;
+      $('#filtrar').onclick = async () => {{
+        if ($('[name="date.from"]').value === '{d2}') {{ {_ESCAPA} }}
+        await orig();
+      }};
+    }});"""
+    saida = rodar(PRINCIPAIS, "--dias", f"{d1},{d2}")
+    assert saida["dias"] == [d1.isoformat()]
+    assert saida["dias_perdidos"] == {d2.isoformat(): "popup_bloqueado"}

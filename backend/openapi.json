@@ -22790,6 +22790,9 @@
             ],
             "title": "Dados Ate"
           },
+          "segunda_fonte": {
+            "$ref": "#/components/schemas/ResumoSegundaFonte"
+          },
           "nao_enviado_metas": {
             "type": "boolean",
             "title": "Nao Enviado Metas",
@@ -22809,6 +22812,13 @@
               }
             ],
             "title": "Acao"
+          },
+          "diferencas": {
+            "items": {
+              "$ref": "#/components/schemas/Diferenca"
+            },
+            "type": "array",
+            "title": "Diferencas"
           },
           "corretoras": {
             "anyOf": [
@@ -22852,6 +22862,7 @@
           "seguradora",
           "nome",
           "estado",
+          "diferencas",
           "corretoras"
         ],
         "title": "DetalheConferencia"
@@ -23229,6 +23240,102 @@
           "confianca"
         ],
         "title": "Diagnostico"
+      },
+      "Diferenca": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "dia",
+              "corretora",
+              "apolice"
+            ],
+            "title": "Tipo"
+          },
+          "dia": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dia"
+          },
+          "corretora": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corretora"
+          },
+          "medida": {
+            "type": "string",
+            "title": "Medida"
+          },
+          "crm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crm"
+          },
+          "segunda_fonte": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segunda Fonte"
+          },
+          "diferenca": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diferenca"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          },
+          "quantidade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantidade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tipo",
+          "medida",
+          "motivo"
+        ],
+        "title": "Diferenca"
       },
       "Disparo": {
         "properties": {
@@ -30107,7 +30214,8 @@
                   "relatorio_alterado",
                   "relatorio_ilegivel",
                   "relatorio_de_outro_periodo",
-                  "indicador_fora_dos_relatorios"
+                  "indicador_fora_dos_relatorios",
+                  "sem_segunda_fonte"
                 ]
               },
               {
@@ -30571,8 +30679,15 @@
             "title": "Fechado"
           },
           "coletado_em": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Coletado Em"
           },
           "medidas": {
@@ -30581,6 +30696,11 @@
             },
             "type": "array",
             "title": "Medidas"
+          },
+          "previa_nao_confere": {
+            "type": "boolean",
+            "title": "Previa Nao Confere",
+            "default": false
           }
         },
         "type": "object",
@@ -37016,6 +37136,73 @@
         ],
         "title": "ResumoRobosPedido"
       },
+      "ResumoSegundaFonte": {
+        "properties": {
+          "nome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nome"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "confere",
+              "explicada",
+              "sem_explicacao",
+              "sem_prova"
+            ],
+            "title": "Situacao",
+            "default": "sem_prova"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo",
+            "default": "segunda_fonte_ausente"
+          },
+          "lida_em": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lida Em"
+          },
+          "itens": {
+            "type": "integer",
+            "title": "Itens",
+            "default": 0
+          },
+          "sem_explicacao": {
+            "type": "integer",
+            "title": "Sem Explicacao",
+            "default": 0
+          },
+          "precisao_reais": {
+            "type": "boolean",
+            "title": "Precisao Reais",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ResumoSegundaFonte"
+      },
       "RitmoLinha": {
         "properties": {
           "produto": {
@@ -37692,6 +37879,9 @@
             ],
             "title": "Dados Ate"
           },
+          "segunda_fonte": {
+            "$ref": "#/components/schemas/ResumoSegundaFonte"
+          },
           "nao_enviado_metas": {
             "type": "boolean",
             "title": "Nao Enviado Metas",
@@ -37744,12 +37934,36 @@
             ],
             "title": "Dados Ate"
           },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "bate",
+              "nao_bate",
+              "falta_conferir",
+              "fora"
+            ],
+            "title": "Estado"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          },
           "medidas": {
             "items": {
               "$ref": "#/components/schemas/MedidaFechamento"
             },
             "type": "array",
             "title": "Medidas"
+          },
+          "segunda_fonte": {
+            "$ref": "#/components/schemas/ResumoSegundaFonte"
           },
           "marca": {
             "anyOf": [
@@ -37769,7 +37983,9 @@
         "type": "object",
         "required": [
           "seguradora",
+          "estado",
           "medidas",
+          "segunda_fonte",
           "versao"
         ],
         "title": "SeguradoraFechamento"
