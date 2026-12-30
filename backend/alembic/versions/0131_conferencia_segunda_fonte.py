@@ -138,6 +138,31 @@ REVOKE ALL ON FUNCTION public.trocar_conferencia_segunda_fonte(
 GRANT EXECUTE ON FUNCTION public.trocar_conferencia_segunda_fonte(
     uuid, text, text, date, date, text, timestamptz, jsonb
 ) TO crm_app;
+
+-- Recomparar o PDF guardado quando o BI chega: devolve só o que o PDF disse, nunca o
+-- resultado. O administrativo publica o BI, mas não lê a tabela (RLS).
+CREATE FUNCTION public.ler_pdf_segunda_fonte_bradesco(p_tenant uuid, p_mes date, p_corte date)
+RETURNS TABLE (
+    item_tipo text, item text, medida text, valor_fonte bigint, ambigua_no_pdf boolean,
+    lida_em timestamptz
+) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF session_user <> 'crm_owner' AND (
+        p_tenant IS DISTINCT FROM public.app_current_tenant()
+        OR NOT coalesce(public.app_current_papel() IN ('gestor', 'administrativo'), false)
+    ) THEN
+        RAISE EXCEPTION 'Sem acesso para ler a segunda fonte' USING ERRCODE = '42501';
+    END IF;
+    RETURN QUERY
+    SELECT c.item_tipo, c.item, c.medida, c.valor_fonte, c.ambigua_no_pdf, c.lida_em
+      FROM public.conferencia_segunda_fonte c
+      WHERE (c.tenant_id, c.seguradora, c.fonte, c.mes, c.corte)
+          = (p_tenant, 'bradesco', 'mapa_pdf', p_mes, p_corte);
+END
+$$;
+REVOKE ALL ON FUNCTION public.ler_pdf_segunda_fonte_bradesco(uuid, date, date)
+    FROM PUBLIC, crm_auth, crm_publico, crm_robo;
+GRANT EXECUTE ON FUNCTION public.ler_pdf_segunda_fonte_bradesco(uuid, date, date) TO crm_app;
 """
 
 
@@ -158,4 +183,5 @@ def downgrade() -> None:
         "DROP FUNCTION public.trocar_conferencia_segunda_fonte"
         "(uuid, text, text, date, date, text, timestamptz, jsonb)"
     )
+    op.execute("DROP FUNCTION public.ler_pdf_segunda_fonte_bradesco(uuid, date, date)")
     op.execute("DROP TABLE public.conferencia_segunda_fonte")

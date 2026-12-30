@@ -278,11 +278,7 @@ def _guardado(linhas: Iterable[Any]) -> _Lado:
 
 
 def recomparar(db: Session, importacao: UUID) -> None:
-    """Depois de publicar um BI: compara de novo com o PDF guardado do mesmo corte.
-
-    shortcut: a leitura do resultado é só do gestor (RLS); BI confirmado à mão pelo administrativo
-    não recompara e o mês fica `conferencia_antiga`. Exige função de leitura no banco para mudar.
-    """
+    """Depois de publicar um BI: compara de novo com o PDF guardado do mesmo corte."""
     try:
         with db.begin_nested():
             novo = db.execute(
@@ -295,14 +291,9 @@ def recomparar(db: Session, importacao: UUID) -> None:
             if novo.fonte != "bi_xlsx":
                 return
             linhas = db.execute(
-                text(
-                    "SELECT item_tipo, item, medida, valor_fonte, ambigua_no_pdf, lida_em"
-                    " FROM conferencia_segunda_fonte WHERE tenant_id = :t"
-                    " AND seguradora = 'bradesco' AND fonte = :f AND mes = :m AND corte = :c"
-                ),
+                text("SELECT * FROM ler_pdf_segunda_fonte_bradesco(:t, :m, :c)"),
                 {
                     "t": novo.tenant_id,
-                    "f": FONTE,
                     "m": novo.referencia.replace(day=1),
                     "c": novo.referencia,
                 },

@@ -81,17 +81,17 @@ def bi(dados: Dados = BASE, corte: date = CORTE, marca: str = "") -> bytes:
     return saida.getvalue()
 
 
-def carregar(time: Time, nome: str, dados: bytes) -> dict[str, Any]:
-    resp = time.cliente("gestor").post("/producao/importacoes", files={"arquivo": (nome, dados)})
+def carregar(time: Time, nome: str, dados: bytes, quem: str = "gestor") -> dict[str, Any]:
+    resp = time.cliente(quem).post("/producao/importacoes", files={"arquivo": (nome, dados)})
     assert resp.status_code == 201, resp.text
     corpo: dict[str, Any] = resp.json()
     return corpo
 
 
-def publicar(time: Time, dados: bytes) -> None:
-    previa = carregar(time, "bi.xlsx", dados)
+def publicar(time: Time, dados: bytes, quem: str = "gestor") -> None:
+    previa = carregar(time, "bi.xlsx", dados, quem)
     substitui = previa["substitui"]
-    resp = time.cliente("gestor").post(
+    resp = time.cliente(quem).post(
         f"/producao/importacoes/{previa['id']}/confirmar",
         json={
             "substitui_esperado": substitui["id"] if substitui else None,
@@ -302,3 +302,17 @@ def test_ambiguidade_so_do_bi_nao_passa_para_o_pdf(time_a: Time, owner_engine: E
 
     publicar(time_a, bi([*BASE, REPETIDAS[0]], marca="  "))  # BI corrigido: só no BI
     assert da_chave_repetida(owner_engine, time_a) == {("sem_explicacao", "diferente")}
+
+
+def test_bi_publicado_pelo_administrativo_compara_de_novo(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    carregar(time_a, "mapa.pdf", pdf())
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
+            {"u": time_a.ids["davi"]},
+        )
+    publicar(time_a, bi(), "davi")
+
+    assert {li.situacao for li in gravadas(owner_engine, time_a)} == {"confere"}
