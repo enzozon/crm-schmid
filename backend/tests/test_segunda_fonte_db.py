@@ -48,6 +48,8 @@ def gravar_youse(
         ("compensa_em_reais", "nao_bate", "itens_se_compensam"),
         ("sem_item", "falta_conferir", "periodo_incompleto"),
         ("antiga", "falta_conferir", "conferencia_antiga"),
+        ("crm_antigo", "falta_conferir", "conferencia_antiga"),
+        ("quantidade_antiga", "falta_conferir", "conferencia_antiga"),
         ("outro_corte", "falta_conferir", "corte_diferente"),
         ("ausente", "falta_conferir", "segunda_fonte_ausente"),
     ],
@@ -78,7 +80,7 @@ def test_estado_nas_duas_rotas(
             total.valor_fonte = 90100
             total.situacao, total.motivo = "sem_explicacao", "diferente"
         if caso == "compensa_em_reais":
-            total.valor_crm, total.precisao_reais = 90040, True
+            total.valor_fonte, total.precisao_reais = 90040, True
         if caso in ("compensa", "compensa_em_reais", "sem_item", "explicada"):
             detalhe = total.model_copy(update={"item_tipo": "dia"})
             resultados: dict[str, tuple[Situacao, str]] = {
@@ -99,7 +101,15 @@ def test_estado_nas_duas_rotas(
                         }
                     )
                 )
-        if caso in ("igual", "explicada", "so_total", "sem_medida", "sem_dia"):
+        if caso in (
+            "igual",
+            "explicada",
+            "so_total",
+            "sem_medida",
+            "sem_dia",
+            "crm_antigo",
+            "quantidade_antiga",
+        ):
             totais = {
                 "vendas_novas": 10000,
                 "premio_emitido": 100000,
@@ -108,6 +118,10 @@ def test_estado_nas_duas_rotas(
                 "cancelamento_valor": 0,
                 "cancelamentos_qtd": 0,
             }
+            if caso == "crm_antigo":
+                total.valor_crm = total.valor_fonte = 90001
+            if caso == "quantidade_antiga":
+                totais["vendas_realizadas"] = 2
             if caso == "sem_medida":
                 del totais["cancelamentos_qtd"]
             itens.extend(

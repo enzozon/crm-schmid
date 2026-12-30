@@ -28,6 +28,7 @@ from app.producao.consultas import SEM_VINCULO
 from app.producao.fechamento import (
     ACUMULADO_BRADESCO,
     POSICAO_JUSTOS,
+    QUANTIDADES,
     InternoDep,
     Mes,
     _bradesco,
@@ -431,6 +432,16 @@ def _aplicar_segunda(
     resumo: ResumoSegundaFonte,
     itens: list[ItemSegundaFonte],
 ) -> None:
+    atuais = {
+        li.medida: int(li.crm if li.medida in QUANTIDADES else li.crm.scaleb(2))
+        for li in lido.linhas
+        if li.crm is not None and li.produto in (None, "total")
+    }
+    totais = [i for i in itens if i.item_tipo == "mes"]
+    if any(i.medida in atuais and i.valor_crm != atuais[i.medida] for i in totais):
+        resumo.situacao, resumo.motivo = "sem_prova", "conferencia_antiga"
+        resumo.sem_explicacao, resumo.precisao_reais = 0, False
+        itens = []
     item.segunda_fonte = resumo
     item._itens_segunda_fonte = itens
     if item.estado == "fora" or (item.estado == "nao_bate" and item.onde == "crm"):
@@ -439,7 +450,7 @@ def _aplicar_segunda(
         item.estado, item.onde = "nao_bate", "crm"
         item.motivo, item.falta = resumo.motivo, None
         total = next(
-            (i for i in itens if i.item_tipo == "mes" and i.medida == lido.cabeca.medida),
+            (i for i in totais if i.medida == lido.cabeca.medida),
             None,
         )
         item.portal = _valor(total.valor_fonte, total.medida) if total else None
