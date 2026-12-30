@@ -471,7 +471,7 @@ def test_migracao_sobe_desce_e_sobe(owner_engine: Engine) -> None:
     migrar("upgrade", "0133")
     assert existe()
     try:
-        migrar("downgrade", "0131")
+        migrar("downgrade", "0132")
         assert not existe()
     finally:
         migrar("upgrade", "0133")
