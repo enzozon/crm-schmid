@@ -1,0 +1,81 @@
+/* Base de corretores no visual novo. Vale só dentro de .base-nova. */
+.base-nova :is(.base-filter-card, .base-table-card, .table-wrap, .revisao-pre-banner) {
+  border-radius: 20px;
+  border-color: var(--border-hairline);
+  box-shadow: none;
+}
+.base-nova .revisao-pre-banner { background: var(--bg-surface); }
+.base-nova .revisao-actions-cell > .btn-ghost { margin-left: 16px; }
+.base-nova .col-acoes .row-actions { gap: 16px !important; }
+
+/* Pendências: lado a lado, como no Início */
+.base-nova .peca-decisoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  margin-bottom: 16px;
+}
+.base-nova .peca-decisoes-topo { grid-column: 1 / -1; }
+.base-nova .peca-decisao-dentro { height: 100%; }
+
+.base-filtro-botao { display: none; }
+
+/* Matriz: as 8 seguradoras cabem em 1440 px; CNPJ, cidade e SUSEP descem para baixo do nome */
+.base-nova .base-matrix-table .base-col-corretora { min-width: 230px; max-width: 250px; padding-inline: 14px; }
+.base-nova .base-col-corretora::after {
+  content: attr(data-resumo);
+  content: attr(data-resumo) / '';
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.base-nova .base-matrix-table thead th.base-seg-th { min-width: 110px; width: 110px; }
+.base-nova .base-matrix-table tbody td.base-seg-td { padding-inline: 4px; }
+.base-nova .base-seg-logo-large { width: 92px; }
+.base-nova .base-seg-logo-large img { max-width: 76px; }
+.base-nova .base-chip-pill { white-space: normal; text-align: center; line-height: 1.2; }
+
+@media (max-width: 640px) {
+  .base-nova :is(.btn, .chip, .select, .input, .producao-subnav-link),
+  .base-nova .base-fchip { min-height: 44px; }
+  .base-nova .base-header-actions > * { flex: 1 1 0; justify-content: center; }
+  .base-nova .base-search-wrap,
+  .base-nova .base-filter-select { flex: 1 1 100%; max-width: none; }
+  .base-nova .revisao-actions-cell > .btn { flex: 1 1 100%; }
+  .base-nova .revisao-actions-cell > .btn-ghost { margin: 8px 0 0; }
+  .base-nova .col-acoes .row-actions > .btn { flex: 1; }
+
+  .base-filtro-botao { display: inline-flex; justify-content: center; }
+  .base-nova .base-situacoes-bar:not([data-aberto]) { display: none; }
+
+  /* Lista: cada corretora vira um cartão, com as 8 seguradoras em duas colunas */
+  .base-nova .base-table-card { overflow: hidden; }
+  .base-nova :is(.base-matrix-table, .base-matrix-table tbody) { display: block; width: 100%; }
+  .base-nova .base-matrix-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .base-nova .base-matrix-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 14px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .base-nova .base-matrix-table tbody td { display: block; height: auto; min-width: 0; padding: 0; border: 0; background: none; }
+  .base-nova .base-matrix-table tbody tr:hover td { background: none; }
+  .base-nova .base-matrix-table tbody .base-col-corretora {
+    grid-column: 1 / -1;
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    box-shadow: none;
+  }
+  .base-nova .base-corr-razao { display: inline-flex; align-items: center; min-height: 44px; }
+  .base-nova .base-matrix-table tbody :is(.base-col-cnpj, .base-col-cidade, .base-col-susep) { display: none; }
+  .base-nova .base-matrix-table tbody td.base-seg-td { text-align: left; }
+  .base-nova .base-seg-td::before { content: attr(data-rotulo); display: block; margin-bottom: 2px; font-size: 12px; color: var(--text-muted); }
+  .base-nova .base-seg-td:empty::after { content: '—'; color: var(--text-muted); }
+  .base-nova .pagination-bar { flex-wrap: wrap; justify-content: center; }
+}
