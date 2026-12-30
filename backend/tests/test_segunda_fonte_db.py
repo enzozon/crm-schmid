@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.producao.segunda_fonte import ItemSegundaFonte, Situacao, gravar
@@ -158,7 +159,14 @@ def test_rls_e_troca_atomica(
     time_a: Time,
     time_b: Time,
 ) -> None:
-    item = ItemSegundaFonte(item_tipo="mes", item=str(NOV), medida="valor", situacao="confere")
+    item = ItemSegundaFonte(
+        item_tipo="mes",
+        item=str(NOV),
+        medida="valor",
+        situacao="confere",
+        valor_crm=1,
+        valor_fonte=1,
+    )
     with Session(owner_engine) as db, db.begin():
         gravar_youse(db, time_a, "primeira", [item])
     with Session(owner_engine) as db:
@@ -190,8 +198,6 @@ def test_administrativo_so_grava_bradesco_do_proprio_tenant(
     time_a: Time,
     time_b: Time,
 ) -> None:
-    from sqlalchemy.exc import DBAPIError
-
     with owner_engine.begin() as conn:
         conn.execute(
             text("UPDATE usuarios SET papel = 'administrativo' WHERE id = :u"),
@@ -217,6 +223,8 @@ def test_administrativo_so_grava_bradesco_do_proprio_tenant(
                         item=str(NOV),
                         medida="valor",
                         situacao="confere",
+                        valor_crm=1,
+                        valor_fonte=1,
                     )
                 ],
             )
@@ -234,3 +242,47 @@ def test_administrativo_so_grava_bradesco_do_proprio_tenant(
             conn.execute(text("SELECT tenant_id FROM conferencia_segunda_fonte")).scalar_one()
             == time_a.tenant
         )
+
+
+@pytest.mark.parametrize(
+    ("medida", "crm", "fonte", "precisao", "aceita"),
+    [
+        ("valor", None, None, False, False),
+        ("valor", None, 100, False, False),
+        ("valor", 100, None, False, False),
+        ("valor", 100, 101, False, False),
+        ("valor", 150, 249, True, True),
+        ("valor", -150, -249, True, True),
+        ("valor", 149, 150, True, False),
+        ("valor", -149, -150, True, False),
+        ("quantidade", 100, 100, True, False),
+        ("itens", 100, 101, True, False),
+        ("renovacoes", 100, 100, True, False),
+        ("quantidade", 1, 1, False, True),
+    ],
+)
+def test_confere_exige_valores_iguais_e_quantidade_exata(
+    owner_engine: Engine,
+    time_a: Time,
+    medida: str,
+    crm: int | None,
+    fonte: int | None,
+    precisao: bool,
+    aceita: bool,
+) -> None:
+    item = ItemSegundaFonte(
+        item_tipo="mes",
+        item=str(NOV),
+        medida=medida,
+        situacao="confere",
+        valor_crm=crm,
+        valor_fonte=fonte,
+        precisao_reais=precisao,
+    )
+    with Session(owner_engine) as db, db.begin():
+        if aceita:
+            gravar_youse(db, time_a, "base", [item])
+        else:
+            with pytest.raises(DBAPIError) as erro, db.begin_nested():
+                gravar_youse(db, time_a, "base", [item])
+            assert getattr(erro.value.orig, "sqlstate", None) == "23514"

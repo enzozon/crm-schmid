@@ -35,6 +35,22 @@ CREATE TABLE public.conferencia_segunda_fonte (
     CHECK (item_tipo <> 'apolice' OR item ~ '^[a-f0-9]{64}$'),
     CHECK (dia IS NULL OR (item_tipo = 'apolice' AND date_trunc('month', dia) = mes)),
     CHECK ((situacao = 'confere') = (motivo IS NULL)),
+    CONSTRAINT segunda_fonte_quantidade_exata CHECK (
+        NOT precisao_reais OR medida NOT IN (
+            'quantidade', 'itens', 'emissoes', 'linhas', 'premio_aceito_parcelas',
+            'apolices_ativas', 'vendas_realizadas', 'cotacoes_realizadas',
+            'renovacoes', 'cancelamentos_qtd'
+        )
+    ),
+    CONSTRAINT segunda_fonte_confere_valores CHECK (
+        situacao <> 'confere' OR (
+            valor_crm IS NOT NULL AND valor_fonte IS NOT NULL AND
+            CASE WHEN precisao_reais
+                 THEN round(valor_crm::numeric / 100) = round(valor_fonte::numeric / 100)
+                 ELSE valor_crm = valor_fonte
+            END
+        )
+    ),
     CHECK (situacao <> 'explicada' OR
            (seguradora, motivo) IN (('justos', 'fora_do_historico'),
                                      ('youse', 'linhas_fora_do_indicador')))
