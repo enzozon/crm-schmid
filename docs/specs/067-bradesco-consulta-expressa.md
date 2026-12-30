@@ -52,10 +52,50 @@ As duas com `tenant_id`, `ENABLE` e `FORCE` RLS, teste de isolamento. Permissõe
 Mostrar as três lado a lado, sem somar. A fonte exibida e as Metas **só mudam depois de o Enzo ver os números**.
 
 ## Contrato da API
-Definido na parte 4; só gestor, leitura.
+**PROPOSTA** — nada implementado; vale depois de o Enzo aprovar a imagem.
+
+`GET /producao/bradesco/fontes?mes=AAAA-MM-01` — só gestor, só leitura, só o próprio tenant (vem da sessão; não há parâmetro de tenant; RLS vale). Calculado na hora, sem gravar.
+
+| Parâmetro | Regra |
+|---|---|
+| `mes` | opcional; dia 1º; não pode ser futuro. Sem ele: o último mês encerrado |
+
+Resposta 200. Dinheiro é `Decimal` em texto; o que não existe é `null`, nunca zero.
+
+| Campo | Conteúdo |
+|---|---|
+| `mes`, `meses[]` | mês pedido; meses com alguma fonte, cada um com `consulta`: `inteiro`, `parcial` ou `sem_leitura` |
+| `consulta` | `situacao` (os três acima), `lida_em`, `lida_de`, `lida_ate`, `total`, `soma_crua`, `frota`, `endosso`, `corretoras_fora`, `frotas_sem_item_0`. Só a leitura vigente (`substituida_em` nulo) |
+| `mapa` | `origem` (`mapa_pdf` ou `bi_xlsx`, a que a Produção mostra, spec 007), `corte`, `total` |
+| `premio_aceito` | `competencia`, `total` |
+| `sem_diferenca_mapa`, `sem_diferenca_premio_aceito` | `null` quando comparável; senão `sem_consulta`, `sem_fonte` ou `periodo_diferente` (Consulta parcial, mês incompleto ou corte diferente de `lida_ate`) |
+| `corretoras[]` | `nome`, `fora` (bool), `consulta`, `mapa`, `premio_aceito`, `dif_mapa`, `dif_premio_aceito` |
+
+- Diferença = fonte menos Consulta; `null` se o mês não é comparável, a corretora está fora ou falta um dos lados.
+- Casamento da corretora: pelo vínculo (`corretor_id`); sem vínculo, pela chave do nome (`producao_chave`, 32 caracteres). Chave repetida não casa: cada linha sai separada.
+- Nenhum total soma fontes diferentes. Segurado e número de apólice nunca saem.
+- Mês sem nenhuma fonte: 200, com as três vazias.
+- Erros: 401 sem sessão; 403 não gestor; 422 `mes` inválido, fora do dia 1º ou futuro.
 
 ## Telas
-Parte 4; imagem aprovada antes.
+**PROPOSTA** — imagem aprovada antes de programar. Protótipo fora do repositório, só com dados fictícios.
+
+**Onde:** aba "Fontes" na Produção · Bradesco (`/producao/bradesco/fontes`), só para gestor. Não vai na Conferência de valores, porque lá a Consulta não vale como prova (spec 066, regra 2); nem dentro da Visão geral, cujos filtros de período e produto não se aplicam. Reaproveita cabeçalho, abas, seletor de mês e cores.
+
+De cima para baixo:
+1. Mês (abre no último encerrado).
+2. Aviso de mês parcial ou sem leitura, quando for o caso.
+3. Três quadros lado a lado (empilhados no celular): valor, o que mede em linguagem simples, data da leitura ou corte. Sem soma entre eles.
+4. Texto fixo: Prêmio Aceito usa outra data e não bate mês a mês; nada muda as Metas.
+5. "O que a Consulta deixou de fora": listado, menos frota, endosso e corretoras fora.
+6. Diferença por corretora, maior diferença do Mapa primeiro; no celular, um bloco por corretora. Sem vermelho nem "bate/não bate": é comparação, não conferência.
+
+| Estado | O que aparece |
+|---|---|
+| Consulta parcial | aviso com o primeiro dia lido; valores sim, diferenças "período diferente" |
+| Mês sem leitura | "Sem leitura" na Consulta; o quadro de fora some; Mapa e Prêmio Aceito continuam |
+| Mapa ou Prêmio Aceito ausente | "Sem arquivo" no quadro; diferenças "sem arquivo" |
+| Carregando e erro | os estados da Produção que já existem |
 
 ## Permissões
 Só gestor, no próprio tenant.
