@@ -279,6 +279,7 @@ def _resumir(codigo: str, nome: str, mes: date, lido: _Leitura) -> SeguradoraCon
 FALTA_PROVA = {
     "sem_dado": "O CRM não tem valor deste mês.",
     "mes_incompleto": "A leitura não cobre o mês inteiro.",
+    "periodo_incompleto": "A segunda fonte não cobre todo o período.",
     "sem_conferencia": "O mês ainda não foi conferido com o portal.",
     "conferencia_antiga": "Houve coleta depois da última conferência.",
     "so_o_crm_prova": "Só o CRM tem parte do valor; o arquivo não a confirma.",
@@ -452,7 +453,11 @@ def _aplicar_segunda(
                     item.falta = item.portal - crm
                     item.valor = item.portal
     elif resumo.situacao == "sem_prova" and item.estado != "nao_bate":
-        if item.estado == "bate" or resumo.motivo in ("corte_diferente", "conferencia_antiga"):
+        if item.estado == "bate" or resumo.motivo in (
+            "corte_diferente",
+            "conferencia_antiga",
+            "periodo_incompleto",
+        ):
             item.estado, item.motivo = "falta_conferir", resumo.motivo
 
 

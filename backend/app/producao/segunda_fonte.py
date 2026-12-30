@@ -1,6 +1,7 @@
 """Grava e resume a leitura independente de um mês."""
 
 import json
+from calendar import monthrange
 from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Literal
@@ -12,6 +13,23 @@ from sqlalchemy.orm import Session
 
 Situacao = Literal["confere", "explicada", "sem_explicacao", "sem_prova"]
 TipoItem = Literal["mes", "dia", "corretora", "apolice"]
+
+COBERTURA = {
+    "bradesco": ("corretora", {"producao", "itens"}),
+    "justos": ("apolice", {"liquida", "emissoes"}),
+    "youse": (
+        "dia",
+        {
+            "vendas_realizadas",
+            "premio_emitido",
+            "premio_liquido",
+            "vendas_novas",
+            "renovacoes",
+            "cancelamentos_qtd",
+            "cancelamento_valor",
+        },
+    ),
+}
 
 
 class ItemSegundaFonte(BaseModel):
@@ -67,6 +85,22 @@ def gravar(
     )
 
 
+def _cobre_periodo(
+    seguradora: str, mes: date, corte: date | None, itens: list[ItemSegundaFonte]
+) -> bool:
+    nivel, medidas = COBERTURA[seguradora]
+    totais = {i.medida for i in itens if i.item_tipo == "mes"}
+    detalhes = {i.item for i in itens if i.item_tipo == nivel}
+    if not detalhes or not medidas <= totais:
+        return False
+    if nivel != "dia":
+        return True
+    if corte is None or corte < mes:
+        return False
+    ultimo = min(corte, mes.replace(day=monthrange(mes.year, mes.month)[1]))
+    return all(mes.replace(day=dia).isoformat() in detalhes for dia in range(1, ultimo.day + 1))
+
+
 def ler(
     db: Session,
     tenant: UUID,
@@ -112,8 +146,11 @@ def ler(
         resumo.situacao = "confere" if not explicada else "explicada"
         resumo.motivo = explicada.motivo if explicada else None
 
-    if sem_prova and resumo.situacao != "sem_explicacao":
-        resumo.situacao, resumo.motivo = "sem_prova", sem_prova
+    if resumo.situacao != "sem_explicacao":
+        if not _cobre_periodo(seguradora, mes, corte, itens):
+            resumo.situacao, resumo.motivo = "sem_prova", "periodo_incompleto"
+        elif sem_prova:
+            resumo.situacao, resumo.motivo = "sem_prova", sem_prova
     return resumo, itens
 
 

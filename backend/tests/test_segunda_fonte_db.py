@@ -39,6 +39,9 @@ def gravar_youse(
     [
         ("igual", "bate", None),
         ("explicada", "bate", None),
+        ("so_total", "falta_conferir", "periodo_incompleto"),
+        ("sem_medida", "falta_conferir", "periodo_incompleto"),
+        ("sem_dia", "falta_conferir", "periodo_incompleto"),
         ("total", "nao_bate", "diferente"),
         ("compensa", "nao_bate", "itens_se_compensam"),
         ("compensa_em_reais", "nao_bate", "itens_se_compensam"),
@@ -93,6 +96,32 @@ def test_estado_nas_duas_rotas(
                             "item": str(NOV + timedelta(days=1)),
                             "valor_fonte": 89900,
                         }
+                    )
+                )
+        if caso in ("igual", "explicada", "so_total", "sem_medida", "sem_dia"):
+            totais = {
+                "vendas_novas": 10000,
+                "premio_emitido": 100000,
+                "vendas_realizadas": 1,
+                "renovacoes": 0,
+                "cancelamento_valor": 0,
+                "cancelamentos_qtd": 0,
+            }
+            if caso == "sem_medida":
+                del totais["cancelamentos_qtd"]
+            itens.extend(
+                total.model_copy(
+                    update={"medida": medida, "valor_crm": valor, "valor_fonte": valor}
+                )
+                for medida, valor in totais.items()
+            )
+            if caso != "so_total":
+                itens.extend(
+                    total.model_copy(
+                        update={"item_tipo": "dia", "item": str(CORTE.replace(day=dia))}
+                    )
+                    for dia in range(
+                        2 if caso == "explicada" else 1, 30 if caso == "sem_dia" else 31
                     )
                 )
         if caso != "ausente":
