@@ -176,6 +176,7 @@ export interface PrecisaDeVoceProps {
   cartoes: readonly Cartao[];
   catalogo: Catalogo;
   rotinas: LeituraRotinas;
+  semAtualizacao: boolean;
 }
 
 function AcaoTriagem({ acao }: { acao: AvisoTriagem['acao'] }) {
@@ -193,15 +194,16 @@ function AcaoTriagem({ acao }: { acao: AvisoTriagem['acao'] }) {
   );
 }
 
-export function PrecisaDeVoce({ cartoes, catalogo, rotinas }: PrecisaDeVoceProps) {
+export function PrecisaDeVoce({ cartoes, catalogo, rotinas, semAtualizacao }: PrecisaDeVoceProps) {
   const avisos = montarAvisos(cartoes, catalogo, rotinas);
 
-  if (avisos.length === 0 && !rotinas.dados) {
-    // Sem a resposta das rotinas ainda não dá para dizer "Tudo em dia".
+  if (avisos.length === 0 && (!rotinas.dados || semAtualizacao)) {
     return (
       <section className="robo-secao" aria-labelledby="sec-precisa">
         <h2 id="sec-precisa" className="robo-titulo-secao">Precisa de você agora</h2>
-        <p className="surface-card robo-vazio" role="status">Carregando…</p>
+        <p className="surface-card robo-vazio" role="status">
+          {semAtualizacao ? 'Prioridades aguardam uma visão atualizada dos robôs.' : 'Carregando…'}
+        </p>
       </section>
     );
   }

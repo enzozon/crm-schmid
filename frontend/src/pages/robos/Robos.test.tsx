@@ -456,6 +456,50 @@ describe('Tela /robos v4 (spec 035 — tarefa 4)', () => {
     expect(await encontrarCartao('Excelsior')).toBeInTheDocument();
   });
 
+  it('com leituras vazias, identifica cada seção sem dados e não oferece disparo', async () => {
+    api.cartoes = [];
+    api.montar('administrativo');
+
+    expect(await screen.findByRole('heading', { name: 'Nenhuma prioridade nas leituras' })).toBeInTheDocument();
+    expect(screen.getByText('Nenhuma rotina de saúde disponível.')).toBeInTheDocument();
+    expect(screen.getByText('Nenhum robô de seguradora disponível.')).toBeInTheDocument();
+    expect(screen.getByText('Nenhuma coleta disponível.')).toBeInTheDocument();
+    expect(screen.getByText('Nenhuma leitura disponível.')).toBeInTheDocument();
+    expect(screen.getByText('Nenhuma rotina disponível.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Disparar/i })).toBeNull();
+  });
+
+  it('suspende o sinal de Tudo em dia quando os cartões ficam desatualizados e o recupera na próxima leitura', async () => {
+    api.montar('gestor');
+    expect(await screen.findByRole('heading', { name: 'Tudo em dia' })).toBeInTheDocument();
+
+    api.falhas['/robos'] = 500;
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByText('Prioridades aguardam uma visão atualizada dos robôs.')).toHaveRole('status');
+    expect(screen.queryByRole('heading', { name: 'Tudo em dia' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Excelsior', level: 3 })).toBeInTheDocument();
+
+    delete api.falhas['/robos'];
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByRole('heading', { name: 'Tudo em dia' })).toBeInTheDocument();
+  });
+
+  it('disparo pelo painel exige seleção e confirmação e Cancelar não faz solicitação', async () => {
+    mudar('excelsior', { etapas: { falta_dado: 0, pronto: 1, previa: 0, esperando: 0 } });
+    api.filas.excelsior = [itemFila({ par_id: 'pedido-teste' })];
+    api.montar('administrativo');
+
+    const card = await encontrarCartao('Excelsior');
+    fireEvent.click(within(card).getByRole('button', { name: 'Disparar Excelsior' }));
+    const janela = within(await screen.findByRole('dialog', { name: 'Disparar Excelsior' }));
+    expect(janela.getByRole('button', { name: 'Confirmar disparo (1)' })).toBeEnabled();
+    fireEvent.click(janela.getByRole('checkbox'));
+    expect(janela.getByRole('button', { name: 'Confirmar disparo (0)' })).toBeDisabled();
+    fireEvent.click(janela.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.disparos()).toEqual([]);
+  });
+
   it('papel comercial vê a lista de históricos sem consultar /robos', async () => {
     api.montar('comercial');
     expect(await screen.findByRole('link', { name: 'Excelsior' })).toHaveAttribute(

@@ -162,7 +162,12 @@ function RobosConteudo() {
           ) : (
             <>
               <div className="robos-operacao">
-                <PrecisaDeVoce cartoes={cartoes} catalogo={catalogo} rotinas={rotinas} />
+                <PrecisaDeVoce
+                  cartoes={cartoes}
+                  catalogo={catalogo}
+                  rotinas={rotinas}
+                  semAtualizacao={semAtualizacao}
+                />
                 <SaudeRotinas {...rotinas} />
               </div>
 
