@@ -245,6 +245,19 @@ def test_duas_metades_viram_um_mes(gravar: Any, tmp_path: Path, owner_engine: En
     assert {tuple(x) for x in periodos} == {(date(2026, 11, 1), date(2026, 11, 30))}
 
 
+def test_metade_vazia_nao_apaga_a_metade_com_producao(
+    gravar: Any, tmp_path: Path, owner_engine: Engine
+) -> None:
+    vazia = pagina(bloco(["Não existem registros"] + [""] * 12))
+    cheia = html(dia(15, "1"))
+    assert gravar(cheia, *outra(tmp_path, vazia, Q2), periodo=Q1)[0] == 0
+    segunda = outra(tmp_path, html(dia(16, "2")), Q2)
+    assert gravar(cheia, *segunda, periodo=Q1)[1]["linhas"] == 2  # vazia que encheu entra
+    recusada(gravar(vazia, *segunda, periodo=Q1), "vazia_nao_substitui")
+    recusada(gravar(cheia, *outra(tmp_path, vazia, Q2), periodo=Q1), "vazia_nao_substitui")
+    assert leituras(owner_engine)[-1] == ("2026-11", False, False, "2000.00")
+
+
 def test_frota_dividida_entre_metades_conta_uma_vez(gravar: Any, tmp_path: Path) -> None:
     itens = html(dia(16, "7", Item="1"), dia(16, "7", Item="2"))
     total = html(dia(2, "7", liquido="R$ 2.000,00"))

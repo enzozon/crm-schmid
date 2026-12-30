@@ -73,12 +73,15 @@ def gravar(
     if not (contiguas and no_mes and lida_de >= mes and lida_ate <= hoje):
         raise Falha("periodo_invalido")
     linhas: list[LinhaConsulta] = []
+    vazias: list[tuple[date, date]] = []
     try:
         for conteudo, de, ate in paginas:
             da_pagina = extrair(conteudo)
             if any(not de <= x.emissao <= ate for x in da_pagina):
                 raise Falha("emissao_fora_do_periodo")
             linhas += da_pagina
+            if not da_pagina:
+                vazias.append((de, ate))
         consulta = classificar(linhas, fora)  # repetida entre páginas também recusa
     except ErroImportacao as erro:
         raise Falha("pagina_recusada", str(erro)) from None  # só bloco, linha e coluna
@@ -99,15 +102,16 @@ def gravar(
             raise Falha("fora_da_janela")
         if lida_ate < vigente.lida_ate:  # página antiga gravada depois apagaria o fim do mês
             raise Falha("leitura_antiga")
-        # portal com defeito também responde "Não existem registros"
-        if not consulta.linhas and conn.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM bradesco_consulta_linhas"
-                " WHERE tenant_id = :t AND leitura_id = :id)"
-            ),
-            {"t": tenant, "id": vigente.id},
-        ):
-            raise Falha("vazia_nao_substitui")
+        # portal com defeito também responde "Não existem registros", até em uma só das páginas
+        for de, ate in vazias:
+            if conn.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM bradesco_consulta_linhas"
+                    " WHERE tenant_id = :t AND leitura_id = :id AND emissao BETWEEN :de AND :ate)"
+                ),
+                {"t": tenant, "id": vigente.id, "de": de, "ate": ate},
+            ):
+                raise Falha("vazia_nao_substitui")
 
     resumo = {k: v if isinstance(v, int) else str(v) for k, v in asdict(consulta.resumo).items()}
     saida = {
