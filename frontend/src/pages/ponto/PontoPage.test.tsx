@@ -124,7 +124,20 @@ describe('Ponto (spec 021c)', () => {
     expect(corpoDe(spy, '/ponto/marcacoes')).toMatchObject({ acao: 'saida_almoco', versao_esperada: 3 });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Aceitar' }));
+    const dialogoAceite = await screen.findByRole('dialog');
+    expect(within(dialogoAceite).getByText(/Confirmar aceite do espelho de 11\/2026/)).toBeInTheDocument();
+    expect(spy.mock.calls.some(([u]) => String(u).endsWith(`/ponto/fechamentos/${FECH_ID}/aceite`))).toBe(false);
+    fireEvent.click(within(dialogoAceite).getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => expect(spy.mock.calls.some(([u]) => String(u).endsWith(`/ponto/fechamentos/${FECH_ID}/aceite`))).toBe(true));
+  });
+
+  it('cancelar na confirmação do aceite do espelho não envia a requisição', async () => {
+    const spy = abrir('/ponto');
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceitar' }));
+    const dialogoAceite = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogoAceite).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(spy.mock.calls.some(([u]) => String(u).endsWith(`/ponto/fechamentos/${FECH_ID}/aceite`))).toBe(false);
   });
 
   it('jornada estourada (> 16 h) mostra o alerta e bloqueia a batida do titular', async () => {
@@ -200,5 +213,25 @@ describe('Ponto (spec 021c)', () => {
         motivo: 'Não avisou',
       }),
     );
+  });
+
+  it('editor vê "Lançar dia" uma única vez e "O que pede ação" não mistura a pessoa escolhida com outra da equipe', async () => {
+    const spy = abrir('/ponto', { editor: true, semBatida: SEM_BATIDA });
+    expect(await screen.findAllByRole('button', { name: 'Lançar dia' })).toHaveLength(1);
+
+    const decisoes = screen.getByRole('region', { name: 'O que pede ação' });
+    expect(within(decisoes).queryByText(/Colega Teste/)).not.toBeInTheDocument();
+    expect(within(decisoes).queryByText(/17h30/)).not.toBeInTheDocument();
+
+    const avisoEquipe = screen.getByRole('status');
+    expect(within(avisoEquipe).getByText(/Colega Teste.*17h30/)).toBeInTheDocument();
+    fireEvent.click(within(avisoEquipe).getByRole('button', { name: 'Ver Colega Teste' }));
+
+    await waitFor(() => expect(spy.mock.calls.some(([u]) => String(u).includes(`/ponto/presenca?membro_id=${COLEGA}`))).toBe(true));
+    expect(await screen.findAllByRole('button', { name: 'Lançar dia' })).toHaveLength(1);
+    const decisoesColega = screen.getByRole('region', { name: 'O que pede ação' });
+    expect(within(decisoesColega).getByText(/1 jornada\(s\) fechada\(s\) com mais de 16 h/)).toBeInTheDocument();
+    expect(within(decisoesColega).getByText(/17h30/)).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

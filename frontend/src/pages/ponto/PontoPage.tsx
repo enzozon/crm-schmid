@@ -91,6 +91,8 @@ export function PontoPage() {
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
   const [corrigindo, setCorrigindo] = useState<Jornada | 'nova' | null>(null);
   const [decidindoDia, setDecidindoDia] = useState<DiaSemBatida | null>(null);
+  const [aceitandoEspelho, setAceitandoEspelho] = useState<Fechamento | null>(null);
+  const [erroAceite, setErroAceite] = useState<string | null>(null);
   const [ocupadoEspelho, setOcupadoEspelho] = useState(false);
   const [sanfonaAberta, setSanfonaAberta] = useState<string | null>(null);
 
@@ -156,6 +158,31 @@ export function PontoPage() {
     setMembro(id);
     setEstado('carregando');
     setAviso(null);
+    setCorrigindo(null);
+    setDecidindoDia(null);
+    setAceitandoEspelho(null);
+    setErroAceite(null);
+  };
+
+  const confirmarAceiteEspelho = async () => {
+    if (!aceitandoEspelho) return;
+    setOcupadoEspelho(true);
+    setErroAceite(null);
+    try {
+      await aceitarFechamento(aceitandoEspelho.id);
+      setAceitandoEspelho(null);
+      setAviso({ tipo: 'ok', texto: 'Espelho aceito.' });
+      recarregar();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setAceitandoEspelho(null);
+        sair();
+      } else {
+        setErroAceite(mensagem(e));
+      }
+    } finally {
+      setOcupadoEspelho(false);
+    }
   };
 
   const executarEspelho = async (acao: () => Promise<unknown>, texto: string) => {
@@ -220,10 +247,11 @@ export function PontoPage() {
       });
     } else if (!editor && dados.banco.a_justificar > 0) {
       const datas = diasPendentes.map((d) => dataBR(d.data)).join(', ');
+      const datasTexto = datas ? ` (${datas})` : '';
       itensDecisao.push({
         id: 'sem-batida-titular',
         titulo: `${dados.banco.a_justificar} a justificar`,
-        texto: `Dia(s) sem batida (${datas}) ficam fora do saldo até decisão do editor de metas e ponto.`,
+        texto: `Dia(s) sem batida${datasTexto} ficam fora do saldo até decisão do editor de metas e ponto.`,
         acoes: <span className="badge badge-warn">Aguardando editor</span>,
       });
     }
@@ -240,7 +268,10 @@ export function PontoPage() {
               type="button"
               className="btn btn-primary"
               disabled={ocupadoEspelho}
-              onClick={() => void executarEspelho(() => aceitarFechamento(f.id), 'Espelho aceito.')}
+              onClick={() => {
+                setErroAceite(null);
+                setAceitandoEspelho(f);
+              }}
             >
               Aceitar
             </button>
@@ -260,37 +291,28 @@ export function PontoPage() {
       }
     }
 
-    // 4. Jornadas fechadas com mais de 16 h na equipe (aviso apenas para o editor).
-    if (editor && longas.length > 0) {
-      const outros = Array.from(
-        new Map(longas.filter((j) => j.membro_id !== membroSelecionado).map((j) => [j.membro_id, j.nome])).entries(),
-      );
+    // 4. Jornadas fechadas com mais de 16 h do participante escolhido (demais membros ficam no aviso da equipe).
+    const longasPessoa = editor ? longas.filter((j) => j.membro_id === membroSelecionado) : [];
+    if (longasPessoa.length > 0) {
       itensDecisao.push({
         id: 'jornadas-longas',
-        titulo: `${longas.length} jornada(s) fechada(s) com mais de 16 h`,
-        texto: longas
+        titulo: `${longasPessoa.length} jornada(s) fechada(s) com mais de 16 h`,
+        texto: longasPessoa
           .map(
             (j) =>
-              `${j.nome}, ${dataBR(j.data_trabalho)}: ${hora(j.entrada_em)} a ${hora(j.saida_em)} (${duracao((Date.parse(j.saida_em) - Date.parse(j.entrada_em)) / 1000)})`,
+              `${dataBR(j.data_trabalho)}: ${hora(j.entrada_em)} a ${hora(j.saida_em)} (${duracao((Date.parse(j.saida_em) - Date.parse(j.entrada_em)) / 1000)})`,
           )
           .join(' · '),
-        acoes:
-          outros.length > 0 ? (
-            <>
-              {outros.map(([id, nome]) => (
-                <button key={id} type="button" className="btn btn-secondary" onClick={() => trocarParticipante(id)}>
-                  Ver {nome}
-                </button>
-              ))}
-            </>
-          ) : (
-            <a href="#ponto-jornadas" className="btn btn-secondary">
-              Conferir nas jornadas
-            </a>
-          ),
+        acoes: (
+          <a href="#ponto-jornadas" className="btn btn-secondary">
+            Conferir nas jornadas
+          </a>
+        ),
       });
     }
   }
+
+  const longasEquipe = editor ? longas.filter((j) => j.membro_id !== membroSelecionado) : [];
 
   const diasDecididos = dados
     ? [...dados.banco.sem_batida]
@@ -395,6 +417,10 @@ export function PontoPage() {
             </div>
           ) : null}
 
+          {editor && longasEquipe.length > 0 ? (
+            <AvisoJornadasLongas longas={longasEquipe} onSelecionar={trocarParticipante} />
+          ) : null}
+
           {estado === 'sem-acesso' ? (
             <EstadoVazio
               icone={IconShield}
@@ -444,7 +470,6 @@ export function PontoPage() {
                     banco={dados.banco}
                     fechamentos={dados.fechamentos}
                     onSelecionar={trocarParticipante}
-                    onLancarDia={() => setCorrigindo('nova')}
                   />
                 )}
 
@@ -504,6 +529,21 @@ export function PontoPage() {
                     recarregar();
                   }}
                   onUnauthorized={sair}
+                />
+              ) : null}
+
+              {aceitandoEspelho ? (
+                <AceiteEspelhoDialog
+                  fechamento={aceitandoEspelho}
+                  ocupado={ocupadoEspelho}
+                  erro={erroAceite}
+                  onClose={() => {
+                    if (!ocupadoEspelho) {
+                      setAceitandoEspelho(null);
+                      setErroAceite(null);
+                    }
+                  }}
+                  onConfirmar={() => void confirmarAceiteEspelho()}
                 />
               ) : null}
             </>
@@ -658,6 +698,42 @@ function BaterPonto({
   );
 }
 
+function AvisoJornadasLongas({
+  longas,
+  onSelecionar,
+}: {
+  longas: JornadaLonga[];
+  onSelecionar: (id: string) => void;
+}) {
+  const pessoas = Array.from(new Map(longas.map((j) => [j.membro_id, j.nome])).entries());
+
+  return (
+    <div className="alert alert-warn ponto-aviso-longas" role="status">
+      {IconAlert}
+      <div className="ponto-aviso-longas-corpo">
+        <strong>
+          {longas.length} jornada(s) fechada(s) com mais de 16 h na equipe. Confira os horários:
+        </strong>
+        <ul className="ponto-aviso-longas-lista">
+          {longas.map((j) => (
+            <li key={j.id}>
+              {j.nome}, {dataBR(j.data_trabalho)}: {hora(j.entrada_em)} a {hora(j.saida_em)} (
+              {duracao((Date.parse(j.saida_em) - Date.parse(j.entrada_em)) / 1000)})
+            </li>
+          ))}
+        </ul>
+        <div className="ponto-aviso-longas-acoes">
+          {pessoas.map(([id, nome]) => (
+            <button key={id} type="button" className="btn btn-secondary btn-sm" onClick={() => onSelecionar(id)}>
+              Ver {nome}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ResumoParticipante({
   participante,
   participantes,
@@ -665,7 +741,6 @@ function ResumoParticipante({
   banco,
   fechamentos,
   onSelecionar,
-  onLancarDia,
 }: {
   participante: Participante | null;
   participantes: Participante[];
@@ -673,7 +748,6 @@ function ResumoParticipante({
   banco: Banco;
   fechamentos: Fechamento[];
   onSelecionar: (id: string) => void;
-  onLancarDia: () => void;
 }) {
   const nome = participante?.nome ?? 'Participante';
   const espelhosAbertos = fechamentos.filter((f) => f.vigente && !f.assinado_em).length;
@@ -685,8 +759,8 @@ function ResumoParticipante({
           <span className="user-avatar" aria-hidden="true">
             {getIniciais(nome)}
           </span>
-          <div>
-            <h2 id="ponto-resumo-pessoa" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+          <div style={{ minWidth: 0 }}>
+            <h2 id="ponto-resumo-pessoa" className="ponto-pessoa-nome">
               {nome}
             </h2>
             <p className="ponto-pessoa-sub">
@@ -694,10 +768,6 @@ function ResumoParticipante({
             </p>
           </div>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={onLancarDia}>
-          {IconPlus}
-          Lançar dia
-        </button>
       </div>
 
       <div className="ponto-saldo-bloco">
@@ -854,7 +924,7 @@ function JornadasDoMes({
                     <td className="tabular" data-rotulo="Saída">
                       {hora(jornada.saida_em)}
                     </td>
-                    <td className="num-col" data-rotulo="Trabalhado">
+                    <td className="num-col tabular" data-rotulo="Trabalhado">
                       {jornada.estourada ? (
                         <span className="badge badge-error">pendente (&gt; 16 h)</span>
                       ) : jornada.aberta ? (
@@ -894,7 +964,7 @@ function JornadasDoMes({
                     <td className="tabular" data-rotulo="Saída">
                       {ref.saida}
                     </td>
-                    <td className="num-col" data-rotulo="Trabalhado">
+                    <td className="num-col tabular" data-rotulo="Trabalhado">
                       —
                     </td>
                     <td className="ponto-cel-larga" data-rotulo="Origem">
@@ -1082,6 +1152,53 @@ function Espelhos({
         </div>
       )}
     </section>
+  );
+}
+
+function AceiteEspelhoDialog({
+  fechamento,
+  ocupado,
+  erro,
+  onClose,
+  onConfirmar,
+}: {
+  fechamento: Fechamento;
+  ocupado: boolean;
+  erro: string | null;
+  onClose: () => void;
+  onConfirmar: () => void;
+}) {
+  return (
+    <ModalDialog
+      open
+      title={`Confirmar aceite do espelho de ${mesBR(fechamento.competencia)}`}
+      description={`Revisão ${fechamento.revisao}. O aceite confirma os registros deste fechamento mensal.`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" disabled={ocupado} onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="button" className="btn btn-primary" disabled={ocupado} onClick={onConfirmar}>
+            {ocupado ? 'Confirmando…' : 'Confirmar'}
+          </button>
+        </>
+      }
+    >
+      <p>
+        Trabalhado: <strong className="tabular">{duracao(fechamento.segundos_trabalhados)}</strong> · Saldo das
+        semanas:{' '}
+        <strong className={`tabular ${sinalClasse(fechamento.saldo_semanal_segundos) ?? ''}`}>
+          {duracao(fechamento.saldo_semanal_segundos, true)}
+        </strong>
+      </p>
+      <p style={{ marginTop: 8 }}>Confirmar o aceite deste espelho?</p>
+      {erro ? (
+        <p className="field-error" role="alert" style={{ marginTop: 10 }}>
+          {erro}
+        </p>
+      ) : null}
+    </ModalDialog>
   );
 }
 

@@ -68,18 +68,45 @@
   font-size: 13px;
 }
 
+.ponto-pessoa-nome {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
 .ponto-pessoa-sub {
   margin: 2px 0 0;
   font-size: 13px;
   color: var(--text-muted);
 }
 
-.ponto-acao-principal {
+.ponto-aviso-longas {
+  margin-bottom: 16px;
+  align-items: flex-start;
+}
+
+.ponto-aviso-longas-corpo {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ponto-aviso-longas-lista {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ponto-aviso-longas-acoes {
+  display: flex;
   flex-wrap: wrap;
+  gap: 8px;
 }
 
 .ponto-btn-bater {
@@ -164,10 +191,10 @@
 }
 
 .ponto-batida-status {
-  font-size: 15.5px;
+  font-size: clamp(13.5px, 1.25vw, 15.5px);
   font-weight: 700;
   line-height: 1.3;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .ponto-batida-sub {
@@ -300,6 +327,8 @@
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ponto-equipe-selos {
