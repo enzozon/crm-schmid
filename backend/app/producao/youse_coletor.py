@@ -443,6 +443,7 @@ def _coletar_dias(
             tentados += 1
             aberta = False
         if popups:
+            lidos.pop(dia.isoformat(), None)  # como nos meses: com popup a leitura não vale
             perdidos.setdefault(dia.isoformat(), "popup_bloqueado")
             if falhar_se_vazio and not lidos:
                 erro_fatal = "popup_bloqueado"
