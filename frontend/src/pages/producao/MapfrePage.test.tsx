@@ -69,8 +69,40 @@ describe('Produção MAPFRE', () => {
     expect(within(ranking).getByRole('row', { name: /Alfa/ })).toHaveTextContent(/7\.000,00.*não enviado/);
     expect(screen.queryByText('sem produção')).not.toBeInTheDocument();
     expect(screen.getByText('Faltam os relatórios de setembro e novembro')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /setembro de 2026: falta/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /setembro de 2026: falta/ })).toBeEnabled();
+    expect(within(ranking).getByRole('row', { name: /Alfa/ })).toHaveTextContent('70,0%');
     expect(screen.getByRole('region', { name: 'Ainda sem corretora no CRM' })).toHaveTextContent(/GAMA TESTE.*990001/);
+  });
+
+  it('mês sem relatório explica e leva ao envio já com o mês escolhido', async () => {
+    abrir('gestor', '/producao/mapfre');
+    await screen.findByRole('region', { name: 'Por corretora' });
+    fireEvent.click(screen.getByRole('button', { name: /setembro de 2026: falta/ }));
+    expect(screen.getByText('Este mês ainda não tem relatório')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Por corretora' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Enviar o relatório de setembro/ })).toHaveAttribute('href', '/producao/mapfre/enviar?mes=2026-09');
+    fireEvent.change(screen.getByLabelText('Mês'), { target: { value: '2026-10-01' } });
+    expect(await screen.findByRole('region', { name: 'Por corretora' })).toBeInTheDocument();
+  });
+
+  it('o mês do atalho já vem escolhido no envio', async () => {
+    abrir('gestor', '/producao/mapfre/enviar?mes=2026-09');
+    expect(await screen.findByLabelText('Mês do relatório')).toHaveValue('2026-09-01');
+  });
+
+  it('lista longa ganha busca e recolhe a cauda', async () => {
+    const muitas = Array.from({ length: 12 }, (_, i) => corretora(`m${i}`, `Corretora ${String(i).padStart(2, '0')} Fictícia`, 900000 - i * 10000));
+    const mes = { mes: '2026-10-01', total_centavos: 9000000, lancamentos: 24, corretoras: muitas, sem_corretora: [] };
+    abrir('gestor', '/producao/mapfre', { ano: (a) => [a === 2026 ? { ...DADOS, meses: [mes], meses_faltantes: [], meses_publicados: 1 } : vazio(a)] });
+    const ranking = await screen.findByRole('region', { name: 'Por corretora' });
+    expect(within(ranking).getAllByRole('row')).toHaveLength(11);
+    fireEvent.click(within(ranking).getByRole('button', { name: 'Mostrar as 12 corretoras' }));
+    expect(within(ranking).getAllByRole('row')).toHaveLength(13);
+    fireEvent.change(within(ranking).getByLabelText('Buscar corretora'), { target: { value: 'corretora 11' } });
+    expect(within(ranking).getAllByRole('row')).toHaveLength(2);
+    expect(within(ranking).getByRole('row', { name: /Corretora 11/ }).querySelector('.mapfre-pos')).toHaveTextContent(/^12$/);
+    fireEvent.change(within(ranking).getByLabelText('Buscar corretora'), { target: { value: 'zzz' } });
+    expect(within(ranking).getByText('Nenhuma corretora com esse nome.')).toBeInTheDocument();
   });
 
   it('com o mês anterior enviado, quem não aparece nele fica "sem produção"', async () => {
@@ -81,6 +113,38 @@ describe('Produção MAPFRE', () => {
     const ranking = await screen.findByRole('region', { name: 'Por corretora' });
     expect(within(ranking).getByRole('row', { name: /Alfa/ })).toHaveTextContent(/5\.000,00/);
     expect(within(ranking).getByRole('row', { name: /Beta/ })).toHaveTextContent('sem produção');
+  });
+
+  it('janeiro se compara com dezembro do ano anterior, e o acumulado é só do ano', async () => {
+    const janeiro = { ...DADOS.meses[1]!, mes: '2026-01-01' };
+    const dezembro = { ...DADOS.meses[0]!, mes: '2025-12-01', total_centavos: 1250000 };
+    abrir('gestor', '/producao/mapfre', {
+      ano: (a) => [a === 2026
+        ? { ...DADOS, meses: [janeiro], meses_faltantes: [], meses_publicados: 1, total_centavos: 1000000 }
+        : { ...vazio(a), meses: [dezembro], meses_publicados: 1, total_centavos: 1250000 }],
+    });
+    const indicadores = await screen.findByRole('region', { name: 'Indicadores do mês' });
+    expect(indicadores).toHaveTextContent(/Contra dezembro.*2\.500,00 \(.?20,0%\).*12\.500,00/);
+    expect(indicadores.querySelector('.mapfre-neg')).toBeInTheDocument();
+    expect(indicadores).toHaveTextContent(/Corretoras do CRM com produção2/);
+    expect(indicadores).toHaveTextContent(/1 código · R\$\s1\.000,00/);
+    expect(screen.getByRole('region', { name: 'Resumo' })).toHaveTextContent(/Acumulado de 2026R\$\s10\.000,00/);
+  });
+
+  it.each([0, -100000])('mês com total %i mostra a participação como "—"', async (total) => {
+    const mes = { ...DADOS.meses[1]!, total_centavos: total, sem_corretora: [] };
+    abrir('gestor', '/producao/mapfre', { ano: (a) => [a === 2026 ? { ...DADOS, meses: [mes] } : vazio(a)] });
+    const ranking = await screen.findByRole('region', { name: 'Por corretora' });
+    const alfa = within(ranking).getByRole('row', { name: /Alfa/ });
+    expect(alfa.querySelector('[data-r="parte"]')).toHaveTextContent(/^—$/);
+  });
+
+  it('ano só com meses faltantes não finge um mês escolhido e deixa escolher o primeiro', async () => {
+    abrir('gestor', '/producao/mapfre', { ano: (a) => [a === 2026 ? { ...vazio(a), meses_faltantes: ['2026-01-01'] } : vazio(a)] });
+    const seletor = await screen.findByLabelText('Mês');
+    expect(seletor).toHaveDisplayValue('Mês');
+    fireEvent.change(seletor, { target: { value: '2026-01-01' } });
+    expect(screen.getByRole('link', { name: /Enviar o relatório de janeiro/ })).toBeInTheDocument();
   });
 
   it('vazio convida a enviar o primeiro relatório', async () => {
