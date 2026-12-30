@@ -237,7 +237,7 @@ def _coletar(
     antes_zip = set(PASTA.glob("*.zip"))
     antes_dias = set(PASTA.glob("dias-*.json"))
     resposta = _chamar(meses, pode_entrar=False, dias=dias)
-    if resposta.get("codigo") == "login_necessario":
+    if resposta.get("codigo") == "login_necessario" and meses:  # só os dias: sem login a mais
         listas._reservar_login(engine, tenant, "youse")
         resposta = _chamar(meses, pode_entrar=True, dias=dias)
     if resposta.get("codigo") != "ok":
@@ -504,7 +504,7 @@ def _avisar_perdidos(engine: Engine, tenant: UUID, perdidos: dict[str, str]) -> 
 
 
 def _avisar_rodada(engine: Engine, tenant: UUID, saida: dict[str, Any]) -> None:
-    if saida["resultado"] == "pulada":
+    if saida["resultado"] in ("pulada", "dias_nao_lidos"):  # segunda fonte não avisa
         return
     if saida["resultado"] == "falha":
         _avisar(engine, tenant, _motivo_aviso(saida["motivo"]), saida["motivo"])
@@ -589,7 +589,12 @@ def _rodada(
                 return {"resultado": "pulada", "motivo": motivo}
         meses = [] if so_dias else meses_a_pedir(ref, _fechados(engine, tenant))
         dias = _dias_a_pedir(engine, tenant, ref, so_dias=so_dias, meses_pedidos=meses)
-        dados, faltaram, dias_lidos, dias_perdidos = _coletar(engine, tenant, meses, dias)
+        try:
+            dados, faltaram, dias_lidos, dias_perdidos = _coletar(engine, tenant, meses, dias)
+        except FalhaGravador as erro:
+            if not so_dias:
+                raise
+            return {"resultado": "dias_nao_lidos", "motivo": _motivo(erro)}
         perdidos.update(faltaram)
         lote: LoteYouse | None = None
         if dados is not None:
