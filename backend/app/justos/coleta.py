@@ -6,6 +6,7 @@ aviso levam só somas, contagens e código do motivo.
 
 import hashlib
 import json
+import math
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -20,8 +21,17 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.cadastros import listas
-from app.cadastros.leitura_portais import ROBO, pular, situacao_da_falha
+from app.cadastros import codigo_email, listas
+from app.cadastros.leitura_arquivo import LOGIN_NECESSARIO
+from app.cadastros.leitura_gravador import avisar_login_unico
+from app.cadastros.leitura_portais import (
+    ROBO,
+    SEM_TEMPO,
+    _cabe,
+    entrar_pelo_filho,
+    pular,
+    situacao_da_falha,
+)
 from app.cadastros.listas import FalhaLista, _reservar_login
 from app.justos import apolices, conferencia, prova
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
@@ -114,7 +124,12 @@ def _ler_lista(pagina: Page, hoje: date) -> tuple[apolices.Lista | None, prova.S
 
 
 def _ler_portal(
-    engine: Engine, tenant: UUID, hoje: date, com_lista: bool, abertura: date | None = None
+    engine: Engine,
+    tenant: UUID,
+    hoje: date,
+    com_lista: bool,
+    abertura: date | None = None,
+    prazo: float = math.inf,
 ) -> Leitura:
     """Extratos e, com `com_lista`, a situação das apólices: sem ela a coleta segue (spec 052)."""
     tela: list[str] = []
@@ -138,10 +153,27 @@ def _ler_portal(
         if pagina.url != tela[0]:
             pagina.goto(tela[0], wait_until="domcontentloaded")
 
+    def reservar() -> None:
+        _reservar_login(engine, tenant, "justos")
+
+    def pedir_login() -> None:
+        raise FalhaLista(LOGIN_NECESSARIO)
+
     try:
-        return listas.ler_na_aba(
-            "justos", leitor, reservar_login=lambda: _reservar_login(engine, tenant, "justos")
-        )
+        if not codigo_email.ligado():
+            return listas.ler_na_aba("justos", leitor, reservar_login=reservar)
+        # Este processo tem o banco: quem entra, com o código do e-mail, é o filho.
+        try:
+            return listas.ler_na_aba("justos", leitor, reservar_login=pedir_login)
+        except FalhaLista as falha:
+            if str(falha) != LOGIN_NECESSARIO:
+                raise
+        if not _cabe(prazo):  # antes da reserva: o login do dia fica para a próxima rodada
+            raise FalhaLista(SEM_TEMPO)
+        reservar()
+        entrar_pelo_filho(tenant, "justos", prazo)
+        # a reserva do dia já saiu: outra queda da sessão vira login_bloqueado
+        return listas.ler_na_aba("justos", leitor, reservar_login=reservar)
     except Exception as falha:
         # Captcha e código ficam na tela para uma pessoa resolver.
         if tela and str(falha) not in _RESOLVE_NA_TELA:
@@ -451,7 +483,7 @@ def _avisar_a_conferir(engine: Engine, tenant: UUID, a_conferir: dict[str, int])
 
 
 def _coletar(
-    engine: Engine, tenant: UUID, titular: UUID, por: UUID
+    engine: Engine, tenant: UUID, titular: UUID, por: UUID, prazo: float
 ) -> tuple[
     PendenciasJustos, dict[str, str], dict[str, int], int, str | None, str | None, list[str]
 ]:
@@ -460,7 +492,12 @@ def _coletar(
     with Session(engine) as db:
         abertura = abertura_justos(db, tenant)
     extratos, lista, situacoes = _ler_portal(
-        engine, tenant, hoje, com_lista=apolices.segredo() is not None, abertura=abertura
+        engine,
+        tenant,
+        hoje,
+        com_lista=apolices.segredo() is not None,
+        abertura=abertura,
+        prazo=prazo,
     )
     with Session(engine) as db:
         guardadas, nenhuma_conhecida = _emissoes_guardadas(db, tenant, extratos)
@@ -497,7 +534,7 @@ def _coletar(
     )
 
 
-def rodar(engine: Engine, tenant: UUID) -> bool:
+def rodar(engine: Engine, tenant: UUID, prazo: float = math.inf) -> bool:
     """Coleta, grava uma versão e atualiza os meses já publicados. Falha não grava nem publica,
     avisa e nunca levanta: devolve False, também quando pula o resto do dia por causa dela."""
     try:
@@ -510,7 +547,7 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
             if not ativo:
                 raise FalhaLista("titular_inativo")
             contagens, defeitos, a_conferir, pulados, sem_detalhe, sem_apolices, sem_prova = (
-                _coletar(engine, tenant, titular, por)
+                _coletar(engine, tenant, titular, por, prazo)
             )
         except FalhaLista as erro:
             falha = str(erro)
@@ -575,10 +612,11 @@ def rodar(engine: Engine, tenant: UUID) -> bool:
                 {"t": tenant, "u": titular, "f": falha},
             )
         login = situacao_da_falha(falha) == "precisa_login"
-        avisar(
-            engine, tenant, ROBO, "justos_login" if login else "justos_falha",
-            texto_falha(falha) + _segue_aberto(engine, tenant),
-        )  # fmt: skip
+        texto = texto_falha(falha) + _segue_aberto(engine, tenant)
+        if login and codigo_email.ligado():
+            avisar_login_unico(engine, tenant, "justos", f"Justos: {texto}")
+        else:
+            avisar(engine, tenant, ROBO, "justos_login" if login else "justos_falha", texto)
     except SQLAlchemyError:
         print("justos_renda: falha falha_banco")
     return False

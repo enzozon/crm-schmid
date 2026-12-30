@@ -189,6 +189,14 @@ def susep_ficticia(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
+def leitor_de_codigo_desligado(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """O arquivo real do leitor (spec 063), se existir na máquina, nunca liga nos testes."""
+    from app.cadastros import codigo_email
+
+    monkeypatch.setattr(codigo_email, "CONFIGURACAO", tmp_path / "sem-leitor-de-codigo")
+
+
+@pytest.fixture(autouse=True)
 def crm_raiz_temporaria(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """CRM_RAIZ tem padrão no HOME (~/.local/state/crm, a pasta real de produção): uploads,
     prints e falhas do robô vão para tmp_path em todo teste (nenhum teste grava no HOME)."""
@@ -390,6 +398,7 @@ TABELAS_AUTH = (
     "producao_youse_mensal, producao_youse_relatorios, producao_youse_coletas, "
     "producao_youse_coleta_estado, "
     "suhai_totais, suhai_coletas, "
+    "bradesco_consulta_linhas, bradesco_consulta_leituras, "
     "mapfre_totais, mapfre_relatorios, "
     "ponto_eventos, ponto_fechamentos, ponto_saldo_ancora, ponto_jornadas_referencia, "
     "ponto_dias_decisoes, ponto_jornadas, "

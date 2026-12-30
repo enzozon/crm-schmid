@@ -34,7 +34,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.base_corretores import leitura_portal as lp
-from app.cadastros import leitura_arquivo, listas
+from app.cadastros import codigo_email, leitura_arquivo, listas
 from app.cadastros.leitura_arquivo import LOGIN_NECESSARIO, MOTIVOS_NAVEGADOR, OK, RESPOSTA_INVALIDA
 from app.cadastros.leitura_gravador import ROBO as ROBO
 from app.cadastros.leitura_gravador import Consultas as Consultas
@@ -136,20 +136,28 @@ def _passada(
     entregas: Path,
     login_reservado: bool,
     prazo: float = math.inf,
+    so_login: bool = False,
 ) -> str:
     """Um processo de navegador: OK, com o arquivo entregue, ou o motivo da falha."""
+    limite = min(time.monotonic() + _PRAZO_NAVEGADOR_S, prazo)
     comando = [*_COMANDO, str(tenant), seguradora, str(leitura), str(entregas)]
     comando += ["--pai", str(os.getpid())]
     if login_reservado:
         comando.append("--login-reservado")
+    if so_login:
+        comando.append("--so-login")
     # arquivo e não pipe: um neto que segure a saída não prende a espera
-    with TemporaryFile() as saida:
+    with (
+        TemporaryFile() as saida,
+        codigo_email.AtendenteCodigo(seguradora if login_reservado else None, limite) as atendente,
+    ):
         try:
             filho = subprocess.Popen(
-                comando,
+                comando + atendente.argumentos,
                 cwd=Path(__file__).parents[2],
                 env=ambiente_navegador(),
-                stdin=subprocess.DEVNULL,
+                stdin=atendente.stdin,
+                pass_fds=atendente.fds,
                 stdout=saida,
                 stderr=subprocess.DEVNULL,  # um erro solto pode citar dado do portal
                 start_new_session=True,
@@ -158,7 +166,8 @@ def _passada(
             print(f"{seguradora}: navegador_caiu {type(erro).__name__}", file=sys.stderr)
             return "navegador_caiu"
         try:
-            codigo = filho.wait(min(_PRAZO_NAVEGADOR_S, _resta(prazo)))
+            atendente.atender()
+            codigo = filho.wait(_resta(limite))
         except subprocess.TimeoutExpired:
             return "navegador_travado"
         finally:
@@ -172,6 +181,14 @@ def _passada(
     if codigo != 0:
         return "navegador_caiu"
     return resposta if resposta == OK or resposta in MOTIVOS_NAVEGADOR else RESPOSTA_INVALIDA
+
+
+def entrar_pelo_filho(tenant: UUID, seguradora: str, prazo: float) -> None:
+    """O login já reservado, no processo sem banco: é nele que o código do e-mail é digitado."""
+    entregas = leitura_arquivo._ENTREGAS
+    motivo = _passada(tenant, seguradora, 0, entregas, True, prazo, so_login=True)
+    if motivo != OK:
+        raise listas.FalhaLista(RESPOSTA_INVALIDA if motivo == LOGIN_NECESSARIO else motivo)
 
 
 def _navegar(
@@ -297,7 +314,7 @@ def _renda_justos(engine: Engine, tenant: UUID, prazo: float) -> bool:
         return False
     try:
         with _cortar_em(_resta(prazo)):
-            return coleta.rodar(engine, tenant)
+            return coleta.rodar(engine, tenant, prazo)
     except _FimDoPrazo:
         # a tentativa segue "interrompida" no banco, como em uma queda do processo
         print(f"justos_renda: falha {SEM_TEMPO}")

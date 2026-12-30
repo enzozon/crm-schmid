@@ -1,7 +1,7 @@
 """Ezze: leituras e apólices do Cotador Auto e apólices fora da produção (spec 060, #664)
 
 Revision ID: 0130
-Revises: 0128
+Revises: 0129
 Create Date: 2026-12-29
 
 - ezze_cotador_leituras: uma linha por gravação que mudou algo.
@@ -20,7 +20,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "0130"
-down_revision = "0128"
+down_revision = "0129"
 branch_labels = None
 depends_on = None
 
