@@ -32,15 +32,14 @@ router = APIRouter(prefix="/ezze")
 GestorDep = Annotated[UsuarioAtual, Depends(exige_papel("gestor"))]
 POR_PAGINA = 50
 AGORA = datetime.max.replace(tzinfo=UTC)  # corte que pega a versão mais recente
+# Maior número de parcelas em um único endosso da versão v.
+_PARCELAS = """(SELECT coalesce(max(q.n), 0) FROM (
+    SELECT count(*) AS n FROM ezze_parcelas p
+     WHERE (p.tenant_id, p.numero_apolice, p.coleta_id) = (v.tenant_id, v.numero, v.coleta_id)
+     GROUP BY p.endosso) q)"""
 # a versão atual de cada apólice; corretora anonimizada vem como se não houvesse ligação
-# `parcelas` é a quantidade do endosso que mais tem
 _ATUAIS = f"""
-    SELECT v.*, r.id AS ligado_id, r.nome AS ligado_nome,
-           (SELECT coalesce(max(q.n), 0) FROM (
-               SELECT count(*) AS n FROM ezze_parcelas p
-                WHERE (p.tenant_id, p.numero_apolice, p.coleta_id)
-                    = (v.tenant_id, v.numero, v.coleta_id)
-                GROUP BY p.endosso) q) AS parcelas
+    SELECT v.*, r.id AS ligado_id, r.nome AS ligado_nome, {_PARCELAS} AS parcelas
       FROM ({_VIGENTE}) v
       LEFT JOIN corretores r ON r.tenant_id = v.tenant_id AND r.id = v.corretor_id
        AND r.anonimizado_em IS NULL"""
@@ -146,14 +145,15 @@ def _fotos(
     fotos: Foto = {}
     for r in db.execute(
         text(
-            "SELECT k.mes, v.numero,"
+            f"SELECT k.mes, v.numero, v.forma_pagamento, {_PARCELAS} AS parcelas,"
             " array_agg(e.valor_total_centavos) AS todos,"
             " array_agg(e.valor_total_centavos) FILTER (WHERE d.no_mes) AS do_mes,"
             " count(*) FILTER (WHERE e.diverge) AS divergentes,"
             " count(*) FILTER (WHERE e.diverge AND d.no_mes) AS divergentes_do_mes"
             " FROM unnest(CAST(:meses AS date[]), CAST(:cortes AS timestamptz[]))"
             " AS k (mes, corte)"
-            " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.coleta_id"
+            " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.tenant_id, a.coleta_id,"
+            " a.forma_pagamento"
             " FROM ezze_apolices a"
             " JOIN ezze_coletas c ON (c.tenant_id, c.id) = (a.tenant_id, a.coleta_id)"
             " WHERE a.tenant_id = :t AND c.coletada_em <= k.corte"
@@ -163,7 +163,7 @@ def _fotos(
             " CROSS JOIN LATERAL (SELECT e.emissao >= k.mes"
             " AND e.emissao < k.mes + interval '1 month' AS no_mes) d"
             " WHERE d.no_mes OR v.numero = ANY(CAST(:cotadas AS text[]))"
-            " GROUP BY k.mes, v.numero"
+            " GROUP BY k.mes, v.numero, v.tenant_id, v.coleta_id, v.forma_pagamento"
         ),
         {
             "t": tenant,
@@ -181,7 +181,15 @@ def _fotos(
         valores: list[int] = r.todos if cotada else r.do_mes
         classe = classificar_ramo(atual.portal.ramo)
         fotos[r.mes, r.numero] = Endossos(
-            grupo=grupo(r.numero, atual.portal._asdict(), estados[r.mes]),
+            grupo=grupo(
+                r.numero,
+                {
+                    "ramo": atual.portal.ramo,
+                    "forma_pagamento": r.forma_pagamento,
+                    "parcelas": r.parcelas,
+                },
+                estados[r.mes],
+            ),
             quantidade=len(valores),
             valor=sum(valores),
             liquido=cotada.valor_centavos

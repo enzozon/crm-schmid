@@ -655,3 +655,24 @@ def test_cotador_tardio_move_boleto_do_grupo_para_producao(
         "fechado": n(1, 1, 6000, 5588),
         "ajuste": n(-1, -1, -6000, -5588),
     }
+
+
+@pytest.mark.parametrize(
+    ("parcelas", "forma", "bruto", "liquido"),
+    [(5, "FICHA DE COMPENSAÇÃO", 5000, 4656), (6, "Cartão de crédito", 6000, 5588)],
+)
+def test_boleto_usa_parcelas_e_forma_do_corte(
+    portal: Any, ler: Any, parcelas: int, forma: str, bruto: int, liquido: int
+) -> None:
+    portal("2026-12-02", boleto(AP1, *(1000,) * parcelas, forma_pagamento=forma, codigo=None))
+    portal("2026-12-15", boleto(AP1, *(1000,) * 6, codigo=None))
+    mes = mes_de(ler())
+    for linha in (mes, mes["lider_a_conferir"]):
+        assert linha["fechado"] == n(1, 1, bruto, liquido)
+        assert linha["atual"] == n(0, 0, 0, 0)
+        assert linha["ajuste"] == n(-1, -1, -bruto, -liquido)
+    assert mes["boleto_a_conferir"] == {
+        "atual": n(1, 1, 6000, 5588),
+        "fechado": n(0, 0, 0, 0),
+        "ajuste": n(1, 1, 6000, 5588),
+    }
