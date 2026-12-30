@@ -387,7 +387,7 @@ export function BarraValor({
     return () => clearTimeout(timer);
   }, [contam.length, jaEntrou]);
 
-  // Tocar fora da peça desfaz o destaque fixado.
+  // Tocar fora da peça ou Escape desfaz o destaque fixado.
   useEffect(() => {
     if (!selecionadoAtivo) return;
     const aoTocarFora = (e: globalThis.PointerEvent) => {
@@ -395,8 +395,16 @@ export function BarraValor({
         setSelecionadoId(null);
       }
     };
+    // Clicar na fatia não move o foco para dentro da peça: o Escape é ouvido no documento.
+    const aoEscapar = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setSelecionadoId(null);
+    };
     document.addEventListener('pointerdown', aoTocarFora);
-    return () => document.removeEventListener('pointerdown', aoTocarFora);
+    document.addEventListener('keydown', aoEscapar);
+    return () => {
+      document.removeEventListener('pointerdown', aoTocarFora);
+      document.removeEventListener('keydown', aoEscapar);
+    };
   }, [selecionadoAtivo]);
 
   const centroBase = centro ?? (
@@ -474,6 +482,8 @@ export function BarraValor({
     return () => {
       clearTimeout(marcarEntrou);
       controle.stop();
+      // Sem isto, parar no meio com o mesmo total deixaria um valor parcial no centro.
+      setAnimandoTotal(null);
     };
   }, [centroBase.valor, contam.length, reduzido]);
 

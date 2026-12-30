@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BarraValor, calcularFatias } from './BarraValor';
 import { Decisoes } from './Decisoes';
@@ -286,6 +286,9 @@ describe('peças comuns com dados que não são de seguradora', () => {
     const caminhoInicial = container.querySelectorAll('.peca-rosca-caixa svg path[data-estado]')[1]!;
     fireEvent.click(caminhoInicial);
     expect(container.querySelector('.peca-rosca-centro')).toHaveAttribute('data-destaque', 'true');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(container.querySelector('.peca-rosca-centro')).not.toHaveAttribute('data-destaque');
+    fireEvent.click(caminhoInicial);
 
     // Filtro remove o item selecionado ('res') e altera o valor restante
     rerender(
@@ -308,6 +311,34 @@ describe('peças comuns com dados que não são de seguradora', () => {
     expect(within(centro as HTMLElement).getByText('no filtro')).toBeInTheDocument();
     expect(container.querySelectorAll('.peca-rosca-caixa svg circle[data-estado]')).toHaveLength(1);
     expect(container.querySelectorAll('.peca-rosca-caixa svg path[data-estado]')).toHaveLength(0);
+  });
+
+  it('mudar os itens no meio da animação não deixa um total parcial no centro', async () => {
+    const estados = [{ id: 'ok' as const, rotulo: 'Bate' }];
+    const itens = ['a', 'b', 'c'].map((id) => ({
+      id,
+      nome: id,
+      valor: 100,
+      texto: 'R$ 100,00',
+      estado: 'ok' as const,
+      rotulo: 'Bate',
+    }));
+    const peca = (n: number) => (
+      <BarraValor
+        itens={itens.slice(0, n)}
+        estados={estados}
+        titulo="Situação"
+        coluna="Item"
+        centro={{ valor: 'R$ 1.000,00', rotulo: 'total' }}
+      />
+    );
+    const { container, rerender } = render(peca(2));
+    const centro = () => container.querySelector('.peca-rosca-centro strong')!.textContent;
+    await waitFor(() => expect(centro()).not.toBe('R$ 1.000,00'));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(centro()).not.toBe('R$ 1.000,00');
+    rerender(peca(3));
+    await waitFor(() => expect(centro()).toBe('R$ 1.000,00'), { timeout: 300 });
   });
 
   it('a lista anuncia o título e mostra o vazio só sem itens', () => {
