@@ -1,15 +1,18 @@
 """Gravador da Consulta Expressa do Bradesco (spec 067, parte 2):
 python -m app.cli bradesco-consulta-gravar <pagina.html> --tenant <id> --de <data> --ate <data>
+    [--mais <pagina.html> <de> <ate>]...
 
-Papel crm_owner, um mês por vez, numa transação só. Nunca apaga: a releitura marca a vigente como
-substituída. A saída leva só motivo, contagens e totais.
+Um mês pode vir em várias páginas, contíguas e sem sobreposição. Papel crm_owner, um mês por vez,
+numa transação só. Nunca apaga: a releitura marca a vigente como substituída.
+A saída leva só motivo, contagens e totais.
 """
 
 import json
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -21,7 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.cadastros.vistoria import FalhaVistoria, _tenant
 from app.db import sqlalchemy_url
 
-from .importadores.consulta_expressa_html import ler
+from .importadores.consulta_expressa_html import LinhaConsulta, classificar, extrair
 from .importadores.modelos import ErroImportacao
 
 MAX_PAGINA = 16 * 1024 * 1024
@@ -55,21 +58,33 @@ def gravar(
     lida_ate: date,
     fora: Collection[str] = (),
     dry_run: bool = False,
+    mais: Sequence[tuple[str, date, date]] = (),
 ) -> dict[str, Any]:
     """A conexão é a de uma transação do crm_owner; Falha não deixa nada gravado."""
     if dry_run:
         conn.execute(text("SET TRANSACTION READ ONLY"))
     agora = _agora()
     hoje = agora.astimezone(FUSO).date()
+    paginas = sorted([(html, lida_de, lida_ate), *mais], key=lambda p: p[1])
+    lida_de, lida_ate = paginas[0][1], paginas[-1][2]
     mes = lida_de.replace(day=1)
-    if not (lida_de <= lida_ate <= hoje and lida_ate.replace(day=1) == mes):
+    contiguas = all(b[1] == a[2] + timedelta(days=1) for a, b in pairwise(paginas))
+    no_mes = all(de <= ate and ate.replace(day=1) == mes for _, de, ate in paginas)
+    if not (contiguas and no_mes and lida_de >= mes and lida_ate <= hoje):
         raise Falha("periodo_invalido")
+    linhas: list[LinhaConsulta] = []
+    vazias: list[tuple[date, date]] = []
     try:
-        consulta = ler(html, corretoras_fora=fora)
+        for conteudo, de, ate in paginas:
+            da_pagina = extrair(conteudo)
+            if any(not de <= x.emissao <= ate for x in da_pagina):
+                raise Falha("emissao_fora_do_periodo")
+            linhas += da_pagina
+            if not da_pagina:
+                vazias.append((de, ate))
+        consulta = classificar(linhas, fora)  # repetida entre páginas também recusa
     except ErroImportacao as erro:
         raise Falha("pagina_recusada", str(erro)) from None  # só bloco, linha e coluna
-    if any(not lida_de <= x.emissao <= lida_ate for x in consulta.linhas):
-        raise Falha("emissao_fora_do_periodo")
 
     parcial = lida_de > mes
     _travar(conn, tenant)
@@ -87,15 +102,16 @@ def gravar(
             raise Falha("fora_da_janela")
         if lida_ate < vigente.lida_ate:  # página antiga gravada depois apagaria o fim do mês
             raise Falha("leitura_antiga")
-        # portal com defeito também responde "Não existem registros"
-        if not consulta.linhas and conn.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM bradesco_consulta_linhas"
-                " WHERE tenant_id = :t AND leitura_id = :id)"
-            ),
-            {"t": tenant, "id": vigente.id},
-        ):
-            raise Falha("vazia_nao_substitui")
+        # portal com defeito também responde "Não existem registros", até em uma só das páginas
+        for de, ate in vazias:
+            if conn.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM bradesco_consulta_linhas"
+                    " WHERE tenant_id = :t AND leitura_id = :id AND emissao BETWEEN :de AND :ate)"
+                ),
+                {"t": tenant, "id": vigente.id, "de": de, "ate": ate},
+            ):
+                raise Falha("vazia_nao_substitui")
 
     resumo = {k: v if isinstance(v, int) else str(v) for k, v in asdict(consulta.resumo).items()}
     saida = {
@@ -172,6 +188,7 @@ def bradesco_consulta_gravar_cli(
     lida_ate: date,
     fora: Collection[str],
     dry_run: bool,
+    mais: Sequence[Sequence[str]] = (),
 ) -> int:
     """Sai 0 gravada ou ensaio; 1 recusada ou falha do banco; 2 sem configuração."""
     if not url:
@@ -190,8 +207,14 @@ def bradesco_consulta_gravar_cli(
             return 1
         try:
             html = _abrir(arquivo)
+            try:
+                dia = date.fromisoformat
+                periodos = [(dia(de), dia(ate)) for _, de, ate in mais]
+            except ValueError:
+                raise Falha("periodo_invalido") from None
+            outras = [(_abrir(Path(m[0])), *p) for m, p in zip(mais, periodos, strict=True)]
             with engine.begin() as conn:
-                saida = gravar(conn, tenant_id, html, lida_de, lida_ate, fora, dry_run)
+                saida = gravar(conn, tenant_id, html, lida_de, lida_ate, fora, dry_run, outras)
         except Falha as erro:
             saida = {"resultado": "recusada", "motivo": erro.codigo}
             if erro.detalhe:

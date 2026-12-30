@@ -1,0 +1,13 @@
+# Consulta Expressa do Bradesco (spec 067); disparado pelo crm-bradesco-consulta.timer.
+# DESLIGADA POR PADRÃO: sem CRM_BRADESCO_CONSULTA=1 no ~/.config/crm/bradesco.env o script sai em
+# silêncio. Ligar só depois do ensaio (bradesco.sh consulta --ensaio).
+[Unit]
+Description=CRM Schmid Consulta Expressa do Bradesco (mensal)
+After=crm-postgres.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=45min
+Environment=MISE=@MISE@
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/mnt/c/Windows/System32:/mnt/c/Windows/System32/WindowsPowerShell/v1.0
+ExecStart=@RAIZ@/deploy/bradesco.sh consulta

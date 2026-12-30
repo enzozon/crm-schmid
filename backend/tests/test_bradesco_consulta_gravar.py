@@ -221,6 +221,74 @@ def test_duas_gravacoes_ao_mesmo_tempo(owner_engine: Engine, tenant: uuid.UUID) 
     assert [x[2] for x in leituras(owner_engine)] == [True, False]
 
 
+Q1 = ("2026-11-01", "2026-11-15")
+Q2 = ("2026-11-16", "2026-11-30")
+
+
+def outra(tmp_path: Path, conteudo: str, periodo: tuple[str, str], nome: str = "2") -> list[str]:
+    arquivo = tmp_path / f"pagina-reservada-{nome}.html"
+    arquivo.write_text(conteudo, encoding="utf-8")
+    return ["--mais", str(arquivo), *periodo]
+
+
+def dia(numero: int, apolice: str, **mudar: str) -> list[str]:
+    return nov(apolice, **({"Data de Emissão": f"{numero:02d}/11/2026"} | mudar))
+
+
+def test_duas_metades_viram_um_mes(gravar: Any, tmp_path: Path, owner_engine: Engine) -> None:
+    segunda = outra(tmp_path, html(dia(16, "2")), Q2)
+    for _ in range(2):  # a releitura em metades substitui o mês inteiro
+        saida = gravar(html(dia(15, "1")), *segunda, periodo=Q1)[1]
+        assert (saida["producao"], saida["linhas"], saida["parcial"]) == ("2000.00", 2, False)
+    assert leituras(owner_engine)[-1] == ("2026-11", False, False, "2000.00")
+    periodos = linhas(owner_engine, "SELECT lida_de, lida_ate FROM bradesco_consulta_leituras")
+    assert {tuple(x) for x in periodos} == {(date(2026, 11, 1), date(2026, 11, 30))}
+
+
+def test_metade_vazia_nao_apaga_a_metade_com_producao(
+    gravar: Any, tmp_path: Path, owner_engine: Engine
+) -> None:
+    vazia = pagina(bloco(["Não existem registros"] + [""] * 12))
+    cheia = html(dia(15, "1"))
+    assert gravar(cheia, *outra(tmp_path, vazia, Q2), periodo=Q1)[0] == 0
+    segunda = outra(tmp_path, html(dia(16, "2")), Q2)
+    assert gravar(cheia, *segunda, periodo=Q1)[1]["linhas"] == 2  # vazia que encheu entra
+    recusada(gravar(vazia, *segunda, periodo=Q1), "vazia_nao_substitui")
+    recusada(gravar(cheia, *outra(tmp_path, vazia, Q2), periodo=Q1), "vazia_nao_substitui")
+    assert leituras(owner_engine)[-1] == ("2026-11", False, False, "2000.00")
+
+
+def test_frota_dividida_entre_metades_conta_uma_vez(gravar: Any, tmp_path: Path) -> None:
+    itens = html(dia(16, "7", Item="1"), dia(16, "7", Item="2"))
+    total = html(dia(2, "7", liquido="R$ 2.000,00"))
+    saida = gravar(total, *outra(tmp_path, itens, Q2), periodo=Q1)[1]
+    assert (saida["producao"], saida["frota"]) == ("2000.00", "2000.00")
+
+
+@pytest.mark.parametrize(
+    ("segunda", "periodo", "motivo"),
+    [
+        (html(dia(20, "2")), ("2026-11-17", "2026-11-30"), "periodo_invalido"),  # buraco
+        (html(dia(20, "2")), ("2026-11-15", "2026-11-30"), "periodo_invalido"),  # sobreposição
+        (html(dia(20, "2")), ("2026-12-01", "2026-12-15"), "periodo_invalido"),  # outro mês
+        (html(dia(20, "2")), ("2026-11-16", "x"), "periodo_invalido"),
+        (html(dia(10, "2")), Q2, "emissao_fora_do_periodo"),  # dia é da outra página
+        (html(dia(20, "1")), Q2, "pagina_recusada"),  # linha repetida entre páginas
+        ("<html>", Q2, "pagina_recusada"),
+    ],
+)
+def test_paginas_recusadas_nao_gravam(
+    gravar: Any,
+    tmp_path: Path,
+    owner_engine: Engine,
+    segunda: str,
+    periodo: tuple[str, str],
+    motivo: str,
+) -> None:
+    recusada(gravar(html(dia(2, "1")), *outra(tmp_path, segunda, periodo), periodo=Q1), motivo)
+    assert leituras(owner_engine) == []
+
+
 def test_comando_sem_banco_tenant_ou_arquivo(
     tenant: uuid.UUID, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
