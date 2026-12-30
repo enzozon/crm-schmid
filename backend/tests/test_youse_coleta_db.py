@@ -1465,3 +1465,26 @@ def test_previa_mais_nova_nao_descarta_os_dias_ate_o_corte(
             text("SELECT DISTINCT item FROM conferencia_segunda_fonte WHERE item_tipo = 'dia'")
         ).scalars()
         assert list(dias) == ["2026-11-29"]
+
+
+@pytest.mark.parametrize("so_previa", [False, True])
+def test_pedido_de_dias_respeita_o_mes_ativo_e_seu_corte(
+    rodar: Any,
+    coletor: Coletor,
+    time_a: Time,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    so_previa: bool,
+) -> None:
+    ref, corte = NOV.replace(day=30), NOV.replace(day=29)
+    monkeypatch.setattr(gravador, "ultimo_dia", lambda: ref)
+    parcial, relatorios = mes(NOV, confere=not so_previa)
+    parcial = parcial.model_copy(update={"periodo_fim": corte, "fechado": False})
+    coletor.responde(pacote((parcial, relatorios)))
+    assert rodar()[1]["resultado"] == "importada"
+
+    pedido = gravador._dias_a_pedir(
+        owner_engine, time_a.tenant, ref, so_dias=False, meses_pedidos=["2026-11"]
+    )
+    esperados = [NOV.replace(day=d).isoformat() for d in range(corte.day, 0, -1)]
+    assert pedido == ([] if so_previa else esperados)

@@ -130,24 +130,29 @@ def _dias_a_pedir_conn(
 ) -> list[str]:
     inicio = _inicio_janela(ref)
     do_arquivo = _do_arquivo(conn, tenant)
-    ativos = conn.execute(
+    meses_guardados = conn.execute(
         text(
-            "SELECT competencia, periodo_fim FROM producao_youse_mensal"
-            " WHERE tenant_id = :t AND situacao = 'ativo'"
-            " AND competencia >= :ini AND competencia <= :fim"
+            "SELECT competencia, max(periodo_fim) FILTER (WHERE situacao = 'ativo') AS corte"
+            " FROM producao_youse_mensal WHERE tenant_id = :t AND situacao IN ('ativo', 'previa')"
+            " AND competencia >= :ini AND competencia <= :fim GROUP BY competencia"
         ),
         {"t": tenant, "ini": inicio, "fim": ref.replace(day=1)},
     ).all()
+    cortes = {r.competencia: r.corte for r in meses_guardados}
     limite_por_mes: dict[date, date] = {
-        r.competencia: min(r.periodo_fim, ref) for r in ativos if r.competencia not in do_arquivo
+        comp: min(corte, ref)
+        for comp, corte in cortes.items()
+        if corte is not None and comp not in do_arquivo
     }
     if not so_dias:
         for mes_str in meses_pedidos:
             comp = date.fromisoformat(f"{mes_str}-01")
-            if comp in do_arquivo:
+            if comp in do_arquivo or comp in cortes or not inicio <= comp <= ref:
                 continue
-            alvo = min(comp.replace(day=calendar.monthrange(comp.year, comp.month)[1]), ref)
-            limite_por_mes[comp] = max(limite_por_mes.get(comp, alvo), alvo)
+            # O primeiro pacote ainda pode publicar o mês nesta rodada.
+            limite_por_mes[comp] = min(
+                comp.replace(day=calendar.monthrange(comp.year, comp.month)[1]), ref
+            )
     if not limite_por_mes:
         return []
     try:
