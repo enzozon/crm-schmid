@@ -300,6 +300,7 @@ def _bradesco(
         if i.referencia.replace(day=1) == mes
     ]
     # A última posição do mês; no mesmo dia vale o BI, que é o que vai para as Metas.
+    # A mesma escolha está em SQL em segunda_fonte._BASE_ATUAL: mude as duas juntas.
     producao = max(
         (i for i in do_mes if i.fonte != "premio_aceito_xls"),
         key=lambda i: (i.referencia, i.fonte == "bi_xlsx"),

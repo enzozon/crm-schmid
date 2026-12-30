@@ -5,6 +5,7 @@ from datetime import date
 from io import BytesIO
 from typing import Any
 
+import httpx
 import pytest
 from openpyxl import Workbook
 from reportlab.pdfgen.canvas import Canvas  # type: ignore[import-untyped]
@@ -12,6 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.producao import segunda_fonte_bradesco
+from app.robos import avisos
 from tests.test_metas_c1 import Time, time_a  # noqa: F401
 from tests.test_metas_c5 import sql
 
@@ -391,3 +393,26 @@ def test_reais_inteiros_de_um_lado_so_continuam_arredondando(
         assert atual["segunda_fonte"]["situacao"] == "confere"
         assert atual["segunda_fonte"]["precisao_reais"] is True
         assert atual["diferencas"] == []
+
+
+def test_aviso_usa_a_base_bradesco_da_tela(
+    time_a: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    cliente = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200)))
+    publicar(time_a, bi())
+    carregar(time_a, "mapa.pdf", pdf(trocar(BASE, 0, 0, "101.00", 2)))
+
+    avisos.verificar(owner_engine, cliente)
+    with Session(owner_engine) as db:
+        assert (
+            db.execute(
+                text(
+                    "SELECT count(*) FROM robo_avisos"
+                    " WHERE tenant_id = :t AND motivo = 'conferencia_sem_explicacao'"
+                ),
+                {"t": time_a.tenant},
+            ).scalar_one()
+            == 1
+        )

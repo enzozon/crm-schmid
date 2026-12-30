@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import proxima_visita
 from app.justos.lembrete import pendentes
+from app.producao import segunda_fonte
 from app.robos.batimento import LIMITES
 from app.robos.catalogo import CATALOGO
 from app.robos.conexao import abrir_engine
@@ -35,6 +36,7 @@ NOMES = {
     "zurich": "Zurich",
     "metlife": "MetLife",
     "youse": "Youse",
+    "justos": "Justos",
     "ezze": "Ezze",
     "cadastro": "Cadastro",  # spec 044: não é robô, usa o mesmo canal
     "leitura_portais": "Leitura dos portais",
@@ -57,6 +59,8 @@ MOTIVOS = {
     "cadastro_encontrado": "cadastro encontrado — confirmar concluído no CRM",
     "aceite_atrasado": "pedido criado pela equipe há 30 dias sem o aceite da corretora",
     "cadastro_livre": "o Bradesco não mostra mais um cadastro em andamento",
+    # spec 066: o código leva só seguradora, mês e quantos itens
+    "conferencia_sem_explicacao": "conferência com diferença sem explicação",
     # spec 043, regra 12: só seguradoras e contagens, nunca documento ou nome
     "leitura_login": "precisa de login no portal",
     "leitura_falha": "falhou duas vezes hoje",
@@ -425,6 +429,32 @@ def _lembrar_justos(engine: Engine, cliente: httpx.Client | None, agora: datetim
     return enviados
 
 
+def _avisar_conferencia(engine: Engine, cliente: httpx.Client | None) -> int:
+    """Spec 066: uma vez por conjunto de diferenças (a impressão vai na chave)."""
+    enviados = 0
+    try:
+        with Session(engine) as db:
+            achados = segunda_fonte.sem_explicacao(db)
+    except Exception as erro:  # noqa: BLE001 — não segura os outros avisos
+        log.warning("aviso Telegram: conferência falhou (%s)", type(erro).__name__)
+        return 0
+    for tenant, seguradora, mes, itens, impressao in achados:
+        try:
+            enviados += avisar(
+                engine,
+                tenant,
+                "leitura_portais",  # canal comum, aceito por robo_avisos
+                "conferencia_sem_explicacao",
+                f"{NOMES[seguradora]} {mes:%m/%Y}: {itens} item(ns).",
+                cliente,
+                chave=f"{seguradora}:{mes:%Y-%m}:{impressao}",
+                desde=datetime.min.replace(tzinfo=FUSO),
+            )
+        except Exception as erro:  # noqa: BLE001 — um aviso ruim não segura os outros
+            log.warning("aviso Telegram: conferência falhou (%s)", type(erro).__name__)
+    return enviados
+
+
 def configuracao() -> tuple[str, str] | None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -605,6 +635,7 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
             enviados += avisar(engine, tenant, "bradesco", "filtros_bi", "", cliente, desde=hoje)
         enviados += _avisar_mes_sem_final(engine, cliente, agora.date())
         enviados += _avisar_pendencias(engine, cliente)
+        enviados += _avisar_conferencia(engine, cliente)
         # por último: falha no lembrete não segura os avisos dos robôs
         return enviados + _lembrar_justos(engine, cliente, agora)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô

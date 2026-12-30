@@ -1,6 +1,8 @@
 """Grava e resume a leitura independente de um mês."""
 
+import hashlib
 import json
+import logging
 from calendar import monthrange
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -11,6 +13,8 @@ from uuid import UUID
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+log = logging.getLogger(__name__)
 
 Situacao = Literal["confere", "explicada", "sem_explicacao", "sem_prova"]
 TipoItem = Literal["mes", "dia", "corretora", "apolice"]
@@ -165,6 +169,70 @@ def ler(
         elif sem_prova:
             resumo.situacao, resumo.motivo = "sem_prova", sem_prova
     return resumo, itens
+
+
+# A base que o CRM mostra hoje, por seguradora: (base, corte). A da Justos é a POSICAO_JUSTOS.
+_BASE_ATUAL = {
+    "bradesco": "SELECT id, referencia FROM importacoes_producao"
+    " WHERE tenant_id = :t AND seguradora = 'bradesco' AND situacao = 'ativo'"
+    " AND fonte IN ('mapa_pdf', 'bi_xlsx') AND date_trunc('month', referencia) = :m"
+    " ORDER BY referencia DESC, fonte = 'bi_xlsx' DESC LIMIT 1",  # a regra do fechamento
+    "youse": "SELECT coleta_id, periodo_fim FROM producao_youse_mensal"
+    " WHERE tenant_id = :t AND competencia = :m AND situacao = 'ativo'",
+}
+
+
+def sem_explicacao(db: Session) -> list[tuple[UUID, str, date, int, str]]:
+    """(tenant, seguradora, mês, itens, impressão do conjunto) do que está sem explicação na base
+    atual. Leitura de outra base ou de outro corte fica fora, como na tela.
+
+    Cruza todos os tenants: é para o timer de avisos (crm_owner). Não usa a conferência inteira,
+    que exige sessão de gestor.
+    """
+    from app.producao.fechamento import POSICAO_JUSTOS  # tardio: o fechamento importa este módulo
+
+    achados = db.execute(
+        text(
+            "SELECT DISTINCT tenant_id, seguradora, mes FROM conferencia_segunda_fonte"
+            " WHERE situacao = 'sem_explicacao' ORDER BY 1, 2, 3"
+        )
+    ).all()
+    saida = []
+    for tenant, seguradora, mes in achados:
+        try:
+            with db.begin_nested():
+                achado = _conjunto_atual(db, tenant, seguradora, mes, POSICAO_JUSTOS)
+        except Exception as erro:  # noqa: BLE001 — um mês ruim não cala os outros
+            log.warning("segunda fonte: %s ilegível (%s)", seguradora, type(erro).__name__)
+            continue
+        if achado:
+            saida.append((tenant, seguradora, mes, *achado))
+    return saida
+
+
+def _conjunto_atual(
+    db: Session, tenant: UUID, seguradora: str, mes: date, posicao_justos: str
+) -> tuple[int, str] | None:
+    p = {"t": tenant, "m": mes}
+    base: str | None = None
+    corte: date | None = None
+    if seguradora == "justos":
+        posicao = db.execute(text(posicao_justos), p).first()
+        if posicao:
+            base, corte = str(posicao.id), min(posicao.fim, posicao.lida)
+    else:
+        atual = db.execute(text(_BASE_ATUAL[seguradora]), p).first()
+        if atual:
+            base, corte = str(atual[0]), atual[1]
+    resumo, itens = ler(db, tenant, seguradora, mes, base=base, corte=corte)
+    if resumo.situacao != "sem_explicacao":
+        return None
+    conjunto = [
+        [i.item_tipo, i.item, i.medida, i.valor_crm, i.valor_fonte]
+        for i in itens
+        if i.situacao == "sem_explicacao"
+    ]
+    return resumo.sem_explicacao, hashlib.sha256(json.dumps(conjunto).encode()).hexdigest()
 
 
 class Diferenca(BaseModel):
