@@ -24,7 +24,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-`Numero.tsx`, `BarraValor.tsx`, `Sanfona.tsx`, `Folha.tsx` e os estilos deles em `comum.css` foram escritos aqui a partir do comportamento do beUI, https://github.com/starc007/ui-components.
+`Numero.tsx`, `Sanfona.tsx`, `Folha.tsx` e os estilos deles em `comum.css` foram escritos aqui a partir do comportamento do beUI, https://github.com/starc007/ui-components.
 
 MIT License
 

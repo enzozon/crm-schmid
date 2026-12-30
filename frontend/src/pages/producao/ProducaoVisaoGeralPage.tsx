@@ -338,9 +338,7 @@ export function ProducaoVisaoGeralPage() {
     if (!visao || !visao.tem_pel) {
       return {
         itensBarra: [] as ItemBarra[],
-        emDia: { qtd: 0, soma: 0 },
-        comQueda: { qtd: 0, soma: 0 },
-        semVinculo: { qtd: 0, soma: 0 },
+        totalPositivas: 0,
       };
     }
 
@@ -353,46 +351,61 @@ export function ProducaoVisaoGeralPage() {
     const emDia = { qtd: 0, soma: 0 };
     const comQueda = { qtd: 0, soma: 0 };
     const semVinculo = { qtd: 0, soma: 0 };
-    const itensBarra: ItemBarra[] = [];
 
     for (const item of visao.ranking) {
       if (item.total <= 0) continue;
       const chave = item.corretor_id ?? item.chave_origem;
-      const centavos = Math.round(item.total * 100);
       if (!item.vinculado) {
         semVinculo.qtd += 1;
         semVinculo.soma += item.total;
-        itensBarra.push({
-          id: item.chave_origem,
-          nome: item.nome,
-          estado: 'espera',
-          valor: centavos,
-          texto: formatarCurto(item.total),
-        });
       } else if (alertasQueda.has(chave)) {
         comQueda.qtd += 1;
         comQueda.soma += item.total;
-        itensBarra.push({
-          id: chave,
-          nome: item.nome,
-          estado: 'ruim',
-          valor: centavos,
-          texto: formatarCurto(item.total),
-        });
       } else {
         emDia.qtd += 1;
         emDia.soma += item.total;
-        itensBarra.push({
-          id: chave,
-          nome: item.nome,
-          estado: 'ok',
-          valor: centavos,
-          texto: formatarCurto(item.total),
-        });
       }
     }
 
-    return { itensBarra, emDia, comQueda, semVinculo };
+    const itensBarra: ItemBarra[] = [];
+    if (emDia.qtd > 0 && emDia.soma > 0) {
+      itensBarra.push({
+        id: 'em-dia',
+        nome: 'Em dia e vinculadas',
+        estado: 'ok',
+        selo: 'Em dia',
+        valor: Math.round(emDia.soma * 100),
+        texto: formatarCurto(emDia.soma),
+        detalhe: `${emDia.qtd} ${emDia.qtd === 1 ? 'corretora' : 'corretoras'}`,
+      });
+    }
+    if (comQueda.qtd > 0 && comQueda.soma > 0) {
+      itensBarra.push({
+        id: 'com-queda',
+        nome: 'Com queda no prêmio aceito',
+        estado: 'ruim',
+        selo: 'Em alerta',
+        valor: Math.round(comQueda.soma * 100),
+        texto: formatarCurto(comQueda.soma),
+        detalhe: `${comQueda.qtd} em alerta`,
+      });
+    }
+    if (semVinculo.qtd > 0 && semVinculo.soma > 0) {
+      itensBarra.push({
+        id: 'sem-vinculo',
+        nome: 'Sem vínculo no CRM',
+        estado: 'espera',
+        selo: 'Pendente',
+        valor: Math.round(semVinculo.soma * 100),
+        texto: formatarCurto(semVinculo.soma),
+        detalhe: `${semVinculo.qtd} ${semVinculo.qtd === 1 ? 'pendente' : 'pendentes'}`,
+      });
+    }
+
+    return {
+      itensBarra,
+      totalPositivas: emDia.qtd + comQueda.qtd + semVinculo.qtd,
+    };
   }, [visao]);
 
   const decisoesItens = useMemo<ItemDecisao[]>(() => {
@@ -1225,66 +1238,25 @@ export function ProducaoVisaoGeralPage() {
                     itens={situacaoBarra.itensBarra}
                     estados={ESTADOS_SITUACAO}
                     titulo="Situação da produção positiva por corretora"
-                    coluna="Corretora"
+                    coluna="Situação"
+                    centro={
+                      visao.tem_pel && situacaoBarra.totalPositivas > 0
+                        ? {
+                            valor: `${formatarInteiro(situacaoBarra.totalPositivas)} ${
+                              situacaoBarra.totalPositivas === 1 ? 'corretora' : 'corretoras'
+                            }`,
+                            rotulo: 'valor positivo',
+                          }
+                        : { valor: 'Sem leitura', rotulo: 'sem valor positivo' }
+                    }
                   />
-
-                  <ul className="vg-situacoes-lista">
-                    <li className="vg-situacao-item">
-                      <span className="vg-situacao-nome">
-                        <span className="vg-ponto" data-estado="ok" aria-hidden="true" />
-                        <span>
-                          Em dia e vinculadas
-                          <small>
-                            {visao.tem_pel
-                              ? `${situacaoBarra.emDia.qtd} ${
-                                  situacaoBarra.emDia.qtd === 1 ? 'corretora' : 'corretoras'
-                                }`
-                              : 'Sem leitura'}
-                          </small>
-                        </span>
-                      </span>
-                      <span className="vg-situacao-valor">
-                        {visao.tem_pel ? formatarCurto(situacaoBarra.emDia.soma) : '—'}
-                      </span>
-                    </li>
-
-                    {situacaoBarra.comQueda.qtd > 0 ? (
-                      <li className="vg-situacao-item">
-                        <span className="vg-situacao-nome">
-                          <span className="vg-ponto" data-estado="ruim" aria-hidden="true" />
-                          <span>
-                            Com queda no prêmio aceito
-                            <small>{situacaoBarra.comQueda.qtd} em alerta</small>
-                          </span>
-                        </span>
-                        <span className="vg-situacao-valor">
-                          {formatarCurto(situacaoBarra.comQueda.soma)}
-                        </span>
-                      </li>
-                    ) : null}
-
-                    {situacaoBarra.semVinculo.qtd > 0 ? (
-                      <li className="vg-situacao-item">
-                        <span className="vg-situacao-nome">
-                          <span className="vg-ponto" data-estado="espera" aria-hidden="true" />
-                          <span>
-                            Sem vínculo no CRM
-                            <small>{situacaoBarra.semVinculo.qtd} pendentes</small>
-                          </span>
-                        </span>
-                        <span className="vg-situacao-valor">
-                          {formatarCurto(situacaoBarra.semVinculo.soma)}
-                        </span>
-                      </li>
-                    ) : null}
-                  </ul>
 
                   {visao.tem_pel && visao.kpis.corretoras_negativas > 0 ? (
                     <p className="vg-card-sub val-down">
                       {visao.kpis.corretoras_negativas}{' '}
                       {visao.kpis.corretoras_negativas === 1
-                        ? 'corretora com valor negativo fica fora desta barra e aparece nos avisos abaixo.'
-                        : 'corretoras com valor negativo ficam fora desta barra e aparecem nos avisos abaixo.'}
+                        ? 'corretora com valor negativo fica fora desta conta e aparece nos avisos abaixo.'
+                        : 'corretoras com valor negativo ficam fora desta conta e aparecem nos avisos abaixo.'}
                     </p>
                   ) : null}
                 </div>

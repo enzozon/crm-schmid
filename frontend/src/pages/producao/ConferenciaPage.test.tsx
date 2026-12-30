@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
-import { repartir } from '../../components/comum/BarraValor';
+import { calcularFatias } from '../../components/comum/BarraValor';
 import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type PreviaMetas, type Seguradora } from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
@@ -182,13 +182,18 @@ describe('Conferência de valores', () => {
     expect(frase({ ...JUSTOS, onde: 'crm', falta: '-10.00' })).toMatch(/^sobram R\$\s10,00 no CRM$/);
   });
 
-  it('as barras somam 50 e quem tem valor aparece', () => {
+  it('as fatias da rosca têm piso visível, mantêm percentual real e tratam vazio', () => {
     for (const v of [[1, 1, 1], [1, 999999, 5], [412860, 238604, 96540, 186420, 92315, 148730]]) {
-      const n = repartir(v);
-      expect(n.reduce((a, b) => a + b, 0)).toBe(50);
-      expect(Math.min(...n)).toBeGreaterThan(0);
+      const fatias = calcularFatias(v);
+      expect(fatias).toHaveLength(v.length);
+      for (const f of fatias) {
+        expect(f.fim - f.inicio).toBeGreaterThan(0);
+      }
+      expect(fatias.reduce((a, b) => a + b.pct, 0)).toBeCloseTo(100, 5);
     }
-    expect(repartir([])).toEqual([]);
+    expect(calcularFatias([500])).toEqual([{ inicio: 0, fim: 360, pct: 100 }]);
+    expect(calcularFatias([])).toEqual([]);
+    expect(calcularFatias([0, 0])).toEqual([]);
   });
 
   describe('Atualizar as Metas', () => {

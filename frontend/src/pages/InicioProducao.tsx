@@ -6,9 +6,10 @@ import type { components } from '../api/schema';
 import { Numero } from '../components/comum/Numero';
 import { BarraValor } from '../components/producao/conferencia/BarraValor';
 import {
-  centavos, frase, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
+  centavos, mesesDaLista, nomeDoMes, reais, type Conferencia, type Seguradora,
 } from '../components/producao/conferencia/textos';
 import { Link } from '../router';
+import { formatarCurto } from '../utils/producaoFormat';
 import { lerConfiguracao } from './metas/api';
 
 type Schemas = components['schemas'];
@@ -31,19 +32,6 @@ function useLeitura<T>(ativo: boolean, carregar: (s: AbortSignal) => Promise<T>)
 }
 
 const diaMes = (iso: string) => iso.slice(0, 10).split('-').reverse().slice(0, 2).join('/');
-
-const SITUACAO: Record<string, string> = {
-  bate: 'Bate',
-  nao_bate: 'Não bate',
-  falta_conferir: 'Falta conferir',
-  fora: 'Fora da conta',
-};
-const TOM: Record<string, string> = {
-  bate: 'ok',
-  nao_bate: 'ruim',
-  falta_conferir: 'espera',
-  fora: 'fora',
-};
 
 function Quadro({ children }: { children: React.ReactNode }) {
   return <section className="inicio-numero" aria-label="Produção do mês">{children}</section>;
@@ -167,21 +155,17 @@ export function ProducaoEmpresa() {
           ) : null}
         </div>
         <div>
-          <BarraValor seguradoras={contam} />
-          {contam.length > 0 || fora.length > 0 ? (
+          <BarraValor
+            seguradoras={contam}
+            cabecalho="Situação por seguradora"
+            centro={
+              total !== null && total > 0
+                ? { valor: formatarCurto(total / 100), rotulo: `em ${nomeDoMes(mes)}` }
+                : undefined
+            }
+          />
+          {fora.length > 0 ? (
             <ul className="inicio-lista">
-              {contam.map((s: Seguradora) => {
-                const valor = centavos(s.valor)!;
-                const diferenca = s.estado === 'nao_bate' ? ` · ${frase(s)}` : '';
-                return (
-                  <li key={s.seguradora} data-tom={TOM[s.estado] ?? 'espera'}>
-                    <i aria-hidden="true" />
-                    <strong>{s.nome}</strong>
-                    <b>{reais(valor)}</b>
-                    <small>{SITUACAO[s.estado] ?? 'Falta conferir'}{diferenca}{s.dados_ate ? `, dados até ${diaMes(s.dados_ate)}` : ', sem data'}</small>
-                  </li>
-                );
-              })}
               {fora.map((s: Seguradora) => (
                 <li key={s.seguradora} data-tom="fora">
                   <i aria-hidden="true" />
