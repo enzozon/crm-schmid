@@ -134,6 +134,14 @@ ERROS = {
         ),
         "fora de uma tabela",
     ),
+    "texto solto em tabela": (
+        pagina(bloco(linha()), "<table>R$ 500,00</table>"),
+        "fora de uma tabela",
+    ),
+    "texto solto depois do bloco": (
+        pagina(bloco(linha())).replace("</body>", "<div>R$ <b>500,00</b></div></body>"),
+        "fora de uma tabela",
+    ),
     "tabela dentro de célula de dados": (
         pagina(bloco(linha("100<table><tr><td>-7</td></tr></table>"))),
         "dentro da tabela de dados",

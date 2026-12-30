@@ -96,6 +96,7 @@ class _Tabelas(HTMLParser):
         super().__init__()
         self.abertas: list[_Tabela] = []
         self.fechadas: list[list[list[str]]] = []
+        self.soltos: list[str] = []  # texto fora de célula
         self.ignorando = 0
         self.fim = False
 
@@ -131,8 +132,12 @@ class _Tabelas(HTMLParser):
             self.abertas[-1].celula = None
 
     def handle_data(self, data: str) -> None:
-        if not self.ignorando and self.abertas and self.abertas[-1].celula is not None:
+        if self.ignorando:
+            return
+        if self.abertas and self.abertas[-1].celula is not None:
             self.abertas[-1].celula.append(data)
+        else:
+            self.soltos.append(data)
 
 
 def _corretor(linhas: list[list[str]]) -> tuple[str, str] | None:
@@ -199,6 +204,8 @@ def _extrair(html: str) -> list[LinhaConsulta]:
     pagina.close()
     if pagina.abertas or pagina.ignorando or not pagina.fim:
         raise ErroImportacao("Página incompleta.")
+    if VALOR.search("".join(pagina.soltos)):
+        raise ErroImportacao("Valor fora de uma tabela de dados.")
     linhas: list[LinhaConsulta] = []
     corretor: tuple[str, str] | None = None
     blocos = 0
