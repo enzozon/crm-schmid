@@ -280,9 +280,9 @@ export function PainelPage() {
   const entraram =
     cadastradas > 0 ? cadastradas - semEntrar.length : (resumo?.usuarios_ativos ?? 0);
   const situacoes = [
-    { id: 'ok', rotulo: 'Entraram', n: entraram },
-    { id: 'espera', rotulo: 'Não entraram no período', n: semEntrar.length - nunca },
-    { id: 'ruim', rotulo: 'Nunca entraram', n: nunca },
+    { id: 'ok', rotulo: 'Entraram', selo: 'No período', n: entraram },
+    { id: 'espera', rotulo: 'Não entraram no período', selo: 'Sem acesso', n: semEntrar.length - nunca },
+    { id: 'ruim', rotulo: 'Nunca entraram', selo: 'Nunca acessou', n: nunca },
   ] as const;
 
   const verLista = () => {
@@ -396,13 +396,18 @@ export function PainelPage() {
                   titulo="Pessoas cadastradas por situação"
                   coluna="Situação"
                   estados={situacoes.map(({ id, rotulo, n }) => ({ id, rotulo: `${rotulo}: ${n}` }))}
-                  itens={situacoes.map(({ id, rotulo, n }) => ({
+                  itens={situacoes.map(({ id, rotulo, selo, n }) => ({
                     id,
                     nome: rotulo,
+                    selo,
                     estado: id,
                     valor: n,
                     texto: plural(n, 'pessoa', 'pessoas'),
                   }))}
+                  centro={{
+                    valor: plural(cadastradas, 'pessoa', 'pessoas'),
+                    rotulo: cadastradas === 1 ? 'cadastrada' : 'cadastradas',
+                  }}
                 />
               ) : null}
               <dl className="painel-fatos">

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
-import { repartir } from '../../components/comum/BarraValor';
+import { calcularFatias } from '../../components/comum/BarraValor';
+import { BarraValor } from '../../components/producao/conferencia/BarraValor';
 import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type PreviaMetas, type Seguradora } from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
@@ -182,13 +183,18 @@ describe('Conferência de valores', () => {
     expect(frase({ ...JUSTOS, onde: 'crm', falta: '-10.00' })).toMatch(/^sobram R\$\s10,00 no CRM$/);
   });
 
-  it('as barras somam 50 e quem tem valor aparece', () => {
+  it('as fatias da rosca têm piso visível, mantêm percentual real e tratam vazio', () => {
     for (const v of [[1, 1, 1], [1, 999999, 5], [412860, 238604, 96540, 186420, 92315, 148730]]) {
-      const n = repartir(v);
-      expect(n.reduce((a, b) => a + b, 0)).toBe(50);
-      expect(Math.min(...n)).toBeGreaterThan(0);
+      const fatias = calcularFatias(v);
+      expect(fatias).toHaveLength(v.length);
+      for (const f of fatias) {
+        expect(f.fim - f.inicio).toBeGreaterThan(0);
+      }
+      expect(fatias.reduce((a, b) => a + b.pct, 0)).toBeCloseTo(100, 5);
     }
-    expect(repartir([])).toEqual([]);
+    expect(calcularFatias([500])).toEqual([{ inicio: 0, fim: 360, pct: 100 }]);
+    expect(calcularFatias([])).toEqual([]);
+    expect(calcularFatias([0, 0])).toEqual([]);
   });
 
   describe('Atualizar as Metas', () => {
@@ -235,7 +241,7 @@ describe('Conferência de valores', () => {
       confirmar.click();
       confirmar.click();
       expect(await screen.findByText('Metas atualizadas')).toBeInTheDocument();
-      expect(await screen.findByText('100,0%')).toBeInTheDocument();
+      expect(await screen.findAllByText('100,0%')).not.toHaveLength(0);
       expect(await screen.findByText('Tudo o que foi lido está batendo.')).toBeInTheDocument();
       expect(envios(chamadas)).toEqual([{ rota: 'POST /justos/metas', corpo: { mes: '2026-11-01', versao: 'a'.repeat(64) } }]);
     });
@@ -299,7 +305,7 @@ describe('Conferência de valores', () => {
       expect(janela).not.toHaveTextContent('Nada foi enviado');
       expect(janela.contains(document.activeElement)).toBe(true);
       fireEvent.click(within(janela).getByRole('button', { name: 'Cancelar' }));
-      expect(await screen.findByText('100,0%')).toBeInTheDocument();
+      expect(await screen.findAllByText('100,0%')).not.toHaveLength(0);
       await waitFor(() => expect(screen.queryByRole('button', { name: /Atualizar as Metas/ })).not.toBeInTheDocument());
     });
 
@@ -399,4 +405,9 @@ describe('Conferência de valores', () => {
       expect(screen.getAllByRole('button', { name: /Ler o portal de novo/ })).toHaveLength(1);
     });
   });
+});
+
+it('avisa na rosca quando a seguradora não tem data dos dados', () => {
+  render(<BarraValor seguradoras={[seg('youse', 'Youse', 'bate', '10.00')]} />);
+  expect(screen.getAllByText(/sem data/i).length).toBeGreaterThan(0);
 });

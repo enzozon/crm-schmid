@@ -223,7 +223,10 @@ export function ConferenciaPage() {
               <div className="conf-coluna-principal">
                 <section aria-label="Quanto do valor está batendo">
                   <Placar dados={dados} mes={mes} />
-                  <BarraValor seguradoras={dados?.seguradoras ?? null} />
+                  <BarraValor
+                    seguradoras={dados?.seguradoras ?? null}
+                    cabecalho={dados ? 'Composição do valor conferido' : undefined}
+                  />
                 </section>
                 {dados ? (
                   <motion.div key={leitura} ref={resultado} tabIndex={-1} className="conf-resultado" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
