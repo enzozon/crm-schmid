@@ -591,6 +591,11 @@ def test_corretora_fixada_no_cotador_vale_nas_duas_pontas(
     assert contagens["corretora_do_cotador"] == 4
     assert contagens["corretora_do_cotador_nao_encontradas"] == 2  # só no Cotador e inexistente
     assert contagens["corretora_do_cotador_sem_vinculo"] == 1
+    assert saida["totais"]["diferencas_os_dois"] == {
+        "valor": {"apolices": 1, "cotador_menos_portal_centavos": -2000},
+        "mes": {"apolices": 1, "liquido_centavos": 10000},
+        "corretora": {"apolices": 1, "liquido_centavos": 8000},
+    }
     mes = mes_de(ler())
     [linha] = mes["corretoras"]
     assert (linha["corretor_id"], linha["atual"]["apolices"]) == (str(do_cotador), 2)

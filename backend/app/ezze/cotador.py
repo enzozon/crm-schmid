@@ -148,8 +148,41 @@ def _cotadas(
     return cotadas, vistas
 
 
-def totais(portal: Mapping[str, Versao], estado: Estado) -> dict[str, Any]:
-    """Apólices e líquido por origem (só o que soma), à parte, por grupo."""
+def _diferencas(
+    portal: Mapping[str, Versao], estado: Estado, ativas: Mapping[UUID, str]
+) -> dict[str, dict[str, int]]:
+    """Nas apólices dos dois portais, somando ou não: onde um diz uma coisa e o outro, outra.
+
+    Mês do Portal: o do primeiro endosso. Corretora: só quando os dois lados têm vínculo.
+    """
+    valor, mes, corretora = [0, 0], [0, 0], [0, 0]
+    for numero in portal.keys() & estado.cotadas.keys():
+        versao, cotada = portal[numero], estado.cotadas[numero]
+        endossos = versao["endossos"].values()
+        classe = classificar_ramo(versao["ramo"])
+        liquido = sum(liquido_endosso(e["valor_total_centavos"], classe) for e in endossos)
+        if liquido != cotada.valor_centavos:
+            valor[0] += 1
+            valor[1] += cotada.valor_centavos - liquido
+        primeira = min((e["emissao"] for e in endossos), default=None)
+        if primeira and primeira.replace(day=1) != cotada.emissao.replace(day=1):
+            mes[0] += 1
+            mes[1] += cotada.valor_centavos
+        ids = (versao["corretor_id"], cotada.corretor_id)
+        if all(i in ativas for i in ids) and ids[0] != ids[1]:
+            corretora[0] += 1
+            corretora[1] += cotada.valor_centavos
+    return {
+        "valor": {"apolices": valor[0], "cotador_menos_portal_centavos": valor[1]},
+        "mes": {"apolices": mes[0], "liquido_centavos": mes[1]},
+        "corretora": {"apolices": corretora[0], "liquido_centavos": corretora[1]},
+    }
+
+
+def totais(
+    portal: Mapping[str, Versao], estado: Estado, ativas: Mapping[UUID, str]
+) -> dict[str, Any]:
+    """Apólices e líquido por origem (só o que soma), à parte por grupo, e as diferenças."""
     por_origem = {o: [0, 0] for o in ("cotador", "portal", "os_dois")}
     a_parte = {
         g: [0, 0] for g in ("fora", "cancelada", "situacao_a_conferir", "boleto_a_conferir")
@@ -188,6 +221,7 @@ def totais(portal: Mapping[str, Versao], estado: Estado) -> dict[str, Any]:
         "fora_do_total": saida(a_parte),
         # o Cotador só dá o valor da emissão: o que o Portal cobrou ou devolveu depois não soma
         "os_dois_com_mais_de_um_endosso": extra,
+        "diferencas_os_dois": _diferencas(portal, estado, ativas),
     }
 
 
@@ -215,7 +249,8 @@ def _gravar(
     ativas = corretoras_ativas(
         conn,
         tenant,
-        [c.corretor_id for c in depois.cotadas.values()],
+        [c.corretor_id for c in depois.cotadas.values()]
+        + [v["corretor_id"] for v in portal.values()],
     )
     nos_dois = depois.cotadas.keys() & portal.keys()
     contagens = {
@@ -266,7 +301,7 @@ def _gravar(
     return {
         "resultado": resultado,
         "contagens": contagens,
-        "totais": totais(portal, depois),
+        "totais": totais(portal, depois, ativas),
     }
 
 
