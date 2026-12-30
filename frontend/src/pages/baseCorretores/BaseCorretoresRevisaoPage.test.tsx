@@ -988,4 +988,22 @@ describe('BaseCorretoresRevisaoPage (/base-corretores/revisao)', () => {
     expect(alerta).toHaveTextContent('Não foi possível carregar a fila de revisão.');
     expect(screen.queryByText('Nenhum item pendente')).not.toBeInTheDocument();
   });
+
+  it('clique duplo na confirmação do lote envia uma vez e o erro aparece', async () => {
+    window.history.replaceState(null, '', '/base-corretores/revisao');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) return jsonResponse({ id: 'u-g', nome: 'Gestora', email: 'g@exemplo.test', papel: 'gestor' });
+      if (url.includes('/pre-aprovados/aprovar')) return jsonResponse({}, 500);
+      return jsonResponse(FILA_MOCK);
+    });
+    render(<App />);
+    await screen.findByText('#101');
+    fireEvent.click(screen.getByRole('button', { name: /Aprovar todos os pré-aprovados/i }));
+    const confirmar = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirmar aprovação' });
+    fireEvent.click(confirmar);
+    fireEvent.click(confirmar);
+    expect(await screen.findByText('Não foi possível aprovar os pré-aprovados.')).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('/pre-aprovados/aprovar'))).toHaveLength(1);
+  });
 });
