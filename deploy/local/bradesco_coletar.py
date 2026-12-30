@@ -8,6 +8,8 @@ competências pedidas e imprime uma linha JSON:
 Portal em manutenção programada sai como "manutencao" com "ate" (AAAA-MM-DD|null), sem login.
 Nunca lê, digita nem guarda senha: no login só clica, e o gerenciador de senhas do Chrome
 preenche (regra 6).
+Spec 067: --fontes consulta --destino <pasta> salva as páginas da Consulta Expressa (só leitura,
+sem nenhuma tentativa de login) e devolve "meses": [{"mes", "paginas": [{"caminho","de","ate"}]}].
 Spec 022: falha de rede/portal refaz a fonte até 3× (espera de 30 s e 120 s) e o número de
 tentativas sai em "tentativas"; login caído tenta o relogin 2× (2 min); "precisa_login" traz o
 "motivo" (token/captcha/senha/desconhecido). --manter é o keep-alive: só confere a sessão.
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import calendar
 import fcntl
 import json
 import os
@@ -28,10 +31,11 @@ import time
 import urllib.request
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import IO
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from playwright.async_api import (
     BrowserContext,
@@ -782,6 +786,182 @@ async def premio_aceito(pg: Page, competencias: list[date]) -> list[dict[str, st
     return saida
 
 
+MENU_CONSULTA = "Consulta expressa - assessoria"
+Meses = list[dict[str, object]]
+
+
+def periodos_consulta(hoje: date) -> list[list[tuple[date, date]]]:
+    """Um item por mês, do corrente para trás, em metades (1-15 e 16-fim), sempre até ontem.
+    O mês cujo dia 1º saiu dos 180 dias é o da ponta: começa onde o portal ainda mostra."""
+    ontem = hoje - timedelta(days=1)
+    # 179: foi o período provado no portal; o mês é inteiro com o dia 1º até 180 dias atrás
+    ponta, limite = hoje - timedelta(days=179), hoje - timedelta(days=180)
+    meses: list[list[tuple[date, date]]] = []
+    mes = ontem.replace(day=1)
+    while True:
+        ultimo = mes.replace(day=calendar.monthrange(mes.year, mes.month)[1])
+        if ultimo < ponta:
+            return meses
+        de, ate = mes if mes >= limite else ponta, min(ultimo, ontem)
+        metades = [(de, min(ate, mes.replace(day=15))), (max(de, mes.replace(day=16)), ate)]
+        meses.append([(a, b) for a, b in metades if a <= b])
+        mes = (mes - timedelta(days=1)).replace(day=1)
+
+
+async def _tela_ruim(pg: Page) -> None:
+    """Manutenção, captcha ou sessão caída: para com o código que já existe."""
+    await conferir_manutencao(pg)
+    textos = [await _texto(pg)]
+    for f in pg.frames:
+        with suppress(Exception):  # frame navegando ou já removido
+            textos.append(str(await f.evaluate("document.body?.innerText ?? ''")))
+    texto = "\n".join(textos).lower()
+    if (
+        CAPTCHA.search(texto)
+        or acesso_proibido(texto)
+        or meio_logado(texto)
+        or await pg.locator("input[type=password]").count()
+    ):
+        raise PrecisaLogin(motivo_login(texto))
+
+
+async def _abrir_consulta(pg: Page) -> Page:
+    """Só pelo menu: o endereço direto dá "Acesso Proibido"."""
+    await pg.mouse.click(1436, 32)
+    await pg.wait_for_timeout(2500)
+    item = pg.get_by_text(MENU_CONSULTA, exact=True)
+    for grupo in ("Extratos e relatórios", "Remunerações"):
+        rotulo = pg.get_by_text(grupo, exact=True).first
+        if await rotulo.count():
+            with suppress(Exception):  # grupo já aberto pode não aceitar clique
+                await rotulo.click(timeout=3000)
+            await pg.wait_for_timeout(1200)
+        with suppress(Exception):  # item ainda escondido: abre o próximo grupo
+            await item.first.click(trial=True, timeout=1500)
+            break
+    if not await item.count():
+        await _tela_ruim(pg)
+        raise RuntimeError("item da Consulta Expressa não encontrado no menu")
+    antes = set(pg.context.pages)
+    await item.first.click(timeout=4000)
+    await pg.wait_for_timeout(10000)
+    novas = [aba for aba in pg.context.pages if aba not in antes]
+    return novas[0] if novas else pg
+
+
+async def _formulario(pg: Page) -> Frame:
+    for _ in range(30):
+        for f in pg.frames:
+            if "AUTO-AssessoriasConsulta" in f.url and "aguarde" not in f.url:
+                with suppress(Exception):  # frame navegando
+                    if await f.evaluate(
+                        "document.readyState=='complete'&&!!document.getElementById('codigoCorretor')"
+                    ):
+                        return f
+        await pg.wait_for_timeout(500)
+    await _tela_ruim(pg)
+    raise RuntimeError("formulário da Consulta Expressa não carregou")
+
+
+async def _opcoes(f: Frame, campo: str) -> list[list[str]]:
+    return list(
+        await f.evaluate(
+            "i=>[...document.getElementById(i).options].map(o=>[o.value,o.text.trim()])", campo
+        )
+    )
+
+
+async def _escolher_todos(pg: Page) -> str:
+    """Assessoria, depois o último inspetor que oferece TODOS; devolve o valor de TODOS."""
+    f = await _formulario(pg)
+    assessorias = await _opcoes(f, "codigoAssessoria")
+    if len(assessorias) < 2:
+        raise RuntimeError("assessoria não encontrada na Consulta Expressa")
+    await f.select_option("#codigoAssessoria", assessorias[1][0])
+    inspetores: list[list[str]] = []
+    for _ in range(20):
+        await pg.wait_for_timeout(500)
+        f = await _formulario(pg)
+        inspetores = await _opcoes(f, "codigoInspetor")
+        if len(inspetores) > 1:
+            break
+    for valor, _nome in reversed(inspetores[1:]):
+        await f.select_option("#codigoInspetor", valor)
+        await pg.wait_for_timeout(2500)
+        f = await _formulario(pg)
+        for codigo, nome in await _opcoes(f, "codigoCorretor"):
+            if nome.upper() == "TODOS":
+                return codigo
+    await _tela_ruim(pg)
+    raise RuntimeError("opção TODOS não encontrada na Consulta Expressa")
+
+
+async def _pesquisar(pg: Page, todos: str, de: date, ate: date) -> str:
+    """HTML da resposta de Seguros Emitidos do período, conferido."""
+    pedido = [f"{de:%d/%m/%Y}", f"{ate:%d/%m/%Y}"]
+    f = await _formulario(pg)
+    await f.select_option("#codigoCorretor", todos)
+    await f.select_option("#tipoConsulta", label="Seguros Emitidos")
+    await f.evaluate(
+        "([a,b])=>{iniPeriodo.value=a;fimPeriodo.value=b;window.__velho=1;pesquisar()}", pedido
+    )
+    for _ in range(120):
+        await pg.wait_for_timeout(500)
+        f = await _formulario(pg)
+        with suppress(Exception):  # frame trocando
+            if not await f.evaluate("!!window.__velho"):
+                break
+    else:
+        await _tela_ruim(pg)
+        raise RuntimeError("resposta da Consulta Expressa não carregou")
+    await _tela_ruim(pg)
+    html = await f.content()
+    if (
+        not await f.evaluate("([a,b])=>iniPeriodo.value==a&&fimPeriodo.value==b", pedido)
+        or "Seguros" not in html
+    ):
+        raise RuntimeError("resposta estranha da Consulta Expressa")
+    return html
+
+
+def _salvar(caminho: Path, html: str) -> None:
+    descritor = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descritor, "w", encoding="utf-8") as saida:
+        saida.write(html)
+
+
+async def consulta(pg: Page, destino: Path, lidos: Meses, hoje: date) -> None:
+    """O mês só entra em `lidos` com todas as metades salvas."""
+    antes = set(pg.context.pages)
+    try:
+        aba = await _abrir_consulta(pg)
+        aba.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+        todos = await _escolher_todos(aba)
+        for metades in periodos_consulta(hoje):
+            paginas = []
+            for de, ate in metades:
+                caminho = destino / f"{de}_{ate}.html"
+                _salvar(caminho, await _pesquisar(aba, todos, de, ate))
+                paginas.append({"caminho": str(caminho), "de": str(de), "ate": str(ate)})
+                await aba.wait_for_timeout(1500)
+            lidos.append({"mes": f"{metades[0][0]:%Y-%m}", "paginas": paginas})
+    except Exception as erro:
+        # a tela tem dado pessoal: o _na_aba não a guarda para o diagnóstico
+        erro.pagina_do_mapa = True  # type: ignore[attr-defined]
+        raise
+    finally:
+        for nova in [a for a in pg.context.pages if a not in antes]:
+            with suppress(Exception):
+                await nova.close()
+
+
+async def coletar_consulta(destino: Path, lidos: Meses) -> dict[str, object]:
+    hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    async with async_playwright() as p:
+        await _na_aba(p, lambda pg: consulta(pg, destino, lidos, hoje))
+    return {"situacao": "ok", "arquivos": [], "erro": None}
+
+
 def competencias_padrao(hoje: date) -> list[date]:
     anterior = date(hoje.year - (hoje.month == 1), (hoje.month - 2) % 12 + 1, 1)
     return [anterior, hoje.replace(day=1)]
@@ -914,15 +1094,23 @@ def main() -> int:
     parser.add_argument("--fontes", default="mapa,pa")
     parser.add_argument("--manter", action="store_true", help="keep-alive da sessão")
     parser.add_argument("--so-conferir", action="store_true", help="não tenta login")
+    parser.add_argument("--destino", type=Path, help="pasta das páginas da fonte consulta")
     args = parser.parse_args()
+    so_consulta = "consulta" in args.fontes.split(",")
+    if so_consulta and (args.fontes != "consulta" or args.destino is None):
+        parser.error("a fonte consulta roda sozinha e precisa de --destino")
+    meses: Meses = []
     tentativas: dict[str, int] = {}
     resultado: dict[str, object]
     try:
         global SO_CONFERIR
-        SO_CONFERIR = args.so_conferir
+        SO_CONFERIR = args.so_conferir or so_consulta  # consulta nunca tenta login
         with travar():
             if args.manter:
                 resultado = asyncio.run(interrompivel(manter()))
+            elif so_consulta:
+                execucao = coletar_consulta(args.destino, meses)
+                resultado = asyncio.run(interrompivel(execucao))
             else:
                 fontes = set(args.fontes.split(","))
                 resultado = asyncio.run(interrompivel(coletar(fontes, tentativas)))
@@ -942,6 +1130,8 @@ def main() -> int:
         if PAGINA is not None:
             resultado["pagina"] = str(PAGINA)
     resultado["tentativas"] = tentativas
+    if so_consulta:
+        resultado["meses"] = meses  # os completos valem mesmo se a leitura parou no meio
     print(json.dumps(resultado, ensure_ascii=False))
     return 0 if resultado["situacao"] == "ok" else 1
 
