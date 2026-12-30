@@ -1390,7 +1390,6 @@ def test_erro_ao_gravar_so_os_dias_nao_vira_dias_gravados(
     assert (codigo, saida["resultado"]) == (0, "dias_nao_gravados")
 
 
-@pytest.mark.parametrize("motivo", ["login_necessario", "tela_inesperada"])
 @pytest.mark.parametrize("valor", ["ficticio-invalido", "1E100", "99999999999999999999"])
 def test_dia_invalido_na_coleta_preserva_os_dias_bons(
     rodar: Any,
@@ -1426,6 +1425,7 @@ def test_dia_invalido_na_coleta_preserva_os_dias_bons(
     assert valor not in caplog.text
 
 
+@pytest.mark.parametrize("motivo", ["login_necessario", "tela_inesperada"])
 def test_rodada_so_dos_dias_que_falha_nao_entra_nem_avisa(
     rodar: Any,
     coletor: Coletor,
