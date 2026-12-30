@@ -20,7 +20,13 @@ CORTE = NOV.replace(day=30)
 
 
 def gravar_youse(
-    db: Session, time: Time, base: str, itens: list[ItemSegundaFonte], corte: date = CORTE
+    db: Session,
+    time: Time,
+    base: str,
+    itens: list[ItemSegundaFonte],
+    corte: date = CORTE,
+    *,
+    lida_em: datetime | None = None,
 ) -> None:
     gravar(
         db,
@@ -30,7 +36,7 @@ def gravar_youse(
         mes=NOV,
         corte=corte,
         base=base,
-        lida_em=datetime.now(UTC),
+        lida_em=lida_em or datetime.now(UTC),
         itens=itens,
     )
 
@@ -300,3 +306,43 @@ def test_confere_exige_valores_iguais_e_quantidade_exata(
             with pytest.raises(DBAPIError) as erro, db.begin_nested():
                 gravar_youse(db, time_a, "base", [item])
             assert getattr(erro.value.orig, "sqlstate", None) == "23514"
+
+
+@pytest.mark.parametrize(
+    ("caso", "mensagem"),
+    [
+        ("vazia", "lista vazia"),
+        ("leitura_antiga", "leitura anterior"),
+        ("corte_antigo", "corte anterior"),
+    ],
+)
+def test_troca_recusa_leitura_invalida_e_preserva_anterior(
+    owner_engine: Engine, time_a: Time, caso: str, mensagem: str
+) -> None:
+    lida_em = datetime.now(UTC)
+    item = ItemSegundaFonte(
+        item_tipo="mes",
+        item=str(NOV),
+        medida="valor",
+        situacao="sem_explicacao",
+        motivo="diferente",
+        valor_crm=1,
+        valor_fonte=2,
+    )
+    with Session(owner_engine) as db, db.begin():
+        gravar_youse(db, time_a, "primeira", [item], lida_em=lida_em)
+    ajustado = item.model_copy(update={"situacao": "confere", "motivo": None, "valor_crm": 2})
+    consulta = text("SELECT base, corte, lida_em, situacao FROM conferencia_segunda_fonte")
+    with Session(owner_engine) as db, db.begin():
+        with pytest.raises(DBAPIError, match=mensagem), db.begin_nested():
+            gravar_youse(
+                db,
+                time_a,
+                "rejeitada",
+                [] if caso == "vazia" else [ajustado],
+                CORTE - timedelta(days=1) if caso == "corte_antigo" else CORTE,
+                lida_em=lida_em - timedelta(seconds=1) if caso == "leitura_antiga" else lida_em,
+            )
+        assert db.execute(consulta).one() == ("primeira", CORTE, lida_em, "sem_explicacao")
+        gravar_youse(db, time_a, "nova_base", [ajustado], lida_em=lida_em)
+        assert db.execute(consulta).one() == ("nova_base", CORTE, lida_em, "confere")

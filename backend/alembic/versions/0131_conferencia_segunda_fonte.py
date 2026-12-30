@@ -77,6 +77,9 @@ CREATE FUNCTION public.trocar_conferencia_segunda_fonte(
     p_tenant uuid, p_seguradora text, p_fonte text, p_mes date, p_corte date, p_base text,
     p_lida_em timestamptz, p_itens jsonb
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    ultima_leitura timestamptz;
+    ultimo_corte date;
 BEGIN
     IF session_user <> 'crm_owner' AND (
         p_tenant IS DISTINCT FROM public.app_current_tenant()
@@ -87,6 +90,21 @@ BEGIN
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'conferencia_segunda_fonte:' || p_tenant || ':' || p_seguradora || ':' || p_mes, 0));
+    IF jsonb_typeof(p_itens) IS DISTINCT FROM 'array' THEN
+        RAISE EXCEPTION 'Segunda fonte: lista inválida' USING ERRCODE = '22023';
+    END IF;
+    IF jsonb_array_length(p_itens) = 0 THEN
+        RAISE EXCEPTION 'Segunda fonte: lista vazia' USING ERRCODE = '22023';
+    END IF;
+    SELECT max(lida_em), max(corte) INTO ultima_leitura, ultimo_corte
+      FROM public.conferencia_segunda_fonte
+      WHERE (tenant_id, seguradora, mes) = (p_tenant, p_seguradora, p_mes);
+    IF p_lida_em < ultima_leitura THEN
+        RAISE EXCEPTION 'Segunda fonte: leitura anterior à gravada' USING ERRCODE = '22023';
+    END IF;
+    IF p_corte < ultimo_corte THEN
+        RAISE EXCEPTION 'Segunda fonte: corte anterior ao gravado' USING ERRCODE = '22023';
+    END IF;
     DELETE FROM public.conferencia_segunda_fonte
       WHERE (tenant_id, seguradora, mes) = (p_tenant, p_seguradora, p_mes);
     INSERT INTO public.conferencia_segunda_fonte (
