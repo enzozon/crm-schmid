@@ -1,10 +1,12 @@
 # ruff: noqa: F811
 """Persistência, visibilidade e estado da segunda fonte (spec 066)."""
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
+import httpx
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
@@ -16,9 +18,13 @@ from app.producao.segunda_fonte import (
     TipoItem,
     _cobre_periodo,
     gravar,
+    sem_explicacao,
 )
+from app.robos import avisos
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
+from tests.test_fechamento_db import com_justos
+from tests.test_justos_db import FECHADA
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
 from tests.youse_ficticio import NOV, mes, pacote
 
@@ -548,3 +554,130 @@ def test_item_dia_invalido_falha_no_check(owner_engine: Engine, time_a: Time, di
         with pytest.raises(DBAPIError) as erro, db.begin_nested():
             gravar_youse(db, time_a, "base", [item])
         assert getattr(erro.value.orig, "sqlstate", None) == "23514"
+
+
+def _ficticia(valor_fonte: int, situacao: Situacao = "sem_explicacao") -> list[ItemSegundaFonte]:
+    motivo = None if situacao == "confere" else "diferente"
+    return [
+        ItemSegundaFonte(
+            item_tipo="mes",
+            item=str(NOV),
+            medida="premio_liquido",
+            valor_crm=90000,
+            valor_fonte=valor_fonte,
+            situacao=situacao,
+            motivo=motivo,
+        )
+    ]
+
+
+def test_aviso_de_diferenca_sem_explicacao(
+    time_a: Time, time_b: Time, owner_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "token-ficticio")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    textos: list[str] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        textos.append(json.loads(pedido.content)["text"])
+        return httpx.Response(200, json={"ok": True})
+
+    cliente = httpx.Client(transport=httpx.MockTransport(responder))
+    resp = time_a.cliente("editor").post(
+        "/producao/youse/coletas", files={"arquivo": ("youse.zip", pacote(mes(NOV)))}
+    )
+    assert resp.status_code == 200, resp.text
+    with Session(owner_engine) as db:
+        base = db.execute(
+            text(
+                "SELECT coleta_id::text FROM producao_youse_mensal"
+                " WHERE tenant_id = :t AND competencia = :m"
+            ),
+            {"t": time_a.tenant, "m": NOV},
+        ).scalar_one()
+
+    def rodar(itens: list[ItemSegundaFonte], base_lida: str = base) -> list[str]:
+        with Session(owner_engine) as db, db.begin():
+            gravar_youse(db, time_a, base_lida, itens)
+        textos.clear()
+        avisos.verificar(owner_engine, cliente)
+        return [t for t in textos if "sem explicação" in t]
+
+    assert rodar(_ficticia(90000, "confere")) == []
+    assert rodar(_ficticia(90100, "sem_prova")) == []
+    assert rodar(_ficticia(90100), "base-antiga") == []
+    [aviso] = rodar(_ficticia(90100))
+    assert "Youse 11/2026: 1 item(ns)." in aviso
+    for proibido in ("900", "901", "premio", str(time_a.tenant)):
+        assert proibido not in aviso
+    # passada a hora de silêncio, o mesmo conjunto não repete
+    with Session(owner_engine) as db, db.begin():
+        db.execute(
+            text(
+                "UPDATE robo_avisos SET enviado_em = now() - interval '2 days' WHERE tenant_id = :t"
+            ),
+            {"t": time_a.tenant},
+        )
+    assert rodar(_ficticia(90100)) == []
+    assert len(rodar(_ficticia(90200))) == 1
+    with Session(owner_engine) as db:
+        sql = text(
+            "SELECT count(*) FROM robo_avisos"
+            " WHERE tenant_id = :t AND motivo = 'conferencia_sem_explicacao'"
+        )
+        assert db.execute(sql, {"t": time_a.tenant}).scalar_one() == 2
+        assert db.execute(sql, {"t": time_b.tenant}).scalar_one() == 0
+
+    # a falha desta parte não derruba o ciclo
+    def quebrar(*_: object) -> None:
+        raise RuntimeError("ficticio")
+
+    monkeypatch.setattr("app.producao.segunda_fonte.sem_explicacao", quebrar)
+    lembrete: list[object] = []
+
+    def lembrar(*argumentos: object) -> int:
+        lembrete.append(argumentos)
+        return 0
+
+    monkeypatch.setattr(avisos, "_lembrar_justos", lembrar)
+    avisos.verificar(owner_engine, cliente)
+    assert len(lembrete) == 1
+
+
+def test_aviso_acha_a_posicao_atual_da_justos(time_a: Time, owner_engine: Engine) -> None:
+    base = com_justos(owner_engine, time_a)
+
+    def achadas(base_lida: str) -> list[int]:
+        with Session(owner_engine) as db, db.begin():
+            corte = db.execute(
+                text(
+                    "SELECT least(fim, CAST(gerado_em AT TIME ZONE 'America/Sao_Paulo' AS date))"
+                    " FROM justos_renda_importacoes WHERE id = CAST(:i AS uuid)"
+                ),
+                {"i": base},
+            ).scalar_one()
+            gravar(
+                db,
+                tenant=time_a.tenant,
+                seguradora="justos",
+                fonte="extrato",
+                mes=FECHADA,
+                corte=corte,
+                base=base_lida,
+                lida_em=datetime.now(UTC),
+                itens=[
+                    ItemSegundaFonte(
+                        item_tipo="mes",
+                        item=str(FECHADA),
+                        medida="liquida",
+                        valor_crm=10000,
+                        valor_fonte=10100,
+                        situacao="sem_explicacao",
+                        motivo="diferente",
+                    )
+                ],
+            )
+            return [n for t, _, _, n, _ in sem_explicacao(db) if t == time_a.tenant]
+
+    assert achadas(base) == [1]
+    assert achadas("base-antiga") == []
