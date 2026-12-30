@@ -8,10 +8,33 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 RECUSAS = ("cadastro_encerrado", "sem_aceite", "sem_responsavel", "divergencia_bloqueia")
+# aviso de muitas fichas abertas em sequência (#650)
+LIMITE_FICHAS = 10
+JANELA_MINUTOS = 60
+
+
+def muitas_fichas(db: Session) -> list[tuple[UUID, UUID, int]]:
+    """(tenant, usuário, pedidos diferentes) de quem atingiu o limite na janela. Lê a auditoria
+    como dono do banco: o agrupamento por tenant é o que separa os inquilinos."""
+    linhas = db.execute(
+        text("""
+            SELECT tenant_id, usuario_id, count(DISTINCT pedido_id)
+              FROM auditoria_cadastro
+             WHERE acao = 'abrir_pottencial' AND usuario_id IS NOT NULL
+               AND em > now() - make_interval(mins => :janela)
+             GROUP BY tenant_id, usuario_id
+            HAVING count(DISTINCT pedido_id) >= :limite
+        """),
+        {"janela": JANELA_MINUTOS, "limite": LIMITE_FICHAS},
+    )
+    return [(tenant, usuario, total) for tenant, usuario, total in linhas]
 
 
 class Passo1(BaseModel):

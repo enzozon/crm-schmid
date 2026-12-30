@@ -11,6 +11,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.base_corretores.dias_uteis import proxima_visita
+from app.cadastros import pottencial
 from app.justos.lembrete import pendentes
 from app.producao import segunda_fonte
 from app.robos.batimento import LIMITES
@@ -455,6 +456,28 @@ def _avisar_conferencia(engine: Engine, cliente: httpx.Client | None) -> int:
     return enviados
 
 
+def _avisar_fichas_pottencial(engine: Engine, cliente: httpx.Client | None) -> int:
+    """#650: um aviso por usuário a cada 24 h; o id dele vai só na chave, nunca no texto."""
+    enviados = 0
+    try:
+        with Session(engine) as db:
+            achados = pottencial.muitas_fichas(db)
+        for tenant, usuario, total in achados:
+            enviados += avisar(
+                engine,
+                tenant,
+                "cadastro",
+                "fichas_pottencial",
+                str(total),
+                cliente,
+                chave=str(usuario),
+                desde=datetime.now(FUSO) - timedelta(hours=24),
+            )
+    except Exception as erro:  # noqa: BLE001 — não segura os outros avisos
+        log.warning("aviso Telegram: fichas da Pottencial falhou (%s)", type(erro).__name__)
+    return enviados
+
+
 def configuracao() -> tuple[str, str] | None:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -472,6 +495,11 @@ def montar(robo: str, motivo: str, codigo: str, chave: str = "") -> str:
         return f"{texto_manutencao(codigo or None)}\n{LINK}"
     if motivo == "mes_sem_final":  # chave = mês; código = último corte
         return texto_mes_sem_final(chave, codigo)
+    if motivo == "fichas_pottencial":  # código = quantidade de pedidos
+        return (
+            f"Cadastro: um usuário abriu a ficha da Pottencial de {codigo} pedidos diferentes "
+            f"em {pottencial.JANELA_MINUTOS} minutos.\nConfira na Auditoria: {CRM}/auditoria"
+        )
     descricao = MOTIVOS[motivo]
     if robo == "youse" and motivo == "precisa_login":
         descricao = "precisa de login"
@@ -636,6 +664,7 @@ def verificar(engine: Engine, cliente: httpx.Client | None = None) -> int:
         enviados += _avisar_mes_sem_final(engine, cliente, agora.date())
         enviados += _avisar_pendencias(engine, cliente)
         enviados += _avisar_conferencia(engine, cliente)
+        enviados += _avisar_fichas_pottencial(engine, cliente)
         # por último: falha no lembrete não segura os avisos dos robôs
         return enviados + _lembrar_justos(engine, cliente, agora)
     except Exception as erro:  # noqa: BLE001 — o aviso nunca derruba o robô
