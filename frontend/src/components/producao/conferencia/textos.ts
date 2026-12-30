@@ -1,19 +1,41 @@
 import type { components } from '../../../api/schema';
 import { ApiError } from '../../../api/client';
-import { formatarMoeda2 } from '../../../utils/producaoFormat';
+import { formatarInteiro, formatarMoeda, formatarMoeda2 } from '../../../utils/producaoFormat';
 import { textoMotivo } from '../fechamentoTextos';
 
 export type Conferencia = components['schemas']['ConferenciaValores'];
 export type Seguradora = components['schemas']['SeguradoraConferencia'];
 export type DetalheConferencia = components['schemas']['DetalheConferencia'];
+export type DiferencaSegundaFonte = components['schemas']['Diferenca'];
+export type ResumoSegundaFonte = components['schemas']['ResumoSegundaFonte'];
 export type PreviaMetas = components['schemas']['PreviaMetas'];
 type Valor = string | null | undefined;
+
+const QUANTIDADES = new Set([
+  'emissoes',
+  'linhas',
+  'premio_aceito_parcelas',
+  'apolices_ativas',
+  'vendas_realizadas',
+  'cotacoes_realizadas',
+  'renovacoes',
+  'cancelamentos_qtd',
+  'itens',
+  'quantidade',
+]);
+
+export const isMedidaQuantidade = (medida: string) => QUANTIDADES.has(medida);
+
+/** Arredonda centavos para reais inteiros com meio para cima (ROUND_HALF_UP do backend). */
+export const centavosParaReaisInteiros = (c: number) => (c >= 0 ? Math.round(c / 100) : -Math.round(-c / 100));
 
 /** Centavos inteiros: as contas da tela fecham exatas. */
 export const centavos = (v: Valor) => (v === null || v === undefined ? null : Math.round(Number(v) * 100));
 export const reais = (c: number) => formatarMoeda2(c / 100);
 export const semCifrao = (c: number) =>
   (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const semCifraoReais = (c: number) =>
+  centavosParaReaisInteiros(c).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 
 export const textoErro = (e: unknown) =>
   e instanceof ApiError ? e.detail ?? e.message : 'Não foi possível falar com o servidor.';
@@ -37,15 +59,23 @@ export function mesesDaLista(): string[] {
 }
 
 const diaMes = (iso: string) => iso.slice(0, 10).split('-').reverse().slice(0, 2).join('/');
+const diaMesAno = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
-export function textoConferido(iso: string | null): string {
-  if (!iso) return 'Sem horário de conferência neste mês';
+function formatarHorario(iso: Valor, vazio: string, hoje: string, outroDia: string): string {
+  if (!iso) return vazio;
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return vazio;
   const hora = `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`;
   return d.toDateString() === new Date().toDateString()
-    ? `Conferido hoje às ${hora}`
-    : `Conferido em ${d.toLocaleDateString('pt-BR')} às ${hora}`;
+    ? `${hoje} ${hora}`
+    : `${outroDia} ${d.toLocaleDateString('pt-BR')} às ${hora}`;
 }
+
+export const textoConferido = (iso: string | null) =>
+  formatarHorario(iso, 'Sem horário de conferência neste mês', 'Conferido hoje às', 'Conferido em');
+
+export const textoLeituraSegundaFonte = (iso: Valor) =>
+  formatarHorario(iso, 'Ainda não lida neste mês', 'Lida hoje às', 'Lida em');
 
 // Códigos que só esta API devolve, ou que aqui pedem outra frase.
 const MOTIVO: Record<string, string> = {
@@ -54,15 +84,140 @@ const MOTIVO: Record<string, string> = {
   sem_valor_nas_metas: 'Não enviado às Metas.',
   origem_sem_corretora: 'A origem dos dados não separa este valor por corretora.',
   soma_nao_fecha: 'A soma das corretoras não fecha com a diferença, por isso a lista não aparece.',
+  // Segunda fonte (spec 066)
+  segunda_fonte_ausente: 'A segunda fonte ainda não foi lida neste mês; importe ou aguarde a coleta.',
+  sem_segunda_fonte: 'Não tem segunda fonte.',
+  corte_diferente: 'A segunda fonte é de outra data de corte; leia o mesmo corte para comparar.',
+  periodo_incompleto: 'A segunda fonte ainda não cobre todo o período.',
+  nome_ambiguo: 'Mais de uma corretora ficou com o mesmo nome curto, sem poder comparar.',
+  primeira_fonte_ausente: 'Falta a leitura principal deste corte para comparar com a segunda fonte.',
+  csv_dia_alterado: 'O relatório do dia mudou na última coleta e aguarda releitura.',
+  previa_nao_confere: 'A coleta mais recente ficou em prévia porque os relatórios do portal não bateram.',
+  itens_se_compensam: 'As diferenças nos itens se anulam no total do mês.',
+  fora_do_historico: 'Apólice anterior ao início do histórico do extrato.',
+  diferente: 'O valor do CRM está diferente do da segunda fonte.',
 };
-export const motivo = (codigo: Valor) =>
-  (codigo ? MOTIVO[codigo] ?? textoMotivo(codigo) : 'O servidor não informou o motivo.');
+
+export const MOTIVO_DESCONHECIDO = 'Motivo ainda não detalhado pelo sistema.';
+
+export const motivo = (codigo: Valor): string => {
+  if (!codigo) return 'O servidor não informou o motivo.';
+  if (MOTIVO[codigo]) return MOTIVO[codigo];
+  const deFechamento = textoMotivo(codigo);
+  // `textoMotivo` expõe o código cru ("Motivo: ...") quando não conhece: nunca mostrar cru aqui.
+  return deFechamento.startsWith('Motivo: ') ? MOTIVO_DESCONHECIDO : deFechamento;
+};
+
+const MOTIVOS_EXPLICADOS = new Set(['linhas_fora_do_indicador', 'fora_do_historico']);
+export const isMotivoExplicado = (codigo: Valor) => Boolean(codigo && MOTIVOS_EXPLICADOS.has(codigo));
+
+const FONTE_SEGUNDA: Record<string, string> = {
+  mapa_pdf: 'Mapa de Produção (PDF)',
+  relatorios: 'Relatórios do portal',
+  lista_apolices: 'Lista de apólices',
+  'consulting/policies': 'Lista de apólices',
+  apolices: 'Lista de apólices',
+};
+
+export const nomeSegundaFonte = (codigo: Valor): string =>
+  codigo ? (FONTE_SEGUNDA[codigo] ?? 'Segunda fonte') : 'Sem segunda fonte';
+
+const MEDIDA_SEGUNDA: Record<string, string> = {
+  emitida: 'Prêmio emitido',
+  cancelada: 'Cancelado',
+  liquida: 'Prêmio líquido',
+  emissoes: 'Emissões',
+  movimento: 'Movimento do extrato',
+  linhas: 'Linhas do extrato',
+  comissao: 'Comissão',
+  producao: 'Produção',
+  premio_aceito: 'Prêmio Aceito',
+  premio_aceito_parcelas: 'Parcelas do Prêmio Aceito',
+  cancelamento: 'Cancelamento',
+  vendas_novas: 'Vendas novas',
+  premio_emitido: 'Prêmio emitido',
+  premio_liquido: 'Prêmio líquido',
+  apolices_ativas: 'Apólices ativas',
+  vendas_realizadas: 'Vendas realizadas',
+  cotacoes_realizadas: 'Cotações realizadas',
+  renovacoes: 'Renovações',
+  cancelamento_valor: 'Valor cancelado',
+  cancelamentos_qtd: 'Cancelamentos',
+  itens: 'Itens',
+  valor_pago: 'Valor pago',
+  quantidade: 'Quantidade',
+  valor: 'Valor',
+};
+
+export const nomeMedidaDiferenca = (medida: string): string => MEDIDA_SEGUNDA[medida] ?? 'Outra medida';
+
+const PRODUTO_SEGUNDA: Record<string, string> = {
+  auto: 'Auto',
+  residencial: 'Residencial',
+  demais_re: 'Demais RE',
+  total: 'Total',
+  re_sem_classificacao: 'RE sem classificação',
+};
+
+export function formatarLocalDiferenca(d: DiferencaSegundaFonte): string {
+  if (d.tipo === 'dia' && d.dia) return `Dia ${diaMesAno(d.dia)}`;
+  if (d.tipo === 'corretora' && d.corretora) {
+    const pos = d.corretora.lastIndexOf(' · ');
+    if (pos >= 0) {
+      const nome = d.corretora.slice(0, pos);
+      const prod = d.corretora.slice(pos + 3);
+      return `${nome} · ${PRODUTO_SEGUNDA[prod] ?? prod}`;
+    }
+    return d.corretora;
+  }
+  if (d.tipo === 'apolice') return d.dia ? `Apólices de ${diaMesAno(d.dia)}` : 'Apólices do mês';
+  return 'Total do mês';
+}
+
+export function formatarValorDiferenca(
+  medida: string,
+  valor: number | null | undefined,
+  precisaoReais = false,
+): string {
+  if (valor === null || valor === undefined) return 'não existe';
+  if (isMedidaQuantidade(medida)) return formatarInteiro(valor);
+  if (precisaoReais) return formatarMoeda(centavosParaReaisInteiros(valor));
+  return formatarMoeda2(valor / 100);
+}
+
+export function formatarDeltaDiferenca(
+  medida: string,
+  diferenca: number | null | undefined,
+  crm: number | null | undefined,
+  fonte: number | null | undefined,
+  precisaoReais = false,
+): string {
+  if (diferenca === null || diferenca === undefined) return 'sem par';
+  if (isMedidaQuantidade(medida)) {
+    if (diferenca === 0) return '0';
+    return `${diferenca > 0 ? '+' : '−'} ${formatarInteiro(Math.abs(diferenca))}`;
+  }
+  if (precisaoReais) {
+    const deltaReais = crm !== null && crm !== undefined && fonte !== null && fonte !== undefined
+      ? centavosParaReaisInteiros(fonte) - centavosParaReaisInteiros(crm)
+      : centavosParaReaisInteiros(diferenca);
+    if (deltaReais === 0) return formatarMoeda(0);
+    return `${deltaReais > 0 ? '+' : '−'} ${formatarMoeda(Math.abs(deltaReais))}`;
+  }
+  if (diferenca === 0) return formatarMoeda2(0);
+  return `${diferenca > 0 ? '+' : '−'} ${formatarMoeda2(Math.abs(diferenca) / 100)}`;
+}
 
 /** "faltam R$ 1,00 nas Metas". Valor escondido ou desconhecido não vira número. */
 export function frase(s: Seguradora): string {
   if (s.estado === 'bate') return 'está batendo';
   if (s.estado === 'falta_conferir') return 'falta conferir';
   if (s.estado === 'fora') return 'está fora da conta';
+  if (s.motivo === 'itens_se_compensam') {
+    const n = s.segunda_fonte?.sem_explicacao ?? 0;
+    if (n > 0) return `o total bate, mas há diferença em ${n === 1 ? '1 item' : `${n} itens`}`;
+    return 'o total bate, mas há diferença entre os itens';
+  }
   const falta = centavos(s.falta);
   const lugar = s.onde === 'crm' ? 'no CRM' : 'nas Metas';
   if (falta) return `${falta > 0 ? 'faltam' : 'sobram'} ${reais(Math.abs(falta))} ${lugar}`;

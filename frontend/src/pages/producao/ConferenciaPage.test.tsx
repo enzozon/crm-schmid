@@ -3,7 +3,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { calcularFatias } from '../../components/comum/BarraValor';
 import { BarraValor } from '../../components/producao/conferencia/BarraValor';
-import { frase, mesesDaLista, type Conferencia, type DetalheConferencia, type PreviaMetas, type Seguradora } from '../../components/producao/conferencia/textos';
+import { Detalhe } from '../../components/producao/conferencia/Detalhe';
+import {
+  MOTIVO_DESCONHECIDO,
+  frase,
+  mesesDaLista,
+  motivo,
+  nomeMedidaDiferenca,
+  nomeSegundaFonte,
+  textoLeituraSegundaFonte,
+  type Conferencia,
+  type DetalheConferencia,
+  type PreviaMetas,
+  type Seguradora,
+} from '../../components/producao/conferencia/textos';
 
 const seg = (seguradora: string, nome: string, estado: Seguradora['estado'], valor: string | null, extra: Partial<Seguradora> = {}): Seguradora => ({
   seguradora, nome, estado, valor, portal: valor, crm: valor, metas: valor, motivo_metas: null, onde: null, falta: null,
@@ -410,4 +423,268 @@ describe('Conferência de valores', () => {
 it('avisa na rosca quando a seguradora não tem data dos dados', () => {
   render(<BarraValor seguradoras={[seg('youse', 'Youse', 'bate', '10.00')]} />);
   expect(screen.getAllByText(/sem data/i).length).toBeGreaterThan(0);
+});
+
+describe('Segunda fonte (spec 066)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const comFetchDetalhe = (resposta: DetalheConferencia) => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(resposta)));
+  };
+
+  it('situação bate: mostra o nome da segunda fonte e a hora da leitura no detalhe e no caminho', async () => {
+    const lidaEm = '2026-12-01T10:42:00Z';
+    const youseBate = seg('youse', 'Youse', 'bate', '1500.00', {
+      metas: null,
+      motivo_metas: 'fora_das_metas',
+      segunda_fonte: {
+        nome: 'relatorios', situacao: 'confere', motivo: null, lida_em: lidaEm,
+        itens: 217, sem_explicacao: 0, precisao_reais: false,
+      },
+    });
+    abrir({ 'GET ': () => json(lista([youseBate], { percentual: '100.0', valor_total: '1500.00', valor_batendo: '1500.00' })) });
+    expect(await screen.findAllByText('100,0%')).not.toHaveLength(0);
+    expect(screen.getByRole('button', { name: '1 bate' })).toBeInTheDocument();
+
+    comFetchDetalhe(detalhe(youseBate));
+    const { container } = render(<Detalhe s={youseBate} mes="2026-11-01" />);
+    const bloco = within(container);
+    expect(await bloco.findByText('Relatórios do portal')).toBeInTheDocument();
+    expect(bloco.getByText(textoLeituraSegundaFonte(lidaEm))).toBeInTheDocument();
+    expect(bloco.getByText('Todos os 217 itens conferem.')).toBeInTheDocument();
+    expect(bloco.getByText('Segunda fonte')).toBeInTheDocument();
+  });
+
+  it('diferença sem explicação (onde = crm): mostra valor dos dois lados, falta, quantos itens e respeita precisao_reais', async () => {
+    const bradescoDiff = seg('bradesco', 'Bradesco', 'nao_bate', '1550.00', {
+      portal: '1550.00', crm: '1500.40', metas: '1500.40', onde: 'crm', falta: '49.60', motivo: 'diferente',
+      segunda_fonte: {
+        nome: 'mapa_pdf', situacao: 'sem_explicacao', motivo: 'diferente', lida_em: '2026-12-01T09:30:00Z',
+        itens: 18, sem_explicacao: 2, precisao_reais: true,
+      },
+    });
+    abrir({
+      'GET ': () => json(lista([bradescoDiff], { percentual: '0.0', valor_total: '1550.00', valor_batendo: '0.00' })),
+      'GET /bradesco': () => json(detalhe(bradescoDiff, {
+        diferencas: [
+          {
+            tipo: 'corretora', dia: null, corretora: 'CORRETORA EXEMPLO ALFA · auto', medida: 'producao',
+            crm: 100040, segunda_fonte: 105000, diferenca: 4960, motivo: 'diferente', quantidade: null,
+          },
+          {
+            tipo: 'corretora', dia: null, corretora: 'CORRETORA EXEMPLO ALFA · auto', medida: 'itens',
+            crm: 4, segunda_fonte: 5, diferenca: 1, motivo: 'diferente', quantidade: null,
+          },
+        ],
+      })),
+    });
+    expect(await screen.findByRole('heading', { name: /^Bradesco: faltam R\$\s49,60 no CRM$/ })).toBeInTheDocument();
+    fireEvent.click(await verOnde('Bradesco'));
+    const folha = await screen.findByRole('dialog', { name: 'Detalhe da seguradora' });
+    expect(await within(folha).findByText('Mapa de Produção (PDF)')).toBeInTheDocument();
+    expect(folha).toHaveTextContent('Comparado em reais inteiros');
+    expect(folha).toHaveTextContent('2 itens com diferença sem explicação.');
+    expect(folha).toHaveTextContent('CORRETORA EXEMPLO ALFA · Auto');
+    expect(folha).toHaveTextContent('R$ 1.000');
+    expect(folha).toHaveTextContent('R$ 1.050');
+    expect(folha).toHaveTextContent('+ R$ 50');
+    expect(folha).not.toHaveTextContent('1.000,40');
+    expect(folha).toHaveTextContent('Itens');
+    expect(folha).toHaveTextContent('+ 1');
+  });
+
+  it('total igual e itens diferentes (itens_se_compensam): mostra a contagem de itens, falta nula e diferencas[]', async () => {
+    const compensa = seg('youse', 'Youse', 'nao_bate', '900.00', {
+      portal: '900.00', crm: '900.00', metas: null, motivo_metas: 'fora_das_metas',
+      onde: 'crm', falta: null, motivo: 'itens_se_compensam',
+      segunda_fonte: {
+        nome: 'relatorios', situacao: 'sem_explicacao', motivo: 'diferente', lida_em: '2026-12-01T11:00:00Z',
+        itens: 217, sem_explicacao: 2, precisao_reais: false,
+      },
+    });
+    abrir({
+      'GET ': () => json(lista([compensa], { percentual: '0.0', valor_total: '900.00', valor_batendo: '0.00' })),
+      'GET /youse': () => json(detalhe(compensa, {
+        diferencas: [
+          {
+            tipo: 'dia', dia: '2026-11-10', corretora: null, medida: 'premio_liquido',
+            crm: 50000, segunda_fonte: 51000, diferenca: 1000, motivo: 'diferente', quantidade: null,
+          },
+          {
+            tipo: 'dia', dia: '2026-11-11', corretora: null, medida: 'premio_liquido',
+            crm: 40000, segunda_fonte: 39000, diferenca: -1000, motivo: 'diferente', quantidade: null,
+          },
+        ],
+      })),
+    });
+    expect(await screen.findByRole('heading', { name: 'Youse: o total bate, mas há diferença em 2 itens' })).toBeInTheDocument();
+    fireEvent.click(await verOnde('Youse'));
+    const folha = await screen.findByRole('dialog', { name: 'Detalhe da seguradora' });
+    expect(await within(folha).findByText('Dia 10/11/2026')).toBeInTheDocument();
+    expect(within(folha).getByText('Dia 11/11/2026')).toBeInTheDocument();
+    expect(folha).toHaveTextContent('O total bate, mas há diferença em 2 itens');
+    expect(folha).toHaveTextContent('R$ 500,00');
+    expect(folha).toHaveTextContent('R$ 510,00');
+    expect(folha).toHaveTextContent('+ R$ 10,00');
+    expect(folha).toHaveTextContent('− R$ 10,00');
+  });
+
+  it('segunda fonte ausente, antiga ou com outro corte: mostra o que falta e o que fazer', async () => {
+    const outroCorte = seg('bradesco', 'Bradesco', 'falta_conferir', '500.00', {
+      portal: null, motivo: 'corte_diferente',
+      segunda_fonte: {
+        nome: 'mapa_pdf', situacao: 'sem_prova', motivo: 'corte_diferente', lida_em: '2026-12-01T08:00:00Z',
+        itens: 18, sem_explicacao: 0, precisao_reais: false,
+      },
+    });
+    const ausente = seg('youse', 'Youse', 'falta_conferir', '900.00', {
+      metas: null, motivo_metas: 'fora_das_metas', motivo: 'segunda_fonte_ausente',
+      segunda_fonte: {
+        nome: null, situacao: 'sem_prova', motivo: 'segunda_fonte_ausente', lida_em: null,
+        itens: 0, sem_explicacao: 0, precisao_reais: false,
+      },
+    });
+    abrir({ 'GET ': () => json(lista([outroCorte, ausente], { percentual: '0.0', valor_total: '1400.00', valor_batendo: '0.00' })) });
+    const botaoFaltam = await screen.findByRole('button', { name: '2 faltam conferir' });
+    fireEvent.click(botaoFaltam);
+    const painel = screen.getByRole('region', { name: '2 faltam conferir' });
+    expect(painel).toHaveTextContent('A segunda fonte é de outra data de corte; leia o mesmo corte para comparar.');
+    expect(painel).toHaveTextContent('A segunda fonte ainda não foi lida neste mês; importe ou aguarde a coleta.');
+
+    comFetchDetalhe(detalhe(outroCorte));
+    render(<Detalhe s={outroCorte} mes="2026-11-01" />);
+    expect(await screen.findByText('Mapa de Produção (PDF)')).toBeInTheDocument();
+    expect(screen.getAllByText('A segunda fonte é de outra data de corte; leia o mesmo corte para comparar.').length).toBeGreaterThan(0);
+  });
+
+  it('não existe segunda fonte: mostra "não tem segunda fonte"', async () => {
+    const semFonte = seg('justos', 'Justos', 'falta_conferir', '1000.00', {
+      motivo: 'sem_segunda_fonte',
+      segunda_fonte: {
+        nome: null, situacao: 'sem_prova', motivo: 'sem_segunda_fonte', lida_em: null,
+        itens: 0, sem_explicacao: 0, precisao_reais: false,
+      },
+    });
+    abrir({ 'GET ': () => json(lista([semFonte], { percentual: '0.0', valor_total: '1000.00', valor_batendo: '0.00' })) });
+    fireEvent.click(await screen.findByRole('button', { name: '1 falta conferir' }));
+    const painel = screen.getByRole('region', { name: '1 falta conferir' });
+    expect(painel).toHaveTextContent(/não tem segunda fonte/i);
+
+    comFetchDetalhe(detalhe(semFonte));
+    render(<Detalhe s={semFonte} mes="2026-11-01" />);
+    expect(await screen.findAllByText(/não tem segunda fonte/i)).not.toHaveLength(0);
+  });
+
+  it('diferença explicada aparece como explicada e não como erro', async () => {
+    const youseExplicada = seg('youse', 'Youse', 'bate', '900.00', {
+      metas: null, motivo_metas: 'fora_das_metas',
+      segunda_fonte: {
+        nome: 'relatorios', situacao: 'explicada', motivo: 'linhas_fora_do_indicador', lida_em: '2026-12-01T10:55:00Z',
+        itens: 217, sem_explicacao: 0, precisao_reais: false,
+      },
+    });
+    comFetchDetalhe(detalhe(youseExplicada, {
+      diferencas: [
+        {
+          tipo: 'mes', dia: null, corretora: null, medida: 'premio_liquido',
+          crm: 90000, segunda_fonte: 135000, diferenca: 45000, motivo: 'linhas_fora_do_indicador', quantidade: null,
+        },
+      ],
+    }));
+    const { container } = render(<Detalhe s={youseExplicada} mes="2026-11-01" />);
+    expect(await screen.findByText('Relatórios do portal')).toBeInTheDocument();
+    expect(screen.getAllByText('Explicada').length).toBeGreaterThan(0);
+    expect(screen.getByText('Total do mês')).toBeInTheDocument();
+    expect(screen.getByText('Prêmio líquido')).toBeInTheDocument();
+    expect(screen.getByText('+ R$ 450,00')).toBeInTheDocument();
+    expect(screen.queryByText('Não bate')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-situacao="explicada"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-situacao="sem_explicacao"]')).not.toBeInTheDocument();
+    expect(container.querySelector('.conf-pontos dd[data-explicada]')).toBeInTheDocument();
+    expect(container.querySelector('.conf-pontos dd[data-ruim]')).not.toBeInTheDocument();
+  });
+
+  it('código desconhecido nunca aparece cru na tela', async () => {
+    const segDesconhecida = seg('youse', 'Youse', 'falta_conferir', '500.00', {
+      metas: null, motivo_metas: 'fora_das_metas', motivo: 'codigo_secreto_novo',
+      segunda_fonte: {
+        nome: 'fonte_secreta_nova', situacao: 'sem_prova', motivo: 'motivo_oculto_novo',
+        lida_em: '2026-12-01T10:00:00Z', itens: 1, sem_explicacao: 0, precisao_reais: false,
+      },
+    });
+    expect(motivo('codigo_secreto_novo')).toBe(MOTIVO_DESCONHECIDO);
+    expect(nomeSegundaFonte('fonte_secreta_nova')).toBe('Segunda fonte');
+    expect(nomeMedidaDiferenca('medida_secreta_nova')).toBe('Outra medida');
+
+    comFetchDetalhe(detalhe(segDesconhecida, {
+      diferencas: [
+        {
+          tipo: 'mes', dia: null, corretora: null, medida: 'medida_secreta_nova',
+          crm: 100, segunda_fonte: 200, diferenca: 100, motivo: 'motivo_item_desconhecido', quantidade: null,
+        },
+      ],
+    }));
+    const { container } = render(<Detalhe s={segDesconhecida} mes="2026-11-01" />);
+    expect(await screen.findByRole('heading', { name: 'Segunda fonte' })).toBeInTheDocument();
+    expect(container.textContent).not.toContain('codigo_secreto_novo');
+    expect(container.textContent).not.toContain('codigo secreto novo');
+    expect(container.textContent).not.toContain('fonte_secreta_nova');
+    expect(container.textContent).not.toContain('medida_secreta_nova');
+    expect(container.textContent).not.toContain('motivo_oculto_novo');
+    expect(container.textContent).not.toContain('motivo_item_desconhecido');
+    expect(container.textContent).toContain(MOTIVO_DESCONHECIDO);
+  });
+
+  it('todos os códigos da segunda fonte levantados no backend têm frase em português', () => {
+    const codigosBackend = [
+      // backend/app/producao/segunda_fonte.py
+      'segunda_fonte_ausente',
+      'corte_diferente',
+      'conferencia_antiga',
+      'periodo_incompleto',
+      // backend/app/producao/segunda_fonte_bradesco.py
+      'diferente',
+      'nome_ambiguo',
+      'primeira_fonte_ausente',
+      // backend/app/producao/segunda_fonte_youse.py e youse_conferencia.py
+      'csv_dia_alterado',
+      'linhas_fora_do_indicador',
+      'linhas_fora_sem_explicacao',
+      'relatorio_ausente',
+      'relatorio_excluido',
+      'relatorio_alterado',
+      'relatorio_ilegivel',
+      'relatorio_de_outro_periodo',
+      'indicador_fora_dos_relatorios',
+      'sem_segunda_fonte',
+      // backend/app/producao/conferencia.py
+      'sem_dado',
+      'mes_incompleto',
+      'sem_valor_nas_metas',
+      'origem_sem_corretora',
+      'soma_nao_fecha',
+      'itens_se_compensam',
+      'sem_conferencia',
+      'so_o_crm_prova',
+      'so_o_crm_exclui',
+      'cancelamentos_sem_conferir',
+      'historico_incompleto',
+      'metas_diferente',
+      'metas_diferente_e_mais_de_um_comercial',
+      'acumulado_de_dia_anterior',
+      'fora_do_arquivo',
+      'resumo_nao_cobre',
+      // backend/app/producao/fechamento.py e spec 066
+      'previa_nao_confere',
+      'fora_do_historico',
+      'lista_nao_lida',
+    ];
+    for (const codigo of codigosBackend) {
+      const texto = motivo(codigo);
+      expect(texto, codigo).not.toBe(MOTIVO_DESCONHECIDO);
+      expect(texto, codigo).not.toMatch(/^Motivo:/);
+      expect(texto, codigo).not.toContain('_');
+      expect(texto.length, codigo).toBeGreaterThan(5);
+    }
+  });
 });

@@ -81,13 +81,42 @@
 .conf-caminho { position: relative; height: 112px; margin-bottom: 12px; }
 .conf-caminho svg { display: block; width: 100%; height: 100%; }
 .conf-caminho span { position: absolute; padding: 0 18px; font-size: 13px; font-weight: 500; transform: translateY(-50%); text-shadow: 0 0 3px var(--conf-card), 0 0 3px var(--conf-card); }
-.conf-pontos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
-.conf-pontos div:nth-child(2) { text-align: center; }
-.conf-pontos div:nth-child(3) { text-align: right; }
-.conf-pontos dt { font-size: 15px; color: var(--conf-suave); }
-.conf-pontos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.conf-pontos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin: 0; }
+.conf-pontos div:nth-child(even) { text-align: right; }
+@media (min-width: 480px) {
+  .conf-pontos { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .conf-pontos div:nth-child(even) { text-align: initial; }
+  .conf-pontos div:nth-child(2), .conf-pontos div:nth-child(3) { text-align: center; }
+  .conf-pontos div:last-child { text-align: right; }
+}
+.conf-pontos dt { font-size: 14px; color: var(--conf-suave); }
+.conf-pontos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .conf-pontos dd[data-ruim] { color: var(--conf-ruim); }
+.conf-pontos dd[data-explicada] { color: var(--warn-text); }
 .conf .conf-porque { margin-top: 8px; font-size: 15px; color: var(--conf-suave); }
+.conf-segunda { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--conf-linha); }
+.conf-segunda-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.conf-segunda-topo h3 { font-size: 16px; font-weight: 600; }
+.conf-segunda > .conf-suave { font-size: 15px; }
+.conf-diferencas-lista {
+  display: grid; gap: 10px; max-height: 320px; margin: 4px 0 0; padding: 0 4px 0 0; list-style: none;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.conf-diferenca-item {
+  display: grid; gap: 8px; padding: 12px; border: 1px solid var(--conf-linha); border-radius: 12px;
+  background: var(--bg-surface-subtle);
+}
+.conf-diferenca-item[data-situacao='explicada'] { border-color: color-mix(in srgb, var(--warn-text) 35%, transparent); }
+.conf-diferenca-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.conf-diferenca-local { display: block; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.conf-diferenca-medida { display: block; font-size: 13.5px; color: var(--conf-suave); }
+.conf-diferenca-delta { font-size: 15px; font-weight: 700; white-space: nowrap; color: var(--error-text); }
+.conf-diferenca-item[data-situacao='explicada'] .conf-diferenca-delta { color: var(--warn-text); }
+.conf-diferenca-item[data-situacao='sem_prova'] .conf-diferenca-delta { color: var(--conf-suave); }
+.conf-diferenca-valores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; font-size: 14px; }
+.conf-diferenca-valores dt { font-size: 12.5px; color: var(--conf-suave); }
+.conf-diferenca-valores dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.conf-diferenca-motivo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; color: var(--conf-suave); }
 .conf-detalhe-corretoras { padding-top: 16px; border-top: 1px solid var(--conf-linha); }
 .conf-detalhe-corretoras h3 { margin-bottom: 4px; font-size: 16px; font-weight: 600; }
 .conf-detalhe-corretoras [role='alert'] { display: grid; justify-items: start; gap: 12px; }
