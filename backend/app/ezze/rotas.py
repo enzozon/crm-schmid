@@ -139,13 +139,13 @@ def _fotos(
     """Por mês, o que cada apólice conta com o que o CRM sabia até o corte do mês.
 
     No Cotador, conta inteira no mês da emissão dele; só no Portal, por endosso, cada um no seu mês.
-    O ramo é o da versão atual, também no corte: é ele que decide o grupo do fechado.
+    O ramo também é o da versão no corte: ele decide o grupo e o líquido da foto.
     """
     estados = {mes: cotador.ate(corte) for mes, corte in cortes.items()}
     fotos: Foto = {}
     for r in db.execute(
         text(
-            f"SELECT k.mes, v.numero, v.forma_pagamento, {_PARCELAS} AS parcelas,"
+            f"SELECT k.mes, v.numero, v.ramo, v.forma_pagamento, {_PARCELAS} AS parcelas,"
             " array_agg(e.valor_total_centavos) AS todos,"
             " array_agg(e.valor_total_centavos) FILTER (WHERE d.no_mes) AS do_mes,"
             " count(*) FILTER (WHERE e.diverge) AS divergentes,"
@@ -153,7 +153,7 @@ def _fotos(
             " FROM unnest(CAST(:meses AS date[]), CAST(:cortes AS timestamptz[]))"
             " AS k (mes, corte)"
             " CROSS JOIN LATERAL (SELECT DISTINCT ON (a.numero) a.numero, a.tenant_id, a.coleta_id,"
-            " a.forma_pagamento"
+            " a.ramo, a.forma_pagamento"
             " FROM ezze_apolices a"
             " JOIN ezze_coletas c ON (c.tenant_id, c.id) = (a.tenant_id, a.coleta_id)"
             " WHERE a.tenant_id = :t AND c.coletada_em <= k.corte"
@@ -163,7 +163,7 @@ def _fotos(
             " CROSS JOIN LATERAL (SELECT e.emissao >= k.mes"
             " AND e.emissao < k.mes + interval '1 month' AS no_mes) d"
             " WHERE d.no_mes OR v.numero = ANY(CAST(:cotadas AS text[]))"
-            " GROUP BY k.mes, v.numero, v.tenant_id, v.coleta_id, v.forma_pagamento"
+            " GROUP BY k.mes, v.numero, v.tenant_id, v.coleta_id, v.ramo, v.forma_pagamento"
         ),
         {
             "t": tenant,
@@ -179,12 +179,12 @@ def _fotos(
         if cotada and cotada.emissao.replace(day=1) != r.mes or not cotada and not r.do_mes:
             continue
         valores: list[int] = r.todos if cotada else r.do_mes
-        classe = classificar_ramo(atual.portal.ramo)
+        classe = classificar_ramo(r.ramo)
         fotos[r.mes, r.numero] = Endossos(
             grupo=grupo(
                 r.numero,
                 {
-                    "ramo": atual.portal.ramo,
+                    "ramo": r.ramo,
                     "forma_pagamento": r.forma_pagamento,
                     "parcelas": r.parcelas,
                 },

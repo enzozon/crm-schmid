@@ -575,16 +575,118 @@ def test_transporte_e_a_parte_fora_do_total_com_fechado_ajuste_e_contagens(
     ) == (0, 1, 0)
 
 
-def test_troca_de_ramo_depois_do_fechamento_vale_tambem_no_fechado(
-    gravar: Gravar, ler: Ler
-) -> None:
+def test_troca_de_ramo_transporte_e_automovel_fica_no_ajuste(gravar: Gravar, ler: Ler) -> None:
     transporte, auto = "R.C. Trans. Rodoviário Carga - RCTR-C", "AUTOMÓVEL"
-    dia = ("2026-11-10", 10738)
-    gravar("2026-12-02", ap(AP1, dia, ramo=transporte), ap(AP2, dia, ramo=auto))
-    gravar("2026-12-20", ap(AP1, dia, ramo=auto), ap(AP2, dia, ramo=transporte))
+    d1, d2 = ("2026-11-10", 10738), ("2026-11-10", 21476)
+    gravar("2026-12-02", ap(AP1, d1, ramo=transporte), ap(AP2, d2, ramo=auto, codigo=B))
+    gravar("2026-12-20", ap(AP1, d1, ramo=auto), ap(AP2, d2, ramo=transporte, codigo=B))
     mes = mes_de(ler())
-    assert numeros(mes) == (n(1, 1, 10738, 10000), n(1, 1, 10738, 10000), n(0, 0, 0))
-    assert numeros(mes["transporte"]) == (n(1, 1, 10738, 0), n(1, 1, 10738, 0), n(0, 0, 0))
+    assert numeros(mes) == (
+        n(1, 1, 10738, 10000),
+        n(1, 1, 21476, 20000),
+        n(0, 0, -10738, -10000),
+    )
+    assert numeros(mes["transporte"]) == (
+        n(1, 1, 21476, 0),
+        n(1, 1, 10738, 0),
+        n(0, 0, 10738, 0),
+    )
+    assert {s["codigo"]: numeros(s) for s in mes["sem_corretora"]} == {
+        A: (n(1, 1, 10738, 10000), n(0, 0, 0, 0), n(1, 1, 10738, 10000)),
+        B: (n(0, 0, 0, 0), n(1, 1, 21476, 20000), n(-1, -1, -21476, -20000)),
+    }
+
+
+def test_troca_de_ramo_garantia_e_automovel_fica_no_ajuste(gravar: Gravar, ler: Ler) -> None:
+    garantia, auto = "Seguro Garantia", "AUTOMÓVEL"
+    d1, d2 = ("2026-11-10", 10738), ("2026-11-10", 21476)
+    gravar("2026-12-02", ap(AP1, d1, ramo=garantia), ap(AP2, d2, ramo=auto, codigo=B))
+    gravar("2026-12-20", ap(AP1, d1, ramo=auto), ap(AP2, d2, ramo=garantia, codigo=B))
+    mes = mes_de(ler())
+    assert (mes["transporte"], mes["a_parte"]) == (None, None)
+    assert numeros(mes) == (
+        n(2, 2, 32214, 31476),
+        n(2, 2, 32214, 30738),
+        n(0, 0, 0, 738),
+    )
+    assert {s["codigo"]: numeros(s) for s in mes["sem_corretora"]} == {
+        A: (n(1, 1, 10738, 10000), n(1, 1, 10738, 10738), n(0, 0, 0, -738)),
+        B: (n(1, 1, 21476, 21476), n(1, 1, 21476, 20000), n(0, 0, 0, 1476)),
+    }
+
+
+def test_troca_de_ramo_vida_e_automovel_fica_no_ajuste(gravar: Gravar, ler: Ler) -> None:
+    vida, auto = "Vida em Grupo", "AUTOMÓVEL"
+    d1, d2 = ("2026-11-10", 10738), ("2026-11-10", 21476)
+    gravar("2026-12-02", ap(AP1, d1, ramo=vida), ap(AP2, d2, ramo=auto, codigo=B))
+    gravar("2026-12-20", ap(AP1, d1, ramo=auto), ap(AP2, d2, ramo=vida, codigo=B))
+    mes = mes_de(ler())
+    assert numeros(mes) == (
+        n(1, 1, 10738, 10000),
+        n(1, 1, 21476, 20000),
+        n(0, 0, -10738, -10000),
+    )
+    assert numeros(mes["a_parte"]) == (
+        n(1, 1, 21476, 0),
+        n(1, 1, 10738, 0),
+        n(0, 0, 10738, 0),
+    )
+    assert {s["codigo"]: numeros(s) for s in mes["sem_corretora"]} == {
+        A: (n(1, 1, 10738, 10000), n(0, 0, 0, 0), n(1, 1, 10738, 10000)),
+        B: (n(0, 0, 0, 0), n(1, 1, 21476, 20000), n(-1, -1, -21476, -20000)),
+    }
+
+
+def test_troca_de_ramo_com_cotador_mantem_producao_e_liquido_do_cotador(
+    gravar: Gravar, ler: Ler, owner_engine: Engine, tenant: uuid.UUID
+) -> None:
+    with owner_engine.begin() as conn:
+        leitura = conn.execute(
+            text(
+                "INSERT INTO ezze_cotador_leituras (tenant_id, contagens, gravada_em)"
+                " VALUES (:t, '{}', '2026-12-01T12:00:00-03:00') RETURNING id"
+            ),
+            {"t": tenant},
+        ).scalar_one()
+        for numero, valor, codigo in (
+            (AP1, 8000, "COT1"),
+            (AP2, 15000, "COT2"),
+            (AP3, 4000, "COT3"),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO ezze_cotador_apolices (tenant_id, numero, leitura_id, emissao,"
+                    " situacao, valor_centavos, corretor_codigo)"
+                    " VALUES (:t, :n, :l, '2026-11-10', 'Emitida', :v, :c)"
+                ),
+                {"t": tenant, "n": numero, "l": leitura, "v": valor, "c": codigo},
+            )
+    transporte, garantia, vida, auto = (
+        "R.C. Trans. Rodoviário Carga - RCTR-C",
+        "Seguro Garantia",
+        "Vida em Grupo",
+        "AUTOMÓVEL",
+    )
+    d1, d2 = ("2026-11-10", 10738), ("2026-11-10", 21476)
+    gravar(
+        "2026-12-02",
+        ap(AP1, d1, ramo=transporte),
+        ap(AP2, d2, ramo=auto, codigo=B),
+        ap(AP3, d1, ramo=garantia),
+    )
+    gravar(
+        "2026-12-20",
+        ap(AP1, d1, ramo=auto),
+        ap(AP2, d2, ramo=vida, codigo=B),
+        ap(AP3, d1, ramo=auto),
+    )
+    mes = mes_de(ler())
+    assert (mes["transporte"], mes["a_parte"]) == (None, None)
+    assert numeros(mes) == (
+        n(3, 3, 42952, 27000),
+        n(3, 3, 42952, 27000),
+        n(0, 0, 0, 0),
+    )
 
 
 def test_coleta_gravada_no_meio_da_leitura_fica_para_a_proxima(
