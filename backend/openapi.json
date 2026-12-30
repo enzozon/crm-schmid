@@ -23317,6 +23317,16 @@
             "type": "string",
             "title": "Motivo"
           },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "confere",
+              "explicada",
+              "sem_explicacao",
+              "sem_prova"
+            ],
+            "title": "Situacao"
+          },
           "quantidade": {
             "anyOf": [
               {
@@ -23333,7 +23343,8 @@
         "required": [
           "tipo",
           "medida",
-          "motivo"
+          "motivo",
+          "situacao"
         ],
         "title": "Diferenca"
       },
@@ -37197,6 +37208,22 @@
           "precisao_reais": {
             "type": "boolean",
             "title": "Precisao Reais",
+            "default": false
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "decidiu": {
+            "type": "boolean",
+            "title": "Decidiu",
             "default": false
           }
         },

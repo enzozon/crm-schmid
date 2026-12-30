@@ -6753,6 +6753,11 @@ export interface components {
             diferenca?: number | null;
             /** Motivo */
             motivo: string;
+            /**
+             * Situacao
+             * @enum {string}
+             */
+            situacao: "confere" | "explicada" | "sem_explicacao" | "sem_prova";
             /** Quantidade */
             quantidade?: number | null;
         };
@@ -11268,6 +11273,13 @@ export interface components {
              * @default false
              */
             precisao_reais: boolean;
+            /** Total */
+            total?: string | null;
+            /**
+             * Decidiu
+             * @default false
+             */
+            decidiu: boolean;
         };
         /** RitmoLinha */
         RitmoLinha: {

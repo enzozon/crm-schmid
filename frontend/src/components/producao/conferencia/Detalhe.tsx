@@ -1,8 +1,25 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { apiFetch } from '../../../api/client';
+import { formatarInteiro } from '../../../utils/producaoFormat';
 import { IconClose } from '../../Icons';
 import { Caminho } from './Caminho';
-import { centavos, fraseMaiuscula, motivo, semCifrao, textoErro, type DetalheConferencia, type Seguradora } from './textos';
+import {
+  centavos,
+  formatarDeltaDiferenca,
+  formatarLocalDiferenca,
+  formatarValorDiferenca,
+  fraseMaiuscula,
+  motivo,
+  motivoDe,
+  nomeMedidaDiferenca,
+  nomeSegundaFonte,
+  semCifrao,
+  textoErro,
+  textoLeituraSegundaFonte,
+  type DetalheConferencia,
+  type DiferencaSegundaFonte,
+  type Seguradora,
+} from './textos';
 
 export function Linha({ nome, valor, nota, children }: {
   nome: string; valor: string; nota?: string; children?: ReactNode;
@@ -11,6 +28,115 @@ export function Linha({ nome, valor, nota, children }: {
     <div className="conf-linha">
       <span>{nome}{nota ? <small>{nota}</small> : null}{children}</span>
       <span className="tabular">{valor}</span>
+    </div>
+  );
+}
+
+const SELO_SEGUNDA = {
+  confere: { rotulo: 'Confere', classe: 'badge badge-success' },
+  explicada: { rotulo: 'Explicada', classe: 'badge badge-warn' },
+  sem_explicacao: { rotulo: 'Não bate', classe: 'badge badge-error' },
+  sem_prova: { rotulo: 'Falta conferir', classe: 'badge badge-neutral' },
+} as const;
+
+function ItemDiferenca({ item, precisaoReais }: {
+  item: DiferencaSegundaFonte;
+  precisaoReais: boolean;
+}) {
+  const explicada = item.situacao === 'explicada';
+  const ehApolice = item.tipo === 'apolice' && item.quantidade !== null && item.quantidade !== undefined;
+  const delta = ehApolice
+    ? `${formatarInteiro(item.quantidade)} ${item.quantidade === 1 ? 'apólice' : 'apólices'}`
+    : formatarDeltaDiferenca(item.medida, item.diferenca, item.crm, item.segunda_fonte, precisaoReais);
+
+  return (
+    <li className="conf-diferenca-item" data-situacao={item.situacao}>
+      <div className="conf-diferenca-topo">
+        <div>
+          <span className="conf-diferenca-local">{formatarLocalDiferenca(item)}</span>
+          <span className="conf-diferenca-medida">{nomeMedidaDiferenca(item.medida)}</span>
+        </div>
+        <span className="conf-diferenca-delta tabular">{delta}</span>
+      </div>
+      {!ehApolice ? (
+        <dl className="conf-diferenca-valores">
+          <div>
+            <dt>CRM</dt>
+            <dd>{formatarValorDiferenca(item.medida, item.crm, precisaoReais)}</dd>
+          </div>
+          <div>
+            <dt>Segunda fonte</dt>
+            <dd>{formatarValorDiferenca(item.medida, item.segunda_fonte, precisaoReais)}</dd>
+          </div>
+        </dl>
+      ) : null}
+      <p className="conf-diferenca-motivo">
+        {explicada ? <span className="badge badge-warn">Explicada</span> : null}
+        <span>{motivo(item.motivo)}</span>
+      </p>
+    </li>
+  );
+}
+
+function BlocoSegundaFonte({ visto, d, carregando }: {
+  visto: Seguradora | DetalheConferencia;
+  d: DetalheConferencia | null;
+  carregando: boolean;
+}) {
+  const sf = visto.segunda_fonte;
+  const situacao = sf?.situacao ?? 'sem_prova';
+  const selo = SELO_SEGUNDA[situacao];
+  const diferencas = d?.diferencas ?? [];
+  const precisaoReais = Boolean(sf?.precisao_reais);
+  const temFonte = Boolean(sf?.nome);
+
+  return (
+    <div className="conf-segunda">
+      <div className="conf-segunda-topo">
+        <h3>{temFonte ? nomeSegundaFonte(sf?.nome) : 'Segunda fonte'}</h3>
+        <span className={selo.classe}>{selo.rotulo}</span>
+      </div>
+      {temFonte ? (
+        <p className="conf-suave">
+          {textoLeituraSegundaFonte(sf?.lida_em)}
+          {precisaoReais ? ' · Comparado em reais inteiros' : ''}
+        </p>
+      ) : (
+        <p className="conf-suave">{motivo(sf?.motivo ?? 'sem_segunda_fonte')}</p>
+      )}
+      {temFonte && situacao === 'confere' && diferencas.length === 0 ? (
+        <p className="conf-suave">
+          {sf && sf.itens > 0
+            ? `Todos os ${sf.itens} ${sf.itens === 1 ? 'item confere' : 'itens conferem'}.`
+            : 'Todos os itens conferem.'}
+        </p>
+      ) : null}
+      {temFonte && situacao === 'explicada' ? (
+        <p className="conf-suave">Diferença explicada: {motivo(sf?.motivo)}</p>
+      ) : null}
+      {temFonte && situacao === 'sem_prova' && sf?.motivo ? (
+        <p className="conf-suave">{motivo(sf.motivo)}</p>
+      ) : null}
+      {temFonte && situacao === 'sem_explicacao' && sf && sf.sem_explicacao > 0 ? (
+        <p className="conf-suave">
+          {sf.sem_explicacao === 1 ? '1 item com diferença sem explicação.' : `${sf.sem_explicacao} itens com diferença sem explicação.`}
+        </p>
+      ) : null}
+      {carregando ? <p className="conf-suave" role="status">Lendo os detalhes…</p> : null}
+      {diferencas.some((item) => item.diferenca != null) ? (
+        <p className="conf-suave">Diferença = valor da segunda fonte menos valor do CRM.</p>
+      ) : null}
+      {diferencas.length > 0 ? (
+        <ul className="conf-diferencas-lista" aria-label="Diferenças da segunda fonte" tabIndex={0}>
+          {diferencas.map((item, idx) => (
+            <ItemDiferenca
+              key={`${item.tipo}-${item.dia ?? item.corretora ?? 'mes'}-${item.medida}-${item.motivo}-${idx}`}
+              item={item}
+              precisaoReais={precisaoReais}
+            />
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -64,7 +190,10 @@ export function Detalhe({ s, mes, onFechar, acao }: Props) {
   // O detalhe é mais novo que a lista; o de uma leitura anterior não serve.
   const d = lido?.de === s ? lido.d : null;
   const erro = falha?.de === s ? falha.texto : '';
+  const carregando = !d && !erro;
   const visto = d ?? s;
+  const mostrarCorretoras = visto.estado === 'nao_bate' && (!d || d.corretoras !== null || d.diferencas.length === 0 || visto.onde === 'metas');
+
   return (
     <div className="conf-detalhe">
       <div>
@@ -73,10 +202,11 @@ export function Detalhe({ s, mes, onFechar, acao }: Props) {
           {onFechar ? <button type="button" className="conf-fechar" onClick={onFechar} aria-label="Fechar detalhe">{IconClose}</button> : null}
         </div>
         <h2>{visto.estado === 'bate' ? 'Agora está batendo' : fraseMaiuscula(visto)}</h2>
-        {visto.estado !== 'bate' ? <p className="conf-suave">{motivo(visto.motivo)}</p> : null}
+        {visto.estado !== 'bate' ? <p className="conf-suave">{motivoDe(visto)}</p> : null}
       </div>
       <Caminho s={visto} />
-      {visto.estado === 'nao_bate' ? (
+      <BlocoSegundaFonte visto={visto} d={d} carregando={carregando && visto.estado !== 'nao_bate'} />
+      {mostrarCorretoras ? (
         <div className="conf-detalhe-corretoras">
           {d ? <Corretoras d={d} /> : erro ? (
             <div role="alert">
@@ -84,6 +214,11 @@ export function Detalhe({ s, mes, onFechar, acao }: Props) {
               <button type="button" className="conf-botao" onClick={() => { setFalha(null); setTentativa((n) => n + 1); }}>Tentar novamente</button>
             </div>
           ) : <p className="conf-suave" role="status">Lendo as corretoras…</p>}
+        </div>
+      ) : erro ? (
+        <div className="conf-detalhe-corretoras" role="alert">
+          <p>{erro}</p>
+          <button type="button" className="conf-botao" onClick={() => { setFalha(null); setTentativa((n) => n + 1); }}>Tentar novamente</button>
         </div>
       ) : null}
       {acao}

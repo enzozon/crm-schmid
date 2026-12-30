@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Decisoes as Lista } from '../../comum/Decisoes';
-import { frase, motivo, type Seguradora } from './textos';
+import { frase, motivoDe, type Seguradora } from './textos';
 
 interface Props {
   itens: Seguradora[];
@@ -19,7 +19,7 @@ export function Decisoes({ itens, resta, onVer, acao }: Props) {
       itens={itens.map((s) => ({
         id: s.seguradora,
         titulo: `${s.nome}: ${frase(s)}`,
-        texto: motivo(s.motivo),
+        texto: motivoDe(s),
         acoes: (
           <>
             {acao?.(s)}

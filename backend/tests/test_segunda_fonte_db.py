@@ -19,6 +19,7 @@ from app.producao.segunda_fonte import (
     Situacao,
     TipoItem,
     _cobre_periodo,
+    detalhar_itens,
     gravar,
     sem_explicacao,
 )
@@ -68,6 +69,7 @@ def gravar_youse(
         ("compensa", "nao_bate", "itens_se_compensam"),
         ("compensa_em_reais", "nao_bate", "itens_se_compensam"),
         ("sem_item", "falta_conferir", "periodo_incompleto"),
+        ("sem_principal", "nao_bate", "diferente"),
         ("antiga", "falta_conferir", "conferencia_antiga"),
         ("crm_antigo", "falta_conferir", "conferencia_antiga"),
         ("quantidade_antiga", "falta_conferir", "conferencia_antiga"),
@@ -97,6 +99,10 @@ def test_estado_nas_duas_rotas(
             situacao="confere",
         )
         itens = [total]
+        if caso == "sem_principal":
+            total.medida, total.valor_fonte = "premio_emitido", 110000
+            total.valor_crm = 100000
+            total.situacao, total.motivo = "sem_explicacao", "diferente"
         if caso == "total":
             total.valor_fonte = 90100
             total.situacao, total.motivo = "sem_explicacao", "diferente"
@@ -187,7 +193,21 @@ def test_estado_nas_duas_rotas(
     assert (detalhe["estado"], detalhe["motivo"]) == (estado, motivo)
     assert (youse["estado"], youse["motivo"]) == (estado, motivo)
     assert detalhe["segunda_fonte"] == youse["segunda_fonte"]
+    assert detalhe["segunda_fonte"]["decidiu"] is (estado == "nao_bate")
     assert Decimal(detalhe["crm"]) == 900
+    # O portal é sempre a primeira fonte; a segunda vem no total dela, e só quando lido.
+    assert Decimal(detalhe["portal"]) == 900
+    lido = detalhe["segunda_fonte"]["total"]
+    if caso in ("sem_principal", "antiga", "crm_antigo", "quantidade_antiga", "outro_corte"):
+        assert lido is None
+    if caso in ("ausente", "sem_item", "so_total"):
+        assert lido is None
+    if caso in ("igual", "explicada", "compensa"):
+        assert Decimal(lido) == 900
+    if caso == "total":
+        assert Decimal(lido) == 901
+    if caso == "explicada":
+        assert [d["situacao"] for d in detalhe["diferencas"]] == ["explicada"]
     if caso == "total":
         assert Decimal(detalhe["falta"]) == 1
     if caso.startswith("compensa"):
@@ -198,6 +218,45 @@ def test_estado_nas_duas_rotas(
         json={"mes": str(NOV), "seguradora": "youse", "versao": youse["versao"]},
     )
     assert marca.status_code == (409 if estado == "nao_bate" else 200), marca.text
+
+
+def test_portal_divergente_decide_antes_da_segunda_fonte(
+    time_a: Time, owner_engine: Engine
+) -> None:
+    editor = time_a.cliente("editor")
+    resp = editor.post(
+        "/producao/youse/coletas", files={"arquivo": ("youse.zip", pacote(mes(NOV)))}
+    )
+    assert resp.status_code == 200, resp.text
+    with Session(owner_engine) as db, db.begin():
+        # Portal e segunda fonte em R$ 900, CRM em R$ 800.
+        base = db.execute(
+            text(
+                "UPDATE producao_youse_mensal SET premio_liquido = 800 WHERE competencia = :m"
+                " RETURNING coleta_id::text"
+            ),
+            {"m": NOV},
+        ).scalar_one()
+        total = ItemSegundaFonte(
+            item_tipo="mes",
+            item=str(NOV),
+            medida="premio_liquido",
+            valor_crm=80000,
+            valor_fonte=90000,
+            situacao="sem_explicacao",
+            motivo="diferente",
+        )
+        gravar_youse(db, time_a, base, [total])
+    detalhe = editor.get("/producao/conferencia/youse", params={"mes": str(NOV)}).json()
+    assert (detalhe["estado"], detalhe["onde"]) == ("nao_bate", "crm")
+    assert Decimal(detalhe["portal"]) == 900
+    assert Decimal(detalhe["falta"]) == 100
+    lido = detalhe["segunda_fonte"]
+    assert (lido["situacao"], lido["decidiu"], Decimal(lido["total"])) == (
+        "sem_explicacao",
+        False,
+        Decimal(900),
+    )
 
 
 @pytest.mark.parametrize(
@@ -556,6 +615,19 @@ def test_item_dia_invalido_falha_no_check(owner_engine: Engine, time_a: Time, di
         with pytest.raises(DBAPIError) as erro, db.begin_nested():
             gravar_youse(db, time_a, "base", [item])
         assert getattr(erro.value.orig, "sqlstate", None) == "23514"
+
+
+def test_apolices_de_situacoes_diferentes_nao_se_agrupam() -> None:
+    base = ItemSegundaFonte(
+        item_tipo="apolice",
+        item="a",
+        medida="liquida",
+        situacao="sem_explicacao",
+        motivo="diferente",
+    )
+    outra = base.model_copy(update={"item": "b", "situacao": "sem_prova"})
+    saida = detalhar_itens([base, outra, base.model_copy(update={"item": "c"})])
+    assert [(d.situacao, d.quantidade) for d in saida] == [("sem_explicacao", 2), ("sem_prova", 1)]
 
 
 def _ficticia(valor_fonte: int, situacao: Situacao = "sem_explicacao") -> list[ItemSegundaFonte]:
