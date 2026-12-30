@@ -12,8 +12,10 @@ import os
 import signal
 import sys
 import time
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
+from urllib.parse import urlencode
 
 import pytest
 
@@ -51,6 +53,7 @@ def sem_espera(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[float]:
 
     monkeypatch.setattr(bc.asyncio, "sleep", dormir)
     monkeypatch.setattr(bc, "FALHAS", tmp_path / "robo-falhas")
+    monkeypatch.setattr(bc, "SO_CONSULTA", False)  # o main() liga; volta no fim
     return esperas
 
 
@@ -1280,3 +1283,419 @@ def test_saida_do_coletor_em_manutencao(
     bc.main()
     saida = json.loads(capsys.readouterr().out)
     assert (saida["situacao"], saida["ate"]) == ("manutencao", "2026-12-27")
+
+
+# ---- Consulta Expressa (spec 067): portal só simulado ----
+
+HOJE = date(2026, 12, 29)
+
+
+def test_periodos_em_metades_ate_ontem_com_a_ponta() -> None:
+    meses = [
+        [(f"{a:%d/%m}", f"{b:%d/%m}") for a, b in m] for m in bc.periodos_consulta(HOJE)
+    ]
+    assert meses[0] == [("01/12", "15/12"), ("16/12", "28/12")]
+    assert meses[1] == [("01/11", "15/11"), ("16/11", "30/11")]
+    assert meses[-2] == [("01/08", "15/08"), ("16/08", "31/08")]
+    assert meses[-1] == [("03/07", "15/07"), ("16/07", "31/07")]
+    assert len(meses) == 6
+    # no dia 1º o corrente não tem ontem; ponta depois do dia 15 é uma página só
+    assert bc.periodos_consulta(date(2026, 12, 1))[0][-1][1] == date(2026, 11, 30)
+    assert bc.periodos_consulta(date(2027, 1, 20))[-1] == [
+        (date(2026, 7, 25), date(2026, 7, 31))
+    ]
+    assert bc.periodos_consulta(date(2026, 12, 10))[0] == [
+        (date(2026, 12, 1), date(2026, 12, 9))
+    ]
+
+
+class DialogoFalso:
+    def __init__(self, tipo: str) -> None:
+        self.type, self.feito = tipo, ""
+
+    async def accept(self) -> None:
+        self.feito = "accept"
+
+    async def dismiss(self) -> None:
+        self.feito = "dismiss"
+
+
+class RespostaFalsa:
+    status = 200
+    url = "https://portal.invalid/AUTO-AssessoriasConsulta/pesquisa.do"
+
+    def __init__(self, frame: Any, periodo: list[str]) -> None:
+        self.request, self.frame = self, frame
+        self.post_data = urlencode({"ini": periodo[0], "fim": periodo[1]})
+
+    def is_navigation_request(self) -> bool:
+        return True
+
+
+class Portal:
+    """Página, frame e mouse do portal falso: só o que a leitura usa."""
+
+    def __init__(self, sem_item: bool = False, cai_na: int = 0) -> None:
+        self.sem_item, self.cai_na = sem_item, cai_na
+        self.pesquisas: list[list[str]] = []
+        self.caiu = False
+        self.url = "https://portal.invalid/AUTO-AssessoriasConsulta/consultaexpressa.do"
+        self.frames = [self]
+        self.pages = [self]
+        self.context = self
+        self.mouse = self
+        self.periodo_devolvido: list[str] | None = None
+        self.errado = ""  # filtro que a página devolvida não confirma
+        self.resposta_de: Any = self  # frame da resposta; None: nenhuma resposta
+        self.dialogo = ""
+        self.dialogos: list[Any] = []
+        self.ouvintes: dict[str, Any] = {}
+        self.respostas: list[Any] = []
+
+    def expect_response(self, casa: Any, **_k: Any) -> Any:
+        portal = self
+
+        class Espera:
+            async def __aenter__(self) -> Self:
+                portal.respostas = []
+                return self
+
+            async def __aexit__(self, tipo: object, *_a: object) -> None:
+                if tipo:
+                    return
+                achadas = [r for r in portal.respostas if casa(r)]
+                if not achadas:
+                    raise bc.PlaywrightTimeout("Timeout 60000ms exceeded")
+
+                async def valor() -> Any:
+                    return achadas[0]
+
+                self.value = valor()
+
+        return Espera()
+
+    async def click(self, *_a: Any, **_k: Any) -> None:
+        pass
+
+    async def wait_for_timeout(self, _ms: int) -> None:
+        pass
+
+    def on(self, evento: str, ouvinte: Any) -> None:
+        self.ouvintes[evento] = ouvinte
+
+    def get_by_text(self, texto: str, exact: bool = True) -> Any:
+        some = texto != bc.MENU_CONSULTA or self.sem_item
+
+        class Item:
+            first: Any
+
+            async def count(self) -> int:
+                return 0 if some else 1
+
+            async def click(self, **_k: Any) -> None:
+                if some:
+                    raise RuntimeError("sem item")
+
+        item = Item()
+        item.first = item
+        return item
+
+    def locator(self, _s: str) -> Any:
+        portal = self
+
+        class Senha:
+            async def count(self) -> int:
+                return int(portal.caiu)
+
+        return Senha()
+
+    async def select_option(self, *_a: Any, **_k: Any) -> None:
+        pass
+
+    async def evaluate(self, js: str, arg: Any = None) -> Any:
+        if "innerText" in js:
+            return "Corretora: fictícia"
+        if "options" in js:
+            return [
+                ["", "Selecione"],
+                ["1", "TODOS" if arg == "codigoCorretor" else "Fictício"],
+            ]
+        if "pesquisar()" in js:
+            self.pesquisas.append(arg)
+            self.caiu = len(self.pesquisas) == self.cai_na
+            if self.dialogo:
+                d = DialogoFalso(self.dialogo)
+                self.dialogos.append(d)
+                await self.ouvintes["dialog"](d)
+            if self.resposta_de is not None:
+                velha = self.resposta_de == "velha"  # mesmo frame, outro período
+                self.respostas.append(
+                    RespostaFalsa(self, ["01/01/2020", "02/01/2020"])
+                    if velha
+                    else RespostaFalsa(self.resposta_de, arg)
+                )
+            return None
+        if "iniPeriodo.value==a" in js:
+            if self.errado and self.errado in js:
+                return False
+            return arg[:2] == (self.periodo_devolvido or self.pesquisas[-1])
+        return "readyState" in js  # formulário pronto
+
+    async def content(self) -> str:
+        return "<html>Seguros Emitidos</html>"
+
+
+def test_le_tudo_em_metades_com_arquivos_0600(tmp_path: Path) -> None:
+    portal = Portal()
+    lidos: list[Any] = []
+    rodar(bc.consulta(portal, tmp_path, lidos, HOJE))
+    assert [m["mes"] for m in lidos] == [f"2026-{n:02d}" for n in range(12, 6, -1)]
+    assert portal.pesquisas[0] == ["01/12/2026", "15/12/2026"]
+    arquivos = list(tmp_path.glob("*.html"))
+    assert len(arquivos) == 12
+    assert {a.stat().st_mode & 0o777 for a in arquivos} == {0o600}
+    assert lidos[0]["paginas"][1]["de"] == "2026-12-16"
+
+
+@pytest.mark.parametrize(
+    ("opcoes", "erro", "meses"),
+    [
+        ({"sem_item": True}, RuntimeError, []),
+        ({"cai_na": 4}, bc.PrecisaLogin, ["2026-12"]),  # novembro ficou pela metade
+    ],
+    ids=["menu_sem_o_item", "sessao_cai_no_meio"],
+)
+def test_para_sem_mes_pela_metade_e_sem_guardar_a_tela(
+    opcoes: dict[str, Any], erro: type[Exception], meses: list[str], tmp_path: Path
+) -> None:
+    lidos: list[Any] = []
+    with pytest.raises(erro) as achado:
+        rodar(bc.consulta(Portal(**opcoes), tmp_path, lidos, HOJE))
+    assert achado.value.pagina_do_mapa  # type: ignore[attr-defined]
+    assert [m["mes"] for m in lidos] == meses
+
+
+def test_periodo_devolvido_diferente_do_pedido(tmp_path: Path) -> None:
+    portal = Portal()
+    portal.periodo_devolvido = ["01/01/2020", "02/01/2020"]
+    with pytest.raises(RuntimeError, match="resposta estranha"):
+        rodar(bc.consulta(portal, tmp_path, [], HOJE))
+
+
+def test_fonte_consulta_nao_tenta_login_e_devolve_os_meses_lidos(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    async def cai(destino: Path, lidos: list[Any]) -> dict[str, object]:
+        assert bc.SO_CONFERIR
+        lidos.append({"mes": "2026-12", "paginas": []})
+        raise bc.PrecisaLogin("captcha")
+
+    monkeypatch.setattr(bc, "SO_CONFERIR", False)
+    monkeypatch.setattr(bc, "coletar_consulta", cai)
+    argv = ["bradesco_coletar.py", "--fontes", "consulta", "--destino", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert bc.main() == 1
+    saida = json.loads(capsys.readouterr().out)
+    assert (saida["situacao"], saida["motivo"]) == ("precisa_login", "captcha")
+    assert [m["mes"] for m in saida["meses"]] == ["2026-12"]
+    monkeypatch.setattr(sys, "argv", ["x", "--fontes", "mapa,consulta", *argv[3:]])
+    with pytest.raises(SystemExit):
+        bc.main()
+
+
+@pytest.mark.parametrize("filtro", ["iniPeriodo", "tipoConsulta", "codigoCorretor"])
+def test_pagina_devolvida_com_filtro_diferente_para(
+    filtro: str, tmp_path: Path
+) -> None:
+    portal = Portal()
+    portal.errado = filtro
+    with pytest.raises(RuntimeError, match="resposta estranha"):
+        rodar(bc.consulta(portal, tmp_path, [], HOJE))
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("de_onde", [None, "outro frame", "velha"])
+def test_sem_a_resposta_da_propria_pesquisa_para(
+    de_onde: str | None, tmp_path: Path
+) -> None:
+    portal = Portal()
+    portal.resposta_de = de_onde
+    with pytest.raises(bc.PlaywrightTimeout):
+        rodar(bc.consulta(portal, tmp_path, [], HOJE))
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("status", [None, 500], ids=["sem_resposta", "http_500"])
+def test_sessao_que_cai_durante_a_pesquisa_diz_precisa_login(
+    status: int | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    portal = Portal(cai_na=4)
+    evaluate = portal.evaluate
+
+    async def cai(js: str, arg: Any = None) -> Any:
+        valor = await evaluate(js, arg)
+        if portal.caiu and "pesquisar()" in js:
+            if status is None:
+                portal.respostas = []
+            else:
+                portal.respostas[0].status = status
+        return valor
+
+    monkeypatch.setattr(portal, "evaluate", cai)
+    lidos: list[Any] = []
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.consulta(portal, tmp_path, lidos, HOJE))
+    assert [m["mes"] for m in lidos] == ["2026-12"]
+
+
+def test_popup_sem_formulario_nao_esconde_a_propria_aba(tmp_path: Path) -> None:
+    propaganda = AbaAberta("https://portal.invalid/propaganda")
+
+    class Clica(Portal):
+        async def click(self, *_a: Any, **_k: Any) -> None:
+            if not propaganda.fechada:
+                self.ouvintes["popup"](propaganda)
+
+    portal = Clica()
+    rodar(bc.consulta(portal, tmp_path, [], HOJE))
+    assert portal.pesquisas and not propaganda.pesquisas and propaganda.fechada
+
+
+def test_alerta_e_aceito_e_a_leitura_segue(tmp_path: Path) -> None:
+    portal = Portal()
+    portal.dialogo = "alert"
+    lidos: list[Any] = []
+    rodar(bc.consulta(portal, tmp_path, lidos, HOJE))
+    assert len(lidos) == 6 and {d.feito for d in portal.dialogos} == {"accept"}
+
+
+@pytest.mark.parametrize("tipo", ["confirm", "prompt", "beforeunload"])
+def test_outro_dialogo_e_dispensado_e_para(tipo: str, tmp_path: Path) -> None:
+    portal = Portal()
+    portal.dialogo = tipo
+    with pytest.raises(RuntimeError, match="diálogo inesperado") as achado:
+        rodar(bc.consulta(portal, tmp_path, [], HOJE))
+    assert bc.codigo_consulta(achado.value) == "dialogo"
+    assert [d.feito for d in portal.dialogos] == ["dismiss"]
+    assert not list(tmp_path.iterdir())
+
+
+class AbaAberta(Portal):
+    def __init__(self, url: str = "") -> None:
+        super().__init__()
+        self.url = url or self.url
+        self.fechada = False
+
+    async def close(self) -> None:
+        self.fechada = True
+
+
+@pytest.mark.parametrize("abre", [True, False])
+def test_usa_a_aba_do_clique_e_nao_fecha_aba_alheia(abre: bool, tmp_path: Path) -> None:
+    sem_form = AbaAberta("https://portal.invalid/propaganda")
+    da_consulta, alheia = AbaAberta(), AbaAberta()
+
+    class Clica(Portal):
+        def get_by_text(self, texto: str, exact: bool = True) -> Any:
+            item = super().get_by_text(texto, exact)
+            clicar = item.click
+
+            async def click(**k: Any) -> None:
+                await clicar(**k)
+                if abre and texto == bc.MENU_CONSULTA and not k.get("trial"):
+                    self.ouvintes["popup"](sem_form)
+                    self.ouvintes["popup"](da_consulta)
+
+            item.click = click
+            return item
+
+    portal = Clica()
+    portal.pages = [portal, alheia, sem_form, da_consulta]
+    rodar(bc.consulta(portal, tmp_path, [], HOJE))
+    assert bool(da_consulta.pesquisas) is abre
+    assert bool(portal.pesquisas) is not abre
+    assert not alheia.pesquisas and not alheia.fechada
+    assert sem_form.fechada is abre and da_consulta.fechada is abre
+
+
+def test_consulta_nao_guarda_print_nem_pagina_antes_do_menu(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    class ComHtml(PaginaFalsa):
+        async def content(self) -> str:
+            return "<html>fictício</html>"
+
+    pg = ComHtml()
+
+    async def caiu(_pg: Any) -> None:
+        raise bc.PrecisaLogin
+
+    async def coletar(_destino: Path, _lidos: list[Any]) -> dict[str, object]:
+        await bc.guardar_pagina(pg)
+        await bc.garantir_login(pg)
+        return {}
+
+    monkeypatch.setattr(bc, "entrar", caiu)
+    monkeypatch.setattr(bc, "coletar_consulta", coletar)
+    monkeypatch.setattr(bc, "SO_CONFERIR", False)
+    monkeypatch.setattr(bc, "PAGINA", None)
+    argv = ["x", "--fontes", "consulta", "--destino", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert bc.main() == 1
+    assert json.loads(capsys.readouterr().out)["situacao"] == "precisa_login"
+    assert not pg.prints and bc.PAGINA is None
+    assert not (tmp_path / "robo-falhas").exists()
+
+
+def test_consulta_sem_vinculo_para_sem_tocar_na_tela(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class SemVinculo(PaginaFalsa):
+        url = f"{bc.PORTAL}/painel-do-usuario/alterarvinculo/"
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            pass
+
+        def locator(self, seletor: str) -> Any:
+            raise AssertionError(f"mexeu no vínculo: {seletor}")
+
+    async def nada(*_a: Any) -> None:
+        pass
+
+    for nome in ("ir", "conferir_manutencao", "aceitar_cookies"):
+        monkeypatch.setattr(bc, nome, nada)
+    monkeypatch.setattr(bc, "VINCULO", "CORRETORA FICTICIA")
+    monkeypatch.setattr(bc, "SO_CONFERIR", True)
+    monkeypatch.setattr(bc, "SO_CONSULTA", True)
+    with pytest.raises(bc.PrecisaLogin):
+        rodar(bc.entrar(SemVinculo()))
+
+
+@pytest.mark.parametrize(
+    ("texto", "codigo"),
+    [
+        ("Page.goto: net::ERR_EMPTY_RESPONSE TELA", "rede"),
+        ("connect ECONNREFUSED 127.0.0.1:9223 TELA", "chrome"),
+        ("Locator.click: Timeout 4000ms exceeded. TELA", "timeout"),
+        ("opção TODOS não encontrada TELA", "seletor"),
+        ("strict mode violation: TELA", "coletor"),
+    ],
+)
+def test_erro_da_consulta_sai_so_como_codigo(
+    texto: str,
+    codigo: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    async def cai(*_a: Any) -> dict[str, object]:
+        raise RuntimeError(texto)
+
+    monkeypatch.setattr(bc, "coletar_consulta", cai)
+    monkeypatch.setattr(bc, "SO_CONFERIR", False)
+    argv = ["x", "--fontes", "consulta", "--destino", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert bc.main() == 1
+    saida = capsys.readouterr()
+    assert json.loads(saida.out)["erro"] == codigo
+    assert "TELA" not in saida.out + saida.err
