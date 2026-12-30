@@ -416,6 +416,7 @@ export function BaseCorretoresRevisaoPage() {
 
   const [trocarItem, setTrocarItem] = useState<ItemRevisao | null>(null);
   const [trocarError, setTrocarError] = useState<string | null>(null);
+  const [confirmarLoteAberto, setConfirmarLoteAberto] = useState(false);
 
   const showFeedback = useCallback((next: Omit<FeedbackToast, 'id'>) => {
     feedbackSeqRef.current += 1;
@@ -676,7 +677,7 @@ export function BaseCorretoresRevisaoPage() {
   };
 
   const handleAprovarPreAprovados = async () => {
-    if (!isGestor) return;
+    if (!isGestor || batchBusy) return;
     setBatchBusy(true);
     setFeedback(null);
 
@@ -684,6 +685,7 @@ export function BaseCorretoresRevisaoPage() {
       const res = await aprovarPreAprovadosRevisao();
       const resumoErros =
         res.erros.length > 0 ? ` (${res.erros.length} com erro não aplicados)` : '';
+      setConfirmarLoteAberto(false);
       showFeedback({
         kind: 'success',
         text:
@@ -696,6 +698,7 @@ export function BaseCorretoresRevisaoPage() {
       setReloadKey((prev) => prev + 1);
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
+        setConfirmarLoteAberto(false);
         handleUnauthorized();
         return;
       }
@@ -703,6 +706,7 @@ export function BaseCorretoresRevisaoPage() {
         error instanceof ApiError
           ? formatarErroFila(error.detail, 'Não foi possível aprovar os pré-aprovados.')
           : 'Não foi possível aprovar os pré-aprovados.';
+      setConfirmarLoteAberto(false);
       showFeedback({ kind: 'error', text: msg });
     } finally {
       setBatchBusy(false);
@@ -786,7 +790,7 @@ export function BaseCorretoresRevisaoPage() {
             type="button"
             className="btn btn-secondary"
             disabled={batchBusy || loading || totalGeral === 0}
-            onClick={handleAprovarPreAprovados}
+            onClick={() => setConfirmarLoteAberto(true)}
           >
             {IconCheck}
             <span>
@@ -803,7 +807,10 @@ export function BaseCorretoresRevisaoPage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setReloadKey((prev) => prev + 1)}
+            onClick={() => {
+              setPageError(null);
+              setReloadKey((prev) => prev + 1);
+            }}
           >
             Tentar novamente
           </button>
@@ -849,6 +856,7 @@ export function BaseCorretoresRevisaoPage() {
             })}
           </div>
 
+          {!pageError || loading ? (
           <div className="table-wrap">
             {loading ? (
               <div className="empty-state" role="status" aria-live="polite">
@@ -1050,6 +1058,7 @@ export function BaseCorretoresRevisaoPage() {
               </>
             )}
           </div>
+          ) : null}
         </>
       )}
 
@@ -1116,22 +1125,63 @@ export function BaseCorretoresRevisaoPage() {
       </div>
 
       {isGestor ? (
-        <TrocarItemModal
-          key={trocarItem?.id ?? 'closed'}
-          item={trocarItem}
-          submitting={trocarItem !== null && busyItemIds.has(trocarItem.id)}
-          error={trocarError}
-          onClose={() => {
-            setTrocarItem(null);
-            setTrocarError(null);
-          }}
-          onConfirm={(payload) => {
-            if (trocarItem) {
-              void executarDecisao(trocarItem, 'trocar', payload);
+        <>
+          <ModalDialog
+            open={confirmarLoteAberto}
+            title="Aprovar todos os pré-aprovados?"
+            description="Todos os itens pré-aprovados pendentes na fila serão confirmados de uma vez."
+            onClose={() => {
+              if (!batchBusy) {
+                setConfirmarLoteAberto(false);
+              }
+            }}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={batchBusy}
+                  onClick={() => setConfirmarLoteAberto(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={batchBusy}
+                  onClick={() => {
+                    void handleAprovarPreAprovados();
+                  }}
+                >
+                  {batchBusy ? 'Aprovando…' : 'Confirmar aprovação'}
+                </button>
+              </>
             }
-          }}
-          onUnauthorized={handleUnauthorized}
-        />
+          >
+            <p className="revisao-pre-banner-desc">
+              {preAprovadosNaPagina > 0
+                ? `Matches por nome com score ≥ 92 e candidato único (${preAprovadosNaPagina} ${preAprovadosNaPagina === 1 ? 'item nesta página' : 'itens nesta página'}). Você pode desfazer cada decisão individualmente em até 90 dias.`
+                : 'Matches por nome com score ≥ 92 e candidato único. Você pode desfazer cada decisão individualmente em até 90 dias.'}
+            </p>
+          </ModalDialog>
+
+          <TrocarItemModal
+            key={trocarItem?.id ?? 'closed'}
+            item={trocarItem}
+            submitting={trocarItem !== null && busyItemIds.has(trocarItem.id)}
+            error={trocarError}
+            onClose={() => {
+              setTrocarItem(null);
+              setTrocarError(null);
+            }}
+            onConfirm={(payload) => {
+              if (trocarItem) {
+                void executarDecisao(trocarItem, 'trocar', payload);
+              }
+            }}
+            onUnauthorized={handleUnauthorized}
+          />
+        </>
       ) : null}
     </AppShell>
   );

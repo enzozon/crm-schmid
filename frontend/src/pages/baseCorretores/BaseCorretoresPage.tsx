@@ -32,7 +32,7 @@ import {
   resolveMarcaSeguradora,
 } from '../../components/baseCorretores/SeguradoraHeader';
 import { SituacaoChip } from '../../components/baseCorretores/SituacaoChip';
-import { Decisoes } from '../../components/comum/Decisoes';
+import { Decisoes, type ItemDecisao } from '../../components/comum/Decisoes';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useInativacoesPendentes } from '../../hooks/useInativacoesPendentes';
 import { Link, useRouter } from '../../router';
@@ -147,11 +147,17 @@ export function BaseCorretoresPage() {
   // Só o gestor decide: o aviso de pendências é dele. Falha não mostra aviso nenhum.
   useEffect(() => {
     if (!isGestor) return;
+    let active = true;
     const controller = new AbortController();
     listFilaRevisao({ porPagina: 1 }, controller.signal)
-      .then((res) => setNaFila(res.abas ? res.total : 0))
+      .then((res) => {
+        if (active) setNaFila(res.abas ? res.total : 0);
+      })
       .catch(() => {});
-    return () => controller.abort();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [isGestor]);
 
   // Carrega página da base de corretores conforme filtros
@@ -293,8 +299,9 @@ export function BaseCorretoresPage() {
     return matchSeg && situacoesFiltro.includes(sitKey);
   };
 
-  const pendencias = [
-    naFila > 0 && {
+  const pendencias: ItemDecisao[] = [];
+  if (isGestor && naFila > 0) {
+    pendencias.push({
       id: 'fila',
       titulo: `${naFila} ${naFila === 1 ? 'item' : 'itens'} na fila de revisão`,
       texto: 'Dados que as regras automáticas não resolveram sozinhas.',
@@ -303,8 +310,10 @@ export function BaseCorretoresPage() {
           Revisar a fila
         </Link>
       ),
-    },
-    inativacoes > 0 && {
+    });
+  }
+  if (isGestor && inativacoes > 0) {
+    pendencias.push({
       id: 'inativacoes',
       titulo: `${inativacoes} ${inativacoes === 1 ? 'pedido' : 'pedidos'} de inativação`,
       texto: 'A corretora só muda quando o gestor aprova.',
@@ -313,8 +322,8 @@ export function BaseCorretoresPage() {
           Ver pedidos
         </Link>
       ),
-    },
-  ].filter((p) => !!p);
+    });
+  }
 
   return (
     <AppShell sectionTitle="Base de Corretores" wide>
@@ -413,6 +422,8 @@ export function BaseCorretoresPage() {
           <div className="base-total-pill tabular" aria-live="polite">
             {loading ? (
               'Carregando…'
+            ) : pageError ? (
+              '—'
             ) : (
               <>
                 <strong>{total}</strong> {total === 1 ? 'corretora' : 'corretoras'}
@@ -479,14 +490,18 @@ export function BaseCorretoresPage() {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setReloadKey((prev) => prev + 1)}
+            onClick={() => {
+              setPageError(null);
+              setReloadKey((prev) => prev + 1);
+            }}
           >
             Tentar novamente
           </button>
         </div>
       ) : null}
 
-      <div className="table-wrap base-table-card">
+      {!pageError || loading ? (
+        <div className="table-wrap base-table-card">
         {loading ? (
           <div className="empty-state" role="status" aria-live="polite">
             <p className="empty-desc">Carregando base de corretores…</p>
@@ -565,7 +580,7 @@ export function BaseCorretoresPage() {
                         onClick={(event) => handleRowClick(event, corretora.id)}
                         onKeyDown={(event) => handleRowKeyDown(event, corretora.id)}
                       >
-                        <td className="base-sticky-col base-col-corretora" data-resumo={resumo}>
+                        <td className="base-sticky-col base-col-corretora" data-resumo={resumo || undefined}>
                           <div className="base-corr-main">
                             <Link
                               to={`/corretores/${corretora.id}`}
@@ -648,7 +663,8 @@ export function BaseCorretoresPage() {
             </div>
           </>
         )}
-      </div>
+        </div>
+      ) : null}
       </div>
       </MotionConfig>
     </AppShell>

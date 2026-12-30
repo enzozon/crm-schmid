@@ -465,4 +465,114 @@ describe('BaseCorretoresPage (/base-corretores)', () => {
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectUrlSpy).not.toThrow();
   });
+
+  it('em erro de carregamento, não exibe "Nenhuma corretora encontrada" e permite tentar novamente', async () => {
+    window.history.replaceState(null, '', '/base-corretores');
+
+    let falhar = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-1',
+          nome: 'Ana Comercial',
+          email: 'ana@exemplo.test',
+          papel: 'comercial',
+        });
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.includes('/base-corretores')) {
+        if (falhar) {
+          return jsonResponse({ detail: 'erro' }, 500);
+        }
+        return jsonResponse({
+          itens: [ITENS_BASE[0]],
+          total: 1,
+          contagem_situacao: CONTAGEM_BASE,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent('Não foi possível carregar a base de corretores.');
+    expect(screen.queryByText('Nenhuma corretora encontrada')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ainda não há corretoras carregadas na base.')).not.toBeInTheDocument();
+
+    falhar = false;
+    fireEvent.click(within(alerta).getByRole('button', { name: 'Tentar novamente' }));
+
+    expect(
+      await screen.findByRole('link', { name: 'ALPHA CORRETORA DE SEGUROS LTDA' }),
+    ).toBeInTheDocument();
+  });
+
+  it('mantém colunas CNPJ, Cidade e SUSEP depois das seguradoras e exibe pendências só para gestor', async () => {
+    window.history.replaceState(null, '', '/base-corretores');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-g',
+          nome: 'Ana Gestora',
+          email: 'ana@exemplo.test',
+          papel: 'gestor',
+        });
+      }
+      if (url.endsWith('/base-corretores/seguradoras')) {
+        return jsonResponse(SEGURADORAS);
+      }
+      if (url.includes('/base-corretores/revisao')) {
+        return jsonResponse({ abas: { match_nome: 5 }, itens: [], total: 5 });
+      }
+      if (url.includes('/base-corretores/inativacoes')) {
+        return jsonResponse([{ id: '1' }, { id: '2' }]);
+      }
+      if (url.includes('/base-corretores')) {
+        return jsonResponse({
+          itens: [ITENS_BASE[0]],
+          total: 1,
+          contagem_situacao: CONTAGEM_BASE,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole('link', { name: 'ALPHA CORRETORA DE SEGUROS LTDA' }),
+    ).toBeInTheDocument();
+
+    const cabecalhos = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim());
+    expect(cabecalhos).toEqual([
+      'Corretora',
+      ...SEGURADORAS.map((s) => s.nome),
+      'CNPJ',
+      'Cidade',
+      'SUSEP',
+    ]);
+
+    const decisoes = await screen.findByRole('region', { name: 'Esperando decisão' });
+    expect(within(decisoes).getByText('5 itens na fila de revisão')).toBeInTheDocument();
+    expect(within(decisoes).getByText('2 pedidos de inativação')).toBeInTheDocument();
+    expect(within(decisoes).getByRole('link', { name: 'Revisar a fila' })).toHaveAttribute(
+      'href',
+      '/base-corretores/revisao',
+    );
+    expect(within(decisoes).getByRole('link', { name: 'Ver pedidos' })).toHaveAttribute(
+      'href',
+      '/base-corretores/inativacoes',
+    );
+
+    const btnFiltroMovel = screen.getByRole('button', { name: /Filtrar por situação/i });
+    expect(btnFiltroMovel).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(btnFiltroMovel);
+    expect(btnFiltroMovel).toHaveAttribute('aria-expanded', 'true');
+  });
 });

@@ -171,7 +171,7 @@ export function InativacoesPage() {
                             {i.motivo_decisao ? `: ${i.motivo_decisao}` : ''}
                           </>
                         ) : isGestor ? (
-                          <div className="row-actions" style={{ gap: 8 }}>
+                          <div className="row-actions">
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"

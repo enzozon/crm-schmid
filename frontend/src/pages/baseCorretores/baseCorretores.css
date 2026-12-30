@@ -6,7 +6,7 @@
 }
 .base-nova .revisao-pre-banner { background: var(--bg-surface); }
 .base-nova .revisao-actions-cell > .btn-ghost { margin-left: 16px; }
-.base-nova .col-acoes .row-actions { gap: 16px !important; }
+.base-nova .col-acoes .row-actions { gap: 16px; }
 
 /* Pendências: lado a lado, como no Início */
 .base-nova .peca-decisoes { display: flex; flex-wrap: wrap; margin-bottom: 16px; }
@@ -18,7 +18,7 @@
 
 /* Matriz: as 8 seguradoras cabem em 1440 px; CNPJ, cidade e SUSEP descem para baixo do nome */
 .base-nova .base-matrix-table .base-col-corretora { min-width: 230px; max-width: 250px; padding-inline: 14px; }
-.base-nova .base-col-corretora::after {
+.base-nova .base-col-corretora[data-resumo]::after {
   content: attr(data-resumo);
   content: attr(data-resumo) / '';
   display: block;
