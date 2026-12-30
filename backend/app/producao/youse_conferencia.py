@@ -81,6 +81,7 @@ class MesConferido(BaseModel):
     fechado: bool
     coletado_em: datetime | None
     medidas: list[MedidaConferida]
+    previa_nao_confere: bool = False
     _coleta_id: UUID | None = PrivateAttr(default=None)
 
 
@@ -259,7 +260,12 @@ def conferencia(db: DbDep, usuario: GestorDep) -> list[MesConferido]:
     """Meses ativos contra os relatórios guardados. Calculado na hora, sem gravar."""
     meses = db.execute(
         text(
-            """SELECT m.*, v.sha256 IS NOT NULL AS vendas_guardado, v.conteudo AS vendas_conteudo,
+            """SELECT m.*, EXISTS (
+                        SELECT 1 FROM producao_youse_mensal p
+                         WHERE p.tenant_id = m.tenant_id AND p.competencia = m.competencia
+                           AND p.situacao = 'previa' AND p.coletado_em > m.coletado_em
+                      ) AS previa_nao_confere, v.sha256 IS NOT NULL AS vendas_guardado,
+                      v.conteudo AS vendas_conteudo,
                       c.sha256 IS NOT NULL AS cancelamentos_guardado,
                       c.conteudo AS cancelamentos_conteudo
                  FROM producao_youse_mensal m

@@ -107,6 +107,7 @@ class _Linha:
     # Por que não há valor das Metas, ou por que ele não pode ser comparado.
     sem_metas: str | None = "fora_das_metas"
     metas_divergem: bool = False
+    previa_nao_confere: bool = False
     antiga: bool = False  # conferência de uma coleta que já não é a atual
     posicao: UUID | None = None  # a leitura da Justos que foi conferida
     dados_de: datetime | None = None
@@ -374,6 +375,7 @@ def _youse(db: Session, usuario: UsuarioAtual, mes: date) -> tuple[list[_Linha],
             segundo_calculo=m.refeito,
             dados_de=do_mes.coletado_em,
             posicao=do_mes._coleta_id,
+            previa_nao_confere=do_mes.previa_nao_confere,
         )
         for m in do_mes.medidas
     ]
@@ -438,6 +440,8 @@ def _ler_segunda(
 ) -> tuple[ResumoSegundaFonte, list[segunda_fonte.ItemSegundaFonte]]:  # fmt: skip
     sem_prova = "sem_segunda_fonte" if seguradora == "justos" else None
     if seguradora == "youse":
+        if any(li.previa_nao_confere for li in linhas):
+            return ResumoSegundaFonte(situacao="sem_explicacao", motivo="previa_nao_confere"), []
         if any(li.motivo == "sem_segunda_fonte" for li in linhas):
             return ResumoSegundaFonte(motivo="sem_segunda_fonte"), []
     return segunda_fonte.ler(db, tenant, seguradora, mes, base=base, corte=ate, sem_prova=sem_prova)
