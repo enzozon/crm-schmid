@@ -695,33 +695,36 @@ def test_historico_ensaio_nao_grava(gravar: Any, owner_engine: Engine, arquivo: 
 
 
 def test_historico_e_depois_a_rodada_diaria(
-    gravar: Any, owner_engine: Engine, arquivo: Path
+    gravar: Any, rodada: Any, owner_engine: Engine, arquivo: Path, enviados: list[str]
 ) -> None:
+    recente = ap(A, emissao="2026-11-10")
     antigas = [
-        ap(A, emissao="2026-02-10"),
-        ap(B, emissao="2026-05-10"),
+        ap(B, emissao="2026-06-10"),
         ap(C, emissao="2026-09-10"),
+        ap("10000000000000004", emissao="2026-02-10"),
     ]
     periodos = [
-        ("2026-01-01", "2026-03-31"),
-        ("2026-04-01", "2026-07-31"),
-        ("2026-08-01", "2026-10-31"),
+        ("2026-11-01", "2026-12-01"),
+        ("2026-06-01", "2026-06-30"),
+        ("2026-07-01", "2026-10-31"),
+        ("2026-01-01", "2026-05-31"),
     ]
-    for antes, (antiga, (ini, fim)) in enumerate(zip(antigas, periodos, strict=True)):
-        lido = pacote(antiga, dia=depois(antes - 30), periodo_ini=ini, periodo_fim=fim)
+    for antes, (apolice, (ini, fim)) in enumerate(zip([recente, *antigas], periodos, strict=True)):
+        lido = pacote(apolice, dia=depois(antes - 9), periodo_ini=ini, periodo_fim=fim)
         _, saida = gravar(lido, "--historico")
         assert (saida["contagens"]["novas"], saida["contagens"]["sairam_da_lista"]) == (1, 0)
     conhecidas = ler_conhecidas(arquivo)
-    assert conhecidas.apolices.keys() == set(conhecidas.refazer) == {A, B, C}
-    nova = ap("10000000000000004")
+    assert conhecidas.apolices.keys() == set(conhecidas.refazer) == {A, B, C, antigas[-1]["numero"]}
+    nova = ap("10000000000000005")
     # o teto cortou antes de procurar as antigas: ninguém some
-    _, saida = gravar(pacote(nova, incompleta=True, dia=DIA))
+    _, saida = rodada(pacote(recente, nova, incompleta=True, dia=DIA))
     assert (saida["contagens"]["sairam_da_lista"], saida["contagens"]["fora_da_lista"]) == (0, 0)
     # na seguinte, a procura acha as três iguais: nenhuma versão repetida
-    _, saida = gravar(pacote(nova, achadas=tuple(antigas), dia=depois(1)))
+    _, saida = rodada(pacote(recente, nova, achadas=tuple(antigas), dia=depois(1)))
     contagens = saida["contagens"]
     assert (contagens["novas"], contagens["alteradas"], contagens["fora_da_lista"]) == (0, 0, 0)
-    assert (contagens["apolices"], totais(owner_engine)[1]) == (4, 4)
+    assert (contagens["apolices"], totais(owner_engine)[1]) == (5, 5)
+    assert enviados == []
 
 
 # --- corretora ---
