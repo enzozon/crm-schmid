@@ -39,3 +39,18 @@ class PaginaAuditoria(BaseModel):
     itens: list[AuditoriaItem]
     pagina: int
     tem_proxima: bool
+
+
+class AberturaPottencialItem(BaseModel):
+    id: int
+    em: datetime
+    usuario_id: UUID | None
+    usuario_nome: str | None
+    pedido_id: UUID | None
+    razao_social: str | None
+
+
+class PaginaAberturasPottencial(BaseModel):
+    itens: list[AberturaPottencialItem]
+    pagina: int
+    tem_proxima: bool

@@ -9,7 +9,9 @@ from sqlalchemy import text
 
 from app.auth.deps import DbDep, erros_de_negocio, usuario_atual
 from app.painel.schemas import (
+    AberturaPottencialItem,
     AuditoriaItem,
+    PaginaAberturasPottencial,
     PaginaAuditoria,
     PainelAcessosDia,
     PainelResumo,
@@ -21,6 +23,7 @@ router = APIRouter(dependencies=[Depends(usuario_atual)], responses={401: {}, 40
 TAMANHO_PAGINA = 50
 FUSO_AUDITORIA = ZoneInfo("America/Sao_Paulo")
 Dias = Annotated[int, Query(json_schema_extra={"enum": [7, 30]}, ge=7, le=30)]
+Pagina = Annotated[int, Query(ge=1, le=(2**31 - 1) // TAMANHO_PAGINA + 1)]
 
 
 @router.get("/painel/resumo", tags=["painel"])
@@ -65,7 +68,7 @@ def listar_auditoria(
     ate: AwareDatetime | date | None = None,
     evento: str | None = None,
     usuario_id: UUID | None = None,
-    pagina: Annotated[int, Query(ge=1, le=(2**31 - 1) // TAMANHO_PAGINA + 1)] = 1,
+    pagina: Pagina = 1,
 ) -> PaginaAuditoria:
     with erros_de_negocio():
         linhas = (
@@ -87,6 +90,36 @@ def listar_auditoria(
         )
     return PaginaAuditoria(
         itens=[AuditoriaItem.model_validate(linha) for linha in linhas[:TAMANHO_PAGINA]],
+        pagina=pagina,
+        tem_proxima=len(linhas) > TAMANHO_PAGINA,
+    )
+
+
+@router.get("/auditoria/pottencial", tags=["auditoria"])
+def listar_aberturas_pottencial(
+    db: DbDep,
+    de: AwareDatetime | date | None = None,
+    ate: AwareDatetime | date | None = None,
+    usuario_id: UUID | None = None,
+    pagina: Pagina = 1,
+) -> PaginaAberturasPottencial:
+    with erros_de_negocio():
+        linhas = (
+            db.execute(
+                text("SELECT * FROM auditoria_pottencial_listar(:de, :ate, :u, :limite, :offset)"),
+                {
+                    "de": _limite(de, time.min),
+                    "ate": _limite(ate, time.max),
+                    "u": usuario_id,
+                    "limite": TAMANHO_PAGINA + 1,
+                    "offset": (pagina - 1) * TAMANHO_PAGINA,
+                },
+            )
+            .mappings()
+            .all()
+        )
+    return PaginaAberturasPottencial(
+        itens=[AberturaPottencialItem.model_validate(linha) for linha in linhas[:TAMANHO_PAGINA]],
         pagina=pagina,
         tem_proxima=len(linhas) > TAMANHO_PAGINA,
     )

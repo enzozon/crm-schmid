@@ -26,6 +26,12 @@ Nenhuma tabela nova. Migração 0128: função `cadastro_ficha_pottencial(uuid)`
 |---|---|---|---|---|---|
 | POST | `/cadastros/pares/{id}/pottencial` | gestor, administrativo, comercial | — | `FichaPottencial` | 404; 409 `sem_aceite`, `sem_responsavel`, `cadastro_encerrado`, `divergencia_bloqueia`; 422 `campo` |
 
+Quem abriu cada ficha (#650, migração 0132): `GET /auditoria/pottencial`, só para gestor, com os
+filtros `de`, `ate`, `usuario_id` e `pagina` de `GET /auditoria` (mesmo limite de período), mais
+recente primeiro. Cada item traz `id`, `em`, `usuario_id`, `usuario_nome`, `pedido_id` e
+`razao_social`; nunca dado pessoal do sócio. A consulta não grava `abrir_pottencial`, e usuário ou
+pedido ausente deixa o campo nulo sem esconder a linha.
+
 ## Telas
 - Pedido, cartão da Pottencial: botão e uma linha de aviso (aberta, extensão ausente ou o que corrigir).
 
