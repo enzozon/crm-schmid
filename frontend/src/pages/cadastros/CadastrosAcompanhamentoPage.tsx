@@ -745,7 +745,7 @@ export function CadastrosAcompanhamentoPage() {
           {podeEditar && dashboard && (
             <Indicadores dados={dashboard} periodo={periodo} soParados={soParados} alternarParados={() => alternarParados()} />
           )}
-          {podeEditar && erroDashboard && <p role="status">Indicadores indisponíveis para este período.</p>}
+          {podeEditar && erroDashboard && <p className="cad-mensagem" role="status">Indicadores indisponíveis para este período.</p>}
           <section className="acomp-controles" aria-label="Filtros e legenda">
             <h2 className="cad-secao-titulo">Corretoras por seguradora</h2>
             <div className="acomp-filtros">
@@ -838,7 +838,7 @@ export function CadastrosAcompanhamentoPage() {
             )}
           </section>
           {carregando ? <p className="cad-mensagem" role="status">Carregando acompanhamento…</p> : erro ? (
-            <div role="alert">
+            <div className="cad-mensagem" role="alert">
               <p>Não foi possível carregar o acompanhamento.</p>
               <button type="button" className="btn btn-secondary" onClick={() => setVersao(versao + 1)}>Tentar novamente</button>
             </div>

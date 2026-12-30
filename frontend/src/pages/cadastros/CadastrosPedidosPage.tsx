@@ -159,19 +159,21 @@ export function CadastrosPedidosPage() {
         <CadastrosSubnav />
 
         <section className="cad-filtros cad-pedidos-filtros" aria-label="Busca e filtros">
-          <form className="search-wrap" onSubmit={onSubmit} role="search">
-            <label htmlFor={buscaId} className="sr-only">
+          <form className="cad-filtro cad-busca" onSubmit={onSubmit} role="search">
+            <label htmlFor={buscaId} className="cad-filtro-label">
               Buscar por CNPJ, razão social ou protocolo
             </label>
-            <span className="search-wrap-icon">{IconSearch}</span>
-            <input
-              id={buscaId}
-              type="search"
-              className="input"
-              placeholder="CNPJ, corretora ou protocolo…"
-              value={buscaInput}
-              onChange={(e) => setBuscaInput(e.target.value)}
-            />
+            <div className="search-wrap">
+              <span className="search-wrap-icon">{IconSearch}</span>
+              <input
+                id={buscaId}
+                type="search"
+                className="input"
+                placeholder="CNPJ, corretora ou protocolo…"
+                value={buscaInput}
+                onChange={(e) => setBuscaInput(e.target.value)}
+              />
+            </div>
           </form>
 
           <div className="cad-filtro">

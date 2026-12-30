@@ -24,8 +24,14 @@
   padding: 16px;
 }
 
-.cad-pedidos-filtros .search-wrap {
+.cad-pedidos-filtros .cad-busca {
   flex: 1 1 245px;
+  min-width: 0;
+}
+
+/* dentro da coluna com rótulo, o flex-basis global de 260px viraria altura */
+.cad-pedidos-filtros .search-wrap {
+  flex: none;
   min-width: 0;
 }
 
@@ -128,7 +134,7 @@
     padding: 12px;
   }
 
-  .cad-pedidos-filtros .search-wrap {
+  .cad-pedidos-filtros .cad-busca {
     grid-column: 1 / -1;
   }
 
@@ -194,9 +200,23 @@
     gap: 8px;
   }
 
+  /* o botão fica dentro do cartão da fila */
+  .cad-decisoes {
+    overflow: hidden;
+    border: 1px solid var(--border-hairline);
+    border-radius: 20px;
+    background: var(--bg-surface);
+  }
+
+  .cad-decisoes .peca-decisoes {
+    border: 0;
+    border-radius: 0;
+  }
+
   .cad-decisoes > .btn {
     position: static;
-    margin-block-start: 8px;
+    width: calc(100% - 36px);
+    margin: 0 18px 16px;
   }
 
   .cad-decisoes .peca-decisoes-topo {
@@ -247,5 +267,48 @@
 
   .cad-proposta .acomp-dias {
     min-height: 44px;
+  }
+}
+
+/* computador: compacta o topo para a matriz aparecer sem rolar */
+@media (min-width: 821px) {
+  .acomp-pagina.cad-proposta {
+    gap: 10px;
+  }
+
+  .cad-decisoes .peca-decisao-dentro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 16px;
+    padding-block: 10px;
+  }
+
+  .cad-decisoes .peca-decisao-dentro > :is(h3, p) {
+    grid-column: 1;
+  }
+
+  .cad-decisoes .peca-acoes {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+
+  .cad-indicadores {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .cad-recolhivel[open] {
+    grid-column: 1 / -1;
+  }
+
+  .cad-proposta .acomp-controles {
+    padding-block: 10px;
+    gap: 8px;
+  }
+
+  .acomp-controles > .cad-secao-titulo {
+    padding-bottom: 0;
   }
 }
