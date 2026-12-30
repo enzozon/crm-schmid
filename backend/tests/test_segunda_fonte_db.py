@@ -10,7 +10,13 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.producao.segunda_fonte import ItemSegundaFonte, Situacao, gravar
+from app.producao.segunda_fonte import (
+    ItemSegundaFonte,
+    Situacao,
+    TipoItem,
+    _cobre_periodo,
+    gravar,
+)
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
 from tests.test_metas_c1 import Time, time_a, time_b  # noqa: F401
@@ -171,6 +177,27 @@ def test_estado_nas_duas_rotas(
         json={"mes": str(NOV), "seguradora": "youse", "versao": youse["versao"]},
     )
     assert marca.status_code == (409 if estado == "nao_bate" else 200), marca.text
+
+
+@pytest.mark.parametrize(
+    ("seguradora", "nivel", "medidas"),
+    [
+        ("bradesco", "corretora", ["producao", "itens"]),
+        ("justos", "apolice", ["liquida", "emissoes"]),
+    ],
+)
+def test_cobertura_exige_totais_e_o_nivel_da_seguradora(
+    seguradora: str, nivel: TipoItem, medidas: list[str]
+) -> None:
+    def item(tipo: TipoItem, medida: str) -> ItemSegundaFonte:
+        return ItemSegundaFonte(item_tipo=tipo, item="x", medida=medida, situacao="confere")
+
+    totais = [item("mes", m) for m in medidas]
+    detalhe = item(nivel, medidas[0])
+    assert _cobre_periodo(seguradora, NOV, CORTE, [*totais, detalhe])
+    assert not _cobre_periodo(seguradora, NOV, CORTE, totais)
+    assert not _cobre_periodo(seguradora, NOV, CORTE, [*totais, item("dia", medidas[0])])
+    assert not _cobre_periodo(seguradora, NOV, CORTE, [totais[0], detalhe])
 
 
 def test_rls_e_troca_atomica(
