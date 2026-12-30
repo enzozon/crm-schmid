@@ -69,6 +69,14 @@ export type SalvarVinculoResponse = Schemas['SalvarVinculoResponse'];
 export type ReprocessarResponse = Schemas['ReprocessarResponse'];
 export type NaoVinculadoItem = Schemas['NaoVinculadoItem'];
 export type RamoInternoItem = Schemas['RamoInternoItem'];
+export type FontesBradesco = Schemas['FontesBradesco'];
+export type MesFontesBradesco = Schemas['MesFontesBradesco'];
+export type ConsultaFonteBradesco = Schemas['ConsultaFonteBradesco'];
+export type MapaFonteBradesco = Schemas['MapaFonteBradesco'];
+export type PremioAceitoFonteBradesco = Schemas['PremioAceitoFonteBradesco'];
+export type CorretoraFontesBradesco = Schemas['CorretoraFontesBradesco'];
+export type SituacaoConsultaBradesco = ConsultaFonteBradesco['situacao'];
+export type MotivoSemDiferencaBradesco = NonNullable<FontesBradesco['sem_diferenca_mapa']>;
 
 export type FiltrosProducaoComuns = NonNullable<
   operations['visao_producao_visao_geral_get']['parameters']['query']
@@ -471,4 +479,16 @@ export async function salvarRamosInternos(itens: RamoInternoItem[]): Promise<Ram
     body: itens,
   });
   return (await res.json()) as RamoInternoItem[];
+}
+
+export async function getFontesBradesco(
+  mes?: string,
+  signal?: AbortSignal,
+): Promise<FontesBradesco> {
+  const qs = mes ? `?mes=${encodeURIComponent(mes)}` : '';
+  const res = await producaoFetch(`/producao/bradesco/fontes${qs}`, {
+    method: 'GET',
+    signal,
+  });
+  return (await res.json()) as FontesBradesco;
 }

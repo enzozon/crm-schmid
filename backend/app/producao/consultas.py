@@ -114,11 +114,20 @@ def corretor(db: Session, id: UUID) -> Row:
     return encontrados[0]
 
 
-def referencias(db: Session) -> s.ReferenciasProducao:
+def corte_mais_recente(
+    mapa: list[s.ReferenciaItem], bi: list[s.ReferenciaItem]
+) -> s.ReferenciaItem | None:
+    # No mesmo dia vale o Mapa, que vem primeiro.
+    return max([*mapa, *bi], key=lambda r: r.referencia, default=None)
+
+
+def referencias(db: Session, seguradora: str | None = None) -> s.ReferenciasProducao:
     ativos = linhas(
         db,
         "SELECT referencia, fonte, importado_em FROM importacoes_producao_ativas"
+        " WHERE (CAST(:seguradora AS text) IS NULL OR seguradora = :seguradora)"
         " ORDER BY referencia DESC",
+        seguradora=seguradora,
     )
     mapa = [s.ReferenciaItem.model_validate(r) for r in ativos if r["fonte"] == "mapa_pdf"]
     bi = [s.ReferenciaItem.model_validate(r) for r in ativos if r["fonte"] == "bi_xlsx"]
@@ -127,8 +136,7 @@ def referencias(db: Session) -> s.ReferenciasProducao:
         for r in ativos
         if r["fonte"] == "premio_aceito_xls"
     ]
-    # O corte mais novo entre as duas fontes; no mesmo dia vale o Mapa, que vem primeiro.
-    atual = max([*mapa, *bi], key=lambda r: r.referencia, default=None)
+    atual = corte_mais_recente(mapa, bi)
     return s.ReferenciasProducao(mapa=mapa, bi=bi, premio=premio, atual=atual)
 
 
@@ -191,6 +199,7 @@ WITH ocorrencias AS (
       JOIN importacoes_producao_ativas i
         ON (i.tenant_id, i.id) = (c.tenant_id, c.importacao_id)
      WHERE i.fonte IN ('mapa_pdf', 'bi_xlsx') AND i.referencia = :ref
+       AND (CAST(:seguradora AS text) IS NULL OR i.seguradora = :seguradora)
 ), ambiguas AS (
     SELECT importacao_id, chave_origem
       FROM ocorrencias
@@ -236,8 +245,10 @@ SELECT v.*, coalesce(c.nome, v.nome_origem) AS nome, c.documento
 """
 
 
-def pel(db: Session, ref: date | None, periodo: s.PeriodoProducao) -> list[Row]:
-    return linhas(db, _PEL, ref=ref, periodo=periodo)
+def pel(
+    db: Session, ref: date | None, periodo: s.PeriodoProducao, seguradora: str | None = None
+) -> list[Row]:
+    return linhas(db, _PEL, ref=ref, periodo=periodo, seguradora=seguradora)
 
 
 def pel_bi(db: Session, ref: date, periodo: s.PeriodoProducao) -> list[Row]:
@@ -305,6 +316,7 @@ def grupo(
     periodo: s.PeriodoProducao,
     produto: s.ProdutoProducao | None,
     somente_bi: bool = False,
+    seguradora: str | None = None,
 ) -> Row | None:
     """Total publicado do grupo; por métrica, Mapa antes de BI (spec 007)."""
     if ref is None:
@@ -317,6 +329,7 @@ def grupo(
           JOIN importacoes_producao i ON (i.tenant_id, i.id) = (g.tenant_id, g.importacao_id)
          WHERE i.situacao = 'ativo' AND i.referencia = :ref AND g.periodo = :periodo
            AND g.produto = :prod AND i.fonte IN ('mapa_pdf', 'bi_xlsx')
+           AND (CAST(:seguradora AS text) IS NULL OR i.seguradora = :seguradora)
            AND (NOT :somente_bi OR i.fonte = 'bi_xlsx')
          ORDER BY (i.fonte = 'mapa_pdf') DESC
         """,
@@ -324,6 +337,7 @@ def grupo(
         periodo=periodo,
         prod=produto or "total",
         somente_bi=somente_bi,
+        seguradora=seguradora,
     )
     if not rows:
         return None

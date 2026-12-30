@@ -6,6 +6,7 @@ import { formatarData } from '../../utils/documentos';
 import { SubnavLinks } from '../SubnavLinks';
 import {
   IconBarChart,
+  IconCompare,
   IconHistory,
   IconLink,
   IconSettings,
@@ -29,6 +30,7 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
   const { location } = useRouter();
   const canImport = podeImportarProducao(user?.papel);
   const canManageRamos = podeGerenciarRamosInternos(user?.papel);
+  const isGestor = user?.papel === 'gestor';
 
   const path = location.pathname;
   const justos = /^\/producao\/justos(?:\/(analise|configurar|corretoras))?\/?$/.exec(path)
@@ -129,6 +131,8 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
   }
 
   const isVisao = path === '/producao/bradesco' || path === '/producao/bradesco/';
+  const isFontes =
+    path === '/producao/bradesco/fontes' || path === '/producao/bradesco/fontes/';
   const isCorretoras =
     path === '/producao/bradesco/corretoras' ||
     path === '/producao/bradesco/corretoras/' ||
@@ -183,6 +187,16 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
             {IconBarChart}
             <span>Visão geral</span>
           </Link>
+          {isGestor ? (
+            <Link
+              to="/producao/bradesco/fontes"
+              className="producao-subnav-link"
+              aria-current={isFontes ? 'page' : undefined}
+            >
+              {IconCompare}
+              <span>Fontes</span>
+            </Link>
+          ) : null}
           <Link
             to="/producao/bradesco/corretoras"
             className="producao-subnav-link"

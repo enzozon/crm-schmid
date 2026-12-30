@@ -1,7 +1,7 @@
 """API de produção, com a identidade e as permissões da sessão do CRM."""
 
 import csv
-from datetime import date
+from datetime import date, timedelta
 from io import StringIO
 from typing import Annotated, Any
 from uuid import UUID
@@ -13,6 +13,7 @@ from app.auth.deps import DbDep, UsuarioAtual, exige_papel
 from app.exportacoes import auditar_exportacao
 from app.ezze.rotas import router as ezze_router
 from app.mapfre_producao.rotas import router as mapfre_router
+from app.producao import bradesco_fontes as bf
 from app.producao import consultas as q
 from app.producao import indicadores as i
 from app.producao import schemas as s
@@ -25,6 +26,7 @@ from app.producao.importacoes import router as importacoes_router
 from app.producao.regioes.calculo import FiltrosRegioes, calcular_regioes
 from app.producao.regioes.mapa import abrir
 from app.producao.regioes.planilha import planilha_regioes
+from app.producao.youse import GestorDep
 from app.producao.youse import router as youse_router
 from app.producao.youse_conferencia import router as youse_conferencia_router
 from app.settings import get_settings
@@ -71,6 +73,22 @@ class FiltrosComparativo(BaseModel):
 
 def escopo(usuario: UsuarioAtual) -> s.EscopoProducao:
     return "carteira" if usuario.papel == "comercial" else "grupo"
+
+
+@router.get("/bradesco/fontes")
+def fontes_bradesco(
+    db: DbDep,
+    usuario: GestorDep,
+    mes: Annotated[str | None, Query(pattern=r"^[0-9]{4}-[0-9]{2}-01$")] = None,
+) -> s.FontesBradesco:
+    atual = bf.hoje().replace(day=1)
+    try:
+        pedido = date.fromisoformat(mes) if mes else (atual - timedelta(days=1)).replace(day=1)
+    except ValueError:
+        raise HTTPException(422, detail="Mês inválido") from None
+    if pedido > atual:
+        raise HTTPException(422, detail="Mês futuro")
+    return bf.fontes(db, pedido)
 
 
 @router.get("/referencias")
