@@ -367,7 +367,8 @@ def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
         for r in db.execute(
             text(f"""
             SELECT DISTINCT ON (m.competencia) m.competencia, m.periodo_fim, m.fechado,
-                   m.regras_falhas, c.assessoria, {", ".join(f"m.{c}" for c in CARDS)}
+                   m.regras_falhas, c.assessoria, m.vendas_sha256, m.cancelamentos_sha256,
+                   {", ".join(f"m.{c}" for c in CARDS)}
               FROM producao_youse_mensal m
               JOIN producao_youse_coletas c ON (c.tenant_id, c.id) = (m.tenant_id, m.coleta_id)
              WHERE m.tenant_id = :t AND m.situacao IN ('ativo', 'previa')
@@ -383,6 +384,8 @@ def _sem_novidade(db: Session, tenant: UUID, lote: LoteYouse) -> bool:
             "fechado": m.fechado,
             "regras_falhas": _regras_mes(m, do_arquivo),
             "assessoria": lote.assessoria,
+            "vendas_sha256": m.csv_vendas_sha256,
+            "cancelamentos_sha256": m.csv_cancelamentos_sha256,
             **m.cards(),
         }
         for m in lote.meses

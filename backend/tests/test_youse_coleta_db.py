@@ -15,6 +15,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 from fcntl import LOCK_EX, LOCK_NB, flock
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -234,13 +235,16 @@ def test_mes_que_nao_confere_vira_previa_e_nao_se_repete(
     assert [s for _, s in situacoes(owner_engine)] == ["substituido", "previa", "ativo"]
 
 
-@pytest.mark.parametrize("mudar", ["valor", "fechado", "assessoria"])
+@pytest.mark.parametrize("mudar", ["valor", "fechado", "assessoria", "csv"])
 def test_qualquer_diferenca_e_novidade(
     rodar: Any, coletor: Coletor, owner_engine: Engine, time_a: Time, mudar: str
 ) -> None:
     linha, vendas = mes(NOV)
     parcial = linha.model_copy(update={"fechado": False})
+    vendas_alteradas = vendas.replace(b"9000000000001", b"9000000000002")
+    so_csv = parcial.model_copy(update={"csv_vendas_sha256": sha256(vendas_alteradas).hexdigest()})
     segundo = {
+        "csv": pacote((so_csv, vendas_alteradas), idade=30),
         "valor": pacote(mes(NOV, 1100), idade=30),
         "fechado": pacote((linha, vendas), idade=30),
         "assessoria": pacote((parcial, vendas), idade=30, assessoria="OUTRA FICTICIA"),
@@ -352,6 +356,7 @@ def test_sigterm_no_gravador_encerra_o_coletor(
     coletor.responde(pacote(mes(NOV)), dorme=30)
     codigo = f"""
 import sys
+from hashlib import sha256
 from pathlib import Path
 from app import cli
 from app.cadastros import listas
@@ -384,6 +389,7 @@ def test_segundo_sinal_nao_solta_a_trava_com_o_coletor_vivo(
     coletor.responde(pacote(mes(NOV)), dorme=30, teimoso=True)
     codigo = f"""
 import sys
+from hashlib import sha256
 from pathlib import Path
 from app import cli
 from app.cadastros import listas

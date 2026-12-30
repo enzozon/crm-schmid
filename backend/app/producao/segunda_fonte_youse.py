@@ -9,6 +9,7 @@ import io
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
@@ -33,7 +34,26 @@ _CENTAVO = Decimal("0.01")
 _INTEIRO = re.compile(r"\d+")
 
 IndicadoresDia = Mapping[str, Decimal | int | str]
-_PorDia = dict[date, list[yc.Linha]]
+_CSV_ALTERADO = "csv_dia_alterado"
+
+
+@dataclass
+class _LinhasDia:
+    linhas: list[yc.Linha] = field(default_factory=list)
+    campos: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+_PorDia = dict[date, _LinhasDia]
+_Csvs = tuple[_PorDia | yc.SemProva, _PorDia | yc.SemProva]
+
+
+@dataclass
+class _DiaGuardado:
+    indicadores: dict[str, Decimal | int] = field(default_factory=dict)
+    situacoes: set[Situacao] = field(default_factory=set)
+    bases: set[str] = field(default_factory=set)
+    csv_alterado: bool = False
+
 
 _SITUACOES: dict[yc.SituacaoConferencia, Situacao] = {
     "confere": "confere",
@@ -91,7 +111,9 @@ def _normalizar_dia(valores: IndicadoresDia) -> dict[str, Decimal | int]:
     return saida
 
 
-def _mes_ativo(db: Session, tenant: UUID, mes: date) -> dict[str, Any] | None:
+def _mes_guardado(
+    db: Session, tenant: UUID, mes: date, base: str | None = None
+) -> dict[str, Any] | None:
     row = (
         db.execute(
             text(
@@ -104,9 +126,11 @@ def _mes_ativo(db: Session, tenant: UUID, mes: date) -> dict[str, Any] | None:
                             = (m.tenant_id, m.coleta_id, m.vendas_sha256)
                      LEFT JOIN producao_youse_relatorios c ON (c.tenant_id, c.coleta_id, c.sha256)
                             = (m.tenant_id, m.coleta_id, m.cancelamentos_sha256)
-                    WHERE m.tenant_id = :t AND m.situacao = 'ativo' AND m.competencia = :m"""
+                    WHERE m.tenant_id = :t AND m.competencia = :m
+                      AND CASE WHEN CAST(:base AS uuid) IS NULL THEN m.situacao = 'ativo'
+                               ELSE m.coleta_id = CAST(:base AS uuid) END"""
             ),
-            {"t": tenant, "m": mes},
+            {"t": tenant, "m": mes, "base": base},
         )
         .mappings()
         .first()
@@ -139,9 +163,9 @@ def _ler_por_dia(
                 raise ValueError
             vistos.add(apolice)
             valores = tuple(yc._reais(linha[c]) for c in colunas)
-            por_dia.setdefault(dia, []).append(
-                yc.Linha(apolice, linha.get(yc.TIPO, "").strip(), valores)
-            )
+            diario = por_dia.setdefault(dia, _LinhasDia())
+            diario.linhas.append(yc.Linha(apolice, linha.get(yc.TIPO, "").strip(), valores))
+            diario.campos[apolice] = {nome: valor.strip() for nome, valor in linha.items()}
     except (ValueError, KeyError, csv.Error):
         raise yc.SemProva("relatorio_ilegivel") from None
     return por_dia
@@ -187,13 +211,13 @@ def _conferir_dia(
             vendas.motivo,
         )
     else:
-        vendas_dia = vendas.get(dia, [])
+        vendas_dia = vendas.get(dia, _LinhasDia()).linhas
         novas = [v for v in vendas_dia if v.tipo == "Venda nova"]
         podem_sair: list[yc.Linha] | yc.SemProva
         if isinstance(canc, yc.SemProva):
             podem_sair = canc
         else:
-            apolices = {c.apolice for c in canc.get(dia, [])}
+            apolices = {c.apolice for c in canc.get(dia, _LinhasDia()).linhas}
             podem_sair = [v for v in novas if v.apolice in apolices]
         medidas += yc._comparar(
             indicadores, "vendas_realizadas", list(yc.VENDAS), novas, podem_sair
@@ -207,7 +231,7 @@ def _conferir_dia(
             canc.motivo,
         )
     else:
-        canc_dia = canc.get(dia, [])
+        canc_dia = canc.get(dia, _LinhasDia()).linhas
         medidas += yc._comparar(
             indicadores, "cancelamentos_qtd", list(yc.CANCELAMENTOS), canc_dia, canc_dia
         )
@@ -228,87 +252,79 @@ def _para_item(
     )
 
 
-def _dias_guardados_mes(
-    db: Session, tenant: UUID, mes: date
-) -> tuple[set[str], dict[date, dict[str, Decimal | int]]]:
-    """Bases vistas e indicadores diários completos já gravados para `mes`."""
+def _dias_guardados(db: Session, tenant: UUID, mes: date) -> dict[date, _DiaGuardado]:
     rows = db.execute(
         text(
-            "SELECT item, medida, valor_crm, situacao, base FROM conferencia_segunda_fonte"
+            "SELECT item, medida, valor_crm, situacao, base, motivo"
+            " FROM conferencia_segunda_fonte"
             " WHERE tenant_id = :t AND seguradora = 'youse' AND mes = :m AND item_tipo = 'dia'"
         ),
         {"t": tenant, "m": mes},
     ).all()
-    bases = {r.base for r in rows}
-    por_dia: dict[date, dict[str, Decimal | int]] = {}
+    por_dia: dict[date, _DiaGuardado] = {}
     for row in rows:
         if row.valor_crm is None or row.medida not in MEDIDAS:
             continue
-        dia = date.fromisoformat(row.item)
-        por_dia.setdefault(dia, {})[row.medida] = _valor_do_banco(row.medida, int(row.valor_crm))
-    completos = {dia: vals for dia, vals in por_dia.items() if MEDIDAS <= set(vals)}
-    return bases, completos
+        dia = por_dia.setdefault(date.fromisoformat(row.item), _DiaGuardado())
+        dia.indicadores[row.medida] = _valor_do_banco(row.medida, row.valor_crm)
+        dia.situacoes.add(row.situacao)
+        dia.bases.add(row.base)
+        dia.csv_alterado |= row.motivo == _CSV_ALTERADO
+    return {dia: dados for dia, dados in por_dia.items() if MEDIDAS <= dados.indicadores.keys()}
 
 
-def _dias_guardados(db: Session, tenant: UUID, mes: date) -> dict[date, dict[str, Decimal | int]]:
-    """Recupera os indicadores diários completos já gravados em `conferencia_segunda_fonte`."""
-    return _dias_guardados_mes(db, tenant, mes)[1]
+def _dias_alterados(
+    db: Session,
+    tenant: UUID,
+    mes: date,
+    mes_row: Mapping[str, Any],
+    guardados: Mapping[date, _DiaGuardado],
+    atuais: _Csvs | None = None,
+) -> set[date]:
+    base_atual = str(mes_row["coleta_id"])
+    anteriores: dict[str, _Csvs | None] = {}
+    alterados: set[date] = set()
+    for dia, dados in guardados.items():
+        if dados.csv_alterado:
+            alterados.add(dia)
+            continue
+        for base in dados.bases - {base_atual}:
+            if base not in anteriores:
+                anterior = _mes_guardado(db, tenant, mes, base)
+                anteriores[base] = _carregar_csvs(anterior) if anterior else None
+            csvs = anteriores[base]
+            if atuais is None:
+                atuais = _carregar_csvs(mes_row)
+            if csvs is None or any(
+                isinstance(antes, yc.SemProva)
+                or isinstance(agora, yc.SemProva)
+                or antes.get(dia, _LinhasDia()).campos != agora.get(dia, _LinhasDia()).campos
+                for antes, agora in zip(csvs, atuais, strict=True)
+            ):
+                alterados.add(dia)
+                break
+    return alterados
 
 
 def dias_faltantes(db: Session, tenant: UUID, limite_por_mes: Mapping[date, date]) -> list[date]:
-    """Dias que precisam de leitura no portal, ontem primeiro e divergentes por último.
-
-    Dia já conferido (`confere` ou `explicada`) nas 7 medidas e que não mudou nos CSVs da coleta
-    ativa não entra na lista.
-    """
+    """Dias alterados ou sem leitura, seguidos dos divergentes."""
+    alterados: list[date] = []
     faltantes: list[date] = []
     divergentes: list[date] = []
     for mes, ate in sorted(limite_por_mes.items(), reverse=True):
-        mes_row = _mes_ativo(db, tenant, mes)
-        if mes_row is None:
-            faltantes.extend(mes.replace(day=d) for d in range(ate.day, 0, -1))
-            continue
-        rows = db.execute(
-            text(
-                "SELECT item, medida, situacao, base FROM conferencia_segunda_fonte"
-                " WHERE tenant_id = :t AND seguradora = 'youse' AND mes = :m"
-                " AND item_tipo = 'dia'"
-            ),
-            {"t": tenant, "m": mes},
-        ).all()
-        base_atual = str(mes_row["coleta_id"])
-        if rows and {r.base for r in rows} == {base_atual}:
-            por_dia: dict[str, list[Any]] = {}
-            for r in rows:
-                por_dia.setdefault(r.item, []).append(r)
-            for d_num in range(ate.day, 0, -1):
-                dia = mes.replace(day=d_num)
-                regs = por_dia.get(dia.isoformat(), [])
-                if not MEDIDAS <= {r.medida for r in regs}:
-                    faltantes.append(dia)
-                elif all(r.situacao in ("confere", "explicada") for r in regs):
-                    continue
-                elif any(r.situacao == "sem_prova" for r in regs):
-                    faltantes.append(dia)
-                else:
-                    divergentes.append(dia)
-            continue
-
-        _, guardados = _dias_guardados_mes(db, tenant, mes)
-        vendas_dia, canc_dia = _carregar_csvs(mes_row)
+        mes_row = _mes_guardado(db, tenant, mes)
+        guardados = _dias_guardados(db, tenant, mes) if mes_row else {}
+        mudaram = _dias_alterados(db, tenant, mes, mes_row, guardados) if mes_row else set()
         for d_num in range(ate.day, 0, -1):
             dia = mes.replace(day=d_num)
-            if dia not in guardados:
+            dados = guardados.get(dia)
+            if dia in mudaram:
+                alterados.append(dia)
+            elif dados is None or "sem_prova" in dados.situacoes:
                 faltantes.append(dia)
-                continue
-            medidas = _conferir_dia(guardados[dia], dia, vendas_dia, canc_dia)
-            if all(m.situacao in ("confere", "parcial") for m in medidas):
-                continue
-            if any(m.situacao == "sem_prova" for m in medidas):
-                faltantes.append(dia)
-            else:
+            elif "sem_explicacao" in dados.situacoes:
                 divergentes.append(dia)
-    return faltantes + divergentes
+    return alterados + faltantes + divergentes
 
 
 def gravar_dias(
@@ -330,7 +346,7 @@ def gravar_dias(
     instante = lida_em or datetime.now(UTC)
 
     for mes in competencias:
-        mes_row = _mes_ativo(db, tenant, mes)
+        mes_row = _mes_guardado(db, tenant, mes)
         if mes_row is None:
             if mes in por_mes and not ignorar_mes_inativo:
                 raise ValueError(f"mes_sem_coleta_ativa:{mes:%Y-%m}")
@@ -342,15 +358,30 @@ def gravar_dias(
                 raise ValueError(f"dia_fora_do_corte:{dia.isoformat()}")
             del novos[dia]  # na coleta: prévia mais nova trouxe dia além do ativo
 
-        combinados = {**_dias_guardados(db, tenant, mes), **novos}
-        vendas_dia, canc_dia = _carregar_csvs(mes_row)
+        guardados = _dias_guardados(db, tenant, mes)
+        csvs = _carregar_csvs(mes_row)
+        alterados = _dias_alterados(db, tenant, mes, mes_row, guardados, csvs) - novos.keys()
+        combinados = {**{d: dados.indicadores for d, dados in guardados.items()}, **novos}
         itens = [
             _para_item("mes", mes.isoformat(), m)
             for m in yc.conferir_mes(mes_row)
             if m.medida in MEDIDAS
         ]
         for dia in sorted(combinados):
-            for m in _conferir_dia(combinados[dia], dia, vendas_dia, canc_dia):
+            if dia in alterados:
+                itens.extend(
+                    ItemSegundaFonte(
+                        item_tipo="dia",
+                        item=dia.isoformat(),
+                        medida=medida,
+                        valor_crm=_inteiro(medida, Decimal(valor)),
+                        situacao="sem_prova",
+                        motivo=_CSV_ALTERADO,
+                    )
+                    for medida, valor in combinados[dia].items()
+                )
+                continue
+            for m in _conferir_dia(combinados[dia], dia, *csvs):
                 itens.append(_para_item("dia", dia.isoformat(), m))
 
         segunda_fonte.gravar(

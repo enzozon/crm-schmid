@@ -269,35 +269,29 @@ def test_preserva_dias_ja_lidos_e_reavalia_em_nova_coleta(
     detalhe = time_a.cliente("gestor").get(f"/producao/conferencia/youse?mes={NOV}").json()
     assert detalhe["estado"] == "bate"
 
-    # Nova coleta muda o dia 20 no CSV: dia 3 segue confere, dia 20 vira sem_explicacao.
+    # A coleta muda apenas a apólice do dia 3. Os totais ainda batem.
     _postar_mes(
         time_a,
-        (
-            _venda("900001", "03/11/2026", "Venda nova", Decimal("1000.00")),
-            _venda("900002", "20/11/2026", "Venda nova", Decimal("500.00")),
-        ),
-        vendas_novas=Decimal("150.00"),
-        premio_emitido=Decimal("1500.00"),
-        premio_liquido=Decimal("1350.00"),
-        vendas_realizadas=2,
+        (_venda("900002", "03/11/2026", "Venda nova", Decimal("1000.00")),),
         idade=30,
     )
+    dia = NOV.replace(day=3)
+    limite = {NOV: NOV.replace(day=30)}
     with Session(owner_engine) as db, db.begin():
-        sfy.gravar_dias(db, time_a.tenant, {}, meses_sem_dias=[NOV])
-
-    with owner_engine.connect() as conn:
-        diferentes = (
-            conn.execute(
-                text(
-                    "SELECT DISTINCT item FROM conferencia_segunda_fonte"
-                    " WHERE tenant_id = :t AND seguradora = 'youse' AND situacao = 'sem_explicacao'"
-                ),
-                {"t": time_a.tenant},
-            )
-            .scalars()
-            .all()
-        )
-    assert diferentes == ["2026-11-20"]
+        assert sfy.dias_faltantes(db, time_a.tenant, limite) == [dia]
+        for _ in range(2):
+            sfy.gravar_dias(db, time_a.tenant, {}, meses_sem_dias=[NOV])
+            assert sfy.dias_faltantes(db, time_a.tenant, limite) == [dia]
+        diferentes = db.execute(
+            text(
+                "SELECT DISTINCT item, situacao, motivo FROM conferencia_segunda_fonte"
+                " WHERE tenant_id = :t AND seguradora = 'youse' AND situacao <> 'confere'"
+            ),
+            {"t": time_a.tenant},
+        ).all()
+        assert diferentes == [(dia.isoformat(), "sem_prova", "csv_dia_alterado")]
+        sfy.gravar_dias(db, time_a.tenant, {dia: parte2[dia]})
+        assert sfy.dias_faltantes(db, time_a.tenant, limite) == []
 
 
 def test_gravar_arquivo_json_ignora_sem_segunda_fonte_e_repete_igual(
