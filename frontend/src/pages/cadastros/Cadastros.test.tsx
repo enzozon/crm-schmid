@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
@@ -2345,5 +2346,83 @@ describe('Cadastros — descarte da marca "já cadastrado" (#550)', () => {
     });
     const painel = await screen.findByLabelText('Robô Bradesco');
     expect(await within(painel).findByText(texto)).toBeInTheDocument();
+  });
+});
+
+describe('Cadastros — ajustes da tela aprovada (#127)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const regras = (consulta: string) => readFileSync('src/pages/cadastros/proposta.css', 'utf8').split('@media ').filter((bloco) => bloco.startsWith(consulta)).join('');
+
+  it('mostra o rótulo da busca de pedidos', async () => {
+    mockApi({ papel: 'gestor' });
+    window.history.replaceState(null, '', '/cadastros/pedidos');
+    render(<App />);
+    const rotulo = await screen.findByText('Buscar por CNPJ, razão social ou protocolo', { selector: 'label' });
+    expect(rotulo).not.toHaveClass('sr-only');
+    expect(screen.getByRole('searchbox', { name: 'Buscar por CNPJ, razão social ou protocolo' })).toBeInTheDocument();
+  });
+
+  it('o campo de busca não herda a altura do flex-basis global', () => {
+    expect(readFileSync('src/pages/cadastros/proposta.css', 'utf8'))
+      .toMatch(/\.cad-pedidos-filtros \.search-wrap \{\s*flex: none/);
+  });
+
+  it('avisa a falha do acompanhamento e dos indicadores em cartão', async () => {
+    mockApi({ papel: 'gestor' });
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: RequestInfo | URL, init?: RequestInit) => (
+      /\/cadastros\/(acompanhamento|dashboard)/.test(String(url))
+        ? Promise.resolve(new Response('{}', { status: 500 }))
+        : original(url, init))));
+    window.history.replaceState(null, '', '/cadastros');
+    render(<App />);
+    expect((await screen.findByText('Indicadores indisponíveis para este período.'))).toHaveClass('cad-mensagem');
+    expect((await screen.findByText('Não foi possível carregar o acompanhamento.')).parentElement).toHaveClass('cad-mensagem');
+  });
+
+  it('no celular, o cartão da fila envolve o botão "Filtrar na matriz"', () => {
+    const celular = regras('(max-width: 820px)');
+    expect(celular).toMatch(/\.cad-decisoes \{[^}]*border: 1px solid/);
+    expect(celular).toMatch(/\.cad-decisoes \.peca-decisoes \{[^}]*border: 0/);
+  });
+
+  it('no computador, o topo é compacto para a matriz subir', () => {
+    const computador = regras('(min-width: 821px)');
+    expect(computador).toMatch(/\.cad-indicadores \{[^}]*grid-template-columns: auto/);
+    expect(computador).toMatch(/\.cad-decisoes \.peca-decisao-dentro \{[^}]*display: grid/);
+  });
+
+  it('não exibe estado vazio quando a lista de pedidos falha', async () => {
+    mockApi({ papel: 'gestor' });
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: RequestInfo | URL, init?: RequestInit) => (
+      String(url).includes('/cadastros/pares?') ? Promise.resolve(new Response('{}', { status: 500 })) : original(url, init))));
+    window.history.replaceState(null, '', '/cadastros/pedidos');
+    render(<App />);
+    expect(await screen.findByText('Não foi possível carregar os pedidos.')).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum pedido encontrado')).not.toBeInTheDocument();
+  });
+
+  it('indicadores do período começam recolhidos e comercial não vê decisões nem indicadores', async () => {
+    const spy = mockApi({ papel: 'comercial', jaCadastrados: [{ par_id: PAR_ANALISE, pedido_id: PEDIDO_ID, protocolo: 'CAD-1', razao_social: 'Corretora Fictícia', cnpj: '11444777000161', seguradora: 'excelsior', status: 'pronto_para_envio', origem_sinal: 'robo', detectado_em: '2026-12-21T12:00:00Z' }] });
+    window.history.replaceState(null, '', '/cadastros');
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('table', { name: 'Matriz por corretora e seguradora' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pares já cadastrados para decisão' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Indicadores do dashboard de cadastro' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Comercial')).not.toBeInTheDocument();
+    expect(spy.mock.calls.some(([u]) => String(u).includes('/cadastros/dashboard'))).toBe(false);
+    unmount();
+    vi.restoreAllMocks();
+    mockApi({ papel: 'gestor' });
+    render(<App />);
+    const resumo = await screen.findByText(/Indicadores do período/);
+    expect(resumo.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(resumo);
+    expect(resumo.closest('details')).toHaveAttribute('open');
   });
 });

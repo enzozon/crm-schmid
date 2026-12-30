@@ -1,0 +1,314 @@
+.cad-proposta {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.cad-proposta .page-header,
+.cad-proposta .producao-subnav {
+  margin-bottom: 0;
+}
+
+.cad-proposta .producao-subnav {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.cad-proposta .cad-pedidos-filtros,
+.cad-proposta .cad-mensagem {
+  margin: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+
+.cad-pedidos-filtros .cad-busca {
+  flex: 1 1 245px;
+  min-width: 0;
+}
+
+/* dentro da coluna com rótulo, o flex-basis global de 260px viraria altura */
+.cad-pedidos-filtros .search-wrap {
+  flex: none;
+  min-width: 0;
+}
+
+.cad-pedidos-filtros .cad-filtro {
+  min-width: 0;
+}
+
+.cad-secao-titulo {
+  margin: 0;
+  padding: 0 0 12px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.cad-pedidos-lista > .cad-secao-titulo {
+  padding: 14px 16px;
+}
+
+.cad-decisoes {
+  position: relative;
+}
+
+.cad-decisoes > .btn {
+  position: absolute;
+  inset: 7px 12px auto auto;
+}
+
+.cad-decisoes .peca-decisoes-topo {
+  padding-inline-end: 235px;
+}
+
+.cad-decidir-acoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cad-indicadores {
+  display: grid;
+  gap: 12px;
+}
+
+.cad-indicadores > .acomp-kpi {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 16px;
+  padding: 12px 16px;
+}
+
+.cad-parados-acao {
+  margin-inline-start: auto;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cad-recolhivel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+
+.cad-recolhivel summary {
+  padding: 11px 16px;
+  min-height: 44px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.cad-recolhivel .acomp-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  padding: 0 16px 16px;
+}
+
+.cad-recolhivel .acomp-kpi {
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+}
+
+.cad-proposta .acomp-kpi-label {
+  white-space: normal;
+}
+
+@media (max-width: 820px) {
+  .cad-proposta :is(button, .btn, .input, .select, .producao-subnav a) {
+    min-height: 44px;
+  }
+
+  .cad-proposta .producao-subnav {
+    gap: 2px 6px;
+  }
+
+  .cad-proposta .cad-pedidos-filtros {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .cad-pedidos-filtros .cad-busca {
+    grid-column: 1 / -1;
+  }
+
+  .cad-pedidos-filtros :is(.cad-data, .filter-select, .input) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cad-proposta .cad-pedidos-lista .table-scroll {
+    overflow: visible;
+  }
+
+  .cad-proposta .cad-tabela,
+  .cad-proposta .cad-tabela tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cad-tabela thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cad-proposta .cad-tabela tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .cad-proposta .cad-tabela td {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .cad-proposta .cad-tabela td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .cad-proposta .cad-tabela td[data-campo]::before {
+    content: attr(data-campo);
+    display: block;
+    color: var(--text-secondary);
+    font: 600 12px/1.4 var(--font-sans, system-ui);
+  }
+
+  .cad-proposta .cad-corretora > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .cad-proposta .pagination-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* o botão fica dentro do cartão da fila */
+  .cad-decisoes {
+    overflow: hidden;
+    border: 1px solid var(--border-hairline);
+    border-radius: 20px;
+    background: var(--bg-surface);
+  }
+
+  .cad-decisoes .peca-decisoes {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .cad-decisoes > .btn {
+    position: static;
+    width: calc(100% - 36px);
+    margin: 0 18px 16px;
+  }
+
+  .cad-decisoes .peca-decisoes-topo {
+    padding-inline-end: 18px;
+  }
+
+  .cad-proposta .acomp-m-chips {
+    grid-template-columns: 1fr;
+  }
+
+  .cad-proposta .acomp-m-chip-dir {
+    white-space: normal;
+    text-align: end;
+  }
+
+  .cad-proposta .acomp-legenda-chip {
+    min-height: 44px;
+  }
+}
+
+.cad-proposta .cad-pedido-duplicado {
+  background: var(--accent-soft);
+}
+
+@media (max-width: 820px) {
+  .cad-proposta .producao-subnav-links {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 4px;
+  }
+
+  .cad-proposta .producao-subnav-scroll::before,
+  .cad-proposta .producao-subnav-scroll::after {
+    display: none;
+  }
+
+  .cad-proposta .producao-subnav-link {
+    padding-inline: 8px;
+  }
+
+  .cad-proposta .acomp-segmentado {
+    height: auto;
+  }
+
+  .cad-proposta .acomp-periodo-campo {
+    grid-column: 1 / -1;
+  }
+
+  .cad-proposta .acomp-dias {
+    min-height: 44px;
+  }
+}
+
+/* computador: compacta o topo para a matriz aparecer sem rolar */
+@media (min-width: 821px) {
+  .acomp-pagina.cad-proposta {
+    gap: 10px;
+  }
+
+  .cad-decisoes .peca-decisao-dentro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 16px;
+    padding-block: 10px;
+  }
+
+  .cad-decisoes .peca-decisao-dentro > :is(h3, p) {
+    grid-column: 1;
+  }
+
+  .cad-decisoes .peca-acoes {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+
+  .cad-indicadores {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .cad-recolhivel[open] {
+    grid-column: 1 / -1;
+  }
+
+  .cad-proposta .acomp-controles {
+    padding-block: 10px;
+    gap: 8px;
+  }
+
+  .acomp-controles > .cad-secao-titulo {
+    padding-bottom: 0;
+  }
+}

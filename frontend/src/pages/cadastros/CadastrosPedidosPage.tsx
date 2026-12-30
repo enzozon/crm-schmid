@@ -11,6 +11,7 @@ import {
   StatusBadge,
 } from '../../components/cadastros/status';
 import '../../components/cadastros/cadastros.css';
+import './proposta.css';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarCnpj, formatarDataHora } from '../../utils/documentos';
@@ -145,229 +146,238 @@ export function CadastrosPedidosPage() {
 
   return (
     <AppShell sectionTitle="Cadastros" wide>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Pedidos recebidos</h1>
-          <p className="page-desc">
-            Cadastros de corretoras nas seguradoras, um por seguradora pedida.
-          </p>
-        </div>
-      </div>
-
-      <CadastrosSubnav />
-
-      <section className="cad-filtros" aria-label="Busca e filtros">
-        <form className="search-wrap" onSubmit={onSubmit} role="search">
-          <label htmlFor={buscaId} className="sr-only">
-            Buscar por CNPJ, razão social ou protocolo
-          </label>
-          <span className="search-wrap-icon">{IconSearch}</span>
-          <input
-            id={buscaId}
-            type="search"
-            className="input"
-            placeholder="CNPJ, razão social ou protocolo…"
-            value={buscaInput}
-            onChange={(e) => setBuscaInput(e.target.value)}
-          />
-        </form>
-
-        <div className="cad-filtro">
-          <label htmlFor={statusId} className="cad-filtro-label">
-            Status
-          </label>
-          <select
-            id={statusId}
-            className="select filter-select"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value as StatusPar | '');
-              setPagina(1);
-            }}
-          >
-            <option value="">Todos</option>
-            {STATUS_ORDEM.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="cad-filtro">
-          <label htmlFor={seguradoraId} className="cad-filtro-label">
-            Seguradora
-          </label>
-          <select
-            id={seguradoraId}
-            className="select filter-select"
-            value={seguradora}
-            onChange={(e) => {
-              setSeguradora(e.target.value);
-              setPagina(1);
-            }}
-          >
-            <option value="">Todas</option>
-            {seguradoras.map((s) => (
-              <option key={s} value={s}>
-                {obterMarcaSeguradora(s).nome}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="cad-filtro">
-          <label htmlFor={desdeId} className="cad-filtro-label">
-            Atualizado de
-          </label>
-          <input
-            id={desdeId}
-            type="date"
-            className="input cad-data"
-            value={desde}
-            max={ate || undefined}
-            onChange={(e) => {
-              setDesde(e.target.value);
-              setPagina(1);
-            }}
-          />
-        </div>
-
-        <div className="cad-filtro">
-          <label htmlFor={ateId} className="cad-filtro-label">
-            Atualizado até
-          </label>
-          <input
-            id={ateId}
-            type="date"
-            className="input cad-data"
-            value={ate}
-            min={desde || undefined}
-            onChange={(e) => {
-              setAte(e.target.value);
-              setPagina(1);
-            }}
-          />
-        </div>
-
-        {temFiltro ? (
-          <button type="button" className="btn btn-ghost btn-sm cad-limpar" onClick={limpar}>
-            Limpar filtros
-          </button>
-        ) : null}
-      </section>
-
-      {erro ? (
-        <div className="alert alert-error" role="alert">
-          {IconAlert}
-          <span style={{ flex: 1 }}>{erro}</span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setReloadKey((k) => k + 1)}
-            disabled={loading}
-            aria-busy={loading}
-          >
-            {loading ? 'Tentando…' : 'Tentar novamente'}
-          </button>
-        </div>
-      ) : null}
-
-      <div className="table-wrap">
-        {loading ? (
-          <div className="empty-state" role="status" aria-live="polite">
-            <p className="empty-desc">Carregando pedidos…</p>
-          </div>
-        ) : itens.length === 0 ? (
-          <div className="empty-state">
-            <h2 className="empty-title">Nenhum pedido encontrado</h2>
-            <p className="empty-desc">
-              {temFiltro
-                ? 'Ajuste a busca ou os filtros.'
-                : 'Os pedidos enviados pelo portal aparecem aqui.'}
+      <div className="cad-proposta cad-pedidos">
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Pedidos recebidos</h1>
+            <p className="page-desc">
+              Abra o pedido da corretora para conferir os dados e dar andamento ao cadastro.
             </p>
-            {temFiltro ? (
-              <button type="button" className="btn btn-secondary" onClick={limpar}>
-                Limpar filtros
-              </button>
-            ) : null}
           </div>
-        ) : (
-          <>
-            <div className="table-scroll">
-              <table className="data-table cad-tabela">
-                <caption className="sr-only">Pedidos de cadastro por seguradora</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Corretora</th>
-                    <th scope="col">Seguradora</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Protocolo</th>
-                    <th scope="col">Atualizado</th>
-                    <th scope="col">Corretor avisado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {itens.map((item) => (
-                    <tr key={item.par_id}>
-                      <td>
-                        <div className="cad-corretora">
-                          <Link
-                            to={`/cadastros/pedidos/${item.pedido_id}`}
-                            className="corretor-link"
-                          >
-                            {item.razao_social}
-                          </Link>
-                          {item.duplicado ? <DuplicadoBadge /> : null}
-                        </div>
-                        <div className="cad-sub mono">{formatarCnpj(item.cnpj)}</div>
-                      </td>
-                      <td>{obterMarcaSeguradora(item.seguradora).nome}</td>
-                      <td>
-                        <StatusBadge status={item.status} />
-                      </td>
-                      <td className="mono">{item.protocolo}</td>
-                      <td className="tabular">{formatarDataHora(item.atualizado_em)}</td>
-                      <td className="tabular">
-                        {item.corretor_avisado_em ? (
-                          formatarDataHora(item.corretor_avisado_em)
-                        ) : (
-                          <span className="cad-vazio">Ainda não</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+        </div>
 
-            <div className="pagination-bar" aria-label="Paginação dos pedidos">
-              <span className="tabular" aria-live="polite">
-                {inicio}–{fim} de {total}
-              </span>
-              <div className="pagination-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={pagina <= 1}
-                  onClick={() => setPagina((p) => Math.max(1, p - 1))}
-                >
-                  Anterior
-                </button>
-                <span className="tabular">
-                  Página {pagina} de {totalPaginas}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={pagina >= totalPaginas}
-                  onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
-                >
-                  Próxima
-                </button>
-              </div>
+        <CadastrosSubnav />
+
+        <section className="cad-filtros cad-pedidos-filtros" aria-label="Busca e filtros">
+          <form className="cad-filtro cad-busca" onSubmit={onSubmit} role="search">
+            <label htmlFor={buscaId} className="cad-filtro-label">
+              Buscar por CNPJ, razão social ou protocolo
+            </label>
+            <div className="search-wrap">
+              <span className="search-wrap-icon">{IconSearch}</span>
+              <input
+                id={buscaId}
+                type="search"
+                className="input"
+                placeholder="CNPJ, corretora ou protocolo…"
+                value={buscaInput}
+                onChange={(e) => setBuscaInput(e.target.value)}
+              />
             </div>
-          </>
+          </form>
+
+          <div className="cad-filtro">
+            <label htmlFor={statusId} className="cad-filtro-label">
+              Status
+            </label>
+            <select
+              id={statusId}
+              className="select filter-select"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value as StatusPar | '');
+                setPagina(1);
+              }}
+            >
+              <option value="">Todos</option>
+              {STATUS_ORDEM.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="cad-filtro">
+            <label htmlFor={seguradoraId} className="cad-filtro-label">
+              Seguradora
+            </label>
+            <select
+              id={seguradoraId}
+              className="select filter-select"
+              value={seguradora}
+              onChange={(e) => {
+                setSeguradora(e.target.value);
+                setPagina(1);
+              }}
+            >
+              <option value="">Todas</option>
+              {seguradoras.map((s) => (
+                <option key={s} value={s}>
+                  {obterMarcaSeguradora(s).nome}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="cad-filtro">
+            <label htmlFor={desdeId} className="cad-filtro-label">
+              Atualizado de
+            </label>
+            <input
+              id={desdeId}
+              type="date"
+              className="input cad-data"
+              value={desde}
+              max={ate || undefined}
+              onChange={(e) => {
+                setDesde(e.target.value);
+                setPagina(1);
+              }}
+            />
+          </div>
+
+          <div className="cad-filtro">
+            <label htmlFor={ateId} className="cad-filtro-label">
+              Atualizado até
+            </label>
+            <input
+              id={ateId}
+              type="date"
+              className="input cad-data"
+              value={ate}
+              min={desde || undefined}
+              onChange={(e) => {
+                setAte(e.target.value);
+                setPagina(1);
+              }}
+            />
+          </div>
+
+          {temFiltro ? (
+            <button type="button" className="btn btn-ghost btn-sm cad-limpar" onClick={limpar}>
+              Limpar filtros
+            </button>
+          ) : null}
+        </section>
+
+        {erro ? (
+          <div className="alert alert-error" role="alert">
+            {IconAlert}
+            <span style={{ flex: 1 }}>{erro}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setReloadKey((k) => k + 1)}
+              disabled={loading}
+              aria-busy={loading}
+            >
+              {loading ? 'Tentando…' : 'Tentar novamente'}
+            </button>
+          </div>
+        ) : null}
+
+        {(!erro || loading) && (
+        <div className="table-wrap cad-pedidos-lista">
+          {!loading && !erro && itens.length > 0 && (
+            <h2 className="cad-secao-titulo">{total} {total === 1 ? 'cadastro encontrado' : 'cadastros encontrados'}</h2>
+          )}
+          {loading ? (
+            <div className="empty-state" role="status" aria-live="polite">
+              <p className="empty-desc">Carregando pedidos…</p>
+            </div>
+          ) : itens.length === 0 ? (
+            <div className="empty-state">
+              <h2 className="empty-title">Nenhum pedido encontrado</h2>
+              <p className="empty-desc">
+                {temFiltro
+                  ? 'Ajuste a busca ou os filtros.'
+                  : 'Os pedidos enviados pelo portal aparecem aqui.'}
+              </p>
+              {temFiltro ? (
+                <button type="button" className="btn btn-secondary" onClick={limpar}>
+                  Limpar filtros
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <div className="table-scroll">
+                <table className="data-table cad-tabela">
+                  <caption className="sr-only">Pedidos de cadastro por seguradora</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Corretora</th>
+                      <th scope="col">Seguradora</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Protocolo</th>
+                      <th scope="col">Atualizado</th>
+                      <th scope="col">Corretor avisado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {itens.map((item) => (
+                      <tr key={item.par_id} className={item.duplicado ? 'cad-pedido-duplicado' : undefined}>
+                        <td>
+                          <div className="cad-corretora">
+                            <Link
+                              to={`/cadastros/pedidos/${item.pedido_id}`}
+                              className="corretor-link"
+                            >
+                              {item.razao_social}
+                            </Link>
+                            {item.duplicado ? <DuplicadoBadge /> : null}
+                          </div>
+                          <div className="cad-sub mono">{formatarCnpj(item.cnpj)}</div>
+                        </td>
+                        <td data-campo="Seguradora">{obterMarcaSeguradora(item.seguradora).nome}</td>
+                        <td data-campo="Status">
+                          <StatusBadge status={item.status} />
+                        </td>
+                        <td className="mono" data-campo="Protocolo">{item.protocolo}</td>
+                        <td className="tabular" data-campo="Atualizado">{formatarDataHora(item.atualizado_em)}</td>
+                        <td className="tabular" data-campo="Corretor avisado">
+                          {item.corretor_avisado_em ? (
+                            formatarDataHora(item.corretor_avisado_em)
+                          ) : (
+                            <span className="cad-vazio">Ainda não</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pagination-bar" aria-label="Paginação dos pedidos">
+                <span className="tabular" aria-live="polite">
+                  {inicio}–{fim} de {total}
+                </span>
+                <div className="pagination-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={pagina <= 1}
+                    onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                  >
+                    Anterior
+                  </button>
+                  <span className="tabular">
+                    Página {pagina} de {totalPaginas}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={pagina >= totalPaginas}
+                    onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                  >
+                    Próxima
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
         )}
       </div>
     </AppShell>

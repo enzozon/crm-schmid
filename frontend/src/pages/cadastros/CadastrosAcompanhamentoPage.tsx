@@ -1,7 +1,9 @@
+import { MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { AppShell } from '../../components/AppShell';
+import { Decisoes } from '../../components/comum/Decisoes';
 import { ModalDialog } from '../../components/ModalDialog';
 import { IconSearch } from '../../components/Icons';
 import { formatarCnpj } from '../../utils/documentos';
@@ -12,6 +14,7 @@ import {
 } from '../../components/cadastros/status';
 import '../../components/cadastros/cadastros.css';
 import './acompanhamento.css';
+import './proposta.css';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { Link, useRouter } from '../../router';
 import { formatarDataHora } from '../../utils/documentos';
@@ -120,52 +123,7 @@ function Indicadores({ dados, periodo, soParados, alternarParados }: {
   const pct = (taxa: number | null) => (taxa == null ? '—' : PERCENTUAL.format(taxa));
 
   return (
-    <section className="acomp-kpis" aria-label="Indicadores do dashboard de cadastro">
-      <article className="acomp-kpi">
-        <div className="acomp-kpi-head">
-          <h2 className="acomp-kpi-label">Funil portal</h2>
-          <span className="acomp-kpi-tag">{periodo ? `${periodo}d` : 'período'}</span>
-        </div>
-        <div className="acomp-kpi-main">
-          <span className="acomp-kpi-value">{pct(taxas.envio_sobre_landing)}</span>
-          <span className="acomp-kpi-unit">envio / visita</span>
-        </div>
-        <div className="acomp-mini-bars">
-          <div className="acomp-mini-row">
-            <span>Landing → Início ({pct(taxas.inicio_sobre_landing)})</span>
-            <strong>{totais.abriu_landing} → {totais.comecou_cadastro}</strong>
-          </div>
-          <MiniBarra largura={taxas.inicio_sobre_landing ?? 0} />
-          <div className="acomp-mini-row">
-            <span>Início → Envio ({pct(taxas.envio_sobre_inicio)})</span>
-            <strong>{totais.enviou_cadastro} envios</strong>
-          </div>
-        </div>
-      </article>
-      <article className="acomp-kpi">
-        <div className="acomp-kpi-head">
-          <h2 className="acomp-kpi-label">Pedidos</h2>
-          <span className="acomp-kpi-tag">{pedidos.total} total</span>
-        </div>
-        <div className="acomp-kpi-main">
-          <span className="acomp-kpi-value">{pedidos.novos}</span>
-          <span className="acomp-kpi-unit">novos</span>
-        </div>
-        <p className="acomp-kpi-sub">
-          <strong>{pares}</strong> pares solicitados · <strong>{pedidos.duplicados}</strong> duplicado{pedidos.duplicados === 1 ? '' : 's'}
-        </p>
-      </article>
-      <article className="acomp-kpi">
-        <div className="acomp-kpi-head">
-          <h2 className="acomp-kpi-label">Tempo envio</h2>
-          <span className="acomp-kpi-tag">n={geral.amostra}</span>
-        </div>
-        <div className="acomp-kpi-main">
-          <span className="acomp-kpi-value">{horas(geral.mediana_horas)}</span>
-          <span className="acomp-kpi-unit">mediana</span>
-        </div>
-        <p className="acomp-kpi-sub">p90: <strong>{horas(geral.p90_horas)}</strong> · Robô RPA: —</p>
-      </article>
+    <section className="cad-indicadores" aria-label="Indicadores do dashboard de cadastro">
       <button type="button" className={`acomp-kpi acomp-kpi-interativo${soParados ? ' acomp-kpi-ativo' : ''}`}
         aria-pressed={soParados} onClick={alternarParados}>
         <span className="acomp-kpi-head">
@@ -174,41 +132,92 @@ function Indicadores({ dados, periodo, soParados, alternarParados }: {
         </span>
         <span className="acomp-kpi-main">
           <span className="acomp-kpi-value">{parados.total}</span>
-          <span className="acomp-kpi-unit">pares travados</span>
+          <span className="acomp-kpi-unit">{parados.total === 1 ? 'cadastro parado' : 'cadastros parados'}</span>
         </span>
         <span className="acomp-kpi-sub">
-          {diasMaisAntigo == null ? 'Nenhum par acima do limite' : <>Mais antigo há <strong>{diasMaisAntigo} dias</strong> · Filtrar</>}
+          {diasMaisAntigo == null ? 'Nenhum par acima do limite' : <>Mais antigo há <strong>{diasMaisAntigo} dias</strong></>}
         </span>
+        <span className="cad-parados-acao">{soParados ? 'Ver todos' : 'Ver parados'}</span>
       </button>
-      <article className="acomp-kpi">
-        <div className="acomp-kpi-head">
-          <h2 className="acomp-kpi-label">Sem produção</h2>
-          <span className="acomp-kpi-tag">{corretoras_sem_producao.dias_limite} dias</span>
-        </div>
-        <div className="acomp-kpi-main">
-          <span className="acomp-kpi-value">{corretoras_sem_producao.total}</span>
-          <span className="acomp-kpi-unit">corretoras</span>
-        </div>
-        <p className="acomp-kpi-sub">Cadastro concluído no Bradesco e 0 apólices em {corretoras_sem_producao.dias_limite}d</p>
-      </article>
-      <article className="acomp-kpi">
-        <div className="acomp-kpi-head">
-          <h2 className="acomp-kpi-label">Recusas</h2>
-          <span className={`acomp-kpi-tag${totalRecusas > 0 ? ' acomp-kpi-tag-erro' : ''}`}>{totalRecusas} rec.</span>
-        </div>
-        <div className="acomp-mini-bars">
-          {motivos.length === 0 ? <p className="acomp-kpi-sub">Nenhuma recusa no recorte atual.</p>
-            : motivos.slice(0, 2).map(([motivo, total]) => (
-              <div key={motivo}>
-                <div className="acomp-mini-row">
-                  <span className="acomp-mini-label" title={rotuloMotivo(motivo)}>{rotuloMotivo(motivo)}</span>
-                  <strong>{total}</strong>
-                </div>
-                <MiniBarra largura={total / totalRecusas} cor="var(--st-recusado-fg)" />
+      <details className="cad-recolhivel">
+        <summary>Indicadores do período{periodo ? ` · ${periodo} dias` : ''}</summary>
+        <div className="acomp-kpis">
+          <article className="acomp-kpi">
+            <div className="acomp-kpi-head">
+              <h2 className="acomp-kpi-label">Funil portal</h2>
+              <span className="acomp-kpi-tag">{periodo ? `${periodo}d` : 'período'}</span>
+            </div>
+            <div className="acomp-kpi-main">
+              <span className="acomp-kpi-value">{pct(taxas.envio_sobre_landing)}</span>
+              <span className="acomp-kpi-unit">envio / visita</span>
+            </div>
+            <div className="acomp-mini-bars">
+              <div className="acomp-mini-row">
+                <span>Visita → Início ({pct(taxas.inicio_sobre_landing)})</span>
+                <strong>{totais.abriu_landing} → {totais.comecou_cadastro}</strong>
               </div>
-            ))}
+              <MiniBarra largura={taxas.inicio_sobre_landing ?? 0} />
+              <div className="acomp-mini-row">
+                <span>Início → Envio ({pct(taxas.envio_sobre_inicio)})</span>
+                <strong>{totais.enviou_cadastro} envios</strong>
+              </div>
+            </div>
+          </article>
+          <article className="acomp-kpi">
+            <div className="acomp-kpi-head">
+              <h2 className="acomp-kpi-label">Pedidos</h2>
+              <span className="acomp-kpi-tag">{pedidos.total} total</span>
+            </div>
+            <div className="acomp-kpi-main">
+              <span className="acomp-kpi-value">{pedidos.novos}</span>
+              <span className="acomp-kpi-unit">novos</span>
+            </div>
+            <p className="acomp-kpi-sub">
+              <strong>{pares}</strong> pares solicitados · <strong>{pedidos.duplicados}</strong> duplicado{pedidos.duplicados === 1 ? '' : 's'}
+            </p>
+          </article>
+          <article className="acomp-kpi">
+            <div className="acomp-kpi-head">
+              <h2 className="acomp-kpi-label">Tempo até o envio</h2>
+              <span className="acomp-kpi-tag">n={geral.amostra}</span>
+            </div>
+            <div className="acomp-kpi-main">
+              <span className="acomp-kpi-value">{horas(geral.mediana_horas)}</span>
+              <span className="acomp-kpi-unit">mediana</span>
+            </div>
+            <p className="acomp-kpi-sub">90% dos envios em até <strong>{horas(geral.p90_horas)}</strong></p>
+          </article>
+          <article className="acomp-kpi">
+            <div className="acomp-kpi-head">
+              <h2 className="acomp-kpi-label">Sem produção</h2>
+              <span className="acomp-kpi-tag">{corretoras_sem_producao.dias_limite} dias</span>
+            </div>
+            <div className="acomp-kpi-main">
+              <span className="acomp-kpi-value">{corretoras_sem_producao.total}</span>
+              <span className="acomp-kpi-unit">corretoras</span>
+            </div>
+            <p className="acomp-kpi-sub">Cadastro concluído no Bradesco e 0 apólices em {corretoras_sem_producao.dias_limite}d</p>
+          </article>
+          <article className="acomp-kpi">
+            <div className="acomp-kpi-head">
+              <h2 className="acomp-kpi-label">Recusas</h2>
+              <span className={`acomp-kpi-tag${totalRecusas > 0 ? ' acomp-kpi-tag-erro' : ''}`}>{totalRecusas} rec.</span>
+            </div>
+            <div className="acomp-mini-bars">
+              {motivos.length === 0 ? <p className="acomp-kpi-sub">Nenhuma recusa no recorte atual.</p>
+                : motivos.slice(0, 2).map(([motivo, total]) => (
+                  <div key={motivo}>
+                    <div className="acomp-mini-row">
+                      <span className="acomp-mini-label" title={rotuloMotivo(motivo)}>{rotuloMotivo(motivo)}</span>
+                      <strong>{total}</strong>
+                    </div>
+                    <MiniBarra largura={total / totalRecusas} cor="var(--st-recusado-fg)" />
+                  </div>
+                ))}
+            </div>
+          </article>
         </div>
-      </article>
+      </details>
     </section>
   );
 }
@@ -541,7 +550,7 @@ function ListaMovel({ visao }: { visao: Visao }) {
                     <span className="acomp-m-chip-dir">
                       {celula?.robo && <PontoRobo robo={celula.robo} />}
                       {parado && celula && <span>{celula.dias_no_status}d</span>}
-                      {GRUPO_META[grupo].icone}
+                      {celula ? <span>{STATUS_LABEL[celula.status]}</span> : GRUPO_META[grupo].icone}
                     </span>
                   </>
                 );
@@ -572,48 +581,34 @@ function ListaJaCadastrados({
   alternarFiltro: () => void;
   decidir: (item: ItemJaCadastrado) => void;
 }) {
-  if (itens.length === 0) return null;
+  if (itens.length === 0 && !filtrado) return null;
   return (
-    <section className="acomp-controles acomp-decisao" aria-label="Pares já cadastrados para decisão">
-      <div className="acomp-decisao-cabecalho">
-        <div>
-          <h2 className="acomp-kpi-label">Já cadastrado — decidir ({itens.length})</h2>
-          <p className="acomp-kpi-sub">
-            O robô ou a sondagem encontrou cadastro na seguradora e o par segue aberto. Confira e atualize o status.
-          </p>
-        </div>
-        <button
-          type="button"
-          className={`btn btn-sm ${filtrado ? 'btn-primary' : 'btn-secondary'}`}
-          aria-pressed={filtrado}
-          onClick={alternarFiltro}
-        >
-          {filtrado ? 'Mostrando só já cadastrados' : 'Filtrar na matriz'}
-        </button>
-      </div>
-      <ul className="acomp-decisao-lista">
-        {itens.map((item) => (
-          <li key={item.par_id} className="acomp-decisao-item">
-            <div className="acomp-decisao-info">
-              <strong>{item.razao_social}</strong>
-              <span className="acomp-mono">{formatarCnpj(item.cnpj)}</span>
-              <span>· {obterMarcaSeguradora(item.seguradora).nome}</span>
+    <section className="cad-decisoes" aria-label="Pares já cadastrados para decisão">
+      <Decisoes
+        rotulo="Cadastros sinalizados pelo robô ou pelo portal"
+        titulo={`Já cadastrado — decidir (${itens.length})`}
+        vazio="Nenhum cadastro sinalizado nesta consulta."
+        itens={itens.map((item) => ({
+          id: item.par_id,
+          titulo: `${item.razao_social} · ${obterMarcaSeguradora(item.seguradora).nome}`,
+          texto: `${formatarCnpj(item.cnpj)} · ${item.origem_sinal === 'sondagem' ? 'Consulta no portal' : 'Robô'} · ${formatarDataHora(item.detectado_em)}`,
+          acoes: (
+            <div className="cad-decidir-acoes">
               <StatusBadge status={item.status} />
-              <span className="acomp-kpi-sub">
-                {item.origem_sinal === 'sondagem' ? 'Sondagem no portal' : 'Robô'} · {formatarDataHora(item.detectado_em)}
-              </span>
-            </div>
-            <div className="acomp-decisao-acoes">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => decidir(item)}>
+              <button type="button" className="btn btn-primary" onClick={() => decidir(item)}>
                 Decidir
               </button>
-              <Link className="btn btn-ghost btn-sm" to={`/cadastros/pedidos/${item.pedido_id}`}>
+              <Link className="btn btn-secondary" to={`/cadastros/pedidos/${item.pedido_id}`}>
                 Abrir pedido
               </Link>
             </div>
-          </li>
-        ))}
-      </ul>
+          ),
+        }))}
+      />
+      <button type="button" className={`btn ${filtrado ? 'btn-primary' : 'btn-secondary'}`}
+        aria-pressed={filtrado} onClick={alternarFiltro}>
+        {filtrado ? 'Mostrando só já cadastrados' : 'Filtrar na matriz'}
+      </button>
     </section>
   );
 }
@@ -704,167 +699,170 @@ export function CadastrosAcompanhamentoPage() {
 
   return (
     <AppShell sectionTitle="Cadastros" wide>
-      <div className="acomp-pagina">
-        <header className="acomp-cabecalho">
-          <h1 className="page-title">Acompanhamento de cadastros nas seguradoras</h1>
-          <p className="page-desc">
-            Visão consolidada do funil e matriz de credenciamento por corretora nas {n || 13} seguradoras parceiras.
-          </p>
-        </header>
-        <CadastrosSubnav />
-        {podeEditar && dashboard && (
-          <Indicadores dados={dashboard} periodo={periodo} soParados={soParados} alternarParados={() => alternarParados()} />
-        )}
-        {podeEditar && erroDashboard && <p role="status">Indicadores indisponíveis para este período.</p>}
-        {podeEditar && (
-          <ListaJaCadastrados
-            itens={jaCadastrados}
-            filtrado={Boolean(filtros.ja_cadastrado)}
-            alternarFiltro={() => {
-              if (filtros.ja_cadastrado) {
-                filtrar({ ja_cadastrado: undefined, ...(filtros.desde ? {} : periodoAnterior.current) });
-                return;
+      <MotionConfig reducedMotion="user">
+        <div className="acomp-pagina cad-proposta">
+          <header className="acomp-cabecalho">
+            <h1 className="page-title">Acompanhamento de cadastros</h1>
+            <p className="page-desc">
+              Confira o que precisa de atenção e acompanhe cada corretora por seguradora.
+            </p>
+          </header>
+          <CadastrosSubnav />
+          {podeEditar && !erro && (
+            <ListaJaCadastrados
+              itens={jaCadastrados}
+              filtrado={Boolean(filtros.ja_cadastrado)}
+              alternarFiltro={() => {
+                if (filtros.ja_cadastrado) {
+                  filtrar({ ja_cadastrado: undefined, ...(filtros.desde ? {} : periodoAnterior.current) });
+                  return;
+                }
+                // par antigo não pode sumir atrás do período
+                periodoAnterior.current = { desde: filtros.desde, ate: filtros.ate };
+                filtrar({ ja_cadastrado: true, desde: undefined, ate: undefined });
+              }}
+              decidir={(item) =>
+                setSelecao({
+                  linha: {
+                    pedido_id: item.pedido_id,
+                    razao_social: item.razao_social,
+                    cnpj: item.cnpj,
+                    comercial: null,
+                    sem_producao: false,
+                    pares: {},
+                  },
+                  seguradora: item.seguradora,
+                  celula: {
+                    par_id: item.par_id,
+                    status: item.status,
+                    dias_no_status: 0,
+                    robo: null,
+                  },
+                })
               }
-              // par antigo não pode sumir atrás do período
-              periodoAnterior.current = { desde: filtros.desde, ate: filtros.ate };
-              filtrar({ ja_cadastrado: true, desde: undefined, ate: undefined });
-            }}
-            decidir={(item) =>
-              setSelecao({
-                linha: {
-                  pedido_id: item.pedido_id,
-                  razao_social: item.razao_social,
-                  cnpj: item.cnpj,
-                  comercial: null,
-                  sem_producao: false,
-                  pares: {},
-                },
-                seguradora: item.seguradora,
-                celula: {
-                  par_id: item.par_id,
-                  status: item.status,
-                  dias_no_status: 0,
-                  robo: null,
-                },
-              })
-            }
-          />
-        )}
-        <section className="acomp-controles" aria-label="Filtros e legenda">
-          <div className="acomp-filtros">
-            <form onSubmit={buscar} className="acomp-campo acomp-campo-busca" role="search">
-              <label className="acomp-rotulo" htmlFor="acomp-busca">Corretora ou CNPJ</label>
-              <div className="acomp-busca">
-                {IconSearch}
-                <input className="input" id="acomp-busca" type="search" value={busca} maxLength={200}
-                  placeholder="Ex.: Corretora Exemplo 01 ou CNPJ…" onChange={(e) => setBusca(e.target.value)} />
-              </div>
-            </form>
-            <div className="acomp-campo">
-              <label className="acomp-rotulo" htmlFor="acomp-seguradora">Seguradora</label>
-              <select id="acomp-seguradora" className="select" value={seguradora ?? ''}
-                onChange={(e) => filtrar({ seguradora: e.target.value || undefined })}>
-                <option value="">Todas ({n})</option>
-                {dados?.seguradoras.map((codigo) => <option key={codigo} value={codigo}>{obterMarcaSeguradora(codigo).nome}</option>)}
-              </select>
-            </div>
-            <div className="acomp-campo">
-              <label className="acomp-rotulo" htmlFor="acomp-status">Status do par</label>
-              <select id="acomp-status" className="select" value={filtros.grupo ?? ''}
-                onChange={(e) => filtrar({ grupo: (e.target.value || undefined) as GrupoStatus | undefined })}>
-                <option value="">Todos os status</option>
-                {GRUPOS.filter((grupo) => grupo !== 'vazio').map((grupo) => <option key={grupo} value={grupo}>{GRUPO_META[grupo].label}</option>)}
-              </select>
-            </div>
-            {podeEditar && (
+            />
+          )}
+          {podeEditar && dashboard && (
+            <Indicadores dados={dashboard} periodo={periodo} soParados={soParados} alternarParados={() => alternarParados()} />
+          )}
+          {podeEditar && erroDashboard && <p className="cad-mensagem" role="status">Indicadores indisponíveis para este período.</p>}
+          <section className="acomp-controles" aria-label="Filtros e legenda">
+            <h2 className="cad-secao-titulo">Corretoras por seguradora</h2>
+            <div className="acomp-filtros">
+              <form onSubmit={buscar} className="acomp-campo acomp-campo-busca" role="search">
+                <label className="acomp-rotulo" htmlFor="acomp-busca">Corretora ou CNPJ</label>
+                <div className="acomp-busca">
+                  {IconSearch}
+                  <input className="input" id="acomp-busca" type="search" value={busca} maxLength={200}
+                    placeholder="Nome ou CNPJ…" onChange={(e) => setBusca(e.target.value)} />
+                </div>
+              </form>
               <div className="acomp-campo">
-                <label className="acomp-rotulo" htmlFor="acomp-comercial">Comercial</label>
-                <select id="acomp-comercial" className="select" value={filtros.comercial ?? ''}
-                  onChange={(e) => filtrar({ comercial: e.target.value || undefined })}>
-                  <option value="">Todos</option>
-                  {dados?.comerciais.map((comercial) => <option value={comercial.id} key={comercial.id}>{comercial.nome}</option>)}
+                <label className="acomp-rotulo" htmlFor="acomp-seguradora">Seguradora</label>
+                <select id="acomp-seguradora" className="select" value={seguradora ?? ''}
+                  onChange={(e) => filtrar({ seguradora: e.target.value || undefined })}>
+                  <option value="">Todas ({n})</option>
+                  {dados?.seguradoras.map((codigo) => <option key={codigo} value={codigo}>{obterMarcaSeguradora(codigo).nome}</option>)}
                 </select>
               </div>
+              <div className="acomp-campo">
+                <label className="acomp-rotulo" htmlFor="acomp-status">Status do par</label>
+                <select id="acomp-status" className="select" value={filtros.grupo ?? ''}
+                  onChange={(e) => filtrar({ grupo: (e.target.value || undefined) as GrupoStatus | undefined })}>
+                  <option value="">Todos os status</option>
+                  {GRUPOS.filter((grupo) => grupo !== 'vazio').map((grupo) => <option key={grupo} value={grupo}>{GRUPO_META[grupo].label}</option>)}
+                </select>
+              </div>
+              {podeEditar && (
+                <div className="acomp-campo">
+                  <label className="acomp-rotulo" htmlFor="acomp-comercial">Comercial</label>
+                  <select id="acomp-comercial" className="select" value={filtros.comercial ?? ''}
+                    onChange={(e) => filtrar({ comercial: e.target.value || undefined })}>
+                    <option value="">Todos</option>
+                    {dados?.comerciais.map((comercial) => <option value={comercial.id} key={comercial.id}>{comercial.nome}</option>)}
+                  </select>
+                </div>
+              )}
+              <div className="acomp-campo acomp-periodo-campo">
+                <span className="acomp-rotulo" id="acomp-periodo">Período</span>
+                <div className="acomp-segmentado" role="group" aria-labelledby="acomp-periodo">
+                  {PERIODOS.map((dias) => (
+                    <button type="button" key={dias} aria-pressed={periodo === dias}
+                      onClick={() => filtrar(ultimosDias(dias))}>{dias}d</button>
+                  ))}
+                </div>
+              </div>
+              <div className="acomp-campo acomp-campo-largo">
+                <span className="acomp-rotulo">Tempo sem mudar de status</span>
+                <div className={`acomp-parados${soParados ? ' ativo' : ''}`}>
+                  <label>
+                    <input type="checkbox" checked={soParados} onChange={(e) => alternarParados(e.target.checked)} />
+                    <span>Só parados &gt;</span>
+                  </label>
+                  <input type="number" className="acomp-dias" min={1} max={3650} value={diasParado} aria-label="Dias parado"
+                    onChange={(e) => {
+                      if (!e.target.validity.valid || !e.target.valueAsNumber) return;
+                      setDiasParado(e.target.valueAsNumber);
+                      if (soParados) filtrar({ dias_parado: e.target.valueAsNumber });
+                    }} />
+                  <span>dias</span>
+                </div>
+              </div>
+              {temFiltro && (
+                <button type="button" className="btn btn-ghost" onClick={() => {
+                  setBusca('');
+                  setDiasParado(DIAS_PARADO);
+                  setFiltros(filtrosIniciais());
+                }}>Limpar filtros</button>
+              )}
+            </div>
+            {dados && !erro && (
+              <div className="acomp-legenda">
+                <div className="acomp-legenda-itens" role="group" aria-label="Legenda de status (clique para filtrar)">
+                  <span className="acomp-legenda-titulo">Legenda:</span>
+                  {GRUPOS.map((grupo) => {
+                    const meta = GRUPO_META[grupo];
+                    const conteudo = <>{meta.icone}<span>{meta.label}</span><span className="acomp-legenda-qtd">({contagens[grupo]})</span></>;
+                    if (grupo === 'vazio') return <span key={grupo} className="acomp-legenda-chip st-vazio">{conteudo}</span>;
+                    return (
+                      <button key={grupo} type="button" className={`acomp-legenda-chip st-${grupo}`}
+                        aria-pressed={filtros.grupo === grupo} title={`Filtrar por ${meta.label}`}
+                        onClick={() => filtrar({ grupo: filtros.grupo === grupo ? undefined : grupo })}>
+                        {conteudo}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="acomp-resumo">{dados.total} corretora{dados.total === 1 ? '' : 's'} · {dados.total * n} células</div>
+              </div>
             )}
-            <div className="acomp-campo">
-              <span className="acomp-rotulo" id="acomp-periodo">Período</span>
-              <div className="acomp-segmentado" role="group" aria-labelledby="acomp-periodo">
-                {PERIODOS.map((dias) => (
-                  <button type="button" key={dias} aria-pressed={periodo === dias}
-                    onClick={() => filtrar(ultimosDias(dias))}>{dias}d</button>
-                ))}
-              </div>
+          </section>
+          {carregando ? <p className="cad-mensagem" role="status">Carregando acompanhamento…</p> : erro ? (
+            <div className="cad-mensagem" role="alert">
+              <p>Não foi possível carregar o acompanhamento.</p>
+              <button type="button" className="btn btn-secondary" onClick={() => setVersao(versao + 1)}>Tentar novamente</button>
             </div>
-            <div className="acomp-campo acomp-campo-largo">
-              <span className="acomp-rotulo">Gargalo de tempo</span>
-              <div className={`acomp-parados${soParados ? ' ativo' : ''}`}>
-                <label>
-                  <input type="checkbox" checked={soParados} onChange={(e) => alternarParados(e.target.checked)} />
-                  <span>Só parados &gt;</span>
-                </label>
-                <input type="number" className="acomp-dias" min={1} max={3650} value={diasParado} aria-label="Dias parado"
-                  onChange={(e) => {
-                    if (!e.target.validity.valid || !e.target.valueAsNumber) return;
-                    setDiasParado(e.target.valueAsNumber);
-                    if (soParados) filtrar({ dias_parado: e.target.valueAsNumber });
-                  }} />
-                <span>dias</span>
-              </div>
-            </div>
-            {temFiltro && (
-              <button type="button" className="btn btn-ghost" onClick={() => {
-                setBusca('');
-                setDiasParado(DIAS_PARADO);
-                setFiltros(filtrosIniciais());
-              }}>Limpar filtros</button>
-            )}
-          </div>
-          {dados && (
-            <div className="acomp-legenda">
-              <div className="acomp-legenda-itens" role="group" aria-label="Legenda de status (clique para filtrar)">
-                <span className="acomp-legenda-titulo">Legenda:</span>
-                {GRUPOS.map((grupo) => {
-                  const meta = GRUPO_META[grupo];
-                  const conteudo = <>{meta.icone}<span>{meta.label}</span><span className="acomp-legenda-qtd">({contagens[grupo]})</span></>;
-                  if (grupo === 'vazio') return <span key={grupo} className="acomp-legenda-chip st-vazio">{conteudo}</span>;
-                  return (
-                    <button key={grupo} type="button" className={`acomp-legenda-chip st-${grupo}`}
-                      aria-pressed={filtros.grupo === grupo} title={`Filtrar por ${meta.label}`}
-                      onClick={() => filtrar({ grupo: filtros.grupo === grupo ? undefined : grupo })}>
-                      {conteudo}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="acomp-resumo">{dados.total} corretora{dados.total === 1 ? '' : 's'} · {dados.total * n} células</div>
-            </div>
+          ) : visao && (
+            <>
+              {visao.dados.itens.length ? (
+                <>
+                  <Matriz visao={visao} />
+                  <ListaMovel visao={visao} />
+                </>
+              ) : <p className="acomp-vazio">Nenhuma corretora encontrada para a combinação atual de filtros.</p>}
+              {paginaFinal > 1 && (
+                <nav className="acomp-paginacao" aria-label="Paginação do acompanhamento">
+                  <button className="btn btn-secondary btn-sm" disabled={filtros.pagina <= 1} type="button"
+                    onClick={() => setFiltros({ ...filtros, pagina: filtros.pagina - 1 })}>Anterior</button>
+                  <span>Página {filtros.pagina} de {paginaFinal}</span>
+                  <button className="btn btn-secondary btn-sm" disabled={filtros.pagina >= paginaFinal} type="button"
+                    onClick={() => setFiltros({ ...filtros, pagina: filtros.pagina + 1 })}>Próxima</button>
+                </nav>
+              )}
+            </>
           )}
-        </section>
-        {carregando ? <p role="status">Carregando acompanhamento…</p> : erro ? (
-          <div role="alert">
-            <p>Não foi possível carregar o acompanhamento.</p>
-            <button type="button" className="btn btn-secondary" onClick={() => setVersao(versao + 1)}>Tentar novamente</button>
-          </div>
-        ) : visao && (
-          <>
-            {visao.dados.itens.length ? (
-              <>
-                <Matriz visao={visao} />
-                <ListaMovel visao={visao} />
-              </>
-            ) : <p className="acomp-vazio">Nenhuma corretora encontrada para a combinação atual de filtros.</p>}
-            {paginaFinal > 1 && (
-              <nav className="acomp-paginacao" aria-label="Paginação do acompanhamento">
-                <button className="btn btn-secondary btn-sm" disabled={filtros.pagina <= 1} type="button"
-                  onClick={() => setFiltros({ ...filtros, pagina: filtros.pagina - 1 })}>Anterior</button>
-                <span>Página {filtros.pagina} de {paginaFinal}</span>
-                <button className="btn btn-secondary btn-sm" disabled={filtros.pagina >= paginaFinal} type="button"
-                  onClick={() => setFiltros({ ...filtros, pagina: filtros.pagina + 1 })}>Próxima</button>
-              </nav>
-            )}
-          </>
-        )}
-      </div>
+        </div>
+      </MotionConfig>
       {selecao && (
         <PainelPar key={selecao.celula.par_id} selecao={selecao} podeEditar={podeEditar}
           onUnauthorized={onUnauthorized} fechar={() => setSelecao(null)}
