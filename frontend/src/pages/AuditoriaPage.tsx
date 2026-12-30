@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { ApiError, listUsuarios } from '../api/client';
 import {
   AUDITORIA_DIAS_PADRAO,
@@ -6,7 +6,9 @@ import {
   EVENTOS_AUDITORIA,
   getEventoAuditoriaLabel,
   isEventoSeguranca,
+  listAberturasPottencial,
   listAuditoria,
+  type AberturaPottencialItem,
   type AuditoriaItem,
 } from '../api/painel';
 import type { UsuarioItem } from '../api/types';
@@ -21,6 +23,17 @@ import {
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Link, useRouter } from '../router';
 import { formatarDataHora } from '../utils/documentos';
+import { AuditoriaPottencialTabela } from './AuditoriaPottencialTabela';
+
+type VisaoAuditoria = 'acessos' | 'pottencial';
+
+type AuditoriaDados =
+  | { visao: 'acessos'; itens: AuditoriaItem[]; temProxima: boolean }
+  | { visao: 'pottencial'; itens: AberturaPottencialItem[]; temProxima: boolean };
+
+function lerVisao(search: string): VisaoAuditoria {
+  return new URLSearchParams(search).get('visao') === 'pottencial' ? 'pottencial' : 'acessos';
+}
 
 function toLocalIsoDate(date: Date): string {
   const ano = date.getFullYear();
@@ -69,10 +82,30 @@ function eventoBadgeClass(evento: string): string {
   return 'badge badge-neutral';
 }
 
+function handleTabsKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  const tabs = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+  );
+  const index = tabs.findIndex((tab) => tab === event.target);
+  if (index < 0) return;
+
+  let next: number;
+  if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+  else if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = tabs.length - 1;
+  else return;
+
+  event.preventDefault();
+  tabs[next]?.focus();
+  tabs[next]?.click();
+}
+
 export function AuditoriaPage() {
   const { user, clearSession } = useAuth();
-  const { navigate } = useRouter();
+  const { location, navigate } = useRouter();
   const isGestor = user?.papel === 'gestor';
+  const visao = lerVisao(location.search);
 
   const periodoPadrao = useMemo(() => getPeriodoPadrao(), []);
 
@@ -80,12 +113,14 @@ export function AuditoriaPage() {
   const [ate, setAte] = useState(periodoPadrao.ate);
   const [evento, setEvento] = useState('');
   const [usuarioId, setUsuarioId] = useState('');
-  const [pagina, setPagina] = useState(1);
+  const [paginaState, setPaginaState] = useState<{ visao: VisaoAuditoria; numero: number }>({
+    visao,
+    numero: 1,
+  });
   const [reloadKey, setReloadKey] = useState(0);
 
   const [usuarios, setUsuarios] = useState<UsuarioItem[]>([]);
-  const [itens, setItens] = useState<AuditoriaItem[]>([]);
-  const [temProxima, setTemProxima] = useState(false);
+  const [dados, setDados] = useState<AuditoriaDados | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -94,6 +129,21 @@ export function AuditoriaPage() {
   const ateId = useId();
   const eventoId = useId();
   const usuarioSelectId = useId();
+  const tabAcessosId = useId();
+  const tabPottencialId = useId();
+  const panelId = useId();
+
+  const pagina = paginaState.visao === visao ? paginaState.numero : 1;
+  const definirPagina = useCallback(
+    (valor: number | ((atual: number) => number)) => {
+      setPaginaState((prev) => {
+        const atual = prev.visao === visao ? prev.numero : 1;
+        const proximo = typeof valor === 'function' ? valor(atual) : valor;
+        return { visao, numero: proximo };
+      });
+    },
+    [visao],
+  );
 
   const isForbidden = !isGestor || forbidden;
   useDocumentTitle(isForbidden ? 'Acesso restrito' : 'Auditoria');
@@ -134,7 +184,15 @@ export function AuditoriaPage() {
   const periodoErro = validarPeriodo(de, ate);
   const requestKey = periodoErro
     ? null
-    : JSON.stringify({ de, ate, evento, usuarioId, pagina, reloadKey });
+    : JSON.stringify({
+        visao,
+        de,
+        ate,
+        evento: visao === 'acessos' ? evento : '',
+        usuarioId,
+        pagina,
+        reloadKey,
+      });
 
   useEffect(() => {
     if (!isGestor || !requestKey) {
@@ -144,20 +202,40 @@ export function AuditoriaPage() {
     let active = true;
     const controller = new AbortController();
 
-    listAuditoria(
-      {
-        de: de || undefined,
-        ate: ate || undefined,
-        evento: evento || undefined,
-        usuarioId: usuarioId || undefined,
-        pagina,
-      },
-      controller.signal,
-    )
-      .then((data) => {
+    const consulta =
+      visao === 'pottencial'
+        ? listAberturasPottencial(
+            {
+              de: de || undefined,
+              ate: ate || undefined,
+              usuarioId: usuarioId || undefined,
+              pagina,
+            },
+            controller.signal,
+          ).then((data): AuditoriaDados => ({
+            visao: 'pottencial',
+            itens: data.itens,
+            temProxima: data.tem_proxima,
+          }))
+        : listAuditoria(
+            {
+              de: de || undefined,
+              ate: ate || undefined,
+              evento: evento || undefined,
+              usuarioId: usuarioId || undefined,
+              pagina,
+            },
+            controller.signal,
+          ).then((data): AuditoriaDados => ({
+            visao: 'acessos',
+            itens: data.itens,
+            temProxima: data.tem_proxima,
+          }));
+
+    consulta
+      .then((resultado) => {
         if (!active) return;
-        setItens(data.itens);
-        setTemProxima(data.tem_proxima);
+        setDados(resultado);
         setForbidden(false);
         setPageError(null);
       })
@@ -180,7 +258,11 @@ export function AuditoriaPage() {
             return;
           }
         }
-        setPageError('Não foi possível carregar os registros de auditoria.');
+        setPageError(
+          visao === 'pottencial'
+            ? 'Não foi possível carregar as aberturas da ficha da Pottencial.'
+            : 'Não foi possível carregar os registros de auditoria.',
+        );
       })
       .finally(() => {
         if (!active) return;
@@ -191,9 +273,10 @@ export function AuditoriaPage() {
       active = false;
       controller.abort();
     };
-  }, [isGestor, requestKey, de, ate, evento, usuarioId, pagina, handleUnauthorized]);
+  }, [isGestor, requestKey, visao, de, ate, evento, usuarioId, pagina, handleUnauthorized]);
 
   const loading = Boolean(isGestor && requestKey && settledKey !== requestKey);
+  const dadosVisao = !loading && dados?.visao === visao ? dados : null;
 
   const usuariosById = useMemo(() => {
     const map = new Map<string, UsuarioItem>();
@@ -204,16 +287,41 @@ export function AuditoriaPage() {
   }, [usuarios]);
 
   const hasActiveFilters =
-    de !== periodoPadrao.de || ate !== periodoPadrao.ate || evento !== '' || usuarioId !== '';
+    de !== periodoPadrao.de ||
+    ate !== periodoPadrao.ate ||
+    usuarioId !== '' ||
+    (visao === 'acessos' && evento !== '');
 
   const clearFilters = useCallback(() => {
     setDe(periodoPadrao.de);
     setAte(periodoPadrao.ate);
     setEvento('');
     setUsuarioId('');
-    setPagina(1);
+    definirPagina(1);
     setPageError(null);
-  }, [periodoPadrao]);
+  }, [periodoPadrao, definirPagina]);
+
+  const trocarVisao = useCallback(
+    (proxima: VisaoAuditoria) => {
+      if (proxima === visao) return;
+      const params = new URLSearchParams(location.search);
+      if (proxima === 'pottencial') {
+        params.set('visao', 'pottencial');
+      } else {
+        params.delete('visao');
+      }
+      const qs = params.toString();
+      setPaginaState({ visao: proxima, numero: 1 });
+      setPageError(null);
+      setDados(null);
+      setSettledKey(null);
+      navigate(qs ? `${location.pathname}?${qs}` : location.pathname, {
+        replace: true,
+        state: location.state,
+      });
+    },
+    [visao, location.pathname, location.search, location.state, navigate],
+  );
 
   if (isForbidden) {
     return (
@@ -236,208 +344,267 @@ export function AuditoriaPage() {
     );
   }
 
+  const totalItens = dadosVisao?.itens.length ?? 0;
+  const temProxima = dadosVisao?.temProxima ?? false;
+
   return (
     <AppShell sectionTitle="Auditoria" wide>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Auditoria</h1>
-          <p className="page-desc">
-            Histórico somente leitura de acessos, convites e alterações de segurança.
-          </p>
+      <div className="audit-page">
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Auditoria</h1>
+            <p className="page-desc">
+              {visao === 'pottencial'
+                ? 'Registro somente leitura de quem abriu a ficha da Pottencial em cada pedido.'
+                : 'Histórico somente leitura de acessos, convites e alterações de segurança.'}
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="tabs-list audit-tabs"
+          role="tablist"
+          aria-label="Visões da auditoria"
+          onKeyDown={handleTabsKeyDown}
+        >
+          <button
+            id={tabAcessosId}
+            type="button"
+            role="tab"
+            className="tab-btn"
+            aria-selected={visao === 'acessos'}
+            tabIndex={visao === 'acessos' ? 0 : -1}
+            aria-controls={panelId}
+            onClick={() => trocarVisao('acessos')}
+          >
+            Acessos e segurança
+          </button>
+          <button
+            id={tabPottencialId}
+            type="button"
+            role="tab"
+            className="tab-btn"
+            aria-selected={visao === 'pottencial'}
+            tabIndex={visao === 'pottencial' ? 0 : -1}
+            aria-controls={panelId}
+            onClick={() => trocarVisao('pottencial')}
+          >
+            Fichas da Pottencial
+          </button>
+        </div>
+
+        <div
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={visao === 'pottencial' ? tabPottencialId : tabAcessosId}
+        >
+          <section className="audit-filters" aria-label="Filtros de auditoria">
+            <div className="audit-filter-field">
+              <label htmlFor={deId} className="field-label">
+                De
+              </label>
+              <input
+                id={deId}
+                type="date"
+                className="input"
+                value={de}
+                onChange={(e) => {
+                  setDe(e.target.value);
+                  definirPagina(1);
+                }}
+              />
+            </div>
+
+            <div className="audit-filter-field">
+              <label htmlFor={ateId} className="field-label">
+                Até
+              </label>
+              <input
+                id={ateId}
+                type="date"
+                className="input"
+                value={ate}
+                onChange={(e) => {
+                  setAte(e.target.value);
+                  definirPagina(1);
+                }}
+              />
+            </div>
+
+            {visao === 'acessos' ? (
+              <div className="audit-filter-field audit-filter-select">
+                <label htmlFor={eventoId} className="field-label">
+                  Evento
+                </label>
+                <select
+                  id={eventoId}
+                  className="select"
+                  value={evento}
+                  onChange={(e) => {
+                    setEvento(e.target.value);
+                    definirPagina(1);
+                  }}
+                >
+                  <option value="">Todos os eventos</option>
+                  {EVENTOS_AUDITORIA.map((ev) => (
+                    <option key={ev} value={ev}>
+                      {getEventoAuditoriaLabel(ev)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            <div className="audit-filter-field audit-filter-select">
+              <label htmlFor={usuarioSelectId} className="field-label">
+                Usuário
+              </label>
+              <select
+                id={usuarioSelectId}
+                className="select"
+                value={usuarioId}
+                onChange={(e) => {
+                  setUsuarioId(e.target.value);
+                  definirPagina(1);
+                }}
+              >
+                <option value="">Todos os usuários</option>
+                {usuarios.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nome}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters ? (
+              <div className="audit-filter-actions">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
+                  Limpar filtros
+                </button>
+              </div>
+            ) : null}
+          </section>
+
+          {periodoErro ? (
+            <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
+              {IconAlert}
+              <span>{periodoErro}</span>
+            </div>
+          ) : null}
+
+          {pageError ? (
+            <ProducaoErro
+              mensagem={pageError}
+              onRetry={() => {
+                setPageError(null);
+                setReloadKey((prev) => prev + 1);
+              }}
+            />
+          ) : null}
+
+          {loading ? (
+            <ProducaoSkeleton label="Carregando auditoria…" />
+          ) : !periodoErro && !pageError && dadosVisao && totalItens === 0 ? (
+            <ProducaoVazio
+              titulo={
+                visao === 'pottencial' ? 'Nenhuma abertura encontrada' : 'Nenhum evento encontrado'
+              }
+              descricao={
+                visao === 'pottencial'
+                  ? hasActiveFilters
+                    ? 'Nenhuma abertura da ficha da Pottencial corresponde aos filtros aplicados.'
+                    : 'Não há aberturas da ficha da Pottencial registradas nos últimos 30 dias.'
+                  : hasActiveFilters
+                    ? 'Nenhum registro de auditoria corresponde aos filtros aplicados.'
+                    : 'Não há eventos de auditoria registrados nos últimos 30 dias.'
+              }
+              acaoExtra={
+                hasActiveFilters ? { label: 'Limpar filtros', onClick: clearFilters } : undefined
+              }
+            />
+          ) : !periodoErro && !pageError && dadosVisao && totalItens > 0 ? (
+            <div className="table-wrap">
+              {dadosVisao.visao === 'pottencial' ? (
+                <AuditoriaPottencialTabela itens={dadosVisao.itens} />
+              ) : (
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <caption className="sr-only">Registros de auditoria de autenticação</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Data e hora</th>
+                        <th scope="col">Evento</th>
+                        <th scope="col">Ator</th>
+                        <th scope="col">Alvo</th>
+                        <th scope="col">E-mail mascarado</th>
+                        <th scope="col">IP truncado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dadosVisao.itens.map((item, idx) => {
+                        const atorTexto =
+                          item.ator_email_mascarado ??
+                          (item.ator_usuario_id ? item.ator_usuario_id.slice(0, 8) : '—');
+                        const usuarioAlvo = item.usuario_id
+                          ? usuariosById.get(item.usuario_id)
+                          : undefined;
+                        const alvoTexto = usuarioAlvo
+                          ? usuarioAlvo.nome
+                          : item.usuario_id
+                            ? item.usuario_id.slice(0, 8)
+                            : '—';
+
+                        return (
+                          <tr
+                            key={`${item.em}-${item.evento}-${item.usuario_id ?? 'none'}-${idx}`}
+                          >
+                            <td className="tabular">{formatarDataHora(item.em)}</td>
+                            <td>
+                              <span className={eventoBadgeClass(item.evento)} title={item.evento}>
+                                {getEventoAuditoriaLabel(item.evento)}
+                              </span>
+                            </td>
+                            <td className="mono">{atorTexto}</td>
+                            <td>{alvoTexto}</td>
+                            <td className="mono">{item.email_mascarado ?? '—'}</td>
+                            <td className="mono">{item.ip_truncado ?? '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="pagination-bar audit-pagination" aria-label="Paginação da auditoria">
+                <span className="tabular">
+                  {totalItens} {totalItens === 1 ? 'registro' : 'registros'} nesta página
+                </span>
+                <div className="pagination-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={pagina <= 1 || loading}
+                    onClick={() => definirPagina((prev) => Math.max(1, prev - 1))}
+                  >
+                    Anterior
+                  </button>
+                  <span className="tabular">Página {pagina}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={!temProxima || loading}
+                    onClick={() => definirPagina((prev) => prev + 1)}
+                  >
+                    Próxima
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
-
-      <section className="audit-filters" aria-label="Filtros de auditoria">
-        <div className="audit-filter-field">
-          <label htmlFor={deId} className="field-label">
-            De
-          </label>
-          <input
-            id={deId}
-            type="date"
-            className="input"
-            value={de}
-            onChange={(e) => {
-              setDe(e.target.value);
-              setPagina(1);
-            }}
-          />
-        </div>
-
-        <div className="audit-filter-field">
-          <label htmlFor={ateId} className="field-label">
-            Até
-          </label>
-          <input
-            id={ateId}
-            type="date"
-            className="input"
-            value={ate}
-            onChange={(e) => {
-              setAte(e.target.value);
-              setPagina(1);
-            }}
-          />
-        </div>
-
-        <div className="audit-filter-field audit-filter-select">
-          <label htmlFor={eventoId} className="field-label">
-            Evento
-          </label>
-          <select
-            id={eventoId}
-            className="select"
-            value={evento}
-            onChange={(e) => {
-              setEvento(e.target.value);
-              setPagina(1);
-            }}
-          >
-            <option value="">Todos os eventos</option>
-            {EVENTOS_AUDITORIA.map((ev) => (
-              <option key={ev} value={ev}>
-                {getEventoAuditoriaLabel(ev)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="audit-filter-field audit-filter-select">
-          <label htmlFor={usuarioSelectId} className="field-label">
-            Usuário
-          </label>
-          <select
-            id={usuarioSelectId}
-            className="select"
-            value={usuarioId}
-            onChange={(e) => {
-              setUsuarioId(e.target.value);
-              setPagina(1);
-            }}
-          >
-            <option value="">Todos os usuários</option>
-            {usuarios.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.nome}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {hasActiveFilters ? (
-          <div className="audit-filter-actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
-              Limpar filtros
-            </button>
-          </div>
-        ) : null}
-      </section>
-
-      {periodoErro ? (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
-          {IconAlert}
-          <span>{periodoErro}</span>
-        </div>
-      ) : null}
-
-      {pageError ? (
-        <ProducaoErro
-          mensagem={pageError}
-          onRetry={() => {
-            setPageError(null);
-            setReloadKey((prev) => prev + 1);
-          }}
-        />
-      ) : null}
-
-      {loading ? (
-        <ProducaoSkeleton label="Carregando auditoria…" />
-      ) : !periodoErro && !pageError && itens.length === 0 ? (
-        <ProducaoVazio
-          titulo="Nenhum evento encontrado"
-          descricao={
-            hasActiveFilters
-              ? 'Nenhum registro de auditoria corresponde aos filtros aplicados.'
-              : 'Não há eventos de auditoria registrados nos últimos 30 dias.'
-          }
-          acaoExtra={
-            hasActiveFilters ? { label: 'Limpar filtros', onClick: clearFilters } : undefined
-          }
-        />
-      ) : !periodoErro && itens.length > 0 ? (
-        <div className="table-wrap">
-          <div className="table-scroll">
-            <table className="data-table">
-              <caption className="sr-only">Registros de auditoria de autenticação</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Data e hora</th>
-                  <th scope="col">Evento</th>
-                  <th scope="col">Ator</th>
-                  <th scope="col">Alvo</th>
-                  <th scope="col">E-mail mascarado</th>
-                  <th scope="col">IP truncado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {itens.map((item, idx) => {
-                  const atorTexto =
-                    item.ator_email_mascarado ??
-                    (item.ator_usuario_id ? item.ator_usuario_id.slice(0, 8) : '—');
-                  const usuarioAlvo = item.usuario_id
-                    ? usuariosById.get(item.usuario_id)
-                    : undefined;
-                  const alvoTexto = usuarioAlvo
-                    ? usuarioAlvo.nome
-                    : item.usuario_id
-                      ? item.usuario_id.slice(0, 8)
-                      : '—';
-
-                  return (
-                    <tr key={`${item.em}-${item.evento}-${item.usuario_id ?? 'none'}-${idx}`}>
-                      <td className="tabular">{formatarDataHora(item.em)}</td>
-                      <td>
-                        <span className={eventoBadgeClass(item.evento)} title={item.evento}>
-                          {getEventoAuditoriaLabel(item.evento)}
-                        </span>
-                      </td>
-                      <td className="mono">{atorTexto}</td>
-                      <td>{alvoTexto}</td>
-                      <td className="mono">{item.email_mascarado ?? '—'}</td>
-                      <td className="mono">{item.ip_truncado ?? '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="pagination-bar" aria-label="Paginação da auditoria">
-            <span className="tabular">
-              {itens.length} {itens.length === 1 ? 'registro' : 'registros'} nesta página
-            </span>
-            <div className="pagination-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={pagina <= 1 || loading}
-                onClick={() => setPagina((prev) => Math.max(1, prev - 1))}
-              >
-                Anterior
-              </button>
-              <span className="tabular">Página {pagina}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={!temProxima || loading}
-                onClick={() => setPagina((prev) => prev + 1)}
-              >
-                Próxima
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </AppShell>
   );
 }

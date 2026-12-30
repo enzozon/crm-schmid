@@ -77,7 +77,7 @@ def test_nove_nao_avisa_e_dez_avisa_uma_vez(
     # texto inteiro: só quantidade, janela e onde está o registro, sem dado pessoal
     assert fichas(textos) == [
         "Cadastro: um usuário abriu a ficha da Pottencial de 10 pedidos diferentes em 60 "
-        "minutos.\nQuem abriu e quando está registrado no banco; a tela Auditoria ainda não mostra."
+        "minutos.\nVeja quem abriu e quando na tela Auditoria, em Fichas da Pottencial."
     ]
 
 

@@ -2053,6 +2053,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auditoria/pottencial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar Aberturas Pottencial */
+        get: operations["listar_aberturas_pottencial_auditoria_pottencial_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cadastros/pares": {
         parameters: {
             query?: never;
@@ -4067,6 +4084,24 @@ export interface components {
             motivo: ("limite" | "sem_chave" | "indisponivel") | null;
             /** Chave */
             chave: string | null;
+        };
+        /** AberturaPottencialItem */
+        AberturaPottencialItem: {
+            /** Id */
+            id: number;
+            /**
+             * Em
+             * Format: date-time
+             */
+            em: string;
+            /** Usuario Id */
+            usuario_id: string | null;
+            /** Usuario Nome */
+            usuario_nome: string | null;
+            /** Pedido Id */
+            pedido_id: string | null;
+            /** Razao Social */
+            razao_social: string | null;
         };
         /** AceitarConviteIn */
         AceitarConviteIn: {
@@ -9733,6 +9768,15 @@ export interface components {
             days: components["schemas"]["DiaJustos"][];
             /** Months */
             months: components["schemas"]["MesJustos"][];
+        };
+        /** PaginaAberturasPottencial */
+        PaginaAberturasPottencial: {
+            /** Itens */
+            itens: components["schemas"]["AberturaPottencialItem"][];
+            /** Pagina */
+            pagina: number;
+            /** Tem Proxima */
+            tem_proxima: boolean;
         };
         /** PaginaAuditoria */
         PaginaAuditoria: {
@@ -18679,6 +18723,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginaAuditoria"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_aberturas_pottencial_auditoria_pottencial_get: {
+        parameters: {
+            query?: {
+                de?: string | null;
+                ate?: string | null;
+                usuario_id?: string | null;
+                pagina?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaAberturasPottencial"];
                 };
             };
             /** @description Unauthorized */
