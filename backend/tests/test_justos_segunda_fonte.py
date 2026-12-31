@@ -121,3 +121,9 @@ def test_total_do_crm_sem_item_que_explique_nunca_confere() -> None:
     [total] = itens_do_cenario({}, documentos=1)[FEVEREIRO]
     assert (total.situacao, total.motivo) == ("sem_prova", "corte_diferente")
     assert (total.valor_crm, total.valor_fonte) == (1, 0)
+
+
+def test_mes_ilegivel_que_nao_e_o_do_inicio_nao_acusa_falta() -> None:
+    por_mes = itens_do_cenario({APOLICE: str(FEVEREIRO)}, ilegiveis=[JANEIRO])
+    assert {i.situacao for i in por_mes[FEVEREIRO]} == {"sem_prova"}
+    assert {i.motivo for i in por_mes[FEVEREIRO]} == {"primeira_fonte_ausente"}

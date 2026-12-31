@@ -69,13 +69,16 @@ def _itens(
         if e.defeito is None and e.mes not in apuracao.ilegiveis
         and (e.mes not in apuracao.defeitos or apuracao.defeitos[e.mes].startswith("comissao_"))
     }  # fmt: skip
+    # A cobrança pode estar em qualquer mês, não só no do início da vigência.
+    incompleto = any(e.mes not in lidos for e in extratos)
     ultimo = corte.replace(day=1)
     por_mes: dict[date, list[ItemSegundaFonte]] = defaultdict(list)
     if chave is not None and vigencias is not None:
         for apolice in emissoes.keys() | vigencias.keys() | incertas.keys():
             emissao, inicio = emissoes.get(apolice), vigencias.get(apolice)
             mes_crm, mes_lista = _mes(emissao), _mes(inicio)
-            situacao, motivo = _situar(emissao, inicio, corte, lidos, apolice in incertas)
+            incerta = apolice in incertas or (emissao is None and incompleto)
+            situacao, motivo = _situar(emissao, inicio, corte, lidos, incerta)
             alvos = {
                 mes
                 for mes in (mes_crm, mes_lista, incertas.get(apolice))
