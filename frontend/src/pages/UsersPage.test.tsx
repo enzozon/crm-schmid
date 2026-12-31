@@ -271,6 +271,8 @@ describe('UsersPage (/usuarios)', () => {
     fireEvent.click(within(deactivateDialog).getByRole('button', { name: 'Cancelar' }));
 
     // 6) Reativar usuário inativo com confirmação
+    fireEvent.change(screen.getByLabelText('Buscar usuário'), { target: { value: 'Fábio' } });
+    fireEvent.change(screen.getByLabelText('Filtrar por estado'), { target: { value: 'inativo' } });
     const fabioRow = screen.getByText('Fábio Inativo').closest('tr');
     expect(fabioRow).not.toBeNull();
     fireEvent.click(within(fabioRow!).getByRole('button', { name: 'Reativar' }));
@@ -569,5 +571,179 @@ describe('UsersPage (/usuarios)', () => {
       'Só e-mails do domínio interno permitido podem ser convidados para a equipe interna.',
     );
     expect(alert.textContent).not.toContain('tschmid.com.br');
+  });
+});
+
+describe('UsersPage: filtros, piloto, nova tentativa e confirmações', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const corretores = (n: number): UsuarioItem[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `u-corr-${i}`,
+      nome: `Corretor Portal ${i}`,
+      email: `portal${i}@exemplo.test`,
+      papel: 'corretor',
+      ativo: true,
+      pendente: false,
+      corretor_id: `c-${i}`,
+      corretor_nome: i === 0 ? 'Corretora Horizonte Ltda' : `Corretora ${i}`,
+    }));
+
+  function abrir(
+    lista: () => Response,
+    me: object = GESTOR_ME,
+    escrita: () => Response | Promise<Response> = () => new Response(null, { status: 404 }),
+  ) {
+    window.history.replaceState(null, '', '/usuarios');
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) return jsonResponse(me);
+      if ((init?.method ?? 'GET') !== 'GET') return escrita();
+      if (url.endsWith('/usuarios')) return lista();
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+    return spy;
+  }
+
+  const linhas = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+
+  it('busca por nome, e-mail e corretora e combina tipo e estado', async () => {
+    abrir(() => jsonResponse([...INITIAL_USERS, ...corretores(1)]));
+    await screen.findByRole('table');
+    const busca = screen.getByLabelText('Buscar usuário');
+    for (const termo of ['DIEGO', 'diego@', 'horizonte']) {
+      fireEvent.change(busca, { target: { value: termo } });
+      expect(linhas()).toHaveLength(1);
+    }
+    fireEvent.change(busca, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Portal do corretor' }));
+    expect(linhas()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Equipe interna' }));
+    expect(linhas()).toHaveLength(4);
+    fireEvent.change(screen.getByLabelText('Filtrar por estado'), { target: { value: 'inativo' } });
+    expect(linhas()).toHaveLength(1);
+    expect(screen.getByText('1 de 5')).toBeInTheDocument();
+  });
+
+  it('diferencia filtro sem resultado de lista vazia', async () => {
+    abrir(() => jsonResponse(INITIAL_USERS));
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Buscar usuário'), { target: { value: 'zzz' } });
+    expect(screen.getByRole('heading', { name: 'Nenhum usuário com este filtro' })).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum usuário encontrado')).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Limpar filtros' })[0]!);
+    expect(linhas()).toHaveLength(4);
+  });
+
+  it('lista vazia não fala em filtro', async () => {
+    abrir(() => jsonResponse([]));
+    expect(await screen.findByRole('heading', { name: 'Nenhum usuário encontrado' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Buscar usuário')).not.toBeInTheDocument();
+  });
+
+  it('erro de leitura não vira "nenhum usuário" e "Tentar novamente" recarrega', async () => {
+    let falhar = true;
+    abrir(() => (falhar ? new Response(null, { status: 500 }) : jsonResponse(INITIAL_USERS)));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar os usuários.');
+    expect(screen.queryByText('Nenhum usuário encontrado')).not.toBeInTheDocument();
+    falhar = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByText('Diego Pendente')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [4, false],
+    [5, true],
+  ])('cota do piloto com %i corretores ativos', async (n, cheia) => {
+    abrir(() => jsonResponse([INITIAL_USERS[0], ...corretores(n)]));
+    await screen.findByRole('table');
+    expect(screen.getByText(`${n} / 5`)).toBeInTheDocument();
+    expect(screen.queryByText('Limite do piloto atingido (5 de 5)') !== null).toBe(cheia);
+  });
+
+  it('cancelar qualquer confirmação sensível não chama a API', async () => {
+    const spy = abrir(() => jsonResponse(INITIAL_USERS), { ...GESTOR_ME, mfa_ativo: true });
+    await screen.findByRole('table');
+    const casos = [
+      ['Diego Pendente', 'Reemitir convite'],
+      ['Eva Administrativa', 'Redefinir 2FA'],
+      ['Eva Administrativa', 'Redefinir acesso'],
+      ['Eva Administrativa', 'Desativar'],
+      ['Fábio Inativo', 'Reativar'],
+    ] as const;
+    for (const [nome, acao] of casos) {
+      const linha = within(screen.getByRole('table')).getByText(nome).closest('tr')!;
+      fireEvent.click(within(linha).getByRole('button', { name: acao }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Reemitir convite para Diego Pendente' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    const escritas = spy.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET');
+    expect(escritas).toEqual([]);
+  });
+
+  it.each([
+    ['some da lista', 'ativo', () => screen.getByLabelText('Buscar usuário')],
+    ['continua na lista', 'todos', (acionador: HTMLElement) => acionador],
+  ])('ao desativar, se o botão acionador %s, o foco não se perde', async (_, filtro, destino) => {
+    abrir(() => jsonResponse(INITIAL_USERS), GESTOR_ME, () => jsonResponse({}));
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Filtrar por estado'), { target: { value: filtro } });
+    const linha = screen.getByText('Eva Administrativa').closest('tr')!;
+    const acionador = within(linha).getByRole('button', { name: 'Desativar' });
+    acionador.focus();
+    fireEvent.click(acionador);
+    const confirmar = screen.getByRole('button', { name: 'Confirmar desativação' });
+    confirmar.focus();
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(acionador.isConnected).toBe(filtro === 'todos');
+    expect(destino(acionador)).toHaveFocus();
+  });
+
+  it('reset de 2FA com busca ativa exige confirmar a identidade e envia uma vez só', async () => {
+    let responder!: (resposta: Response) => void;
+    const pendente = new Promise<Response>((resolve) => {
+      responder = resolve;
+    });
+    const spy = abrir(
+      () => jsonResponse(INITIAL_USERS),
+      { ...GESTOR_ME, mfa_ativo: true },
+      () => pendente,
+    );
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Buscar usuário'), { target: { value: 'Eva' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Redefinir 2FA' }));
+    const dialogo = within(screen.getByRole('dialog'));
+    fireEvent.change(dialogo.getByLabelText('Sua senha'), { target: { value: 'senha-ficticia' } });
+    fireEvent.change(dialogo.getByLabelText('Seu código do autenticador'), {
+      target: { value: '123456' },
+    });
+    const enviar = dialogo.getByRole('button', { name: 'Redefinir 2FA' });
+    const escritas = () => spy.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET');
+
+    fireEvent.click(enviar);
+    expect(escritas()).toHaveLength(0);
+
+    fireEvent.click(dialogo.getByRole('checkbox'));
+    fireEvent.click(enviar);
+    // Enter num campo submete o form mesmo com o botão desabilitado.
+    fireEvent.submit(enviar.ownerDocument.getElementById('form-resetar-2fa')!);
+    expect(escritas()).toEqual([
+      [
+        'http://localhost:8000/usuarios/u-ativo/2fa/resetar',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ senha: 'senha-ficticia', codigo_totp: '123456' }),
+        }),
+      ],
+    ]);
+
+    responder(jsonResponse({ link: 'https://exemplo.test/c', expira_em: '2030-01-01T00:00:00Z' }));
+    expect(await screen.findByDisplayValue('https://exemplo.test/c')).toBeInTheDocument();
   });
 });
