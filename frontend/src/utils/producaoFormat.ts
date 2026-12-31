@@ -134,6 +134,11 @@ export function podeVerMapfre(papel: Papel | undefined): boolean {
   return papel === 'gestor';
 }
 
+/** Spec 060: a produção da Ezze é só do gestor. */
+export function podeVerEzze(papel: Papel | undefined): boolean {
+  return papel === 'gestor';
+}
+
 export function podeGerenciarRamosInternos(papel: Papel | undefined): boolean {
   return papel === 'gestor';
 }

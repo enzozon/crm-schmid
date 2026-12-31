@@ -167,6 +167,10 @@ describe('ProducaoEscolhaPage (/producao)', () => {
       'href',
       '/producao/justos',
     );
+    expect(screen.getByRole('link', { name: /Abrir Ezze/i })).toHaveAttribute(
+      'href',
+      '/producao/ezze',
+    );
 
     // Garante que nenhum valor somado entre Bradesco e Justos é exibido
     const texto = document.body.textContent ?? '';
@@ -371,6 +375,7 @@ describe('ProducaoEscolhaPage (/producao)', () => {
       within(justosCard).getByText(/não tem acesso aos dados de produção da Justos/i),
     ).toBeInTheDocument();
     expect(within(justosCard).queryByRole('link', { name: /Abrir Justos/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Abrir Ezze/i })).not.toBeInTheDocument();
     unmount();
 
     // Corretor externo é redirecionado para /portal
