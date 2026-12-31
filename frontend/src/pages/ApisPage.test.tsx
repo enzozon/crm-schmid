@@ -107,6 +107,27 @@ describe('ApisPage (/apis)', () => {
     expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('POST /api/auth/login'));
   });
 
+  it('restaura o módulo da URL ao voltar e avançar no histórico a partir de /apis', async () => {
+    window.history.replaceState(null, '', '/apis');
+    mockAuthMe(GESTOR_ME);
+    render(<App />);
+
+    const defaultModule = await screen.findByRole('heading', { name: /^APIs do CRM/ });
+    expect(defaultModule).toBeInTheDocument();
+
+    const moduleList = screen.getByRole('list', { name: 'Lista de módulos da API' });
+    fireEvent.click(within(moduleList).getByRole('button', { name: /^Autenticação/ }));
+    expect(screen.getByRole('heading', { name: 'Autenticação' })).toBeInTheDocument();
+
+    window.history.back();
+    expect(await screen.findByRole('heading', { name: /^APIs do CRM/ })).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+
+    window.history.forward();
+    expect(await screen.findByRole('heading', { name: 'Autenticação' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/apis/auth');
+  });
+
   it('filtra módulos e rotas pela busca por caminho, método ou texto', async () => {
     window.history.replaceState(null, '', '/apis');
     mockAuthMe(GESTOR_ME);

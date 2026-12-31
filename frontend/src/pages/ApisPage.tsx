@@ -1,5 +1,5 @@
 import { MotionConfig } from 'motion/react';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { podeGerirCarteira } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { AppShell } from '../components/AppShell';
@@ -43,6 +43,15 @@ const METHOD_CHIP_CLASS: Record<HttpMethod, string> = {
   DELETE: 'method-chip method-chip-delete',
 };
 
+function subscribeToHashChange(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
+function readBrowserHash() {
+  return window.location.hash;
+}
+
 export interface ApisPageProps {
   docsOverride?: Record<string, unknown>;
   openApiOverride?: OpenApiDocument;
@@ -62,24 +71,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
     slug: '',
     id: null,
   });
-  const [browserHash, setBrowserHash] = useState(() =>
-    typeof window !== 'undefined' ? window.location.hash : location.hash,
-  );
-
-  // Sincroniza quando o hash muda diretamente pela barra de endereço
-  useEffect(() => {
-    const onHashChange = () => {
-      setBrowserHash(window.location.hash);
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => {
-      window.removeEventListener('hashchange', onHashChange);
-    };
-  }, []);
-
-  // window.location.hash é sempre o atual (navigate e barra de endereço); browserHash só força o re-render
-  const effectiveHash =
-    (typeof window !== 'undefined' ? window.location.hash : '') || browserHash || location.hash;
+  const hash = useSyncExternalStore(subscribeToHashChange, readBrowserHash, () => location.hash);
 
   const modules = useMemo(
     () => parseApiDocsMap(docsOverride ?? RAW_API_DOCS),
@@ -89,35 +81,19 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
   const openApiDoc = openApiOverride ?? DEFAULT_OPENAPI;
 
   const anchor = useMemo(
-    () => parseApisAnchor(location.pathname, effectiveHash),
-    [location.pathname, effectiveHash],
+    () => parseApisAnchor(location.pathname, hash),
+    [location.pathname, hash],
   );
-
-  const [manualModuleSlug, setManualModuleSlug] = useState<string | null>(null);
 
   const filteredModules = useMemo(
     () => filterApiModules(modules, searchQuery),
     [modules, searchQuery],
   );
 
-  const activeEntry = useMemo(() => {
-    if (filteredModules.length === 0) {
-      return null;
-    }
-    if (anchor.moduleSlug) {
-      const byAnchor = filteredModules.find((item) => item.module.slug === anchor.moduleSlug);
-      if (byAnchor) {
-        return byAnchor;
-      }
-    }
-    if (manualModuleSlug) {
-      const byManual = filteredModules.find((item) => item.module.slug === manualModuleSlug);
-      if (byManual) {
-        return byManual;
-      }
-    }
-    return filteredModules[0] ?? null;
-  }, [filteredModules, anchor.moduleSlug, manualModuleSlug]);
+  const activeEntry =
+    filteredModules.find(({ module }) => module.slug === anchor.moduleSlug) ??
+    filteredModules[0] ??
+    null;
 
   const activeModule = activeEntry?.module ?? null;
   const visibleRoutes = activeEntry?.matchingRoutes ?? [];
@@ -126,9 +102,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
 
   const handleSelectModule = useCallback(
     (moduleSlug: string) => {
-      setManualModuleSlug(moduleSlug);
       setFolhaAberta(false);
-      setBrowserHash(`#/apis/${moduleSlug}`);
       navigate(`/apis#/apis/${moduleSlug}`);
       const viewport = document.querySelector('.viewport');
       if (viewport && typeof viewport.scrollTo === 'function') {
@@ -332,9 +306,6 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                                   className={
                                     isCurrentRoute ? 'apis-route-link active' : 'apis-route-link'
                                   }
-                                  onClick={() =>
-                                    setBrowserHash(`#/apis/${activeModule.slug}/${route.slug}`)
-                                  }
                                   title={`${route.method} ${route.path}`}
                                 >
                                   <span className={`${METHOD_CHIP_CLASS[route.method]} method-chip-sm`}>
@@ -461,9 +432,6 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                           <Link
                             to={route.anchorHref}
                             className="apis-anchor-link mono"
-                            onClick={() =>
-                              setBrowserHash(`#/apis/${activeModule.slug}/${route.slug}`)
-                            }
                             aria-label={`Âncora para ${route.method} ${route.path}`}
                           >
                             {IconLink}
@@ -564,10 +532,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                             className={
                               isCurrentRoute ? 'apis-route-link active' : 'apis-route-link'
                             }
-                            onClick={() => {
-                              setBrowserHash(`#/apis/${activeModule.slug}/${route.slug}`);
-                              setFolhaAberta(false);
-                            }}
+                            onClick={() => setFolhaAberta(false)}
                           >
                             <span className={`${METHOD_CHIP_CLASS[route.method]} method-chip-sm`}>
                               {route.method}
