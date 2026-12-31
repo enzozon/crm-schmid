@@ -192,6 +192,15 @@ export function UsersPage() {
   const brokerNomeRef = useRef<HTMLInputElement | null>(null);
   const brokerEmailRef = useRef<HTMLInputElement | null>(null);
   const linkInputRef = useRef<HTMLInputElement | null>(null);
+  const buscaRef = useRef<HTMLInputElement | null>(null);
+  const [acionador, setAcionador] = useState<Element | null>(null);
+
+  // O diálogo só devolve o foco se o acionador continuar na tela (o filtro pode tirar a linha).
+  useEffect(() => {
+    if (!confirmAction && acionador && !acionador.isConnected) {
+      buscaRef.current?.focus();
+    }
+  }, [confirmAction, acionador]);
 
   const handleUnauthorized = useCallback(() => {
     clearSession();
@@ -328,6 +337,7 @@ export function UsersPage() {
   };
 
   const openConfirmDialog = (action: ConfirmAction) => {
+    setAcionador(document.activeElement);
     setConfirmError(null);
     setCreatedLink(null);
     setCopied(false);
@@ -956,6 +966,7 @@ export function UsersPage() {
                     {IconSearch}
                   </span>
                   <input
+                    ref={buscaRef}
                     type="search"
                     className="input"
                     aria-label="Buscar usuário"

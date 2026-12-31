@@ -591,11 +591,16 @@ describe('UsersPage: filtros, piloto, nova tentativa e confirmações', () => {
       corretor_nome: i === 0 ? 'Corretora Horizonte Ltda' : `Corretora ${i}`,
     }));
 
-  function abrir(lista: () => Response, me: object = GESTOR_ME) {
+  function abrir(
+    lista: () => Response,
+    me: object = GESTOR_ME,
+    escrita: () => Response | Promise<Response> = () => new Response(null, { status: 404 }),
+  ) {
     window.history.replaceState(null, '', '/usuarios');
-    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) return jsonResponse(me);
+      if ((init?.method ?? 'GET') !== 'GET') return escrita();
       if (url.endsWith('/usuarios')) return lista();
       return new Response(null, { status: 404 });
     });
@@ -679,5 +684,66 @@ describe('UsersPage: filtros, piloto, nova tentativa e confirmações', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
     const escritas = spy.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET');
     expect(escritas).toEqual([]);
+  });
+
+  it.each([
+    ['some da lista', 'ativo', () => screen.getByLabelText('Buscar usuário')],
+    ['continua na lista', 'todos', (acionador: HTMLElement) => acionador],
+  ])('ao desativar, se o botão acionador %s, o foco não se perde', async (_, filtro, destino) => {
+    abrir(() => jsonResponse(INITIAL_USERS), GESTOR_ME, () => jsonResponse({}));
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Filtrar por estado'), { target: { value: filtro } });
+    const linha = screen.getByText('Eva Administrativa').closest('tr')!;
+    const acionador = within(linha).getByRole('button', { name: 'Desativar' });
+    acionador.focus();
+    fireEvent.click(acionador);
+    const confirmar = screen.getByRole('button', { name: 'Confirmar desativação' });
+    confirmar.focus();
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(acionador.isConnected).toBe(filtro === 'todos');
+    expect(destino(acionador)).toHaveFocus();
+  });
+
+  it('reset de 2FA com busca ativa exige confirmar a identidade e envia uma vez só', async () => {
+    let responder!: (resposta: Response) => void;
+    const pendente = new Promise<Response>((resolve) => {
+      responder = resolve;
+    });
+    const spy = abrir(
+      () => jsonResponse(INITIAL_USERS),
+      { ...GESTOR_ME, mfa_ativo: true },
+      () => pendente,
+    );
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Buscar usuário'), { target: { value: 'Eva' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Redefinir 2FA' }));
+    const dialogo = within(screen.getByRole('dialog'));
+    fireEvent.change(dialogo.getByLabelText('Sua senha'), { target: { value: 'senha-ficticia' } });
+    fireEvent.change(dialogo.getByLabelText('Seu código do autenticador'), {
+      target: { value: '123456' },
+    });
+    const enviar = dialogo.getByRole('button', { name: 'Redefinir 2FA' });
+    const escritas = () => spy.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET');
+
+    fireEvent.click(enviar);
+    expect(escritas()).toHaveLength(0);
+
+    fireEvent.click(dialogo.getByRole('checkbox'));
+    fireEvent.click(enviar);
+    // Enter num campo submete o form mesmo com o botão desabilitado.
+    fireEvent.submit(enviar.ownerDocument.getElementById('form-resetar-2fa')!);
+    expect(escritas()).toEqual([
+      [
+        'http://localhost:8000/usuarios/u-ativo/2fa/resetar',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ senha: 'senha-ficticia', codigo_totp: '123456' }),
+        }),
+      ],
+    ]);
+
+    responder(jsonResponse({ link: 'https://exemplo.test/c', expira_em: '2030-01-01T00:00:00Z' }));
+    expect(await screen.findByDisplayValue('https://exemplo.test/c')).toBeInTheDocument();
   });
 });
