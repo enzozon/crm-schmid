@@ -124,6 +124,11 @@ def _itens(
                     if achado:
                         estado, motivo_mes = achado.situacao, achado.motivo
                         break
+                # Mês fechado guarda o número antigo: total sem item que o explique não confere.
+                if estado in ("confere", "explicada") and crm != sum(
+                    i.valor_crm or 0 for i in itens
+                ):
+                    estado, motivo_mes = "sem_prova", "corte_diferente"
         itens.append(
             ItemSegundaFonte(
                 item_tipo="mes",

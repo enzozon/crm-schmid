@@ -115,3 +115,9 @@ def test_fora_do_recorte_nao_entra_em_item_nenhum(inicio: str) -> None:
     por_mes = itens_do_cenario({APOLICE: inicio})
     assert [i.item_tipo for itens in por_mes.values() for i in itens] == ["mes"] * 3
     assert {i.situacao for itens in por_mes.values() for i in itens} == {"confere"}
+
+
+def test_total_do_crm_sem_item_que_explique_nunca_confere() -> None:
+    [total] = itens_do_cenario({}, documentos=1)[FEVEREIRO]
+    assert (total.situacao, total.motivo) == ("sem_prova", "corte_diferente")
+    assert (total.valor_crm, total.valor_fonte) == (1, 0)
