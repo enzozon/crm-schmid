@@ -266,7 +266,8 @@ function PorCorretora({ mes }: { mes: Mes }) {
 
 function SemCorretora({ mes }: { mes: Mes }) {
   if (!mes.sem_corretora.length) return null;
-  const ordenadas = [...mes.sem_corretora].sort((a, b) => {
+  // A API pode ocultar ou mascarar códigos. A posição na resposta distingue as linhas do mês.
+  const ordenadas = mes.sem_corretora.map((linha, indice) => ({ ...linha, indice })).sort((a, b) => {
     const diff = queVale(b).liquido_centavos - queVale(a).liquido_centavos;
     return diff !== 0 ? diff : b.atual.liquido_centavos - a.atual.liquido_centavos;
   });
@@ -276,7 +277,8 @@ function SemCorretora({ mes }: { mes: Mes }) {
       <div>
         <h2 id="ezze-sem" className="ezze-titulo">Ainda sem corretora no CRM</h2>
         <p className="ezze-sub">
-          Faz parte do total do mês. Ligue o código na Base para atribuir à corretora certa.
+          Essas apólices entram no total do mês. Para o Portal do Corretor, o CRM aplica o vínculo pelo código em uma nova coleta gravada.
+          O Cotador Auto procura uma correspondência única pelo nome, razão social ou apelido aprovado em uma nova carga.
         </p>
       </div>
       <div className="table-wrap">
@@ -288,20 +290,19 @@ function SemCorretora({ mes }: { mes: Mes }) {
               <th className="num-col">Documentos</th>
               <th className="num-col">Valor no portal (com IOF)</th>
               <th className="num-col">Líquido</th>
-              <th><span className="sr-only">Ação</span></th>
             </tr>
           </thead>
           <tbody>
-            {ordenadas.map((l, idx) => {
+            {ordenadas.map((l) => {
               const v = queVale(l);
               const rotuloCodigo = l.codigo_pf ? 'pessoa física' : (l.codigo ?? '—');
               const rotuloPortal = l.fonte === 'cotador' ? 'Cotador Auto' : 'Portal do Corretor';
               return (
-                <tr key={`${l.fonte}-${l.codigo_pf ? 'pf' : (l.codigo ?? idx)}`}>
+                <tr key={`${mes.mes}-${l.indice}`}>
                   <td className="ezze-nome">
                     <span className="ezze-nome-wrap">
                       {rotuloCodigo}
-                      {l.codigo_pf ? <span className="badge badge-neutral">sem código</span> : null}
+                      {l.codigo_pf ? <span className="badge badge-neutral">código oculto</span> : null}
                     </span>
                   </td>
                   <td data-r="fonte">{rotuloPortal}</td>
@@ -314,11 +315,6 @@ function SemCorretora({ mes }: { mes: Mes }) {
                       <strong className={v.liquido_centavos < 0 ? 'ezze-neg' : ''}>{reais(v.liquido_centavos)}</strong>
                       <AjusteLinha linha={l} />
                     </span>
-                  </td>
-                  <td className="num-col ezze-acao">
-                    <Link className="btn btn-secondary btn-sm" to="/base-corretores">
-                      Ligar a uma corretora
-                    </Link>
                   </td>
                 </tr>
               );
@@ -454,7 +450,7 @@ function ForaDoTotal({ mes }: { mes: Mes }) {
   );
 }
 
-function ContagensQueNaoSomam({ mes }: { mes: Mes }) {
+function ConferenciasMes({ mes }: { mes: Mes }) {
   const itens = [
     { chave: 'canceladas_cotador', rotulo: 'Canceladas', valor: mes.canceladas_cotador },
     { chave: 'situacao_cotador_a_conferir', rotulo: 'Situação a conferir', valor: mes.situacao_cotador_a_conferir },
@@ -470,7 +466,7 @@ function ContagensQueNaoSomam({ mes }: { mes: Mes }) {
     <section className="ezze-cartao" aria-labelledby="ezze-contagens">
       <div>
         <h2 id="ezze-contagens" className="ezze-titulo">Conferências do mês</h2>
-        <p className="ezze-sub">Contagens informativas que não somam em nenhum valor.</p>
+        <p className="ezze-sub">Contagens calculadas a partir dos dados atuais do mês.</p>
       </div>
       <div className="ezze-contagens">
         {itens.map((item) => (
@@ -572,7 +568,7 @@ export function EzzePage() {
               {alertaColeta.situacao === 'falha'
                 ? `A coleta de ${formatarDataHora(alertaColeta.coletada_em)} falhou: ${motivoFalha(alertaColeta.falha)}.`
                 : `A coleta de ${formatarDataHora(alertaColeta.coletada_em)} ficou incompleta: ${alertaColeta.falha ? motivoFalha(alertaColeta.falha) : 'atingiu o teto de consultas ao portal; o restante entra na próxima rodada'}.`}
-              {dados?.dados_em || dados?.cotador_em || meses.length ? ' Os dados exibidos continuam mantidos.' : ''}
+              {meses.length ? ' Os dados exibidos continuam mantidos.' : ''}
             </span>
           </div>
         ) : null}
@@ -585,7 +581,7 @@ export function EzzePage() {
             />
           ) : (
             <ProducaoVazio
-              titulo="Nenhuma coleta ainda"
+              titulo={alertaColeta?.situacao === 'falha' ? 'Nenhum dado disponível' : 'Nenhuma coleta ainda'}
               descricao="Os números da Ezze aparecem depois da primeira coleta do portal ou do Cotador Auto."
             />
           )
@@ -661,7 +657,7 @@ export function EzzePage() {
                 <p className="ezze-rotulo">Líquido acumulado de {dados.ano}</p>
                 <p className="ezze-ano-valor">{reais(totalAnoLiquido)}</p>
                 <p className="ezze-fraco">
-                  em {plural(meses.length, 'mês', 'meses')} · Valor no portal: {reais(totalAnoPortal)}
+                  em {plural(meses.length, 'mês', 'meses')} · Valor no portal (com IOF): {reais(totalAnoPortal)}
                 </p>
                 <p className="ezze-fraco">Não soma com outras seguradoras.</p>
               </div>
@@ -702,7 +698,7 @@ export function EzzePage() {
             <SemCorretora mes={mes} />
             <LiderAConferir mes={mes} />
             <ForaDoTotal mes={mes} />
-            <ContagensQueNaoSomam mes={mes} />
+            <ConferenciasMes mes={mes} />
           </>
         ) : null}
       </div>

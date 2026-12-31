@@ -278,7 +278,6 @@
   width: 100%;
   border-radius: 4px 4px 0 0;
   background: var(--s-base);
-  transform-origin: bottom;
   transition: background-color 0.15s;
 }
 
@@ -624,12 +623,6 @@
 
   .ezze-parte {
     min-width: 0;
-  }
-
-  .ezze-tabela .ezze-acao {
-    grid-column: 1 / -1;
-    text-align: left !important;
-    margin-top: 8px;
   }
 
   .ezze-busca {

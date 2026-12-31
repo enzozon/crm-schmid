@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../../api/schema';
 import { App } from '../../App';
@@ -101,7 +101,7 @@ const DADOS: Producao = {
   meses: [NOVEMBRO_FECHADO, DEZEMBRO_ABERTO],
 };
 
-function abrir(papel: string, resposta: Producao | number | (() => [unknown, number?])) {
+function abrir(papel: string, resposta: Producao | number | ((ano: string | null) => [unknown, number?] | Promise<[unknown, number?]>)) {
   const chamadas: string[] = [];
   const json = (corpo: unknown, status = 200) =>
     new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
@@ -116,7 +116,7 @@ function abrir(papel: string, resposta: Producao | number | (() => [unknown, num
       }
       if (url.pathname.endsWith('/producao/ezze')) {
         if (typeof resposta === 'function') {
-          const [corpo, status = 200] = resposta();
+          const [corpo, status = 200] = await resposta(url.searchParams.get('ano'));
           return json(corpo, status);
         }
         return typeof resposta === 'number'
@@ -178,14 +178,43 @@ describe('Produção Ezze', () => {
     const semCorretora = await regiao('Ainda sem corretora no CRM');
     const linhasSem = within(semCorretora).getAllByRole('row').slice(1);
     expect(linhasSem[0]).toHaveTextContent(/pessoa física/i);
-    expect(linhasSem[0]).toHaveTextContent(/Portal do Corretor/);
+    expect(linhasSem[0]).toHaveTextContent(/código oculto.*Portal do Corretor/);
     expect(linhasSem[0]).not.toHaveTextContent(/null/i);
     expect(linhasSem[1]).toHaveTextContent(/COT-8891/);
     expect(linhasSem[1]).toHaveTextContent(/Cotador Auto/);
+    expect(within(semCorretora).queryByRole('link')).not.toBeInTheDocument();
+    expect(semCorretora).toHaveTextContent(/Portal do Corretor, o CRM aplica o vínculo pelo código em uma nova coleta gravada/);
+    expect(semCorretora).toHaveTextContent(/Cotador Auto procura uma correspondência única pelo nome/);
 
     const lider = await regiao('Líder a conferir');
     expect(lider).toHaveTextContent(/R\$\s1\.500,00/);
     expect(lider).toHaveTextContent(/R\$\s1\.610,70/);
+  });
+
+  it('mantém linhas distintas para pessoas físicas da mesma fonte com código oculto', async () => {
+    const erroReact = vi.spyOn(console, 'error');
+    try {
+      const pessoa = DEZEMBRO_ABERTO.sem_corretora[0]!;
+      abrir('gestor', {
+        ...DADOS,
+        meses: [{
+          ...DEZEMBRO_ABERTO,
+          sem_corretora: [
+            pessoa,
+            { ...pessoa, ...linha(num(1, 1, 107380, 100000)) },
+          ],
+        }],
+      });
+
+      const tabela = within(await regiao('Ainda sem corretora no CRM')).getByRole('table');
+      const linhas = within(tabela).getAllByRole('row', { name: /pessoa física.*Portal do Corretor/i });
+      expect(linhas).toHaveLength(2);
+      expect(linhas[0]).toHaveTextContent(/R\$\s2\.000,00/);
+      expect(linhas[1]).toHaveTextContent(/R\$\s1\.000,00/);
+      expect(erroReact.mock.calls.flat().join(' ')).not.toMatch(/same key/i);
+    } finally {
+      erroReact.mockRestore();
+    }
   });
 
   it('mostra grupos fora do total com a frase "não entra no total", ocultando líquido de transporte e pessoas/habitacional e avisando juros no boleto', async () => {
@@ -236,6 +265,47 @@ describe('Produção Ezze', () => {
     const ranking = await regiao('Por corretora');
     const linhas = within(ranking).getAllByRole('row').slice(1);
     expect(linhas[0]).toHaveTextContent(/Beta Fictícia.*R\$\s6\.000,00.*ajuste \+R\$\s1\.000,00 · atual R\$\s7\.000,00/);
+  });
+
+  it('preserva o líquido fechado quando a produção atual do mês é zero', async () => {
+    abrir('gestor', {
+      ...DADOS,
+      meses: [{
+        ...NOVEMBRO_FECHADO,
+        atual: num(0, 0, 0, 0),
+        ajuste: num(-10, -12, -1073800, -1000000),
+      }],
+    });
+    const resumo = await regiao('Resumo');
+    expect(resumo).toHaveTextContent(/Líquido em novembro de 2026R\$\s10\.000,00/);
+    expect(resumo).toHaveTextContent(/Ajuste pós-fechamento:.*-R\$\s10\.000,00/);
+    expect(resumo).toHaveTextContent(/Atual:.*R\$\s0,00/);
+  });
+
+  it('mantém o sinal do líquido negativo no mês e no acumulado', async () => {
+    abrir('gestor', {
+      ...DADOS,
+      meses: [{ ...DEZEMBRO_ABERTO, atual: num(1, 1, -107380, -100000) }],
+    });
+    const resumo = await regiao('Resumo');
+    expect(resumo).toHaveTextContent(/Líquido em dezembro de 2026-R\$\s1\.000,00/);
+    expect(resumo).toHaveTextContent(/Líquido acumulado de 2026-R\$\s1\.000,00/);
+    expect(screen.getByRole('button', { name: /dezembro de 2026: -R\$\s1\.000,00/i })).toBeInTheDocument();
+  });
+
+  it('mostra ano sem mês e ignora a resposta atrasada ao trocar de ano', async () => {
+    vi.setSystemTime(new Date(2027, 0, 15, 12));
+    let responderAnoAtual!: (dados: [Producao]) => void;
+    const anoAtual = new Promise<[Producao]>((resolve) => { responderAnoAtual = resolve; });
+    const chamadas = abrir('gestor', (ano) => ano === '2027' ? anoAtual : [{ ...DADOS, meses: [] }]);
+    const seletor = await screen.findByRole('combobox', { name: 'Ano' });
+    await vi.waitFor(() => expect(chamadas).toContain('/producao/ezze?ano=2027'));
+    fireEvent.change(seletor, { target: { value: '2026' } });
+    expect(await regiao('Nenhum mês em 2026')).toBeInTheDocument();
+
+    await act(async () => responderAnoAtual([{ ...DADOS, ano: 2027 }]));
+    expect(screen.getByRole('region', { name: 'Nenhum mês em 2026' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resumo' })).not.toBeInTheDocument();
   });
 
   it('mês encerrado sem fechamento mostra "nenhuma coleta fechou este mês"', async () => {
@@ -293,6 +363,20 @@ describe('Produção Ezze', () => {
   it('vazio sem coleta mostra "Nenhuma coleta ainda"', async () => {
     abrir('gestor', { ano: 2026, dados_em: null, ultima_coleta: null, cotador_em: null, meses: [] });
     expect(await screen.findByRole('region', { name: 'Nenhuma coleta ainda' })).toBeInTheDocument();
+  });
+
+  it('mostra o motivo da falha quando ainda não há nenhum dado disponível', async () => {
+    abrir('gestor', {
+      ano: 2026,
+      dados_em: null,
+      ultima_coleta: { coletada_em: '2026-12-28T16:00:00Z', situacao: 'falha', falha: 'erro_portal' },
+      cotador_em: null,
+      meses: [],
+    });
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent(/o portal respondeu com erro/i);
+    expect(alerta).not.toHaveTextContent(/dados exibidos continuam mantidos/i);
+    expect(await regiao('Nenhum dado disponível')).toBeInTheDocument();
   });
 
   it('erro na leitura permite tentar novamente e carrega os dados', async () => {
