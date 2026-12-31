@@ -378,16 +378,16 @@ export function AuditoriaPage() {
   const resumoPottencial = useMemo(() => {
     if (dadosVisao?.visao !== 'pottencial') return null;
     const pessoas = new Set<string>();
-    const corretoras = new Set<string>();
+    const pedidos = new Set<string>();
     let semVinculo = 0;
     for (const item of dadosVisao.itens) {
       if (item.usuario_id) pessoas.add(item.usuario_id);
-      if (item.pedido_id) corretoras.add(item.pedido_id);
+      if (item.pedido_id) pedidos.add(item.pedido_id);
       if (!item.usuario_nome || !item.razao_social) semVinculo += 1;
     }
     return {
       pessoas: pessoas.size,
-      corretoras: corretoras.size,
+      pedidos: pedidos.size,
       semVinculo,
     };
   }, [dadosVisao]);
@@ -692,8 +692,8 @@ export function AuditoriaPage() {
                           <dd>{resumoPottencial.pessoas}</dd>
                         </div>
                         <div className="audit-metrica">
-                          <dt>Corretoras distintas</dt>
-                          <dd>{resumoPottencial.corretoras}</dd>
+                          <dt>Pedidos distintos</dt>
+                          <dd>{resumoPottencial.pedidos}</dd>
                         </div>
                         <div className="audit-metrica">
                           <dt>Sem vínculo atual</dt>

@@ -451,6 +451,7 @@ describe('AuditoriaPage (/auditoria)', () => {
     expect(within(tabela).getByText('Usuário removido')).toBeInTheDocument();
     expect(within(tabela).getByText('Pedido removido')).toBeInTheDocument();
     expect(within(tabela).getAllByRole('link')).toHaveLength(2);
+    expect(screen.getByText('Pedidos distintos').nextElementSibling).toHaveTextContent(/^3$/);
     expect(chamouAcessos).toBe(false);
   });
 
