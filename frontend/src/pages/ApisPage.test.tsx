@@ -163,6 +163,26 @@ describe('ApisPage (/apis)', () => {
     expect(searchInput).toHaveValue('');
   });
 
+  it('revela LoginIn ao seguir o link da rota com a busca ativa', async () => {
+    window.history.replaceState(null, '', '/apis');
+    mockAuthMe(GESTOR_ME);
+    render(<App />);
+
+    const searchInput = await screen.findByRole('searchbox');
+    fireEvent.change(searchInput, { target: { value: 'post /auth/login' } });
+
+    const loginCard = screen.getByRole('article', { name: 'POST /auth/login' });
+    expect(screen.queryByRole('region', { name: 'Modelos e regras de Autenticação' }))
+      .not.toBeInTheDocument();
+    fireEvent.click(within(loginCard).getByRole('link', { name: 'LoginIn' }));
+
+    expect(screen.getByRole('button', { name: 'Campos dos modelos' }))
+      .toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('heading', { name: 'LoginIn' })).toBeVisible();
+    expect(searchInput).toHaveValue('post /auth/login');
+    expect(screen.getAllByRole('article')).toEqual([loginCard]);
+  });
+
   it('esconde item APIs do menu para comercial e exibe 403 ao acessar /apis', async () => {
     window.history.replaceState(null, '', '/apis');
     mockAuthMe(COMERCIAL_ME);

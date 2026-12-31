@@ -67,10 +67,11 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
   const searchInputId = useId();
   const [searchQuery, setSearchQuery] = useState('');
   const [folhaAberta, setFolhaAberta] = useState(false);
-  const [outroState, setOutroState] = useState<{ slug: string; id: string | null }>({
-    slug: '',
-    id: null,
-  });
+  const [outroState, setOutroState] = useState<{
+    slug: string;
+    id: string | null;
+    searchQuery: string;
+  }>({ slug: '', id: null, searchQuery: '' });
   const hash = useSyncExternalStore(subscribeToHashChange, readBrowserHash, () => location.hash);
 
   const modules = useMemo(
@@ -113,18 +114,18 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
   );
 
   const outroSections = useMemo(
-    () =>
-      activeModule && !searchQuery.trim()
-        ? splitMarkdownSections(activeModule.outroMarkdown)
-        : [],
-    [activeModule, searchQuery],
+    () => (activeModule ? splitMarkdownSections(activeModule.outroMarkdown) : []),
+    [activeModule],
   );
+  const showOutroSections =
+    !searchQuery.trim() ||
+    (outroState.slug === activeModuleSlug && outroState.searchQuery === searchQuery);
 
   const handleNavigateAnchor = useCallback(
     (targetId: string) => {
       const section = outroSections.find((sec) => sec.headingIds.includes(targetId));
       if (section && activeModuleSlug) {
-        setOutroState({ slug: activeModuleSlug, id: section.id });
+        setOutroState({ slug: activeModuleSlug, id: section.id, searchQuery });
         window.setTimeout(() => {
           const el = document.getElementById(targetId);
           if (el && typeof el.scrollIntoView === 'function') {
@@ -138,7 +139,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     },
-    [outroSections, activeModuleSlug],
+    [outroSections, activeModuleSlug, searchQuery],
   );
 
   const sanfonaItens: ItemSanfona[] = useMemo(
@@ -454,7 +455,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                     );
                   })}
 
-                  {sanfonaItens.length > 0 ? (
+                  {showOutroSections && sanfonaItens.length > 0 ? (
                     <section
                       className="apis-outro-section"
                       aria-label={`Modelos e regras de ${activeModule.title}`}
@@ -462,7 +463,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                       <Sanfona
                         itens={sanfonaItens}
                         aberto={outroAberto}
-                        onAbrir={(id) => setOutroState({ slug: activeModuleSlug, id })}
+                        onAbrir={(id) => setOutroState({ slug: activeModuleSlug, id, searchQuery })}
                       />
                     </section>
                   ) : null}
