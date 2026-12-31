@@ -137,6 +137,9 @@ const ProducaoRegioesPage = lazyPage(() =>
 const ProducaoVisaoGeralPage = lazyPage(() =>
   import('./pages/producao/ProducaoVisaoGeralPage').then((m) => m.ProducaoVisaoGeralPage),
 );
+const BradescoFontesPage = lazyPage(() =>
+  import('./pages/producao/BradescoFontesPage').then((m) => m.BradescoFontesPage),
+);
 const RoboDetalhePage = lazyPage(() =>
   import('./pages/robos/RoboDetalhePage').then((m) => m.RoboDetalhePage),
 );
@@ -371,6 +374,13 @@ function AppRoutes() {
     location.pathname === '/producao/bradesco/'
   ) {
     return <ProducaoVisaoGeralPage />;
+  }
+
+  if (
+    location.pathname === '/producao/bradesco/fontes' ||
+    location.pathname === '/producao/bradesco/fontes/'
+  ) {
+    return <BradescoFontesPage />;
   }
 
   if (
