@@ -17,6 +17,7 @@ import {
   formatarInteiro,
   formatarMoeda,
   formatarPctPontos,
+  podeVerEzze,
   podeVerMapfre,
   podeVerSuhai,
   podeVerYouse,
@@ -586,6 +587,11 @@ export function ProducaoEscolhaPage() {
         {podeVerMapfre(user?.papel) ? (
           <Link to="/producao/mapfre" className="btn btn-secondary btn-sm">
             Abrir MAPFRE →
+          </Link>
+        ) : null}
+        {podeVerEzze(user?.papel) ? (
+          <Link to="/producao/ezze" className="btn btn-secondary btn-sm">
+            Abrir Ezze →
           </Link>
         ) : null}
         {user && (user.papel !== 'comercial' || justos.status === 'ok') ? (
