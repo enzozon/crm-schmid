@@ -102,7 +102,7 @@ export function SegundoFator({ desafio, concluir, cancelar }: {
       {codigos ? (
         <>
           <p>Guarde estes códigos em local seguro. Cada código pode ser usado uma vez.</p>
-          <ul>{codigos.map((item) => <li key={item}><code>{item}</code></li>)}</ul>
+          <ul role="list">{codigos.map((item) => <li key={item}><code>{item}</code></li>)}</ul>
           <button className="btn" type="button" onClick={salvarCodigos}>Salvar códigos</button>
           <button className="btn btn-primary" type="button" disabled={ocupado}
             onClick={() => void executar(concluir)}>Continuar</button>
