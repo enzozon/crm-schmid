@@ -460,17 +460,6 @@ textarea:disabled {
   pointer-events: none;
 }
 
-.auth-page::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), transparent 90%);
-  pointer-events: none;
-}
 
 .auth-topbar {
   position: fixed;
@@ -523,13 +512,20 @@ textarea:disabled {
 .auth-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-top: 3px solid var(--schmid-dourado);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  padding: 24px 24px 22px;
+  box-shadow: var(--shadow-sm);
+  padding: 28px 28px 26px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
+}
+
+/* Cartão sem contêiner (2FA, Minha conta): ocupa a largura da coluna */
+.auth-page > .auth-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 440px;
 }
 
 .auth-card-head {
@@ -555,8 +551,203 @@ textarea:disabled {
 .auth-foot-note {
   margin: 0;
   text-align: center;
-  font-size: 12.5px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* Título e texto do 2FA (peça compartilhada sem classes próprias) */
+.auth-card > h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.auth-card > p,
+.auth-card > form > p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.auth-card > p[role="alert"] {
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-weight: 500;
+}
+
+.auth-card code {
+  font-family: var(--fonte-mono);
+  font-size: 13.5px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.auth-card > ul {
+  margin: 0;
+  padding: 12px;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+/* O QR precisa de fundo claro nos dois temas para ser lido pelo celular */
+.auth-card > svg {
+  width: 184px;
+  height: 184px;
+  max-width: 100%;
+  padding: 12px;
+  box-sizing: content-box;
+  border-radius: var(--radius-md);
+  background: #fff;
+  align-self: center;
+}
+
+.auth-card label.field {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.auth-card label.field .input {
+  font-weight: 400;
+}
+
+/* Botões do cartão: largura total, os sem variante ficam com contorno visível */
+.auth-card .btn {
+  width: 100%;
+  min-height: 40px;
+}
+
+.auth-card .btn:not(.btn-primary):not(.btn-ghost):not(.btn-danger) {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-input);
+}
+
+.auth-card .btn:not(.btn-primary):not(.btn-ghost):not(.btn-danger):hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.auth-card .btn:focus-visible,
+.auth-card .password-toggle:focus-visible,
+.auth-topbar .icon-btn:focus-visible,
+.auth-card input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.auth-card .btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Minha conta */
+.conta-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.conta-titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.conta-texto {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.conta-opcao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.conta-opcao input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--schmid-dourado);
+}
+
+@media (max-width: 640px) {
+  .auth-page {
+    place-items: start center;
+    padding: 64px 16px 24px;
+  }
+
+  .auth-card {
+    padding: 22px 18px 20px;
+  }
+
+  .auth-card > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Alvos de toque de 44 px; 16 px no campo evita o zoom automático do iOS */
+  .auth-page .input,
+  .auth-page .btn,
+  .auth-page .btn-full {
+    min-height: 44px;
+  }
+
+  .auth-page .input {
+    font-size: 16px;
+  }
+
+  .auth-page .password-wrap .input {
+    padding-right: 52px;
+  }
+
+  .auth-page .password-toggle {
+    right: 0;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .auth-topbar {
+    top: 8px;
+    right: 8px;
+  }
+
+  .auth-topbar .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .conta-opcao {
+    min-height: 44px;
+  }
+
+  .conta-opcao input {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 .text-link {

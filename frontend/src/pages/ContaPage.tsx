@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { IconAlert } from '../components/Icons';
 import { erroSegundoFator, SegundoFator, type Desafio } from '../auth/SegundoFator';
 import { Link, useRouter } from '../router';
 
@@ -11,6 +12,8 @@ export function ContaPage() {
   const [recuperacao, setRecuperacao] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
+  const senhaId = useId();
+  const codigoId = useId();
   const tituloRef = useRef<HTMLHeadingElement | null>(null);
   const destino = user?.papel === 'corretor' ? '/portal' : '/';
 
@@ -48,37 +51,53 @@ export function ContaPage() {
           await refreshSession();
         }} />
       ) : (
-        <section className="auth-card form-stack">
-          <h1 ref={tituloRef} tabIndex={-1}>Minha conta</h1>
-          {erro && <p role="alert">{erro}</p>}
-          {user?.mfa_pendente || user?.mfa_dispensado ? (
-            <>
-              {user.mfa_dispensado
-                ? <p>2FA opcional nesta fase. Você pode ativá-lo agora.</p>
-                : <p>2FA pendente{user.mfa_carencia_ate && ` até ${new Date(user.mfa_carencia_ate).toLocaleString('pt-BR')}`}.</p>}
-              <a className="btn btn-primary" href="/entrar?configurar-2fa">Configurar 2FA com minha senha</a>
-            </>
-          ) : (
-            <>
-              <p>Autenticação em dois fatores ativa.</p>
-              <form className="form-stack" onSubmit={iniciar}>
-                <label className="field">Senha atual
-                  <input className="input" name="senha" type="password" autoComplete="current-password" required />
-                </label>
-                <label>
-                  <input type="checkbox" checked={recuperacao} onChange={(event) => setRecuperacao(event.target.checked)} />
-                  Usar código de recuperação
-                </label>
-                <label className="field">{recuperacao ? 'Código de recuperação' : 'Código do autenticador'}
-                  <input className="input" name="codigo" autoComplete="one-time-code"
-                    inputMode={recuperacao ? 'text' : 'numeric'} pattern={recuperacao ? undefined : '[0-9]{6}'} required />
-                </label>
-                <button className="btn btn-primary" disabled={ocupado}>Trocar autenticador</button>
-              </form>
-            </>
+        <section className="auth-card" aria-labelledby="conta-titulo">
+          <div className="auth-card-head">
+            <h1 ref={tituloRef} id="conta-titulo" className="auth-card-title" tabIndex={-1}>Minha conta</h1>
+            <p className="auth-card-desc">Proteção do seu acesso ao CRM.</p>
+          </div>
+          {erro && (
+            <div className="alert alert-error" role="alert">
+              {IconAlert}
+              <span>{erro}</span>
+            </div>
           )}
-          <Link className="btn btn-secondary" to="/trocar-senha">Trocar senha</Link>
-          <button className="btn" type="button" onClick={() => navigate(destino)}>Voltar</button>
+          <div className="conta-bloco">
+            <h2 className="conta-titulo">Autenticação em dois fatores</h2>
+            {user?.mfa_pendente || user?.mfa_dispensado ? (
+              <>
+                {user.mfa_dispensado
+                  ? <p className="conta-texto">2FA opcional nesta fase. Você pode ativá-lo agora.</p>
+                  : <p className="conta-texto">2FA pendente{user.mfa_carencia_ate && ` até ${new Date(user.mfa_carencia_ate).toLocaleString('pt-BR')}`}.</p>}
+                <a className="btn btn-primary" href="/entrar?configurar-2fa">Configurar 2FA com minha senha</a>
+              </>
+            ) : (
+              <>
+                <p className="conta-texto">Autenticação em dois fatores ativa.</p>
+                <form className="form-stack" onSubmit={iniciar}>
+                  <div className="field">
+                    <label className="field-label" htmlFor={senhaId}>Senha atual</label>
+                    <input id={senhaId} className="input" name="senha" type="password" autoComplete="current-password" required />
+                  </div>
+                  <label className="conta-opcao">
+                    <input type="checkbox" checked={recuperacao} onChange={(event) => setRecuperacao(event.target.checked)} />
+                    Usar código de recuperação
+                  </label>
+                  <div className="field">
+                    <label className="field-label" htmlFor={codigoId}>{recuperacao ? 'Código de recuperação' : 'Código do autenticador'}</label>
+                    <input id={codigoId} className="input" name="codigo" autoComplete="one-time-code"
+                      inputMode={recuperacao ? 'text' : 'numeric'} pattern={recuperacao ? undefined : '[0-9]{6}'} required />
+                  </div>
+                  <button className="btn btn-primary" disabled={ocupado}>Trocar autenticador</button>
+                </form>
+              </>
+            )}
+          </div>
+          <div className="conta-bloco">
+            <h2 className="conta-titulo">Senha</h2>
+            <Link className="btn btn-secondary" to="/trocar-senha">Trocar senha</Link>
+          </div>
+          <button className="btn btn-ghost" type="button" onClick={() => navigate(destino)}>Voltar</button>
         </section>
       )}
     </main>

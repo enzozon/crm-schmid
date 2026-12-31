@@ -129,4 +129,53 @@ describe('ContaPage (/minha-conta)', () => {
     const contaHeadingAposCancelar = await screen.findByRole('heading', { name: 'Minha conta' });
     await waitFor(() => expect(contaHeadingAposCancelar).toHaveFocus());
   });
+  it('com 2FA pendente oferece configurar pela tela de entrada, sem pedir senha nem código aqui', async () => {
+    window.history.replaceState(null, '', '/minha-conta');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-1', nome: 'Ana Gestora', email: 'ana@exemplo.test', papel: 'gestor',
+          mfa_ativo: false, mfa_pendente: true, mfa_dispensado: false,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Minha conta' });
+    expect(screen.getByRole('heading', { name: 'Autenticação em dois fatores' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Senha' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Configurar 2FA com minha senha' })).toHaveAttribute(
+      'href',
+      '/entrar?configurar-2fa',
+    );
+    expect(screen.queryByLabelText('Senha atual')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Trocar senha' })).toHaveAttribute('href', '/trocar-senha');
+  });
+
+  it('mostra o erro da troca de autenticador em alerta e mantém os campos rotulados', async () => {
+    window.history.replaceState(null, '', '/minha-conta');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'u-1', nome: 'Ana Gestora', email: 'ana@exemplo.test', papel: 'gestor',
+          mfa_ativo: true, mfa_pendente: false, mfa_dispensado: false,
+        });
+      }
+      if (url.endsWith('/auth/2fa/troca/iniciar')) return jsonResponse({ detail: 'x' }, 401);
+      return new Response(null, { status: 404 });
+    });
+
+    render(<App />);
+
+    fireEvent.change(await screen.findByLabelText('Senha atual'), { target: { value: 'minha-senha-segura-12' } });
+    fireEvent.click(screen.getByLabelText('Usar código de recuperação'));
+    fireEvent.change(screen.getByLabelText('Código de recuperação'), { target: { value: 'ABCD-1234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Trocar autenticador' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dados inválidos ou etapa expirada');
+  });
 });
