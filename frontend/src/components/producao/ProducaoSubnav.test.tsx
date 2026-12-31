@@ -55,10 +55,4 @@ describe('ProducaoSubnav (aba Fontes)', () => {
       expect(screen.queryByRole('link', { name: 'Fontes' })).not.toBeInTheDocument();
     },
   );
-
-  it('mostra o retorno da Ezze na rota /producao/ezze', async () => {
-    renderSubnav('gestor', '/producao/ezze');
-    const nav = await screen.findByRole('navigation', { name: 'Navegação da Ezze' });
-    expect(nav).toHaveTextContent('Trocar seguradora');
-  });
 });

@@ -141,6 +141,15 @@ function AjusteLinha({ linha, comLiquido = true }: { linha: LinhaEzze; comLiquid
   const a = linha.ajuste;
   const valor = comLiquido ? a.liquido_centavos : a.valor_total_centavos;
   const atual = comLiquido ? linha.atual.liquido_centavos : linha.atual.valor_total_centavos;
+  // Só o portal ou as contagens mudaram: "ajuste R$ 0,00" esconderia o que mudou.
+  if (valor === 0) {
+    const mudou = [
+      a.valor_total_centavos ? `portal ${comSinal(reais(a.valor_total_centavos), a.valor_total_centavos)}` : null,
+      a.apolices ? comSinal(plural(a.apolices, 'apólice', 'apólices'), a.apolices) : null,
+      a.endossos ? comSinal(plural(a.endossos, 'endosso', 'endossos'), a.endossos) : null,
+    ].filter(Boolean);
+    return <span className="ezze-ajuste-inline">ajuste: {mudou.join(' · ')}</span>;
+  }
   return (
     <span className="ezze-ajuste-inline">
       ajuste {comSinal(reais(valor), valor)} · atual {reais(atual)}
@@ -659,6 +668,7 @@ export function EzzePage() {
                 <p className="ezze-fraco">
                   em {plural(meses.length, 'mês', 'meses')} · Valor no portal (com IOF): {reais(totalAnoPortal)}
                 </p>
+                <p className="ezze-fraco">Mês fechado entra com o valor do fechamento; os demais, com o valor atual.</p>
                 <p className="ezze-fraco">Não soma com outras seguradoras.</p>
               </div>
             </section>

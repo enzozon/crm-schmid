@@ -265,6 +265,10 @@ describe('Produção Ezze', () => {
     const ranking = await regiao('Por corretora');
     const linhas = within(ranking).getAllByRole('row').slice(1);
     expect(linhas[0]).toHaveTextContent(/Beta Fictícia.*R\$\s6\.000,00.*ajuste \+R\$\s1\.000,00 · atual R\$\s7\.000,00/);
+    expect(linhas[1]).toHaveTextContent(/Alfa Fictícia.*ajuste: \+1 endosso/);
+    expect(linhas[1]).not.toHaveTextContent(/ajuste R\$\s0,00/);
+    expect(resumo).toHaveTextContent(/Mês fechado entra com o valor do fechamento; os demais, com o valor atual/);
+    expect(screen.getByRole('link', { name: /Trocar seguradora/ })).toHaveAttribute('href', '/producao');
   });
 
   it('preserva o líquido fechado quando a produção atual do mês é zero', async () => {
