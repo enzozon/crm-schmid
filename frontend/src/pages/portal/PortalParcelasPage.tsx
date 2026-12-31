@@ -178,7 +178,7 @@ export function PortalParcelasPage() {
 
   return (
     <div className="portal-section">
-      <div className="portal-page-head">
+      <header className="portal-page-head">
         <div>
           <h1 className="page-title">Parcelas</h1>
           <p className="page-desc">
@@ -187,7 +187,7 @@ export function PortalParcelasPage() {
               : 'Consulte suas parcelas do prêmio aceito.'}
           </p>
         </div>
-      </div>
+      </header>
 
       {temCompetencia ? (
         <form
