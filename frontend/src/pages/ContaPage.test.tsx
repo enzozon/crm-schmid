@@ -152,12 +152,13 @@ describe('ContaPage (/minha-conta)', () => {
       '/entrar?configurar-2fa',
     );
     expect(screen.queryByLabelText('Senha atual')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /código/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Trocar senha' })).toHaveAttribute('href', '/trocar-senha');
   });
 
   it('mostra o erro da troca de autenticador em alerta e mantém os campos rotulados', async () => {
     window.history.replaceState(null, '', '/minha-conta');
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
@@ -177,5 +178,12 @@ describe('ContaPage (/minha-conta)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trocar autenticador' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Dados inválidos ou etapa expirada');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/2fa\/troca\/iniciar$/),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ senha: 'minha-senha-segura-12', codigo: 'ABCD-1234', tipo: 'recuperacao' }),
+      }),
+    );
   });
 });
