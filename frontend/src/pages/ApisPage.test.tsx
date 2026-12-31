@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { parseSingleApiMarkdown } from './apis/parseApiDocs';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -41,6 +42,13 @@ function mockAuthMe(me: typeof GESTOR_ME | typeof ADMIN_ME | typeof COMERCIAL_ME
 }
 
 describe('ApisPage (/apis)', () => {
+  it('mantém a primeira âncora e distingue rotas repetidas no mesmo módulo', () => {
+    const markdown = '### GET /exemplo\nPrimeiro texto\n### GET /exemplo\nSegundo texto';
+    const { routes } = parseSingleApiMarkdown('exemplo.md', markdown);
+    expect(routes.map((route) => route.anchorHref)).toEqual([
+      '/apis#/apis/exemplo/get-exemplo', '/apis#/apis/exemplo/get-exemplo--2',
+    ]);
+  });
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState(null, '', '/');

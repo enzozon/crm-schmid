@@ -141,6 +141,7 @@ export function parseSingleApiMarkdown(filePath: string, rawContent: string): Pa
   const introLines: string[] = [];
   const outroLines: string[] = [];
   const routes: ParsedApiRoute[] = [];
+  const routeSlugCounts = new Map<string, number>();
 
   let state: 'intro' | 'route' | 'outro' = 'intro';
   let currentMethod: HttpMethod | null = null;
@@ -151,7 +152,10 @@ export function parseSingleApiMarkdown(filePath: string, rawContent: string): Pa
     if (!currentMethod || !currentPath) {
       return;
     }
-    const routeSlug = buildRouteSlug(currentMethod, currentPath);
+    const baseSlug = buildRouteSlug(currentMethod, currentPath);
+    const count = (routeSlugCounts.get(baseSlug) ?? 0) + 1;
+    routeSlugCounts.set(baseSlug, count);
+    const routeSlug = count === 1 ? baseSlug : `${baseSlug}--${count}`;
     const bodyMarkdown = currentRouteLines.join('\n').trim();
     const summaryLine = extractFirstParagraph(currentRouteLines);
     const elementId = `rota-${slug}-${routeSlug}`;

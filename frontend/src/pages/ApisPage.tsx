@@ -326,7 +326,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                               anchor.moduleSlug === activeModule.slug &&
                               anchor.routeSlug === route.slug;
                             return (
-                              <li key={`${route.method}-${route.path}`}>
+                              <li key={route.slug}>
                                 <Link
                                   to={route.anchorHref}
                                   className={
@@ -446,7 +446,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
 
                     return (
                       <article
-                        key={`${route.method}-${route.path}`}
+                        key={route.slug}
                         id={route.elementId}
                         className={
                           isHighlighted ? 'apis-route-card highlighted' : 'apis-route-card'
@@ -558,7 +558,7 @@ export function ApisPage({ docsOverride, openApiOverride }: ApisPageProps = {}) 
                         anchor.moduleSlug === activeModule.slug &&
                         anchor.routeSlug === route.slug;
                       return (
-                        <li key={`folha-${route.method}-${route.path}`}>
+                        <li key={route.slug}>
                           <Link
                             to={route.anchorHref}
                             className={
