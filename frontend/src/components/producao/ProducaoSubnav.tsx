@@ -104,11 +104,17 @@ export function ProducaoSubnav({ atualizadoAte, editorJustos, acaoJustos }: Prod
     );
   }
 
-  const semAbas = /^\/producao\/(youse|suhai)\/?$/.exec(path)?.[1];
+  const semAbas = /^\/producao\/(youse|suhai|ezze)\/?$/.exec(path)?.[1];
   if (semAbas) {
+    const navLabel =
+      semAbas === 'suhai'
+        ? 'Navegação da Suhai'
+        : semAbas === 'ezze'
+          ? 'Navegação da Ezze'
+          : 'Navegação da Youse';
     return (
       <div className="producao-subnav">
-        <SubnavLinks ariaLabel={semAbas === 'suhai' ? 'Navegação da Suhai' : 'Navegação da Youse'}>
+        <SubnavLinks ariaLabel={navLabel}>
           <Link to="/producao" className="producao-subnav-link">
             ← Trocar seguradora
           </Link>
