@@ -5,6 +5,7 @@ import { slugifyHeading } from './parseApiDocs';
 interface MarkdownViewProps {
   markdown: string;
   onSelectModule?: (moduleSlug: string) => void;
+  onNavigateAnchor?: (targetId: string) => void;
 }
 
 type Align = 'left' | 'right' | 'center' | undefined;
@@ -83,6 +84,7 @@ const INLINE_TOKEN_RE =
 function renderInline(
   text: string,
   onSelectModule?: (moduleSlug: string) => void,
+  onNavigateAnchor?: (targetId: string) => void,
   keyPrefix = 'in',
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -131,6 +133,11 @@ function renderInline(
           }
           if (isInternalHash) {
             const targetId = rawHref.slice(1);
+            if (onNavigateAnchor) {
+              event.preventDefault();
+              onNavigateAnchor(targetId);
+              return;
+            }
             const targetEl = document.getElementById(targetId);
             if (targetEl) {
               event.preventDefault();
@@ -150,7 +157,7 @@ function renderInline(
             rel={isExternal ? 'noopener noreferrer' : undefined}
             onClick={handleLinkClick}
           >
-            {renderInline(rawLabel, onSelectModule, `${key}-lbl`)}
+            {renderInline(rawLabel, onSelectModule, onNavigateAnchor, `${key}-lbl`)}
           </a>,
         );
       }
@@ -158,14 +165,14 @@ function renderInline(
       // **bold**
       nodes.push(
         <strong key={key}>
-          {renderInline(token.slice(2, -2), onSelectModule, `${key}-b`)}
+          {renderInline(token.slice(2, -2), onSelectModule, onNavigateAnchor, `${key}-b`)}
         </strong>,
       );
     } else if (match[4]) {
       // *italic*
       nodes.push(
         <em key={key}>
-          {renderInline(token.slice(1, -1), onSelectModule, `${key}-i`)}
+          {renderInline(token.slice(1, -1), onSelectModule, onNavigateAnchor, `${key}-i`)}
         </em>,
       );
     }
@@ -239,7 +246,7 @@ function CodeBlockWithCopy({ code, language }: { code: string; language: string 
   );
 }
 
-export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
+export function MarkdownView({ markdown, onSelectModule, onNavigateAnchor }: MarkdownViewProps) {
   if (!markdown.trim()) {
     return null;
   }
@@ -286,7 +293,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
       const level = headingMatch[1].length;
       const text = headingMatch[2].trim();
       const headingId = slugifyHeading(text);
-      const children = renderInline(text, onSelectModule, `h-${blockKey}`);
+      const children = renderInline(text, onSelectModule, onNavigateAnchor, `h-${blockKey}`);
       const key = `h-${blockKey++}`;
 
       if (level === 1) {
@@ -350,7 +357,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
                       scope="col"
                       style={alignments[colIdx] ? { textAlign: alignments[colIdx] } : undefined}
                     >
-                      {renderInline(header, onSelectModule, `${key}-th-${colIdx}`)}
+                      {renderInline(header, onSelectModule, onNavigateAnchor, `${key}-th-${colIdx}`)}
                     </th>
                   ))}
                 </tr>
@@ -366,6 +373,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
                         {renderInline(
                           cells[colIdx] ?? '',
                           onSelectModule,
+                          onNavigateAnchor,
                           `${key}-td-${rowIdx}-${colIdx}`,
                         )}
                       </td>
@@ -390,7 +398,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
       const key = `bq-${blockKey++}`;
       blocks.push(
         <blockquote key={key} className="apis-md-quote">
-          {renderInline(quoteLines.join(' '), onSelectModule, key)}
+          {renderInline(quoteLines.join(' '), onSelectModule, onNavigateAnchor, key)}
         </blockquote>,
       );
       continue;
@@ -408,7 +416,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
         <ul key={key} className="apis-md-list">
           {items.map((item, idx) => (
             <li key={`${key}-li-${idx}`}>
-              {renderInline(item, onSelectModule, `${key}-li-${idx}`)}
+              {renderInline(item, onSelectModule, onNavigateAnchor, `${key}-li-${idx}`)}
             </li>
           ))}
         </ul>,
@@ -428,7 +436,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
         <ol key={key} className="apis-md-list apis-md-list-ordered">
           {items.map((item, idx) => (
             <li key={`${key}-li-${idx}`}>
-              {renderInline(item, onSelectModule, `${key}-li-${idx}`)}
+              {renderInline(item, onSelectModule, onNavigateAnchor, `${key}-li-${idx}`)}
             </li>
           ))}
         </ol>,
@@ -464,7 +472,7 @@ export function MarkdownView({ markdown, onSelectModule }: MarkdownViewProps) {
         {paraLines.map((line, idx) => (
           <Fragment key={`${key}-ln-${idx}`}>
             {idx > 0 ? ' ' : null}
-            {renderInline(line, onSelectModule, `${key}-ln-${idx}`)}
+            {renderInline(line, onSelectModule, onNavigateAnchor, `${key}-ln-${idx}`)}
           </Fragment>
         ))}
       </p>,

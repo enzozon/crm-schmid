@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { parseSingleApiMarkdown } from './apis/parseApiDocs';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -41,6 +42,13 @@ function mockAuthMe(me: typeof GESTOR_ME | typeof ADMIN_ME | typeof COMERCIAL_ME
 }
 
 describe('ApisPage (/apis)', () => {
+  it('mantém a primeira âncora e distingue rotas repetidas no mesmo módulo', () => {
+    const markdown = '### GET /exemplo\nPrimeiro texto\n### GET /exemplo\nSegundo texto';
+    const { routes } = parseSingleApiMarkdown('exemplo.md', markdown);
+    expect(routes.map((route) => route.anchorHref)).toEqual([
+      '/apis#/apis/exemplo/get-exemplo', '/apis#/apis/exemplo/get-exemplo--2',
+    ]);
+  });
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState(null, '', '/');
@@ -99,6 +107,27 @@ describe('ApisPage (/apis)', () => {
     expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('POST /api/auth/login'));
   });
 
+  it('restaura o módulo da URL ao voltar e avançar no histórico a partir de /apis', async () => {
+    window.history.replaceState(null, '', '/apis');
+    mockAuthMe(GESTOR_ME);
+    render(<App />);
+
+    const defaultModule = await screen.findByRole('heading', { name: /^APIs do CRM/ });
+    expect(defaultModule).toBeInTheDocument();
+
+    const moduleList = screen.getByRole('list', { name: 'Lista de módulos da API' });
+    fireEvent.click(within(moduleList).getByRole('button', { name: /^Autenticação/ }));
+    expect(screen.getByRole('heading', { name: 'Autenticação' })).toBeInTheDocument();
+
+    window.history.back();
+    expect(await screen.findByRole('heading', { name: /^APIs do CRM/ })).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+
+    window.history.forward();
+    expect(await screen.findByRole('heading', { name: 'Autenticação' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/apis/auth');
+  });
+
   it('filtra módulos e rotas pela busca por caminho, método ou texto', async () => {
     window.history.replaceState(null, '', '/apis');
     mockAuthMe(GESTOR_ME);
@@ -134,6 +163,26 @@ describe('ApisPage (/apis)', () => {
     expect(searchInput).toHaveValue('');
   });
 
+  it('revela LoginIn ao seguir o link da rota com a busca ativa', async () => {
+    window.history.replaceState(null, '', '/apis');
+    mockAuthMe(GESTOR_ME);
+    render(<App />);
+
+    const searchInput = await screen.findByRole('searchbox');
+    fireEvent.change(searchInput, { target: { value: 'post /auth/login' } });
+
+    const loginCard = screen.getByRole('article', { name: 'POST /auth/login' });
+    expect(screen.queryByRole('region', { name: 'Modelos e regras de Autenticação' }))
+      .not.toBeInTheDocument();
+    fireEvent.click(within(loginCard).getByRole('link', { name: 'LoginIn' }));
+
+    expect(screen.getByRole('button', { name: 'Campos dos modelos' }))
+      .toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('heading', { name: 'LoginIn' })).toBeVisible();
+    expect(searchInput).toHaveValue('post /auth/login');
+    expect(screen.getAllByRole('article')).toEqual([loginCard]);
+  });
+
   it('esconde item APIs do menu para comercial e exibe 403 ao acessar /apis', async () => {
     window.history.replaceState(null, '', '/apis');
     mockAuthMe(COMERCIAL_ME);
@@ -145,6 +194,21 @@ describe('ApisPage (/apis)', () => {
 
     const mainNav = screen.getByRole('navigation', { name: 'Seções do sistema' });
     expect(within(mainNav).queryByRole('link', { name: 'APIs' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['percent-encoding inválido', '/apis#/apis/auth/%ZZ', 'APIs do CRM'],
+    ['rota inexistente', '/apis#/apis/auth/rota-inexistente', 'Autenticação'],
+    ['módulo desconhecido', '/apis#/apis/modulo-inexistente', 'APIs do CRM'],
+  ])('abre a documentação com %s', async (_scenario, url, moduleTitle) => {
+    window.history.replaceState(null, '', url);
+    mockAuthMe(GESTOR_ME);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: moduleTitle })).toBeInTheDocument();
+    if (moduleTitle === 'Autenticação') {
+      expect(screen.getByRole('article', { name: 'POST /auth/login' })).not.toHaveClass('highlighted');
+    }
   });
 
   it('expande o bloco Schema com campos, tipos e obrigatórios do openapi.json', async () => {
@@ -184,5 +248,33 @@ describe('ApisPage (/apis)', () => {
     ).toBeInTheDocument();
     expect(within(schemaPanel).getAllByText('Sim').length).toBeGreaterThan(0);
     expect(within(schemaPanel).getAllByText('Não').length).toBeGreaterThan(0);
+  });
+
+  it('abre a sanfona de modelos ao clicar em âncora interna e navega pela folha e paginação', async () => {
+    window.history.replaceState(null, '', '/apis#/apis/auth/post-auth-login');
+    mockAuthMe(GESTOR_ME);
+
+    render(<App />);
+
+    const loginCard = await screen.findByRole('article', { name: 'POST /auth/login' });
+    const outroSection = screen.getByRole('region', { name: 'Modelos e regras de Autenticação' });
+    const modelosBtn = within(outroSection).getByRole('button', { name: 'Campos dos modelos' });
+    expect(modelosBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Clicar em [LoginIn](#loginin) dentro da rota abre a sanfona correspondente
+    fireEvent.click(within(loginCard).getByRole('link', { name: 'LoginIn' }));
+    expect(modelosBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Abre a folha de navegação móvel, fecha pelo botão visível e troca módulo pela paginação
+    const openSheetBtn = screen.getByRole('button', { name: /Autenticação\s+12 rotas/i });
+    fireEvent.click(openSheetBtn);
+
+    const sheet = screen.getByRole('dialog', { name: 'Módulos e rotas da API' });
+    expect(within(sheet).getByRole('list', { name: 'Rotas no índice de Autenticação' })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Fechar' }));
+
+    const pager = screen.getByRole('navigation', { name: 'Navegação entre módulos' });
+    fireEvent.click(within(pager).getByRole('button', { name: /^Próximo:/i }));
+    expect(window.location.hash).toBe('#/apis/usuarios');
   });
 });

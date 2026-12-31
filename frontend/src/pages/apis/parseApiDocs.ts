@@ -141,6 +141,7 @@ export function parseSingleApiMarkdown(filePath: string, rawContent: string): Pa
   const introLines: string[] = [];
   const outroLines: string[] = [];
   const routes: ParsedApiRoute[] = [];
+  const routeSlugCounts = new Map<string, number>();
 
   let state: 'intro' | 'route' | 'outro' = 'intro';
   let currentMethod: HttpMethod | null = null;
@@ -151,7 +152,10 @@ export function parseSingleApiMarkdown(filePath: string, rawContent: string): Pa
     if (!currentMethod || !currentPath) {
       return;
     }
-    const routeSlug = buildRouteSlug(currentMethod, currentPath);
+    const baseSlug = buildRouteSlug(currentMethod, currentPath);
+    const count = (routeSlugCounts.get(baseSlug) ?? 0) + 1;
+    routeSlugCounts.set(baseSlug, count);
+    const routeSlug = count === 1 ? baseSlug : `${baseSlug}--${count}`;
     const bodyMarkdown = currentRouteLines.join('\n').trim();
     const summaryLine = extractFirstParagraph(currentRouteLines);
     const elementId = `rota-${slug}-${routeSlug}`;
@@ -301,6 +305,97 @@ export interface ParsedApisAnchor {
   routeSlug: string | null;
 }
 
+export interface MarkdownSection {
+  id: string;
+  title: string;
+  markdown: string;
+  headingIds: string[];
+}
+
+export function extractMarkdownHeadingIds(markdown: string): string[] {
+  const ids: string[] = [];
+  let inCode = false;
+  for (const rawLine of markdown.replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) {
+      continue;
+    }
+    const match = /^#{1,6}\s+(.+)$/.exec(trimmed);
+    if (match?.[1]) {
+      ids.push(slugifyHeading(match[1]));
+    }
+  }
+  return ids;
+}
+
+export function splitMarkdownSections(
+  markdown: string,
+  fallbackTitle = 'Modelos e regras',
+): MarkdownSection[] {
+  const trimmedAll = markdown.trim();
+  if (!trimmedAll) {
+    return [];
+  }
+
+  const lines = trimmedAll.replace(/\r\n/g, '\n').split('\n');
+  const sections: MarkdownSection[] = [];
+  let currentTitle: string | null = null;
+  let currentLines: string[] = [];
+  let inCode = false;
+
+  const flush = () => {
+    const body = currentLines.join('\n').trim();
+    if (!body && !currentTitle) {
+      return;
+    }
+    const title = currentTitle ?? fallbackTitle;
+    const id = slugifyHeading(title) || `secao-${sections.length + 1}`;
+    sections.push({
+      id,
+      title,
+      markdown: body,
+      headingIds: [id, ...extractMarkdownHeadingIds(body)],
+    });
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      inCode = !inCode;
+      currentLines.push(rawLine);
+      continue;
+    }
+    if (!inCode && H2_HEADING_RE.test(trimmed)) {
+      flush();
+      currentTitle = trimmed.replace(/^##\s+/, '').trim();
+      currentLines = [];
+      continue;
+    }
+    currentLines.push(rawLine);
+  }
+  flush();
+
+  return sections;
+}
+
+function decodeAnchorSlugs(moduleSlug?: string, routeSlug?: string): ParsedApisAnchor {
+  try {
+    return {
+      moduleSlug: moduleSlug ? decodeURIComponent(moduleSlug).toLowerCase() : null,
+      routeSlug: routeSlug ? decodeURIComponent(routeSlug).toLowerCase() : null,
+    };
+  } catch (error) {
+    if (!(error instanceof URIError)) {
+      throw error;
+    }
+    return { moduleSlug: null, routeSlug: null };
+  }
+}
+
 export function parseApisAnchor(pathname: string, hash: string): ParsedApisAnchor {
   const cleanHash = hash.startsWith('#') ? hash.slice(1) : hash;
 
@@ -308,10 +403,7 @@ export function parseApisAnchor(pathname: string, hash: string): ParsedApisAncho
   if (cleanHash.startsWith('/apis/')) {
     const rest = cleanHash.slice('/apis/'.length);
     const [mod, route] = rest.split('/');
-    return {
-      moduleSlug: mod ? decodeURIComponent(mod).toLowerCase() : null,
-      routeSlug: route ? decodeURIComponent(route).toLowerCase() : null,
-    };
+    return decodeAnchorSlugs(mod, route);
   }
 
   // Também aceita pathname /apis/<modulo>/<rota> caso acessado direto
@@ -319,23 +411,13 @@ export function parseApisAnchor(pathname: string, hash: string): ParsedApisAncho
     const rest = pathname.slice('/apis/'.length).replace(/\/+$/, '');
     if (rest) {
       const [mod, route] = rest.split('/');
-      return {
-        moduleSlug: mod ? decodeURIComponent(mod).toLowerCase() : null,
-        routeSlug: route
-          ? decodeURIComponent(route).toLowerCase()
-          : cleanHash
-            ? decodeURIComponent(cleanHash).toLowerCase()
-            : null,
-      };
+      return decodeAnchorSlugs(mod, route || cleanHash);
     }
   }
 
   if (cleanHash && cleanHash.includes('/')) {
     const [mod, route] = cleanHash.split('/');
-    return {
-      moduleSlug: mod ? decodeURIComponent(mod).toLowerCase() : null,
-      routeSlug: route ? decodeURIComponent(route).toLowerCase() : null,
-    };
+    return decodeAnchorSlugs(mod, route);
   }
 
   return { moduleSlug: null, routeSlug: null };
