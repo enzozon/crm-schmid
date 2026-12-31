@@ -25,6 +25,7 @@ from app.cadastros.listas import FalhaLista
 from app.justos import coleta
 from app.justos.apolices import SEGREDO
 from app.justos.coletor import FUSO, Extrato, apurar, extrato, meses_ate
+from app.producao import segunda_fonte
 from tests.conftest import criar_sessao
 from tests.test_carteira_db import contexto
 from tests.test_justos_coletor import bruto
@@ -314,7 +315,20 @@ def test_tentativas_do_dia(time_a: Time, owner_engine: Engine, portal: Any) -> N
     assert posicoes(owner_engine, time_a.tenant) == []
 
 
-def test_mes_fechado_intocado(time_a: Time, owner_engine: Engine, portal: Any) -> None:
+@pytest.mark.parametrize("falha_segunda_fonte", [False, True])
+def test_mes_fechado_intocado(
+    time_a: Time,
+    owner_engine: Engine,
+    portal: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    falha_segunda_fonte: bool,
+) -> None:
+    def falhar(*args: Any, **kwargs: Any) -> None:
+        raise ValueError(APOLICE)
+
+    if falha_segunda_fonte:
+        monkeypatch.setattr(segunda_fonte, "gravar", falhar)
     editor = time_a.cliente("editor")
     ident = publicada(editor, time_a, montar({FECHADA: 50000, ABERTA: 10000}))
     oficializar(owner_engine, time_a, ident, FECHADA)
@@ -342,6 +356,8 @@ def test_mes_fechado_intocado(time_a: Time, owner_engine: Engine, portal: Any) -
     assert oficial_fechado() == antes
     assert linha(editor, time_a, mes=FECHADA) == fechado
     assert linha(editor, time_a)["realizado"] == 0
+    assert ("Falha ao gravar a segunda fonte da Justos" in caplog.text) == falha_segunda_fonte
+    assert APOLICE not in caplog.text
 
 
 def test_arquivo_recusado_com_a_coleta_ligada(time_a: Time, time_b: Time) -> None:
@@ -627,3 +643,43 @@ def test_migracao_desce_e_sobe(
         assert alembic("upgrade", "head").returncode == 0
     [p] = posicoes(owner_engine, time_a.tenant)
     assert p.origem == "arquivo"  # backfill
+
+
+def test_segunda_fonte_refaz_a_falta_quando_chega_cobranca(
+    time_a: Time, owner_engine: Engine, portal: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configurar(time_a)
+    mes = str(ABERTA)
+    monkeypatch.setitem(CRUA, "ativa", ("active", mes, "2028-01-01"))
+    editor = time_a.cliente("editor")
+    params = {"mes": mes}
+    atuais = extratos()
+    vazios = [extrato(e.mes, bruto(f"{e.mes:%Y-%m}", [], provisorio=e.provisorio)) for e in atuais]
+    for lidos, lista, estado, motivo in (
+        (vazios, {APOLICE: "ativa"}, "sem_explicacao", "fora_do_extrato"),
+        (atuais, {APOLICE: "ativa"}, "sem_prova", "sem_segunda_fonte"),
+        (atuais, None, "sem_prova", "lista_nao_lida"),
+    ):
+        portal(lidos, lista)
+        assert coleta.rodar(owner_engine, time_a.tenant)
+        detalhe = editor.get("/producao/conferencia/justos", params=params)
+        assert detalhe.status_code == 200
+        assert APOLICE not in detalhe.text
+        resultado = detalhe.json()
+        assert resultado["segunda_fonte"]["situacao"] == estado
+        assert resultado["segunda_fonte"]["motivo"] == motivo
+        assert resultado["estado"] != "bate"
+        rows = sql(
+            owner_engine,
+            "SELECT item, situacao FROM conferencia_segunda_fonte WHERE tenant_id=:t "
+            "AND mes=:m AND item_tipo='apolice'",
+            t=time_a.tenant,
+            m=ABERTA,
+        )
+        if lista is None:
+            assert not rows
+        else:
+            [row] = rows
+            assert len(row.item) == 64 and APOLICE not in row.item
+            assert row.situacao == ("confere" if lidos is atuais else estado)
+        outro_dia(owner_engine)

@@ -33,7 +33,7 @@ from app.cadastros.leitura_portais import (
     situacao_da_falha,
 )
 from app.cadastros.listas import FalhaLista, _reservar_login
-from app.justos import apolices, conferencia, prova
+from app.justos import apolices, conferencia, prova, segunda_fonte
 from app.justos.coletor import FUSO, METAS_DESDE, Apuracao, Extrato, apurar, ler_extratos
 from app.justos.configuracao import com_defeito, texto_falha
 from app.justos.corretoras import FORA_DO_OFICIAL, Detalhe, detalhar, gravar_detalhes
@@ -381,6 +381,9 @@ def _gravar(
             )
         except SQLAlchemyError:
             raise FalhaLista("publicacao_falhou") from None
+        segunda_fonte.comparar(
+            db, tenant, ident, agora, extratos, apuracao, situacoes, pacote.months
+        )
         falha_detalhe = detalhes if isinstance(detalhes, str) else None
         if not isinstance(detalhes, str):
             try:
