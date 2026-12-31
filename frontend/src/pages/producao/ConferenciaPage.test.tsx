@@ -654,6 +654,34 @@ describe('Segunda fonte (spec 066)', () => {
     expect(container.textContent).toContain(MOTIVO_DESCONHECIDO);
   });
 
+  it('mostra os três motivos da comparação com a lista de apólices da Justos', async () => {
+    const motivos = [
+      { codigo: 'fora_do_extrato', texto: 'A apólice está na lista da Justos, mas não aparece no extrato.', situacao: 'sem_explicacao' },
+      { codigo: 'fora_da_lista', texto: 'A apólice está no extrato, mas não aparece na lista da Justos.', situacao: 'sem_explicacao' },
+      { codigo: 'datas_diferentes', texto: 'As duas fontes põem a apólice em meses diferentes.', situacao: 'sem_prova' },
+    ] as const;
+    const justos = {
+      ...JUSTOS,
+      segunda_fonte: {
+        nome: 'lista_apolices', situacao: 'sem_explicacao' as const, motivo: null,
+        lida_em: '2026-12-01T10:00:00Z', itens: 3, sem_explicacao: 2, precisao_reais: false, decidiu: false,
+      },
+    };
+    comFetchDetalhe(detalhe(justos, {
+      diferencas: motivos.map(({ codigo, situacao }) => ({
+        tipo: 'apolice', dia: null, corretora: null, medida: 'emissoes',
+        crm: null, segunda_fonte: null, diferenca: null, motivo: codigo, situacao, quantidade: 1,
+      })),
+    }));
+
+    render(<Detalhe s={justos} mes="2026-11-01" />);
+    const diferencas = within(await screen.findByRole('list', { name: 'Diferenças da segunda fonte' }));
+    for (const { texto } of motivos) {
+      expect(diferencas.getByText(texto)).toBeInTheDocument();
+    }
+    expect(diferencas.queryByText(MOTIVO_DESCONHECIDO)).not.toBeInTheDocument();
+  });
+
   it('todos os códigos da segunda fonte levantados no backend têm frase em português', () => {
     const codigosBackend = [
       // backend/app/producao/segunda_fonte.py
