@@ -32,6 +32,7 @@ type AuditoriaDados =
   | { visao: 'pottencial'; itens: AberturaPottencialItem[]; temProxima: boolean };
 
 const ATALHOS_PERIODO = [7, 30, 90] as const;
+const DATA_BRASIL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
 const EVENTOS_GESTAO: ReadonlySet<string> = new Set([
   'convite_criado',
@@ -48,20 +49,11 @@ function lerVisao(search: string): VisaoAuditoria {
   return new URLSearchParams(search).get('visao') === 'pottencial' ? 'pottencial' : 'acessos';
 }
 
-function toLocalIsoDate(date: Date): string {
-  const ano = date.getFullYear();
-  const mes = String(date.getMonth() + 1).padStart(2, '0');
-  const dia = String(date.getDate()).padStart(2, '0');
-  return `${ano}-${mes}-${dia}`;
-}
-
 function getPeriodoDias(dias: number): { de: string; ate: string } {
-  const hoje = new Date();
-  const inicio = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - dias);
-  return {
-    de: toLocalIsoDate(inicio),
-    ate: toLocalIsoDate(hoje),
-  };
+  const ate = DATA_BRASIL.format(new Date());
+  const inicio = new Date(`${ate}T00:00:00Z`);
+  inicio.setUTCDate(inicio.getUTCDate() - dias);
+  return { de: inicio.toISOString().slice(0, 10), ate };
 }
 
 function getPeriodoPadrao(): { de: string; ate: string } {

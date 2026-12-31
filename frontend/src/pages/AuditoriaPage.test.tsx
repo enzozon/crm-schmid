@@ -630,7 +630,7 @@ describe('AuditoriaPage: resumo da página e atalhos de período', () => {
     ['2026-01-01T02:59:00Z', '2025-12-31', ['2025-12-24', '2025-12-01', '2025-10-02']],
     ['2026-01-01T03:00:00Z', '2026-01-01', ['2025-12-25', '2025-12-02', '2025-10-03']],
   ])('atalhos 7/30/90 seguem o dia de Brasília (%s)', async (agora, hoje, inicios) => {
-    process.env.TZ = 'America/Sao_Paulo';
+    process.env.TZ = 'UTC';
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(agora));
     const pedidas = abrir();
