@@ -280,6 +280,7 @@ export function UsersPage() {
   };
 
   const closeInviteDialog = () => {
+    if (inviteSubmitting) return;
     setInviteOpen(false);
     setCreatedLink(null);
     setCopied(false);
@@ -320,6 +321,7 @@ export function UsersPage() {
   };
 
   const closeBrokerInviteDialog = () => {
+    if (brokerSubmitting) return;
     setBrokerInviteOpen(false);
     setCreatedLink(null);
     setCopied(false);
@@ -333,6 +335,7 @@ export function UsersPage() {
   };
 
   const closeConfirmDialog = () => {
+    if (confirmSubmitting) return;
     const wasSelfReset =
       confirmAction?.kind === 'redefinir' &&
       confirmAction.user.id === currentUser?.id &&
@@ -364,6 +367,7 @@ export function UsersPage() {
 
   const handleCreateInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (inviteSubmitting) return;
     setInviteError(null);
 
     const trimmedNome = inviteNome.trim();
@@ -433,6 +437,7 @@ export function UsersPage() {
 
   const handleCreateBrokerInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (brokerSubmitting) return;
     setBrokerInviteError(null);
 
     const trimmedNome = brokerNome.trim();
@@ -516,7 +521,7 @@ export function UsersPage() {
   };
 
   const handleRoleChange = async (target: UsuarioItem, novoPapel: PapelInterno) => {
-    if (novoPapel === target.papel) {
+    if (savingRoleId !== null || novoPapel === target.papel) {
       return;
     }
     setPageError(null);
@@ -560,7 +565,7 @@ export function UsersPage() {
 
   const resetar2fa = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (confirmAction?.kind !== 'resetar-2fa') return;
+    if (confirmSubmitting || confirmAction?.kind !== 'resetar-2fa') return;
     const form = event.currentTarget;
     const dados = new FormData(form);
     setConfirmError(null);
@@ -587,7 +592,7 @@ export function UsersPage() {
   };
 
   const handleConfirmSubmit = async () => {
-    if (!confirmAction) {
+    if (!confirmAction || confirmSubmitting) {
       return;
     }
     setConfirmError(null);
@@ -1095,7 +1100,7 @@ export function UsersPage() {
                                     aria-label={`Papel de ${usuario.nome}`}
                                     className="select select-compact"
                                     value={usuario.papel}
-                                    disabled={savingRoleId === usuario.id}
+                                    disabled={savingRoleId !== null}
                                     onChange={(event) =>
                                       handleRoleChange(usuario, event.target.value as PapelInterno)
                                     }
