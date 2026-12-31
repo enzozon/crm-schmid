@@ -81,13 +81,9 @@ def _itens(
                 for mes in (mes_crm, mes_lista, incertas.get(apolice))
                 if mes and METAS_DESDE <= mes <= ultimo
             }
-            if not alvos and inicio:
-                # Fora do intervalo exibido, ancora a falta de prova no mês do corte
-                # e o histórico anterior ao portal no primeiro mês exibido.
-                if inicio > corte:
-                    alvos.add(ultimo)
-                elif inicio < PRIMEIRO_MES:
-                    alvos.add(METAS_DESDE)
+            # Vigência futura fica no mês do corte; a anterior às Metas fica fora do recorte.
+            if not alvos and inicio and inicio > corte:
+                alvos.add(ultimo)
             codigo = apolices._codigo(chave, tenant, apolice)
             for mes in alvos:
                 por_mes[mes].append(

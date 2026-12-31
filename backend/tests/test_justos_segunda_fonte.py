@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -6,6 +7,8 @@ import pytest
 
 from app.justos import apolices, coleta, segunda_fonte
 from app.justos.coletor import apurar, extrato, meses_ate
+from app.justos.prova import Situacoes
+from app.producao.segunda_fonte import ItemSegundaFonte
 from tests.test_justos_coletor import bruto, linha
 
 CORTE = date(2026, 3, 15)
@@ -95,3 +98,20 @@ def test_lista_incompleta_nao_vira_lista_vazia(inicio: str | None) -> None:
     [total] = itens[FEVEREIRO]
     assert total.situacao == "sem_prova" and total.motivo == "lista_nao_lida"
     assert total.valor_crm == 1 and total.valor_fonte is None
+
+
+def itens_do_cenario(
+    lista: dict[str, str], documentos: int = 0, ilegiveis: list[date] | None = None
+) -> dict[date, list[ItemSegundaFonte]]:
+    extratos = [extrato(mes, bruto(f"{mes:%Y-%m}", [])) for mes in meses_ate(CORTE)]
+    apuracao = replace(apurar(extratos, CORTE), ilegiveis=ilegiveis or [])
+    meses = [m.model_copy(update={"documents": documentos}) for m in apuracao.meses]
+    situacoes: Situacoes = {a: ("active", inicio, None) for a, inicio in lista.items()}
+    return segunda_fonte._itens(TENANT, CHAVE, CORTE, extratos, apuracao, situacoes, meses)
+
+
+@pytest.mark.parametrize("inicio", ["2024-07-01", "2025-03-01", "2025-05-01", "2025-12-01"])
+def test_fora_do_recorte_nao_entra_em_item_nenhum(inicio: str) -> None:
+    por_mes = itens_do_cenario({APOLICE: inicio})
+    assert [i.item_tipo for itens in por_mes.values() for i in itens] == ["mes"] * 3
+    assert {i.situacao for itens in por_mes.values() for i in itens} == {"confere"}
