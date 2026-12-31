@@ -185,4 +185,32 @@ describe('ApisPage (/apis)', () => {
     expect(within(schemaPanel).getAllByText('Sim').length).toBeGreaterThan(0);
     expect(within(schemaPanel).getAllByText('Não').length).toBeGreaterThan(0);
   });
+
+  it('abre a sanfona de modelos ao clicar em âncora interna e navega pela folha e paginação', async () => {
+    window.history.replaceState(null, '', '/apis#/apis/auth/post-auth-login');
+    mockAuthMe(GESTOR_ME);
+
+    render(<App />);
+
+    const loginCard = await screen.findByRole('article', { name: 'POST /auth/login' });
+    const outroSection = screen.getByRole('region', { name: 'Modelos e regras de Autenticação' });
+    const modelosBtn = within(outroSection).getByRole('button', { name: 'Campos dos modelos' });
+    expect(modelosBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Clicar em [LoginIn](#loginin) dentro da rota abre a sanfona correspondente
+    fireEvent.click(within(loginCard).getByRole('link', { name: 'LoginIn' }));
+    expect(modelosBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Abre a folha de navegação móvel, fecha pelo botão visível e troca módulo pela paginação
+    const openSheetBtn = screen.getByRole('button', { name: /Autenticação\s+12 rotas/i });
+    fireEvent.click(openSheetBtn);
+
+    const sheet = screen.getByRole('dialog', { name: 'Módulos e rotas da API' });
+    expect(within(sheet).getByRole('list', { name: 'Rotas no índice de Autenticação' })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Fechar' }));
+
+    const pager = screen.getByRole('navigation', { name: 'Navegação entre módulos' });
+    fireEvent.click(within(pager).getByRole('button', { name: /^Próximo:/i }));
+    expect(window.location.hash).toBe('#/apis/usuarios');
+  });
 });

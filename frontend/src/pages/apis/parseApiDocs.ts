@@ -301,6 +301,83 @@ export interface ParsedApisAnchor {
   routeSlug: string | null;
 }
 
+export interface MarkdownSection {
+  id: string;
+  title: string;
+  markdown: string;
+  headingIds: string[];
+}
+
+export function extractMarkdownHeadingIds(markdown: string): string[] {
+  const ids: string[] = [];
+  let inCode = false;
+  for (const rawLine of markdown.replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) {
+      continue;
+    }
+    const match = /^#{1,6}\s+(.+)$/.exec(trimmed);
+    if (match?.[1]) {
+      ids.push(slugifyHeading(match[1]));
+    }
+  }
+  return ids;
+}
+
+export function splitMarkdownSections(
+  markdown: string,
+  fallbackTitle = 'Modelos e regras',
+): MarkdownSection[] {
+  const trimmedAll = markdown.trim();
+  if (!trimmedAll) {
+    return [];
+  }
+
+  const lines = trimmedAll.replace(/\r\n/g, '\n').split('\n');
+  const sections: MarkdownSection[] = [];
+  let currentTitle: string | null = null;
+  let currentLines: string[] = [];
+  let inCode = false;
+
+  const flush = () => {
+    const body = currentLines.join('\n').trim();
+    if (!body && !currentTitle) {
+      return;
+    }
+    const title = currentTitle ?? fallbackTitle;
+    const id = slugifyHeading(title) || `secao-${sections.length + 1}`;
+    sections.push({
+      id,
+      title,
+      markdown: body,
+      headingIds: [id, ...extractMarkdownHeadingIds(body)],
+    });
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      inCode = !inCode;
+      currentLines.push(rawLine);
+      continue;
+    }
+    if (!inCode && H2_HEADING_RE.test(trimmed)) {
+      flush();
+      currentTitle = trimmed.replace(/^##\s+/, '').trim();
+      currentLines = [];
+      continue;
+    }
+    currentLines.push(rawLine);
+  }
+  flush();
+
+  return sections;
+}
+
 export function parseApisAnchor(pathname: string, hash: string): ParsedApisAnchor {
   const cleanHash = hash.startsWith('#') ? hash.slice(1) : hash;
 
