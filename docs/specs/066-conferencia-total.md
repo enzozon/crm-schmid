@@ -13,7 +13,7 @@ Dar a cada valor de produção do CRM uma segunda fonte independente, comparada 
 | Portal | Segunda fonte | Prova valor? | Prova quantidade? | Menor nível comparável | Hoje existe? |
 |---|---|---|---|---|---|
 | **Bradesco** | PDF "Mapa de Produção Comercial – Visão Assessoria" | sim, líquido | sim, itens | corretora × produto, por data de corte | não |
-| **Justos** | lista de apólices (`consulting/policies`), outra consulta do portal | **não**, até a sonda da parte 1 | sim, apólices | apólice | só um pedaço |
+| **Justos** | lista de apólices (`consulting/policies`), outra consulta do portal | **não tem** | sim, apólices | apólice | só um pedaço |
 | **Youse** | relatórios CSV do portal, contra os indicadores da tela | sim | sim | mês hoje; dia, se a sonda confirmar | mês sim, dia não |
 
 Sem segunda fonte, e a tela diz "não tem":
@@ -72,14 +72,14 @@ Sem segunda fonte, e a tela diz "não tem":
 
 | O quê | Extrato | Lista | Situação |
 |---|---|---|---|
-| Quantidade | apólices com emissão no mês | apólices com início de vigência no mês | possível já; a relação entre as duas datas se confirma na parte 1 |
+| Quantidade | apólices com emissão no mês | apólices com início de vigência no mês | **sim**, por apólice; mês diferente nas duas fontes é `sem_prova` (`datas_diferentes`), porque o critério de data não é o mesmo (regra 5) |
 | Cancelamento | apólice que o CRM descontou | inativa antes do fim do contrato | **mesma fonte**: é a lista que diz ao CRM o que foi cancelado. Mostrado como "segundo cálculo", não conta como prova (regra 1) |
-| Valor pago | soma de `amount_paid_by_customer` | `amount_paid_cents` | **a provar na parte 1**: o significado exato do campo da lista não está documentado |
+| Valor pago | soma de `amount_paid_by_customer` | `amount_paid_cents` | **não tem**: a sonda de 31/12/2026 não confirmou o campo da lista |
 | Prêmio cheio, cancelado e líquida em reais | cálculo do CRM | — | **não tem** |
 
-**Valor pago compara o acumulado da apólice**, desde a primeira cobrança, e não o mês: assim, um estorno em outro mês não vira diferença. Apólice que começou antes de 04/2025 não tem o acumulado inteiro no extrato: valor pago `sem_prova` (`fora_do_historico`), quantidade `explicada`.
+Apólice que começou antes de 04/2025 não tem a história inteira no extrato: quantidade `explicada` (`fora_do_historico`).
 
-Valor pago não é o prêmio das Metas: inclui imposto e só as parcelas já pagas. Se a sonda o confirmar, ele prova as cobranças da apólice, e a tela diz isso. A líquida só vira conferida se a sonda achar uma consulta ou documento da apólice com o prêmio contratado.
+O valor pago não é comparado: `amount_paid_cents` não é o acumulado da apólice, e comparar daria diferença falsa na maioria. O prêmio cheio, o cancelado e a líquida seguem sem segunda fonte.
 
 | Já existe | Onde |
 |---|---|
@@ -87,7 +87,7 @@ Valor pago não é o prêmio das Metas: inclui imposto e só as parcelas já pag
 | Situação e vigência na prova, só de apólice com linha no mês | `justos/prova.py`, `_apolices` |
 | Segundo cálculo, antes de publicar | `justos/coleta.py:333` |
 
-**Falta:** o sentido contrário (no extrato e fora da lista); mensais, suspensas e inativas; quantidade por dia; os valores pagos dos dois lados; e levar as faltas para a tela da spec 062, que hoje não as lê.
+**Falta:** o sentido contrário (no extrato e fora da lista); mensais, suspensas e inativas; e levar as faltas para a tela da spec 062, que hoje não as lê.
 
 **Quando roda:** em toda coleta da Justos (07:30, com segunda chance às 10:30, dias úteis), com a lista que ela já baixa. Sem consulta nem login a mais. Uma leitura cobre todos os meses de 2026. Sem a lista: `falta_conferir` (`lista_nao_lida`).
 
@@ -202,7 +202,7 @@ As da spec 062: Bradesco e Youse, só gestor; Justos, editor de Metas e titular 
 
 ## Dados pessoais envolvidos
 - Nenhum de segurado. Apólice só por HMAC; o PDF tem nome de corretora, que já fica em `producao_corretor`.
-- Os campos de valor pago da Justos entram na memória da coleta e só a soma por HMAC é gravada. Nome, placa e CPF continuam descartados na página.
+- Os campos de valor pago da Justos não são lidos para esta comparação. Nome, placa e CPF continuam descartados na página.
 - Log e aviso só com código e contagem. Fixtures 100% fictícias.
 
 ## Fonte de dados
@@ -217,6 +217,11 @@ Cada uma cabe em um dia. A 1 vem antes de todas; 3, 4 e 5 dependem da 2 e são i
   - **Respondido em 29/12/2026:** funciona. Vendas saem pela data de início de vigência e cancelamentos pela data do cancelamento, as mesmas dos CSV. Cada dia leva cerca de 5,5 segundos. Julho de 2026 inteiro foi lido e guardado fora do repositório.
   - Contra os CSV guardados, os 31 dias iguais em vendas novas, prêmio emitido, prêmio líquido e quantidade de vendas; cancelamentos, 30 iguais e 1 dia em que o portal conta menos que o CSV. A soma dos dias deu igual ao indicador do mês em vendas novas, prêmio líquido, quantidade de vendas e nos dois de cancelamento.
 - **Justos:** o que é `amount_paid_cents`? A data de início casa com a da emissão? Alguma consulta ou documento da apólice traz o prêmio contratado?
+  - **Respondido em 31/12/2026** (extratos de 04/2025 a 12/2026 contra a lista inteira):
+  - **`amount_paid_cents`: não confirmado, vira "não tem".** Nas anuais ativas iniciadas desde 04/2025, só cerca de 1 em 5 bate, com folga de 1 centavo, com o acumulado pago pelo cliente; nas mensais ativas, menos de 1 em 10. Com o prêmio líquido sem IOF não bate quase nenhuma. O campo não é o acumulado, e o significado dele segue desconhecido. Parte da lista vem sem o campo.
+  - **Data de início × emissão:** a mesma em cerca de 3 de cada 4 apólices que estão nas duas fontes. Quase todas as outras têm início mais de 30 dias antes da primeira cobrança lida, em outro mês. Em 2026, quase todas as anuais ativas caem no mesmo mês nas duas fontes, então a quantidade serve de segunda fonte, apólice por apólice.
+  - **Prêmio contratado: não tem.** Nenhum campo das duas consultas, na linha examinada de cada uma, traz prêmio contratado, documento ou link.
+  - **Consequência:** a parte 4 compara só a quantidade. Valor pago e prêmio ficam sem segunda fonte, e o mês segue em `falta_conferir`.
 - **Bradesco:** de onde sai o PDF, o robô consegue baixá-lo e o portal guarda os meses fechados?
   - **Respondido em 29/12/2026:** nenhum dos 13 itens de "Relatórios Gerenciais BARE" é um PDF para baixar. O PDF que já temos foi gerado pelo MicroStrategy, não pelo Power BI, então vem mesmo de outro sistema. A origem provável é o item "Piloto MicroStrategy - Painel Assessorias", não confirmada: ele não abriu na sessão do robô.
   - **Baixar pelo robô:** não tem. **Meses fechados:** não tem; o "Mapa de Produção" do Power BI só mostra o mês corrente, sem filtro de mês. O "Resultado Comercial" traz prêmio ganho e sinistro, que não é produção emitida e não serve de prova.

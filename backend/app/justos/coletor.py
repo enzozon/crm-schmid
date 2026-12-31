@@ -148,6 +148,8 @@ class Apuracao:
     # Mensal e o mês em que seria venda: pode ter começado em um mês que não foi lido inteiro.
     a_conferir: dict[str, date] = field(repr=False)
 
+    emissoes_historicas: dict[str, date] = field(default_factory=dict, repr=False)
+
     @property
     def mensais_a_conferir(self) -> int:
         return len(self.a_conferir)
@@ -359,6 +361,7 @@ def apurar(
             apolices[li.apolice].append((e.mes, li))
 
     emissoes: list[Emissao] = []
+    emissoes_historicas: dict[str, date] = {}
     sem_parcela_1 = sem_cobranca = duas_cobrancas = com_estorno = 0
     estornos_sem_cobranca = 0
     a_conferir: dict[str, date] = {}
@@ -434,6 +437,8 @@ def apurar(
             if emissao.dia > hoje:
                 raise FalhaLista("emissao_futura")
             if emissao.dia < METAS_DESDE:
+                if mes_emissao not in ilegiveis:
+                    emissoes_historicas[emissao.apolice] = emissao.dia
                 continue
             # O valor não é confiável ou, na mensal, a devolução pode estar no que faltou ler.
             if mes_emissao in ilegiveis or (not anual and any(m > mes_emissao for m in ilegiveis)):
@@ -514,6 +519,7 @@ def apurar(
         ilegiveis=sorted(ilegiveis),
         emissoes=emissoes,
         a_conferir=a_conferir,
+        emissoes_historicas=emissoes_historicas,
     )
 
 

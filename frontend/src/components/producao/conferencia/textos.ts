@@ -98,6 +98,9 @@ const MOTIVO: Record<string, string> = {
   previa_nao_confere: 'A coleta mais recente ficou em prévia porque os relatórios do portal não bateram.',
   itens_se_compensam: 'As diferenças nos itens se anulam no total do mês.',
   fora_do_historico: 'Apólice anterior ao início do histórico do extrato.',
+  fora_do_extrato: 'A apólice está na lista da Justos, mas não aparece no extrato.',
+  fora_da_lista: 'A apólice está no extrato, mas não aparece na lista da Justos.',
+  datas_diferentes: 'As duas fontes põem a apólice em meses diferentes.',
   diferente: 'O valor do CRM está diferente do da segunda fonte.',
   sem_total: 'A segunda fonte não traz um total deste mês para comparar.',
 };

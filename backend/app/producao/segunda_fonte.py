@@ -21,7 +21,7 @@ TipoItem = Literal["mes", "dia", "corretora", "apolice"]
 
 COBERTURA = {
     "bradesco": ("corretora", {"producao", "itens"}),
-    "justos": ("apolice", {"liquida", "emissoes"}),
+    "justos": ("apolice", {"emissoes"}),
     "youse": (
         "dia",
         {
@@ -104,6 +104,11 @@ def _cobre_periodo(
     totais = {i.medida for i in itens if i.item_tipo == "mes"}
     if not medidas <= totais:
         return False
+    if seguradora == "justos" and any(
+        i.item_tipo == "mes" and i.medida == "emissoes" and i.valor_crm == i.valor_fonte == 0
+        for i in itens
+    ):
+        return True  # Uma leitura completa pode ter zero apólices.
     if nivel != "dia":
         return any(i.item_tipo == nivel for i in itens)
     if corte is None or corte < mes:
@@ -164,7 +169,9 @@ def ler(
         resumo.situacao = "confere" if not explicada else "explicada"
         resumo.motivo = explicada.motivo if explicada else None
 
-    if resumo.situacao != "sem_explicacao":
+    if resumo.situacao != "sem_explicacao" and (
+        seguradora != "justos" or resumo.situacao != "sem_prova"
+    ):
         if not _cobre_periodo(seguradora, mes, corte, itens):
             resumo.situacao, resumo.motivo = "sem_prova", "periodo_incompleto"
         elif sem_prova:

@@ -263,7 +263,7 @@ def test_portal_divergente_decide_antes_da_segunda_fonte(
     ("seguradora", "nivel", "medidas"),
     [
         ("bradesco", "corretora", ["producao", "itens"]),
-        ("justos", "apolice", ["liquida", "emissoes"]),
+        ("justos", "apolice", ["emissoes"]),
     ],
 )
 def test_cobertura_exige_totais_e_o_nivel_da_seguradora(
@@ -277,7 +277,7 @@ def test_cobertura_exige_totais_e_o_nivel_da_seguradora(
     assert _cobre_periodo(seguradora, NOV, CORTE, [*totais, detalhe])
     assert not _cobre_periodo(seguradora, NOV, CORTE, totais)
     assert not _cobre_periodo(seguradora, NOV, CORTE, [*totais, item("dia", medidas[0])])
-    assert not _cobre_periodo(seguradora, NOV, CORTE, [totais[0], detalhe])
+    assert not _cobre_periodo(seguradora, NOV, CORTE, [*totais[1:], detalhe])
 
 
 def test_youse_exige_todas_as_medidas_em_cada_dia() -> None:
