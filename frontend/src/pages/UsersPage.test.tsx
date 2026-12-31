@@ -271,6 +271,8 @@ describe('UsersPage (/usuarios)', () => {
     fireEvent.click(within(deactivateDialog).getByRole('button', { name: 'Cancelar' }));
 
     // 6) Reativar usuário inativo com confirmação
+    fireEvent.change(screen.getByLabelText('Buscar usuário'), { target: { value: 'Fábio' } });
+    fireEvent.change(screen.getByLabelText('Filtrar por estado'), { target: { value: 'inativo' } });
     const fabioRow = screen.getByText('Fábio Inativo').closest('tr');
     expect(fabioRow).not.toBeNull();
     fireEvent.click(within(fabioRow!).getByRole('button', { name: 'Reativar' }));
