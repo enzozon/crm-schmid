@@ -451,6 +451,7 @@ describe('AuditoriaPage (/auditoria)', () => {
     expect(within(tabela).getByText('Usuário removido')).toBeInTheDocument();
     expect(within(tabela).getByText('Pedido removido')).toBeInTheDocument();
     expect(within(tabela).getAllByRole('link')).toHaveLength(2);
+    expect(screen.getByText('Pedidos distintos').nextElementSibling).toHaveTextContent(/^3$/);
     expect(chamouAcessos).toBe(false);
   });
 
@@ -585,5 +586,62 @@ describe('AuditoriaPage (/auditoria)', () => {
     modo = 'erro403';
     fireEvent.change(screen.getByLabelText('Usuário'), { target: { value: '' } });
     expect(await screen.findByRole('heading', { name: 'Acesso restrito' })).toBeInTheDocument();
+  });
+});
+
+describe('AuditoriaPage: resumo da página e atalhos de período', () => {
+  const tzAnterior = process.env.TZ;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    process.env.TZ = tzAnterior;
+  });
+
+  function abrir(url = '/auditoria') {
+    window.history.replaceState(null, '', url);
+    const pedidas: URL[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const alvo = typeof input === 'string' ? input : input.toString();
+      if (alvo.endsWith('/auth/me')) return jsonResponse(GESTOR_ME);
+      if (alvo.endsWith('/usuarios')) return jsonResponse(USUARIOS);
+      if (alvo.includes('/auditoria')) {
+        pedidas.push(new URL(alvo));
+        return jsonResponse(PAGINA_1);
+      }
+      return new Response(null, { status: 404 });
+    });
+    render(<App />);
+    return pedidas;
+  }
+
+  it('conta só a página atual e diz isso na tela', async () => {
+    abrir();
+    const resumo = await screen.findByRole('region', { name: 'Resumo desta página' });
+    expect(within(resumo).getByText('Contagem só dos registros nesta página.')).toBeInTheDocument();
+    const valor = (rotulo: string) =>
+      within(resumo).getByText(rotulo).parentElement!.querySelector('dd')!.textContent;
+    const total = ['Alertas de segurança', 'Gestão de contas', 'Acessos e 2FA']
+      .map((r) => Number(valor(r)))
+      .reduce((a, b) => a + b, 0);
+    expect(total).toBe(PAGINA_1.itens.length);
+  });
+
+  it.each([
+    ['2026-01-01T02:59:00Z', '2025-12-31', ['2025-12-24', '2025-12-01', '2025-10-02']],
+    ['2026-01-01T03:00:00Z', '2026-01-01', ['2025-12-25', '2025-12-02', '2025-10-03']],
+  ])('atalhos 7/30/90 seguem o dia de Brasília (%s)', async (agora, hoje, inicios) => {
+    process.env.TZ = 'UTC';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(agora));
+    const pedidas = abrir();
+    await screen.findByRole('table');
+    for (const [i, dias] of [7, 30, 90].entries()) {
+      fireEvent.click(screen.getByRole('button', { name: `${dias} dias` }));
+      expect(screen.getByLabelText('De')).toHaveValue(inicios[i]);
+      expect(screen.getByLabelText('Até')).toHaveValue(hoje);
+      expect(screen.getByRole('button', { name: `${dias} dias` })).toHaveAttribute('aria-pressed', 'true');
+      await waitFor(() => expect(pedidas.at(-1)!.searchParams.get('de')).toBe(inicios[i]));
+    }
   });
 });
