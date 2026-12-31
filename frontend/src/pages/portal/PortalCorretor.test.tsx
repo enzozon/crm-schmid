@@ -474,6 +474,14 @@ describe('Portal do corretor (/portal/*)', () => {
     const evolucaoLinks = screen.getAllByRole('link', { name: 'Evolução' });
     fireEvent.click(evolucaoLinks[0]!);
     expect(await screen.findByText('set/26')).toBeInTheDocument();
-    expect(screen.getByText(/R\$\s*15 mil/)).toBeInTheDocument();
+    const linha = screen.getByRole('row', { name: /set\/26/ });
+    const celulas = within(linha).getAllByRole('cell').map((c) => c.textContent?.replace(/\s/g, ' '));
+    expect(celulas).toEqual(['R$ 10.001', 'R$ 5.001', 'R$ 15.001']);
+
+    // Com filtro de produto não há divisão: a linha mostra só mês e Total
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    await waitFor(() => expect(screen.queryByRole('columnheader', { name: 'RE' })).toBeNull());
+    const semDivisao = await screen.findByRole('row', { name: /set\/26/ });
+    expect(within(semDivisao).getAllByRole('cell')).toHaveLength(1);
   });
 });

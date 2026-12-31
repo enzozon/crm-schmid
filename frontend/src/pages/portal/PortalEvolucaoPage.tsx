@@ -24,7 +24,6 @@ import {
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import {
   formatarCompetencia,
-  formatarCurto,
   formatarEixoCurto,
   formatarMoeda,
   PRODUTO_LABEL,
@@ -128,7 +127,7 @@ export function PortalEvolucaoPage() {
 
     if (temQuebraAutoRe) {
       return {
-        animationDuration: 300,
+        animation: false,
         grid: { left: 8, right: 8, top: 24, bottom: 8, containLabel: true },
         tooltip: {
           ...buildTooltipStyle(palette, 'axis'),
@@ -176,7 +175,7 @@ export function PortalEvolucaoPage() {
             : palette.gold;
 
     return {
-      animationDuration: 300,
+      animation: false,
       grid: { left: 8, right: 8, top: 24, bottom: 8, containLabel: true },
       tooltip: {
         ...buildTooltipStyle(palette, 'axis'),
@@ -202,7 +201,7 @@ export function PortalEvolucaoPage() {
 
   return (
     <div className="portal-section">
-      <div className="portal-page-head">
+      <header className="portal-page-head">
         <div>
           <h1 className="page-title">Evolução</h1>
           <p className="page-desc">
@@ -211,7 +210,7 @@ export function PortalEvolucaoPage() {
               : 'Acompanhe sua evolução mês a mês.'}
           </p>
         </div>
-      </div>
+      </header>
 
       {temSeguradora ? (
         <div className="portal-filters" role="region" aria-label="Filtro de produto da evolução">
@@ -254,8 +253,8 @@ export function PortalEvolucaoPage() {
           descricao="Não há competências publicadas para montar a evolução no período selecionado."
         />
       ) : (
-        <>
-          <section className="chart-card">
+        <div className="portal-evolucao-layout">
+          <section className="chart-card" aria-describedby="portal-evolucao-resumo">
             <div className="chart-card-head">
               <div>
                 <h2 className="chart-card-title">Produção por competência</h2>
@@ -292,20 +291,38 @@ export function PortalEvolucaoPage() {
             />
           </section>
 
-          <section className="chart-card" aria-label="Detalhamento mensal">
-            <h2 className="chart-card-title">Resumo por mês</h2>
-            <ul className="portal-evolucao-list">
-              {[...serie].reverse().map((pt) => (
-                <li key={pt.competencia} className="portal-evolucao-item">
-                  <span className="portal-evolucao-mes">{formatarCompetencia(pt.competencia)}</span>
-                  <span className="portal-evolucao-val tabular">
-                    {formatarCurto(totalPonto(pt))}
-                  </span>
-                </li>
-              ))}
-            </ul>
+          <section className="chart-card portal-evolucao-resumo" aria-labelledby="portal-evolucao-resumo">
+            <h2 id="portal-evolucao-resumo" className="chart-card-title">Resumo por mês</h2>
+            <table className="portal-evolucao-table" aria-labelledby="portal-evolucao-resumo">
+              <thead>
+                <tr>
+                  <th scope="col">Mês</th>
+                  {temQuebraAutoRe ? (
+                    <>
+                      <th scope="col">Auto</th>
+                      <th scope="col">RE</th>
+                    </>
+                  ) : null}
+                  <th scope="col">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...serie].reverse().map((pt) => (
+                  <tr key={pt.competencia}>
+                    <th scope="row">{formatarCompetencia(pt.competencia)}</th>
+                    {temQuebraAutoRe ? (
+                      <>
+                        <td>{formatarMoeda(valorAuto(pt))}</td>
+                        <td>{formatarMoeda(valorRe(pt))}</td>
+                      </>
+                    ) : null}
+                    <td className="portal-evolucao-val">{formatarMoeda(totalPonto(pt))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
-        </>
+        </div>
       )}
     </div>
   );

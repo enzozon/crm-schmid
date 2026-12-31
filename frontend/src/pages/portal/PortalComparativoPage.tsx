@@ -152,7 +152,7 @@ export function PortalComparativoPage() {
         : 'Total';
 
     return {
-      animationDuration: 300,
+      animation: false,
       grid: { left: 8, right: 8, top: 24, bottom: 8, containLabel: true },
       tooltip: {
         ...buildTooltipStyle(palette, 'axis'),
@@ -198,7 +198,7 @@ export function PortalComparativoPage() {
 
   return (
     <div className="portal-section">
-      <div className="portal-page-head">
+      <header className="portal-page-head">
         <div>
           <h1 className="page-title">Comparativo anual</h1>
           <p className="page-desc">
@@ -207,7 +207,7 @@ export function PortalComparativoPage() {
               : 'Compare sua produção atual com a base do ano anterior.'}
           </p>
         </div>
-      </div>
+      </header>
 
       {temReferencia ? (
         <div className="portal-filters" role="region" aria-label="Filtros do comparativo">
@@ -291,7 +291,7 @@ export function PortalComparativoPage() {
         />
       ) : (
         <>
-          <section className="portal-kpi-hero-grid" aria-label="Resumo do comparativo">
+          <section className="portal-kpi-hero-grid" id="portal-comparativo-resumo" aria-label="Resumo do comparativo">
             <article className="kpi-card kpi-hero">
               <div className="kpi-label">
                 <span>
@@ -345,7 +345,7 @@ export function PortalComparativoPage() {
           ) : null}
 
           {!baseIndisponivel ? (
-            <section className="chart-card">
+            <section className="chart-card" aria-describedby="portal-comparativo-resumo">
               <div className="chart-card-head">
                 <div>
                   <h2 className="chart-card-title">

@@ -189,7 +189,7 @@ export function PortalProducaoPage() {
 
   return (
     <div className="portal-section">
-      <div className="portal-page-head">
+      <header className="portal-page-head">
         <div>
           <h1 className="page-title">Minha produção</h1>
           <p className="page-desc">
@@ -198,7 +198,7 @@ export function PortalProducaoPage() {
               : 'Acompanhe seus resultados de produção.'}
           </p>
         </div>
-      </div>
+      </header>
 
       {temSeguradora ? (
         <div className="portal-filters" role="region" aria-label="Filtros da produção">
@@ -260,7 +260,7 @@ export function PortalProducaoPage() {
         />
       ) : (
         <>
-          <section className="portal-kpi-hero-grid" aria-label="Resumo da produção">
+          <section className="portal-kpi-hero-grid portal-producao-total" aria-label="Resumo da produção">
             <article className="kpi-card kpi-hero">
               <div className="kpi-label">
                 <span>Total · {PERIODO_LABEL[periodo]}</span>
