@@ -24,7 +24,6 @@ import {
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import {
   formatarCompetencia,
-  formatarCurto,
   formatarEixoCurto,
   formatarMoeda,
   PRODUTO_LABEL,
@@ -317,7 +316,7 @@ export function PortalEvolucaoPage() {
                         <td>{formatarMoeda(valorRe(pt))}</td>
                       </>
                     ) : null}
-                    <td className="portal-evolucao-val">{formatarCurto(totalPonto(pt))}</td>
+                    <td className="portal-evolucao-val">{formatarMoeda(totalPonto(pt))}</td>
                   </tr>
                 ))}
               </tbody>
