@@ -382,6 +382,20 @@ export function splitMarkdownSections(
   return sections;
 }
 
+function decodeAnchorSlugs(moduleSlug?: string, routeSlug?: string): ParsedApisAnchor {
+  try {
+    return {
+      moduleSlug: moduleSlug ? decodeURIComponent(moduleSlug).toLowerCase() : null,
+      routeSlug: routeSlug ? decodeURIComponent(routeSlug).toLowerCase() : null,
+    };
+  } catch (error) {
+    if (!(error instanceof URIError)) {
+      throw error;
+    }
+    return { moduleSlug: null, routeSlug: null };
+  }
+}
+
 export function parseApisAnchor(pathname: string, hash: string): ParsedApisAnchor {
   const cleanHash = hash.startsWith('#') ? hash.slice(1) : hash;
 
@@ -389,10 +403,7 @@ export function parseApisAnchor(pathname: string, hash: string): ParsedApisAncho
   if (cleanHash.startsWith('/apis/')) {
     const rest = cleanHash.slice('/apis/'.length);
     const [mod, route] = rest.split('/');
-    return {
-      moduleSlug: mod ? decodeURIComponent(mod).toLowerCase() : null,
-      routeSlug: route ? decodeURIComponent(route).toLowerCase() : null,
-    };
+    return decodeAnchorSlugs(mod, route);
   }
 
   // Também aceita pathname /apis/<modulo>/<rota> caso acessado direto
@@ -400,23 +411,13 @@ export function parseApisAnchor(pathname: string, hash: string): ParsedApisAncho
     const rest = pathname.slice('/apis/'.length).replace(/\/+$/, '');
     if (rest) {
       const [mod, route] = rest.split('/');
-      return {
-        moduleSlug: mod ? decodeURIComponent(mod).toLowerCase() : null,
-        routeSlug: route
-          ? decodeURIComponent(route).toLowerCase()
-          : cleanHash
-            ? decodeURIComponent(cleanHash).toLowerCase()
-            : null,
-      };
+      return decodeAnchorSlugs(mod, route || cleanHash);
     }
   }
 
   if (cleanHash && cleanHash.includes('/')) {
     const [mod, route] = cleanHash.split('/');
-    return {
-      moduleSlug: mod ? decodeURIComponent(mod).toLowerCase() : null,
-      routeSlug: route ? decodeURIComponent(route).toLowerCase() : null,
-    };
+    return decodeAnchorSlugs(mod, route);
   }
 
   return { moduleSlug: null, routeSlug: null };

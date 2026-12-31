@@ -196,6 +196,21 @@ describe('ApisPage (/apis)', () => {
     expect(within(mainNav).queryByRole('link', { name: 'APIs' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['percent-encoding inválido', '/apis#/apis/auth/%ZZ', 'APIs do CRM'],
+    ['rota inexistente', '/apis#/apis/auth/rota-inexistente', 'Autenticação'],
+    ['módulo desconhecido', '/apis#/apis/modulo-inexistente', 'APIs do CRM'],
+  ])('abre a documentação com %s', async (_scenario, url, moduleTitle) => {
+    window.history.replaceState(null, '', url);
+    mockAuthMe(GESTOR_ME);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: moduleTitle })).toBeInTheDocument();
+    if (moduleTitle === 'Autenticação') {
+      expect(screen.getByRole('article', { name: 'POST /auth/login' })).not.toHaveClass('highlighted');
+    }
+  });
+
   it('expande o bloco Schema com campos, tipos e obrigatórios do openapi.json', async () => {
     window.history.replaceState(null, '', '/apis#/apis/auth/post-auth-login');
     mockAuthMe(GESTOR_ME);
