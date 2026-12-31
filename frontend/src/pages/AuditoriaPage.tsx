@@ -644,6 +644,7 @@ export function AuditoriaPage() {
 
                   {resumoAcessos ? (
                     <div className="audit-resumo-detalhe">
+                      <p className="audit-resumo-meta">Contagem só dos registros nesta página.</p>
                       <dl className="audit-metricas">
                         <div className="audit-metrica">
                           <dt>
@@ -692,6 +693,7 @@ export function AuditoriaPage() {
                     </div>
                   ) : resumoPottencial ? (
                     <div className="audit-resumo-detalhe">
+                      <p className="audit-resumo-meta">Contagem só das aberturas nesta página.</p>
                       <dl className="audit-metricas">
                         <div className="audit-metrica">
                           <dt>Pessoas distintas</dt>

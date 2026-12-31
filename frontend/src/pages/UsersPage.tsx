@@ -130,6 +130,7 @@ export function UsersPage() {
   const [loading, setLoading] = useState(isGestor);
   const [forbidden, setForbidden] = useState(!isGestor);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [erroDeCarga, setErroDeCarga] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
   const [sanfonaAberta, setSanfonaAberta] = useState<string | null>(null);
@@ -217,6 +218,7 @@ export function UsersPage() {
             return;
           }
         }
+        setErroDeCarga(true);
         setPageError('Não foi possível atualizar a lista de usuários.');
       }
     },
@@ -251,6 +253,7 @@ export function UsersPage() {
             return;
           }
         }
+        setErroDeCarga(true);
         setPageError('Não foi possível carregar os usuários.');
       })
       .finally(() => {
@@ -517,6 +520,7 @@ export function UsersPage() {
       return;
     }
     setPageError(null);
+    setErroDeCarga(false);
     setSavingRoleId(target.id);
     try {
       await atualizarUsuario(target.id, { papel: novoPapel });
@@ -838,19 +842,21 @@ export function UsersPage() {
             <div className="alert alert-error" role="alert" style={{ marginBottom: '16px' }}>
               {IconAlert}
               <span style={{ flex: 1 }}>{pageError}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void reloadUsers()}
-              >
-                Tentar novamente
-              </button>
+              {erroDeCarga ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void reloadUsers()}
+                >
+                  Tentar novamente
+                </button>
+              ) : null}
             </div>
           ) : null}
 
           {loading ? (
             <UsersSkeleton />
-          ) : users.length === 0 ? (
+          ) : users.length === 0 && pageError ? null : users.length === 0 ? (
             <div className="users-tabela-caixa">
               <div className="empty-state">
                 <h2 className="empty-title">Nenhum usuário encontrado</h2>
@@ -1008,9 +1014,11 @@ export function UsersPage() {
               <div className="users-tabela-caixa">
                 {usuariosFiltrados.length === 0 ? (
                   <div className="empty-state">
-                    <h2 className="empty-title">Nenhum usuário encontrado nos filtros</h2>
+                    <h2 className="empty-title">Nenhum usuário com este filtro</h2>
                     <p className="empty-desc">
-                      Limpe os filtros para voltar a ver todos os {users.length} usuários cadastrados.
+                      {users.length === 1
+                        ? 'Há 1 usuário cadastrado. Limpe os filtros para vê-lo.'
+                        : `Há ${users.length} usuários cadastrados. Limpe os filtros para ver todos.`}
                     </p>
                     <button
                       type="button"
@@ -1120,7 +1128,7 @@ export function UsersPage() {
                               </td>
                               <td role="cell" className="bloco-acoes users-acoes-cel">
                                 {historica ? (
-                                  <span aria-label="Sem ações para conta histórica">—</span>
+                                  <span className="users-sem-acoes">Sem ações</span>
                                 ) : (
                                   <div className="row-actions">
                                     {estado === 'pendente' ? (
